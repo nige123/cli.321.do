@@ -480,6 +480,24 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         $cv.put($last, 1, $flash ne '' ?? $flash !! $hint, $flash ne '' ?? 'wait' !! 'dim');
     }
     else {
+        # An agent being named: who it could be, under the @ where they
+        # fit there, the first in bold, as 123 shows them.  It takes the
+        # row for what is said back while the name is being typed.
+        my @who = ();
+        if $m.mode eq 'input' && %area<lines>.elems == 1 && mention($m.input) -> ($typed, @names, $at) {
+            if @names && !(@names == 1 && @names[0] eq $typed) {
+                @who = @names;
+                my $p = $at ?? '@' !! '';
+                my $under = %area<left> + text-width($m.input) - text-width($typed) - $p.chars;
+                my $nc = $under + @who.map({ .chars + $p.chars + 2 }).sum < $cols ?? $under !! 1;
+                for @who.kv -> $i, $n {
+                    if $nc + $n.chars + $p.chars > $cols - 2 { $cv.put($last - 1, $nc, '…', 'dim'); last }
+                    $nc = $cv.put($last - 1, $nc, $p ~ $n, $i == 0 ?? 'bold' !! 'dim') + 2;
+                }
+                $flash = '';
+                $hint = '[tab] completes the name   [enter] send';
+            }
+        }
         my $rest = '';
         ($flash, $rest) = split-at-width($flash, $cols - 2) if text-width($flash) > $cols - 2;
         $cv.put($last - 1, 1, $flash, 'wait') if $flash ne '';
@@ -1607,12 +1625,11 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 when 'tab' {
                     # a word being typed after '/' is finished; otherwise the next run
                     my $t = $m.input;
-                    my sub agree(@n) { @n.reduce(-> $a, $b { my $i = 0; $i++ while $i < $a.chars && $i < $b.chars && $a.substr($i, 1) eq $b.substr($i, 1); $a.substr(0, $i) }) }
                     if $m.cursor == $t.chars && mention($t) -> ($typed, @names, $at) {
-                        # an agent being named is finished, or taken as far as the names agree
+                        # an agent being named is finished: the first of the
+                        # names shown under it, the one in bold, as on 123
                         my $head = $t.substr(0, $t.chars - $typed.chars);
-                        if @names == 1 { type($head ~ @names[0] ~ ' ') }
-                        elsif @names > 1 && agree(@names).chars > $typed.chars { type($head ~ agree(@names)) }
+                        type($head ~ @names[0] ~ ' ') if @names;
                     }
                     elsif $t.starts-with('/') && !$t.starts-with('//') && !$t.contains(' ') {
                         my @w = run-words-starting($t.substr(1));

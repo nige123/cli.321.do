@@ -134,8 +134,8 @@ An agent is named on the input line by its short name, with or without
 an `@`: `/start b1ll tidy the README` and `/start @b1ll tidy the README`
 are the same, and a line that begins `@b1ll` is work for b1ll, a new run
 of its own. Tab finishes a name being typed after `@` or after `/start`,
-or takes it as far as the names agree; the line under the input lists
-who it could be. The names are the ones in your trust file.
+anywhere in what is typed; the row under the prompt lists who it could
+be, under the `@`, and Tab takes the first, shown in bold, as on 123. The names are the ones in your trust file.
 
 A run that said something since you last looked at it is marked new. A
 steer is shown at once as sending, and as unconfirmed when its run has not

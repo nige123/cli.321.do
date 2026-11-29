@@ -719,9 +719,14 @@ subtest 'an agent is named with a mention, and Tab finishes the name' => {
     my sub say-line(Str $t) { $mm.input = ''; $mm.cursor = 0; handle-key($mm, Key.new(:name<char>, :text($_))) for $t.comb }
     my sub tab() { handle-key($mm, Key.new(:name<tab>)) }
     say-line('@b');
-    ok render($mm, 36, 120).text.lines.tail.contains('@b1ll  @bea   Tab completes'), 'a mention begun lists who it could be' or diag render($mm, 36, 120).text.lines.tail;
+    my $nm = render($mm, 36, 120);
+    my $under = $nm.line(34);
+    ok $under.contains('@b1ll  @bea'), 'a mention begun lists who it could be, on the row under the prompt' or diag $under;
+    is $under.index('@b1ll'), $nm.line(33).index('@b'), 'under the @ being typed, as 123 shows them';
+    is ($nm.grid[34][$under.index('@b1ll')][1], $nm.grid[34][$under.index('@bea')][1]), <bold dim>, 'the one Tab takes in bold';
+    ok $nm.line(35).contains('[tab] completes the name'), 'and the footer says the key';
     tab();
-    is $mm.input, '@b', 'Tab goes as far as the names agree';
+    is $mm.input, '@b1ll ', 'Tab takes the first of them';
     say-line('@b1');
     tab();
     is $mm.input, '@b1ll ', 'and finishes the one it can only be';
