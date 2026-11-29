@@ -68,15 +68,55 @@ and the selected run's evidence is at the right: harness, attempts, tools,
 cost with its basis, the host and its heartbeat, the processes below it
 with their CPU and memory, the open control, the receipt.
 
+The screen is laid out as 123's is, so a person at home in one is at
+home in the other. From the top: the mark and the name (`❮▣❯ 321·do`)
+with how things stand, and `nothing waits on you` when nothing does;
+the runs; what the run under the cursor has said, filling its space
+from the bottom so the newest stands just over the choices; **the
+3 2 1**; the prompt; a row for what is said back; and the keys, each in
+brackets with its word, in the middle of the last row. The rule over
+the section that has the keys is blue, and no other.
+
+### The 3 2 1
+
+Three things to do about the run under the cursor, counted down to the
+prompt. 123 offers a Step's 1 2 3; here the count runs the other way,
+so 1, the first thing offered, stands nearest the prompt.
+
+        3. Stop it            /stop
+        2. Hold it            /hold
+        1. Watch b1ll alone
+        B1LL KD2 ❯ Say something to b1ll, or / for a word
+
+What they are follows the run's state: a run at work can be watched
+alone, held or stopped; a held one carried on; a finished one looked at
+(its evidence), asked for more, or run again; one that did not finish
+run again. Beside a choice is the word that does the same at the
+prompt, so the words are learnt by using the choices. A choice is as
+careful as its word: stopping and running again still ask first, and
+holding and carrying on do not, because either undoes the other. There
+are always three rows for them, so nothing moves as the cursor goes
+from run to run. The strip has none.
+
 | Key | Does |
 |---|---|
+| `1` `2` `3` | does that choice: on the runs, and at an empty prompt (once something is typed, a digit is a character) |
+| Enter | on the runs, does the first choice; at the prompt, sends what is typed to the run under the cursor: a steer while it works, and once it has ended the agent's next run, going on from that one |
+| ↑ ↓ | at an empty prompt, Up walks the choices from 1, the blue `❯` before the one it is on and Enter doing it; Up past the last is back on the runs, and Down from the runs is the prompt |
+| ← → | another run |
+| Tab | the next run that needs you; with none, the next run |
+| Esc | back one level: from a choice to the prompt, from the prompt to the runs, from one job alone to every line. At the top it stays |
 | Alt-Enter | a new line in what you are typing; the input area grows with the text, up to eight rows or a third of the screen, then scrolls with the cursor and says how much is above |
-| `/edit`, Ctrl-G | opens what you are typing in your own editor (`$VISUAL`, else `$EDITOR`, else `vi`); what you save comes back to the input line, and nothing is sent until Enter |
-| Enter | sends what is typed to the selected run: a steer while it works; once it has ended, the agent's next run, going on from that one |
-| Esc | between typing and moving among runs |
-| `v` | shows every run, the active ones, or the ones that need you |
-| Ctrl-F | finds words in the conversation; Enter again for the next older |
-| Ctrl-P | every action, Run again among them for an ended run |
+| `/edit`, Ctrl-G | opens what you are typing in your own editor (`$VISUAL`, else `$EDITOR`, else `vi`); what you save comes back to the prompt, and nothing is sent until Enter |
+| `e` `n` `t` `v` `h` `q` | on the runs: the evidence, a new run, the table or the lines, which runs are shown, help, leave |
+| `/find` | finds words in the conversation; Enter again for the next older |
+
+No letter does anything to a run, as none does on 123: `h` is help on
+both. What is done to a run is a choice or a word.
+
+When a run finishes, or comes to wait on you, the row over the keys
+says so once (`✓ b1ll KD2 is done: fix flaky t/19-status`). What ended
+before the screen opened is not news and is not said.
 
 A run that something else issued says where it came from, beside its
 request and in the evidence: the issuer and the references its package
@@ -181,14 +221,12 @@ bars. Agents are in name order, so each stays where it was.
 A row is marks alone. What a job is, is said for the one under the
 cursor, in the two lines beneath: the agent, the run and its request,
 then how it stands, the time it has taken, what it has cost and the
-harness it is on. Beside the title is what can be done to that job, by
-its own state: keys while the arrows are on the lines (`h hold`,
-`s stop`, `r resume` or `r go now`, `a again`), the same things as
-words at the prompt (`/hold`, `/stop`). The key to the shapes sits
+harness it is on. What can be done to that job is the 3 2 1, over the
+prompt. The key to the shapes sits
 beside the headings on a wide, short screen, or on a row of its own on a tall
 one. A large screen (140 columns by 30 rows, or more) has a panel at
 the right instead: the shapes a row each, with the cursor's own picked
-out; under them what can be done to the job under the cursor; then how
+out, then the keys for where the person is and how
 to move. The screen is kept quiet on purpose: no rules along the rows. A mark's shape says its state and its
 colour says where on the track it is: green for done, blue for now,
 orange for next. What did not happen is red, so it is never read as
@@ -199,22 +237,23 @@ NOW is everything in hand: at work, held, and a run that ended waiting
 on you, which is your move. It stays there until a run goes on from it;
 then it has been answered and takes its place in DONE.
 
-The cursor is 321's own mark closed on a job: `❮▣❯`. Enter
-zooms in: the other rows give their room to that job's conversation and
-the input line is ready to speak to it. Esc gives its keys; Esc again
-shows every line.
+The cursor is 321's own mark closed on a job: `❮▣❯`. The first
+choice for a run at work is to watch it alone: the other rows give
+their room to that job's conversation. Esc shows every line again.
 
-The arrows live in two places, one above the other: the lines and the
+The screen opens on the lines, as 123 opens on its own. The arrows live
+in three places, one above the other: the lines, the 3 2 1 and the
 prompt. On the lines, ←→ move along one agent's line, through done, now
 and next, and stop at its ends; ↑↓ go to the next agent, landing on
 what it has in hand. Down from the last line goes to the prompt, which
-names the job and says what it is for (`B1LL 7MY ❯ say something to
-b1ll, or / for a word`). Up from an empty prompt is back on the lines.
-Esc does the same either way. The conversation is the run under the cursor, and every control acts on
+names the job and says what it is for (`B1LL 7MY ❯ Say something to
+b1ll, or / for a word`). Up from an empty prompt walks the choices and
+then is back on the lines.
+The conversation is the run under the cursor, and every control acts on
 that run. Its evidence (phase, harness, attempts, cost, host, workspace,
-receipt) is detail and is out of the way; `e` on the lines, or
-`/view evidence`, shows it beside the conversation and puts it away
-again. The lines take at most two fifths of the screen; agents past that
+receipt) is detail and is out of the way; a finished run's first
+choice, `e` on the lines, or `/view evidence`, shows it beside the
+conversation (in its place on a narrow screen) and puts it away again. The lines take at most two fifths of the screen; agents past that
 are counted above and below, and follow the cursor. `t`, or
 `/view table` and `/view lines`, switches between the lines and a table
 with a row a run; `DO_321_VIEW=table` opens on the table. Below 80

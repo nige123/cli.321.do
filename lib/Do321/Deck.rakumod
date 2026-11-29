@@ -147,7 +147,8 @@ class Model is export {
     has IO::Path $.home = home-dir();
     has @.crew;
     has Int $.sel is rw = 0;
-    has Str $.mode is rw = 'input';      # input | nav | confirm | find
+    has Str $.mode is rw = 'input';      # input | nav | choice | confirm | find
+    has Int $.lit is rw = 0;              # in choice mode: which of the 3 2 1 the arrows are on
     has Str $.input is rw = '';
     has Int $.cursor is rw = 0;
     has Str $.flash is rw = '';
@@ -164,6 +165,7 @@ class Model is export {
     has Bool $.evidence is rw = False;    # on tracklines: the run's evidence beside its conversation, when asked for
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
     has Str $.layout is rw = 'table';     # table | lines: a row a run, or a trackline an agent
+    has %.was;                            # how each run stood at the last look, for notice
 
     #| Where a draft waits while an editor has it: the person's alone.
     method draft-file(--> IO::Path) { private-dir($!home.add('tmp')).add("draft-{$*PID}.md") }
@@ -209,6 +211,30 @@ class Model is export {
         @!crew = @!crew.sort({ ($^a.active ?? 0 !! 1) <=> ($^b.active ?? 0 !! 1) || $^b.id cmp $^a.id });
         $!sel = (self.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0);
         $!scanned = now.Num;
+    }
+
+    #| Say once what has just changed for a person: a run that finished,
+    #| one that now waits on them, one that did not finish.  The first
+    #| look only remembers how things stand: what ended before the screen
+    #| opened is not news.  Returns whether anything was said.
+    method notice(--> Bool) {
+        my $said = False;
+        for @!crew -> $c {
+            my $now = $c.phase eq 'ended' ?? "ended {$c.outcome}" !! $c.phase;
+            my $was = %!was{$c.id};
+            %!was{$c.id} = $now;
+            next if !$was.defined || $was eq $now || !$now.starts-with('ended') && $now ne 'lost';
+            my $who = "{$c.display} {$c.short}";
+            self.tell(do given $c.outcome {
+                when $c.phase eq 'lost'   { "✗ $who was lost   [tab] goes to it" }
+                when 'done' | 'no_change' { "✓ $who is done: {$c.request}" }
+                when 'blocked'            { "? $who waits on you   [tab] goes to it" }
+                when 'stopped'            { "· $who stopped, as asked" }
+                default                   { "✗ $who did not finish   [tab] goes to it" }
+            });
+            $said = True;
+        }
+        $said;
     }
 
     method tell(Str $s) {
@@ -312,8 +338,6 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     my $done = @all.grep({ .phase eq 'ended' && .outcome eq 'done' | 'no_change' }).elems;
     my $usd = [+] @all.map({ .state.cost-reported ?? .state.usd !! 0 });
     my $reported = @all.first(*.state.cost-reported).defined;
-    my $clock = DateTime.now.local;
-    my $time = sprintf('%02d:%02d:%02d', $clock.hour, $clock.minute, $clock.second);
     my $empty = @all ?? "No {filter-word($m.filter)} right now.  /view all shows every run."
                      !! 'No runs yet.  /start <agent> <request...> begins one; it keeps going when you close this screen.';
     my $row = 0;
@@ -353,10 +377,14 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         $sum ~= " · $done done" if $done && $cols >= 100;
         $sum ~= ' · ' ~ ($reported ?? sprintf('$%.2f reported', $usd) !! 'no cost reported') if $cols >= 100;
         $sum ~= " · showing {filter-word($m.filter)}" if $m.filter ne 'all';
-        my $c = $cv.put(0, 0, "{icon()} 321 MISSION CONTROL", 'brand');
-        $cv.put(0, $c + 3, $sum, 'dim', :max($cols - $c - 14));
-        $cv.put(0, $cols - 9, $time, 'dim');
-        $cv.put(1, 0, '─' x $cols, 'rule');
+        $sum ~= ' · nothing waits on you' if @all && !$waiting && !$bad && $m.filter eq 'all';
+        # the family's header: the mark and the name, as 123 has them, and
+        # what this is at the right where there is room
+        my $c = $cv.put(0, 0, "{icon()} 321·do", 'brand');
+        my $e = $cv.put(0, $c + 3, $sum, 'dim', :max($cols - $c - 4));
+        $cv.put(0, $cols - text-width(STRAPLINE), STRAPLINE, 'dim') if $cols - text-width(STRAPLINE) >= $e + 3;
+        # the line under the header is blue while the arrows are on the runs
+        $cv.put(1, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
         $row = 2;
         if $lines { $row = draw-tracks($cv, $m, @crew, $row, $rows, $w, $empty, :panel(?$pw), :screen($cols)) }
         elsif !$rail { $row = draw-deck($cv, $m, @crew, $row, $rows, $cols, $empty) }
@@ -364,9 +392,14 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
 
     # --- the conversation, above the input line and the footer
     # the rule, the input area (it grows with what is typed), the footer
+    # From the bottom up: the footer, the status row, the input area (it
+    # grows with what is typed), the 3 2 1, and the rule over them.  The
+    # strip has no room for a status row or the choices.
     my %area = input-area($m, $rows, $cols);
     my $ih = %area<height>;
-    my $foot = $rows - 2 - $ih;
+    my $status = $strip ?? 0 !! 1;
+    my $ch = choice-rows($m, $rows, $cols);
+    my $foot = $rows - 2 - $status - $ih - $ch;
     my $sc = $m.selected;
     if $rail {
         my $rw = 30;
@@ -384,12 +417,16 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         }
         else { $cv.put($row + 1, $mid, $empty, 'dim', :max($mw)) }
     }
-    elsif $lines && $m.evidence && $sc.defined && $w >= 100 && $foot - $row > 0 {
-        # the evidence, when a person asks to look: beside what the run says
+    elsif $m.evidence && $sc.defined && $foot - $row > 0 {
+        # the evidence, when a person asks to look: beside what the run
+        # says where there is room, and in its place where there is not
         my $ew = 40;
-        for $row ..^ $foot -> $r { $cv.put($r, $w - $ew - 1, '│', 'rule') }
-        draw-comms($cv, $sc, $row, $foot, 0, $w - $ew - 2);
-        draw-evidence($cv, $sc, $row, $foot, $w - $ew + 1, $ew - 1);
+        if $w >= 100 {
+            for $row ..^ $foot -> $r { $cv.put($r, $w - $ew - 1, '│', 'rule') }
+            draw-comms($cv, $sc, $row, $foot, 0, $w - $ew - 2);
+            draw-evidence($cv, $sc, $row, $foot, $w - $ew + 1, $ew - 1);
+        }
+        else { draw-evidence($cv, $sc, $row, $foot, 1, $w - 2) }
     }
     elsif $sc.defined && $foot - $row > 0 {
         draw-comms($cv, $sc, $row, $foot, 0, $w - 1, :narrow($cols < 80));
@@ -399,40 +436,96 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     }
     draw-panel($cv, $m, 2, $foot, $w, $pw) if $pw;
 
-    # --- the input line and the footer
-    $cv.put($foot, 0, '─' x $cols, 'rule');
+    # --- the 3 2 1, the input line, the status row and the footer
+    # the rule over them is blue while a choice or the prompt has the keys
+    $cv.put($foot, 0, '─' x $cols, !$strip && $m.mode eq 'input' | 'choice' ?? 'now' !! 'rule');
+    draw-choices($cv, $m, $foot + 1, $ch, $cols) if $ch;
+    my $in = $foot + $ch;                      # the row over the input area
+    my $base = prompt-col($rows, $cols);
     my ($prompt, $hint) = prompt-and-hint($m, $cols);
     if $m.mode eq 'confirm' && text-width($prompt) > $cols - 2 {
         # a long question begins on the rule above the input line and ends
         # on it, so the end, which asks, is never cut
         my ($first, $rest) = split-at-width($prompt, $cols - 2);
-        $cv.put($foot, 0, ' ' x $cols);
-        $cv.put($foot, 1, $first, 'bold');
+        $cv.put($in, 0, ' ' x $cols);
+        $cv.put($in, 1, $first, 'bold');
         $prompt = $rest;
     }
-    # the arrow before the cursor is where the person is: the focus blue
+    # the arrow before the cursor is where the person is: blue while the
+    # prompt has the keys, quiet while they are elsewhere
+    my $here = $m.mode eq 'input' | 'find' | 'confirm';
     my $pc = $prompt.ends-with('❯')
-        ?? $cv.put($foot + 1, $cv.put($foot + 1, 1, $prompt.chop, 'bold'), '❯', 'now')
-        !! $cv.put($foot + 1, 1, $prompt, 'bold');
-    for %area<lines>.kv -> $i, $line { $cv.put($foot + 1 + $i, %area<left>, $line) }
+        ?? $cv.put($in + 1, $cv.put($in + 1, $base, $prompt.chop, $here ?? 'bold' !! 'dim'), '❯', $here ?? 'now' !! 'dim')
+        !! $cv.put($in + 1, $base, $prompt, 'bold');
+    for %area<lines>.kv -> $i, $line { $cv.put($in + 1 + $i, %area<left>, $line) }
     # an empty prompt says what it is for
-    if $m.layout eq 'lines' && $sc.defined && $m.input eq '' && $m.mode eq 'input' | 'nav' && !$strip {
-        $cv.put($foot + 1, %area<left>, $m.mode eq 'nav' ?? "↓ to say something to {$sc.display}" !! "say something to {$sc.display}, or / for a word", 'dim');
+    if $sc.defined && $m.input eq '' && $m.mode eq 'input' | 'nav' | 'choice' && !$strip {
+        $cv.put($in + 1, %area<left>, "Say something to {$sc.display}, or / for a word", 'dim', :max($cols - %area<left> - 1));
     }
     # rows scrolled out of the area are counted, never silently hidden
-    $cv.put($foot, $cols - 14, " +{%area<above>} above ", 'dim') if %area<above> && $cols > 30;
-    # a flash never hides what a question needs to say
-    my $flash = (now.Num - $m.flash-at < 6 && $m.mode eq 'input' | 'nav' | 'find') ?? $m.flash !! '';
-    if $flash ne '' && text-width($flash) > $cols - 2 {
-        # too long for one row: it begins on the rule above the input line
-        # and ends below it, so the end, which says what to do, is never cut
-        my ($first, $rest) = split-at-width($flash, $cols - 2);
-        $cv.put($foot, 0, ' ' x $cols);
-        $cv.put($foot, 1, $first, 'wait');
-        $flash = $rest;
+    $cv.put($in, $cols - 14, " +{%area<above>} above ", 'dim') if %area<above> && $cols > 30;
+    # What was just said back has a row of its own over the footer, so it
+    # never hides the keys and nothing moves when it comes or goes.  One
+    # too long for the row runs on into the footer: its end, which says
+    # what to do, is never cut.  The strip has one row for both.
+    my $flash = (now.Num - $m.flash-at < 6 && $m.mode eq 'input' | 'nav' | 'choice' | 'find') ?? $m.flash !! '';
+    my $last = $rows - 1;
+    if $strip {
+        if $flash ne '' && text-width($flash) > $cols - 2 {
+            my ($first, $rest) = split-at-width($flash, $cols - 2);
+            $cv.put($in, 0, ' ' x $cols);
+            $cv.put($in, 1, $first, 'wait');
+            $flash = $rest;
+        }
+        $cv.put($last, 1, $flash ne '' ?? $flash !! $hint, $flash ne '' ?? 'wait' !! 'dim');
     }
-    $cv.put($foot + 1 + $ih, 1, $flash ne '' ?? $flash !! $hint, $flash ne '' ?? 'wait' !! 'dim');
+    else {
+        my $rest = '';
+        ($flash, $rest) = split-at-width($flash, $cols - 2) if text-width($flash) > $cols - 2;
+        $cv.put($last - 1, 1, $flash, 'wait') if $flash ne '';
+        if $rest ne '' { $cv.put($last, 1, $rest, 'wait', :max($cols - 2)) }
+        else {
+            # the keys, in the middle of the last row, as 123 has them
+            my $hw = text-width($hint) min ($cols - 2);
+            $cv.put($last, (($cols - $hw) div 2) max 1, $hint, 'dim', :max($cols - 2));
+        }
+    }
     $cv;
+}
+
+#| Whether the screen is the strip: too small for the deck.
+sub is-strip(Int $rows, Int $cols --> Bool) is export { $cols < 80 || $rows < 22 }
+
+#| The column the prompt begins in: under the numbers of the 3 2 1.
+sub prompt-col(Int $rows, Int $cols --> Int) is export { is-strip($rows, $cols) ?? 1 !! 4 }
+
+#| The rows kept for the 3 2 1: three, always, so nothing moves as the
+#| cursor goes from run to run, and on a tall screen an empty row under
+#| them, as 123 has.  None on the strip, nor while a question or a find
+#| has the keys.
+sub choice-rows(Model $m, Int $rows, Int $cols --> Int) is export {
+    is-strip($rows, $cols) || $m.mode eq 'confirm' | 'find' ?? 0 !! $rows >= 30 ?? 4 !! 3;
+}
+
+#| The 3 2 1: what can be done about the run under the cursor, counted
+#| down to the prompt.  1 is the first thing offered and stands nearest
+#| the prompt: Enter does it from the lines, and it is the first the
+#| arrows reach from the prompt.  Beside each, quietly, the word that
+#| does the same at the prompt.  The one the arrows are on has the blue
+#| arrow before it and its words blue too.
+sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
+    my @c = choices-for($m);
+    # the words begin in one column, a little past the longest choice
+    my $at = 4 + 3 + (@c.map({ text-width(.<label>) }).max // 0) + 3;
+    for @c.kv -> $i, %c {
+        my $n = $i + 1;
+        my $row = $top + 3 - $n;
+        my $on = $m.mode eq 'choice' && $m.lit == $n;
+        $cv.put($row, 2, '❯', 'bold+now') if $on;
+        $cv.put($row, 4, "$n. {%c<label>}", $on ?? 'now' !! '', :max($cols - 6));
+        my $word = (%c<word> // %c<type> // '').trim;
+        $cv.put($row, $at, $word, 'dim') if $word ne '' && $at + text-width($word) < $cols - 1;
+    }
 }
 
 #| A run as a square on its agent's trackline.  Squares, because these
@@ -569,7 +662,7 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
     }
     unless @crew { $cv.put($row, 2, $_, 'dim', :max($cols - 3)) for wrap($empty, $cols - 3)[0]; $row++ }
     if !$panel && !$key-beside && !$zoom && ($rows >= 30 || $key-at > $cols div 2) && $key-at >= 2 { $cv.put($row++, 2, TRACK-LEGEND, 'dim') }
-    $cv.put($row, 0, '─' x $cols, 'rule');
+    $cv.put($row, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
     $row++;
     if $sc.defined {
         # the job under the cursor: what it is, then how it stands
@@ -578,15 +671,8 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
         my $c = $cv.put($row, 1, "$mark ", $tone);
         $c = $cv.put($row, $c, $sc.display, 'bold+' ~ $sc.accent);
         $c = $cv.put($row, $c, " {$sc.short}  ", 'bold');
-        # what can be done to it, by its own state: keys while the arrows
-        # are on the lines, the same things as words at the prompt
-        my %say = $m.mode eq 'nav'
-            ?? (hold => 'h hold', resume => 'r resume', go => 'r go now', stop => 's stop', restart => 'a again', force => 'f force stop')
-            !! (hold => '/hold', resume => '/resume', go => '/resume', stop => '/stop', restart => '/restart');
-        my $do = actions-for($m).map({ %say{.<key>} // Empty }).join('   ');
-        $do = '' if $panel || $cols - $c < text-width($do) + 24;
-        $cv.put($row, $c, fit($sc.request, $cols - $c - 1 - ($do ne '' ?? text-width($do) + 3 !! 0)), 'bold');
-        $cv.put($row, $cols - 1 - text-width($do), $do, $m.mode eq 'nav' ?? 'now' !! 'dim') if $do ne '';
+        # what can be done to it is the 3 2 1, over the prompt
+        $cv.put($row, $c, fit($sc.request, $cols - $c - 1), 'bold');
         $row++;
         # what a person wants at a glance: how it stands, the time it has
         # taken, what it has cost, and the harness it is on.  These are
@@ -605,6 +691,10 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
     }
     $row;
 }
+
+#| What this is, said quietly at the right of the header, where 123 says
+#| its own line.
+constant STRAPLINE is export = 'Mission control for agents.';
 
 constant PANEL-FROM is export = 140;
 constant PANEL-WIDTH is export = 26;
@@ -635,22 +725,13 @@ sub draw-panel(Canvas $cv, Model $m, Int $top, Int $bottom, Int $at, Int $width)
     head('SHAPES');
     lines(TRACK-LEGEND.split('  ').map({ .split(' ', 2).List }).List, 'dim', 'dim', :on({ $_ eq $mine }));
     $row++;
-    if $sc.defined {
-        my %say = $nav
-            ?? (hold => ('h', 'hold'), resume => ('r', 'resume'), go => ('r', 'go now'), stop => ('s', 'stop'), restart => ('a', 'again'), force => ('f', 'force stop'))
-            !! (hold => ('/hold', ''), resume => ('/resume', ''), go => ('/resume', 'go now'), stop => ('/stop', ''), restart => ('/restart', ''));
-        my @do = actions-for($m).map({ %say{.<key>} // Empty });
-        if @do {
-            head('THIS JOB');
-            lines(@do, 'now', '');
-            $row++;
-        }
-    }
-    head('MOVE');
+    # what can be done to the job is the 3 2 1 over the prompt; here, how to move
+    head('KEYS');
     my @move = $nav
-        ?? $m.zoom ?? (('←→', 'its other jobs'), ('↓', 'say something'), ('Esc', 'every line'))
-                   !! (('←→', 'another job'), ('↑↓', 'another agent'), ('↓', 'say something'), ('Enter', 'zoom in'), ('e', 'evidence'), ('t', 'table'))
-        !! (('↑', 'the lines'), ('←→', 'another job'), ('Enter', 'send'));
+        ?? $m.zoom ?? (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→', 'its other jobs'), ('↓', 'say something'), ('Esc', 'every line'))
+                   !! (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→', 'another job'), ('↑↓', 'another agent'), ('↓', 'say something'), ('Tab', 'what waits on you'), ('e', 'evidence'), ('t', 'table'))
+        !! $m.mode eq 'choice' ?? (('↑↓', 'choice'), ('Enter', 'do it'), ('Esc', 'back'))
+        !! (('Enter', 'send'), ('↑', 'the 3 2 1'), ('←→', 'another job'), ('Esc', 'the lines'));
     lines(@move, '', 'dim');
 }
 
@@ -713,7 +794,7 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
         $cv.put($row, 2, $empty, 'dim');
         $row++;
     }
-    $cv.put($row, 0, '─' x $cols, 'rule');
+    $cv.put($row, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
     $row++;
     my $sc = $m.selected;
     if $sc.defined {
@@ -825,7 +906,10 @@ sub draw-comms(Canvas $cv, Crew $sc, Int $top, Int $bottom, Int $left, Int $widt
     $sc.scroll = $scroll;
     my $end = $total - $scroll;
     my $start = ($end - $rows) max 0;
-    my $r = $top;
+    # what is said fills its space from the bottom, as 123's talk does:
+    # the newest stands just over the choices, and spare rows are above
+    my $pad = ($rows - ($end - $start)) max 0;
+    my $r = $top + $pad;
     for @lines[$start ..^ $end] -> @l {
         my $c = $left;
         for @l -> ($text, $style) { $c = $cv.put($r, $c, $text, $style, :max(($left + $width - $c) max 0)) }
@@ -835,7 +919,7 @@ sub draw-comms(Canvas $cv, Crew $sc, Int $top, Int $bottom, Int $left, Int $widt
         my $h = $abs - $sc.state.dropped;
         if $h >= 0 && @starts[$h].defined {
             for @starts[$h] ..^ (@starts[$h + 1] // $total) -> $l {
-                $cv.tint($top + $l - $start, $left, $left + $width, 'sel') if $start <= $l < $end;
+                $cv.tint($top + $pad + $l - $start, $left, $left + $width, 'sel') if $start <= $l < $end;
             }
         }
     }
@@ -876,7 +960,7 @@ sub input-layout(Str $text, Int $cursor, Int $w, Int $max --> Hash) is export {
 #| The input area for this frame: its width, its rows and the cursor.
 sub input-area(Model $m, Int $rows, Int $cols --> Hash) is export {
     my ($prompt) = prompt-and-hint($m, $cols);
-    my $pc = 1 + text-width($prompt) + 1;
+    my $pc = prompt-col($rows, $cols) + text-width($prompt) + 1;
     my $t = $m.mode eq 'input' | 'find' ?? $m.input !! '';
     my %l = input-layout($t, $m.cursor, $cols - $pc - 1, $m.mode eq 'input' ?? input-max($rows) !! 1);
     %( |%l, left => $pc, height => %l<lines>.elems );
@@ -886,41 +970,37 @@ sub input-area(Model $m, Int $rows, Int $cols --> Hash) is export {
 sub cursor-at(Model $m, Int $rows, Int $cols --> List) is export {
     return (-1, 0) unless $m.mode eq 'input' | 'find';
     my %a = input-area($m, $rows, $cols);
-    ($rows - 1 - %a<height> + %a<row>, (%a<left> + %a<col>) min ($cols - 1));
+    ($rows - 1 - (is-strip($rows, $cols) ?? 0 !! 1) - %a<height> + %a<row>, (%a<left> + %a<col>) min ($cols - 1));
 }
 
 sub prompt-and-hint(Model $m, Int $cols --> List) {
     my $sc = $m.selected;
     my $narrow = $cols < 100;
+    my $lines = $m.layout eq 'lines';
+    # the footer is the keys that matter here, each in brackets with its
+    # word, as 123 writes them
+    my sub keys(*@k) { @k.join('   ') }
     given $m.mode {
-        when 'confirm' { return ($m.confirm[0], 'y yes · any other key cancels') }
-        when 'find' { return ('find ❯', "words in {$sc.defined ?? $sc.name ~ ' ' ~ $sc.short !! 'this run'}'s conversation   Enter older match · Esc back") }
-        when 'nav' {
-            if $m.layout eq 'lines' && $sc.defined {
-                # the keys for the job itself are beside its title; these move
-                my @do;
-                my @rest = $m.zoom
-                    ?? ('↓ say something', '←→ its other jobs', 'Esc every line')
-                    !! $narrow ?? ('↓ say something', 'Enter zoom in', '←→↑ move', 'q leave')
-                               !! ('↓ say something', 'Enter zoom in', '←→ time', '↑ agents', 'e evidence', 'n new', '/ word', 't table', 'q leave');
-                return ("{$sc.name} {$sc.short} ❯", (|@do, |@rest).join($narrow ?? ' · ' !! '   '));
-            }
-            return ('', $narrow
-                ?? '↑↓ run · s stop · h hold · r resume · n new · / word · q leave · Esc type'
-                !! '↑↓ run   s stop   h hold   r resume   a again   n new   / word   v view   t lines   q leave   Esc type');
-        }
+        when 'confirm' { return ($m.confirm[0], '[y] yes   any other key cancels') }
+        when 'find' { return ('find ❯', "words in {$sc.defined ?? $sc.name ~ ' ' ~ $sc.short !! 'this run'}'s conversation   [enter] older match   [esc] back") }
     }
-    my $to = $sc.defined ?? "to {$sc.name} {$sc.short} ❯" !! '❯';
-    $to = "{$sc.name} {$sc.short} ❯" if $sc.defined && $m.layout eq 'lines';
+    my $to = $sc.defined ?? "{$sc.name} {$sc.short} ❯" !! '321 ❯';
+    given $m.mode {
+        when 'nav' {
+            my @k = '[3 2 1] choose', '[↓] say';
+            @k.push: $m.zoom ?? '[esc] every line' !! $lines ?? '[←→↑] move' !! '[↑↓] run';
+            @k.append: '[enter] the first', '[tab] what waits', '[e]vidence', '[n]ew' unless $narrow;
+            @k.append: ($lines ?? '[t]able' !! '[t] lines'), '[h]elp', '[q]uit';
+            return ($to, keys(@k));
+        }
+        when 'choice' { return ($to, keys('[↑↓] choice', '[enter] do it', '[esc] back')) }
+    }
     my $slash = slash-hint($m);
     return ($to, $slash) if $slash ne '';
-    if $m.layout eq 'lines' && $sc.defined {
-        return ($to, $narrow ?? 'Enter send · ↑ the lines · ←→ job · / words'
-                             !! 'Enter send   ↑ the lines   ←→ another job   Alt-Enter new line   /edit editor   / words: /start /stop …');
-    }
-    ($to, $narrow
-        ?? 'Enter send · / words · Esc keys · ←→ run'
-        !! 'Enter send   Alt-Enter new line   /edit editor   / words: /start /stop …   Esc keys   ←→ run');
+    my @k = '[enter] send', '[↑] the 3 2 1', ($lines ?? '[←→] job' !! '[←→] run'), '/ words';
+    @k.append: '[alt-enter] new line', '/edit editor' unless $narrow;
+    @k.push: $lines ?? '[esc] the lines' !! '[esc] the runs';
+    ($to, keys(@k));
 }
 
 #| A run's conversation as screen lines: each a list of [text, style].
@@ -983,6 +1063,70 @@ sub comms-lines(Crew $c, Int $w, Bool :$narrow = False, :@starts --> List) is ex
 }
 
 # ------------------------------------------------------------ actions
+
+#| The 3 2 1 for the run under the cursor: at most three things, the
+#| first the likeliest.  Each is a word run as if typed at the prompt
+#| (word), words begun at the prompt for the person to finish (type), or
+#| something that only shows (act).  What a word sends is as careful as
+#| when it is typed: a stop or a run again still asks first.
+sub choices-for(Model $m --> List) is export {
+    my $c = $m.selected;
+    return (%( label => 'Start an agent on something', type => '/start ' ),).List unless $c.defined;
+    my $n = $c.display;
+    my $watch = $m.zoom ?? %( label => 'Back to every line', act => 'unzoom' )
+                        !! %( label => "Watch $n alone", act => 'zoom' );
+    my $look  = $m.evidence ?? %( label => 'Put the evidence away', act => 'evidence' )
+                            !! %( label => 'See the evidence', act => 'evidence' );
+    my $stop  = %( label => 'Stop it', word => '/stop' );
+    my $again = %( label => 'Run it again', word => '/restart' );
+    my $force = %( label => 'Force stop it', act => 'force' );
+    my $new   = %( label => "Start $n on something new", type => "/start {$c.name.lc} " );
+    my $forced = $c.phase eq 'lost' || $c.live<unswept> || control-note($c).contains('unconfirmed')
+        || ($c.phase eq 'stopping' && ($c.live<phase> // '') ne 'ended');
+    my @a = do given $c.phase {
+        when 'running'  { $watch, %( label => 'Hold it', word => '/hold' ), $stop }
+        when 'held'     { %( label => 'Carry on', word => '/resume' ), $stop, $watch }
+        when 'queued'   { %( label => 'Start it now', word => '/resume' ), $stop, $watch }
+        when 'starting' { $watch, $stop, $look }
+        when 'stopping' { $forced ?? ($force, $watch, $look) !! ($watch, $look, $new) }
+        when 'lost'     { $again, $look, $force }
+        default {
+            given $c.outcome {
+                when 'blocked'            { %( label => "Answer $n", type => '' ), $look, $again }
+                when 'done' | 'no_change' { $look, %( label => "Ask $n for more", type => '' ), $again }
+                when 'stopped'            { $again, $look, $new }
+                default                   { $again, $look, ($forced ?? $force !! $new) }
+            }
+        }
+    };
+    # a control nobody acknowledged: the way out leads
+    @a = ($force, |@a).head(3) if $forced && !@a.first({ (.<act> // '') eq 'force' });
+    @a.head(3).List;
+}
+
+#| Do one of the 3 2 1.  Returns False when there is no such choice.
+sub do-choice(Model $m, Int $n --> Bool) is export {
+    my %c = choices-for($m)[$n - 1] // return False;
+    my $c = $m.selected;
+    my $back = $m.mode eq 'nav' ?? 'nav' !! 'input';
+    $m.lit = 0;
+    .note("choice $n: {%c<label>}") with $m.log;
+    with %c<type> {
+        $m.mode = 'input';
+        $m.input = $_; $m.cursor = $_.chars;
+        $m.tell($_ eq '' ?? "say it to {$c.display}; Enter sends" !! 'say what it should do; Enter starts it');
+        return True;
+    }
+    $m.mode = $back;
+    with %c<word> { run-line($m, $_); return True }
+    given %c<act> {
+        when 'zoom'     { $m.zoom = True; $m.tell("{$c.name} {$c.short} alone   Esc for every line") }
+        when 'unzoom'   { $m.zoom = False }
+        when 'evidence' { show-evidence($m) }
+        when 'force'    { do-action($m, 'force') }
+    }
+    True;
+}
 
 sub actions-for(Model $m --> List) is export {
     my $c = $m.selected;
@@ -1098,9 +1242,8 @@ sub set-layout(Model $m, Str $layout) is export {
 #| The evidence for the run under the cursor, shown or put away.  It is
 #| detail: there for a person who wants to look, out of the way otherwise.
 sub show-evidence(Model $m) is export {
-    if $m.layout ne 'lines' { $m.tell('the evidence is beside the conversation on a wide screen; /view lines, then e, shows it there'); return }
     $m.evidence = !$m.evidence;
-    $m.tell($m.evidence ?? 'the evidence for the job under the cursor, at the right   e puts it away' !! 'evidence put away   e shows it');
+    $m.tell($m.evidence ?? 'the evidence for the job under the cursor' !! 'the evidence is put away');
 }
 
 sub cycle-filter(Model $m) {
@@ -1360,6 +1503,15 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
         if $m.zoom || $c.name eq $m.visible.map(*.name).unique.tail { $m.mode = 'input' } else { line(1) }
     }
     my sub type(Str $text) { $m.mode = 'input'; $m.input = $text; $m.cursor = $text.chars }
+    # Tab goes to the next run that waits on a person, as 123's goes to
+    # what waits on you; with none waiting it goes round the runs
+    my sub waiting() {
+        my @v = $m.visible;
+        my $n = @v.elems or return;
+        my $to = (1 .. $n).map({ ($m.sel + $_) % $n }).first({ needs-you(@v[$_]) });
+        with $to { $m.sel = $_ } else { move(1, :cycle) }
+    }
+    my sub digit(--> Int) { $k.name eq 'char' && $k.text eq '1' | '2' | '3' ?? $k.text.Int !! 0 }
     my sub edit() {
         given $k.name {
             when 'char' | 'paste' {
@@ -1403,25 +1555,19 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 when 'right' { along(1) }
                 when 'up'    { line(-1) }
                 when 'down'  { down() }
-                when 'tab'            { move(1, :cycle) }
-                # Enter goes in: the job alone, ready to be spoken to.  Esc
-                # comes back out, a level at a time.
-                when 'enter' {
-                    if $m.layout eq 'lines' && $c.defined && !$m.zoom {
-                        $m.zoom = True;
-                        $m.tell("{$c.name} {$c.short} alone: type to it   Esc for its keys   Esc again for every line");
-                    }
-                    $m.mode = 'input';
-                }
-                when 'esc' { if $m.zoom { $m.zoom = False } else { $m.mode = 'input' } }
+                when 'tab'       { waiting() }
+                when 'shift-tab' { move(-1, :cycle) }
+                # Enter does the first thing offered, as on 123's line.
+                # Esc comes back out a level; at the top it stays.
+                when 'enter' { do-choice($m, 1) }
+                when 'esc' { if $m.zoom { $m.zoom = False } else { $m.tell('[↓] to say something   [q] leaves; every run keeps going') } }
                 when 'char' {
+                    # the digits choose; there are no letter keys for what
+                    # is done to a run, as there are none on 123
+                    if digit() -> $n { do-choice($m, $n); return }
                     given $k.text {
-                        when 'h' { run-line($m, '/hold') }
-                        when 'r' { run-line($m, '/resume') }
-                        when 's' { run-line($m, '/stop') }
-                        when 'f' { do-action($m, 'force') if actions-for($m).first(*<key> eq 'force') }
-                        when 'a' { run-line($m, '/restart') }
-                        when 'n' { type('/start ') }
+                        when 'h' | '?' { $m.tell('[3 2 1] choose what to do   [↓] say something   / lists every word   more: 321 help tui') }
+                        when 'n' | '+' { type('/start ') }
                         when '/' { type('/') }
                         when 'v' { cycle-filter($m) }
                         when 'e' { show-evidence($m) }
@@ -1431,6 +1577,27 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                         when 'k' { line(-1) }
                         when 'j' { down() }
                     }
+                }
+            }
+        }
+        when 'choice' {
+            # walking the 3 2 1: Up counts up and away from the prompt,
+            # Down back to it; Enter does the one the arrow is on
+            my $n = choices-for($m).elems;
+            given $k.name {
+                when 'up' {
+                    if $m.lit < $n { $m.lit++ }
+                    elsif $m.layout eq 'lines' { $m.lit = 0; $m.mode = 'nav' }
+                }
+                when 'down'  { $m.lit--; if $m.lit < 1 { $m.lit = 0; $m.mode = 'input' } }
+                when 'esc'   { $m.lit = 0; $m.mode = 'input' }
+                when 'enter' { do-choice($m, $m.lit) }
+                when 'left'  { $m.lit = 0; $m.mode = 'input'; along(-1) }
+                when 'right' { $m.lit = 0; $m.mode = 'input'; along(1) }
+                when 'tab'   { $m.lit = 0; $m.mode = 'input'; waiting() }
+                when 'char' | 'paste' {
+                    if digit() -> $d { do-choice($m, $d) }
+                    else { $m.lit = 0; $m.mode = 'input'; edit() }
                 }
             }
         }
@@ -1456,12 +1623,13 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                             type("/$common");
                         }
                     }
-                    else { move(1, :cycle) }
+                    else { waiting() }
                 }
                 when 'shift-tab' { move(-1, :cycle) }
-                # up from an empty prompt is back on the lines above it; with
-                # words typed, the arrows read the conversation
-                when 'up'   { if $m.layout eq 'lines' && $m.input eq '' && $c.defined { $m.mode = 'nav' } elsif $c.defined { $c.scroll += 1 } }
+                # up from an empty prompt walks the 3 2 1, the nearest
+                # first, and past them is back on the lines; with words
+                # typed, the arrows read the conversation
+                when 'up'   { if $m.input eq '' { $m.mode = 'choice'; $m.lit = 1 } elsif $c.defined { $c.scroll += 1 } }
                 when 'down' { if $c.defined { $c.scroll = ($c.scroll - 1) max 0 } }
                 when 'left' | 'right' {
                     if $m.input eq '' { along($k.name eq 'left' ?? -1 !! 1) } else { edit() }
@@ -1470,6 +1638,8 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                     return if $m.input.trim eq '';
                     run-line($m, $m.input);
                 }
+                # on an empty prompt a digit chooses; once typed on, it is a character
+                when 'char' { if $m.input eq '' && digit() -> $n { do-choice($m, $n) } else { edit() } }
                 default { edit() }
             }
         }
@@ -1515,6 +1685,9 @@ sub run-deck(Str :$focus = '' --> Int) is export {
     # the cursor opens on work in hand, else on the newest thing
     $m.sel = $m.visible.first(*.active, :k) // ($m.layout eq 'lines' ?? ($m.visible.end max 0) !! 0);
     if $focus ne '' { $m.sel = $m.visible.first({ .id eq $focus }, :k) // 0 }
+    # the screen opens on the runs, as 123 opens on its line; with none
+    # yet, on the prompt, where the first is started
+    $m.mode = $m.visible ?? 'nav' !! 'input';
     my $t = Terminal.new;
     my $log = TuiLog.new.open;
     $m.log = $log;
@@ -1577,6 +1750,7 @@ sub run-deck(Str :$focus = '' --> Int) is export {
         }
         if $resized { $resized = False; $t.size; $t.invalidate; $dirty = True; $log.note("resize {$t.cols}x{$t.rows}") }
         for $m.crew -> $c { $dirty = True if $c.refresh }
+        $dirty = True if $m.notice;
         # a run started elsewhere shows within two seconds; a run started
         # here is scanned for at once
         if now.Num - $m.scanned > 2 { my $n = $m.crew.elems; $m.scan; $dirty = True if $m.crew.elems != $n }

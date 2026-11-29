@@ -90,7 +90,7 @@ sub topics(--> List) is export {
 
     t('tui', RUNS, 'every run on one screen, watched and steered',
       ['321 tui', '321'],
-      '321 alone at a terminal opens it too; in a pipe, 321 alone prints this help. Mission Control: a row per run with its agent, harness, state and cost, what each has done and said, and a line to steer the one you are on. Runs keep going when you close it. It needs a terminal on both ends; in a pipe, 321 start, 321 stop and --brief do the same work.',
+      '321 alone at a terminal opens it too; in a pipe, 321 alone prints this help. Mission Control: a line an agent, the 3 2 1 (three things to do about the run under the cursor; Enter does the first) and a prompt to speak to it. Its keys are the ones 123 has. Runs keep going when you close it. It needs a terminal on both ends; in a pipe, 321 start, 321 stop and --brief do the same work.',
       '321 tui'),
     t('start', RUNS-MORE, 'start a run that keeps going when you leave',
       ['321 start <agent> <request...>', '321 start --package FILE [--workspace DIR] [--continue RECEIPT]'],
@@ -107,11 +107,11 @@ sub topics(--> List) is export {
       '321 steer 3by use the newer file', :shown('steer <run> <words...>')),
     t('hold', STEERING, 'end its current step now and wait',
       ['321 hold <run>'],
-      'The run stops at the end of what it is doing and waits; nothing is lost. 321 resume carries it on. On Mission Control it is /hold, or h.',
+      'The run stops at the end of what it is doing and waits; nothing is lost. 321 resume carries it on. On Mission Control it is /hold, or the Hold it choice of the 3 2 1.',
       '321 hold 3by', :shown('hold <run>')),
     t('resume', STEERING, 'carry on a held run where it was',
       ['321 resume <run>'],
-      'A held run carries on its conversation where it was held. On Mission Control it is /resume, or r.',
+      'A held run carries on its conversation where it was held. On Mission Control it is /resume, or the Carry on choice of the 3 2 1.',
       '321 resume 3by', :shown('resume <run>')),
 
     t('attach', RUNS-MORE, 'open Mission Control on one run',

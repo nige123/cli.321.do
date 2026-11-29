@@ -63,7 +63,7 @@ $m.sel = $m.crew.first({ .id eq $a.id }, :k);
 subtest 'the deck at 120x36' => {
     my $t = render($m, 36, 120).text;
     my @l = $t.lines;
-    ok @l[0].starts-with('❮▣❯ 321 MISSION CONTROL'), 'the title is the first line' or diag @l[0];
+    ok @l[0].starts-with('❮▣❯ 321·do') && @l[0].ends-with('Mission control for agents.'), 'the first line is the mark and the name, as 123 has them, and what this is' or diag @l[0];
     ok @l[0].contains('2 active'), 'the active runs are counted';
     ok @l[0].contains('1 needs a look'), 'a lost run needs a look';
     ok $t.contains("▸ {$a.short}"), 'the selected run has the marker';
@@ -73,15 +73,17 @@ subtest 'the deck at 120x36' => {
     ok $t.lines.first(*.contains($d.short)).contains('done'), 'a run with a receipt says how it ended';
     ok $t.contains('Bea, builds, and brings the proof'), 'the byline names who is answering';
     ok $t.contains('use base64url, not base64') && $t.contains('✓ taken'), 'the steer is shown taken';
-    ok $t.contains("to BEA {$a.short} ❯"), 'the input line says who it goes to';
+    ok $t.contains("    BEA {$a.short} ❯"), 'the input line says who it goes to, under the numbers of the 3 2 1';
     # the agent's name wears its own accent, as 123 shows the same agent
     my $cv = render($m, 36, 120);
     my $bea = $cv.grid.map({ .grep({ .[0] eq 'B' && .[1].contains('#c0552e') }).elems }).sum;
     ok $bea >= 3, 'Bea\'s name wears her accent in the deck, the header and the conversation' or diag $bea;
     is $m.crew.first({ .id eq $c.id }).accent, 'wait', 'an agent without one gets the amber 123 falls back to';
-    my $arrow = render($m, 36, 120).grid[36 - 2].first({ .[0] eq '❯' });
+    my $arrow = render($m, 36, 120).grid[36 - 3].first({ .[0] eq '❯' });
     is $arrow[1], 'now', 'and its arrow wears the focus blue, like the cursor after it';
-    ok @l[*-1].contains('Enter send') && @l[*-1].contains('Esc keys') && @l[*-1].contains('/start'), 'the footer teaches the keys and the words';
+    ok @l[*-1].contains('[enter] send') && @l[*-1].contains('[esc] the runs') && @l[*-1].contains('/ words'), 'the footer teaches the keys and the words, each key in brackets as 123 writes them' or diag @l[*-1];
+    is @l[*-1].index('[') - 0, (120 - @l[*-1].trim.chars) div 2, 'in the middle of the last row';
+    is @l[*-2].trim, '', 'over it a row for what is said back, empty until something is';
     nok $t.contains('Ctrl') || $t.contains('^'), 'and no control key';
     nok $t.contains('stuck'), 'nothing is called stuck';
 }
@@ -89,7 +91,7 @@ subtest 'the deck at 120x36' => {
 subtest 'the four sizes' => {
     for (160, 48), (120, 36), (80, 24) -> ($cols, $rows) {
         my $cv = render($m, $rows, $cols);
-        ok $cv.line(0).contains('MISSION CONTROL'), "{$cols}x{$rows}: the deck layout";
+        ok $cv.line(0).contains('321·do'), "{$cols}x{$rows}: the deck layout";
         ok (^$rows).map({ text-width($cv.line($_)) }).max <= $cols, "{$cols}x{$rows}: nothing runs off the edge";
     }
     my $cv = render($m, 20, 60);
@@ -112,11 +114,14 @@ subtest 'keys: levels, the input line and confirmation' => {
     handle-key($mm, Key.new(:name<esc>));
     is $mm.mode, 'nav', 'Esc leaves the input line for navigation';
     handle-key($mm, Key.new(:name<char>, :text<s>));
-    is $mm.mode, 'confirm', 's asks before stopping';
+    is $mm.mode, 'nav', 'no letter does anything to a run: there are none on 123 either';
+    is choices-for($mm).map(*<label>), ('Watch Bea alone', 'Hold it', 'Stop it'), 'what can be done is the 3 2 1';
+    handle-key($mm, Key.new(:name<char>, :text<3>));
+    is $mm.mode, 'confirm', '3 asks before stopping';
     ok $mm.confirm[0].contains('keep'), 'and says the others keep running' or diag $mm.confirm[0];
     handle-key($mm, Key.new(:name<char>, :text<n>));
     is take-inbox($b).elems, 0, 'any key but y sends nothing';
-    handle-key($mm, Key.new(:name<char>, :text<s>));
+    handle-key($mm, Key.new(:name<char>, :text<3>));
     handle-key($mm, Key.new(:name<char>, :text<y>));
     is take-inbox($b)[0]<directive><kind>, 'stop', 'y sends the stop';
 
@@ -338,9 +343,16 @@ subtest 'the arrows stop at the ends of the crew; Tab cycles' => {
     $mm.mode = 'input';
     $mm.sel = $n - 1;
     handle-key($mm, Key.new(:name<tab>));
-    is $mm.sel, 0, 'Tab from the last run comes round to the first';
+    ok needs-you($mm.selected), 'Tab goes to the next run that needs a person, as 123\'s goes to what waits on you' or diag $mm.selected.short;
+    my $at = $mm.sel;
     handle-key($mm, Key.new(:name<shift-tab>));
-    is $mm.sel, $n - 1, 'and Shift-Tab goes back round';
+    is $mm.sel, ($at - 1) % $n, 'and Shift-Tab goes back round the runs';
+    my $calm = Model.new(:$home);
+    $calm.scan;
+    $calm.filter = 'active';
+    $calm.sel = $calm.visible.end;
+    handle-key($calm, Key.new(:name<tab>));
+    is $calm.sel, 0, 'with nothing waiting, Tab goes round the runs';
 }
 
 subtest 'decoding keys' => {
@@ -444,13 +456,13 @@ subtest 'the input area grows with what is typed, and an editor takes a long tho
     my $many = render($mm, 36, 100);
     my $rule2 = (^36).first({ $many.line($_).starts-with('───') }, :end);
     ok $rule2 < $rule1, 'the area takes more rows as the text grows';
-    ok $many.text.contains('look at the checkout again') && $many.line(35).contains('Enter send'), 'the text is whole and the hint stays below it';
+    ok $many.text.contains('look at the checkout again') && $many.line(35).contains('[enter] send'), 'the text is whole and the hint stays below it';
     my ($cr, $cc) = cursor-at($mm, 36, 100);
-    is $cr, 34, 'the cursor is on the last row of the text';
+    is $cr, 33, 'the cursor is on the last row of the text, over the row for what is said back';
     $mm.input = 'x' x 5000; $mm.cursor = 5000;
     my $big = render($mm, 36, 100);
     my $rule3 = (^36).first({ $big.line($_).starts-with('───') || $big.line($_).contains('above') }, :end);
-    is 36 - 2 - $rule3, input-max(36), 'and never more than its share of the screen';
+    is 36 - 3 - $rule3, input-max(36), 'and never more than its share of the screen';
     ok $big.text.contains('above'), 'saying how much is above';
 
     # Ctrl-G asks for the editor; what the editor leaves is the draft, unsent
@@ -525,17 +537,21 @@ subtest 'a trackline for each agent' => {
     is @big.grep({ .chars > $pc && .substr($pc) ~~ / ^ <[■▪⊟⊠◧▣◫□]> \s+ \w / }).elems, 8, 'every shape and its word';
     my $wr = @big.first({ .chars > $pc && .substr($pc).starts-with('▣') }, :k);
     is $big.grid[$wr][$pc][1], 'bold', 'the shape of the job under the cursor is picked out';
-    my $tj = @big.first({ .chars > $pc && .substr($pc).starts-with('THIS JOB') }, :k);
-    is (@big[$tj + 1].substr($pc).trim, @big[$tj + 2].substr($pc).trim), </hold /stop>, 'under it, what can be done to that job, as words at the prompt';
-    nok @big.first({ .contains("Bea {$b.short}") }).contains('/hold'), 'so the title no longer carries them';
-    ok @big.first({ .chars > $pc && .substr($pc).starts-with('MOVE') }), 'and how to move';
+    nok $big.text.contains('THIS JOB'), 'what can be done to that job is not in it: that is the 3 2 1';
+    nok @big.first({ .contains("Bea {$b.short}") }).contains('/hold'), 'nor beside the title';
+    my $kr = @big.first({ .chars > $pc && .substr($pc).starts-with('KEYS') }, :k);
+    ok $kr.defined && @big[$kr + 1].substr($pc) ~~ / ^ 'Enter' \s+ 'send' /, 'and the keys for where the person is' or diag @big[($kr // 0) + 1];
     $mm.mode = 'nav';
     my @bn = render($mm, 36, 180).text.lines;
-    ok @bn[$tj + 1].substr($pc) ~~ / ^ 'h' \s+ 'hold' / && @bn[$tj + 2].substr($pc) ~~ / ^ 's' \s+ 'stop' /, 'on the lines they are keys' or diag @bn[$tj + 1];
+    ok @bn[$kr + 1].substr($pc) ~~ / ^ '3 2 1' \s+ 'choose' /, 'on the lines, the 3 2 1 lead' or diag @bn[$kr + 1];
     $mm.mode = 'input';
     nok render($mm, 28, 180).text.contains('SHAPES') || render($mm, 36, 130).text.contains('SHAPES'), 'a screen that is not large keeps its width for the work';
     nok render($mm, 24, 100).text.contains('■ done'), 'a small screen keeps its rows for the work';
-    ok @t[$dl].ends-with('/hold   /stop'), 'beside the title, what can be done to that job, as words at the prompt' or diag @t[$dl];
+    my @three = @t[*-7 .. *-5];
+    ok @three[0].starts-with('    3. Stop it') && @three[1].starts-with('    2. Hold it') && @three[2].starts-with('    1. Watch Bea alone'), 'what can be done to that job is the 3 2 1, counted down to the prompt' or diag @three.raku;
+    ok @three[0].contains('/stop') && @three[1].contains('/hold'), 'each beside the word that does the same at the prompt';
+    is @t[*-4].trim, '', 'a tall screen has an empty row under them, as 123 has';
+    ok @t[*-3].starts-with("    BEA {$b.short} ❯"), 'then the prompt, under their numbers' or diag @t[*-3];
     ok @t[$dl + 1] ~~ / \d+ ':' \d\d / , 'with the time it has taken' or diag @t[$dl + 1];
     my $paid = make-run('Iris', 'cost the release', [['host', 'host_started', { request => 'cost the release' }], ['run', 'attempt_started', { attempt => 1 }],
         ['run', 'adapter_selected', { adapter => 'claude_code' }], ['run', 'cost', { usd => 1.25, basis => 'reported' }]]);
@@ -626,13 +642,18 @@ subtest 'a trackline for each agent' => {
     $mm.sel = $mm.visible.first({ .name eq 'IRIS' }, :k);
     $mm.flash = '';
     my $nv = render($mm, 36, 120).text.lines;
-    ok $nv[*-2].contains("IRIS {$mm.selected.short} ❯") && $nv[*-2].contains('↓ to say something to Iris'), 'on the lines, the prompt names the job and says how to reach it' or diag $nv[*-2];
-    ok $nv.tail.contains('↓ say something'), 'as the footer does';
+    ok $nv[*-3].contains("IRIS {$mm.selected.short} ❯") && $nv[*-3].contains('Say something to Iris'), 'on the lines, the prompt names the job and says what it is for' or diag $nv[*-3];
+    ok $nv.tail.contains('[↓] say') && $nv.tail.contains('[3 2 1] choose'), 'and the footer how to reach it, and that the digits choose' or diag $nv.tail;
     handle-key($mm, Key.new(:name<down>));
     is ($mm.mode, $mm.selected.name), ('input', 'IRIS'), 'down from the last line goes to the prompt, for the same job';
     my $pv = render($mm, 36, 120);
-    ok $pv.text.lines[*-2].contains("IRIS {$mm.selected.short} ❯ say something to Iris"), 'which says what it is for' or diag $pv.text.lines[*-2];
-    ok $pv.text.lines.tail.contains('↑ the lines'), 'and how to go back';
+    ok $pv.text.lines[*-3].contains("IRIS {$mm.selected.short} ❯ Say something to Iris"), 'which says what it is for' or diag $pv.text.lines[*-3];
+    ok $pv.text.lines.tail.contains('[↑] the 3 2 1') && $pv.text.lines.tail.contains('[esc] the lines'), 'and how to go back';
+    my sub rule-styles($cv) { (^36).grep({ $cv.line($_).starts-with('────') }).map({ $cv.grid[$_][0][1] }).join(' ') }
+    is rule-styles($pv), 'rule rule now', 'only the rule over the section with the keys is blue: here, the prompt\'s';
+    $mm.mode = 'nav';
+    is rule-styles(render($mm, 36, 120)), 'now now rule', 'and on the lines, the two that frame them';
+    $mm.mode = 'input';
     my $fr = (2..35).first({ $pv.line($_).contains("❮") });
     is $pv.grid[$fr][$pv.line($fr).index('❮')][1], 'now', 'the cursor on the line stays, saying who the words go to';
     handle-key($mm, Key.new(:name<char>, :text<x>));
@@ -640,7 +661,19 @@ subtest 'a trackline for each agent' => {
     is $mm.mode, 'input', 'with words typed, up stays at the prompt';
     handle-key($mm, Key.new(:name<backspace>));
     handle-key($mm, Key.new(:name<up>));
-    is ($mm.mode, $mm.selected.name), ('nav', 'IRIS'), 'up from an empty prompt is back on the lines';
+    is ($mm.mode, $mm.lit), ('choice', 1), 'up from an empty prompt lights 1, the choice nearest it';
+    my $lit = render($mm, 36, 120);
+    my $lr = (^36).first({ $lit.line($_).starts-with('  ❯ 1. ') });
+    ok $lr.defined && $lit.grid[$lr][2][1] eq 'bold+now' && $lit.grid[$lr][4][1] eq 'now', 'a blue arrow before it, its words blue too' or diag $lit.text;
+    ok $lit.text.lines.tail.contains('[↑↓] choice') && $lit.text.lines.tail.contains('[enter] do it'), 'and the footer says the keys';
+    handle-key($mm, Key.new(:name<down>));
+    is ($mm.mode, $mm.lit), ('input', 0), 'down from 1 is the prompt again';
+    handle-key($mm, Key.new(:name<up>)) for ^3;
+    is ($mm.mode, $mm.lit), ('choice', 3), 'up counts up through them';
+    handle-key($mm, Key.new(:name<esc>));
+    is $mm.mode, 'input', 'Esc goes back to the prompt';
+    handle-key($mm, Key.new(:name<up>)) for ^4;
+    is ($mm.mode, $mm.selected.name), ('nav', 'IRIS'), 'and up past the last of them is back on the lines';
     handle-key($mm, Key.new(:name<up>));
     is $mm.selected.name, 'BEA', 'and up again is the agent above';
     handle-key($mm, Key.new(:name<down>));
@@ -650,21 +683,21 @@ subtest 'a trackline for each agent' => {
     $mm.sel = $mm.visible.first({ .id eq $b.id }, :k);
     $mm.flash = '';
     my $hint = render($mm, 36, 120).text.lines.tail;
-    my $acts = render($mm, 36, 120).text.lines.first({ .contains("Bea {$b.short}") });
-    ok $acts.ends-with('h hold   s stop'), 'on the lines, the job\'s title carries the keys its state allows' or diag $acts;
-    nok $acts.contains('a again'), 'and nothing it does not';
-    ok $hint.contains('Enter zoom in'), 'and that Enter goes in';
+    is choices-for($mm).map(*<label>), ('Watch Bea alone', 'Hold it', 'Stop it'), 'the 3 2 1 are what its state allows';
+    nok render($mm, 36, 120).text.contains('Run it again'), 'and nothing it does not';
+    ok $hint.contains('[enter] the first'), 'the footer says Enter does the first of them';
     handle-key($mm, Key.new(:name<enter>));
-    ok $mm.zoom && $mm.mode eq 'input', 'Enter zooms in on the job, ready to be spoken to';
+    ok $mm.zoom && $mm.mode eq 'nav', 'Enter does the first: here, the job alone';
+    is choices-for($mm)[0]<label>, 'Back to every line', 'and the first is then the way back';
     my @z = render($mm, 36, 120).text.lines;
     ok @z.first({ .starts-with('  BEA') && .contains('❮') }), 'its agent\'s row stays';
     nok @z.first({ .starts-with('  IRIS') }) || @z.first({ .starts-with('  ADA') }), 'the other rows give their room to its conversation';
-    handle-key($mm, Key.new(:name<esc>));
-    ok $mm.zoom && $mm.mode eq 'nav', 'Esc gives the keys, still on the job';
     $mm.flash = '';
-    ok render($mm, 36, 120).text.lines.tail.contains('Esc every line'), 'and says how to come out';
+    ok render($mm, 36, 120).text.lines.tail.contains('[esc] every line'), 'the footer says how to come out';
     handle-key($mm, Key.new(:name<esc>));
-    ok !$mm.zoom && $mm.mode eq 'nav', 'Esc again shows every line';
+    ok !$mm.zoom && $mm.mode eq 'nav', 'Esc shows every line';
+    handle-key($mm, Key.new(:name<esc>));
+    is $mm.mode, 'nav', 'Esc at the top stays there: it goes back, and never forward';
     ok render($mm, 36, 120).text.lines.first({ .starts-with('  IRIS') && .contains('│') }), 'as it was';
     $mm.sel = $mm.visible.first({ .name eq 'ADA' }, :k);
     my $kept = $mm.selected.id;
@@ -711,6 +744,98 @@ subtest 'an agent is named with a mention, and Tab finishes the name' => {
     is parse-run-line('/start @b1ll write hello')<words>, 'write hello', 'with the request as said';
     run-line($mm, '@B1LL write hello');
     ok $mm.flash.starts-with('not started: trust') && !$mm.flash.contains('@'), 'a line that begins by naming an agent here is work for that agent' or diag $mm.flash;
+}
+
+subtest 'the 3 2 1: one easy decision, the first nearest the prompt' => {
+    my $mm = Model.new(:$home);
+    $mm.scan;
+    set-layout($mm, 'lines');
+    $mm.flash = '';
+    $mm.sel = $mm.visible.first({ .id eq $d.id }, :k);
+    is choices-for($mm).map(*<label>), ('See the evidence', 'Ask Ada for more', 'Run it again'), 'a finished run: look, ask for more, or again';
+    $mm.sel = $mm.visible.first({ .id eq $c.id }, :k);
+    is choices-for($mm).map(*<label>), ('Run it again', 'See the evidence', 'Force stop it'), 'a lost run: again leads, and the way to clear it is there';
+    is choices-for(Model.new(:home(temp-dir()))).map(*<label>), ('Start an agent on something',), 'with no run, the one thing to do';
+    ok choices-for($mm).elems <= 3, 'never more than three';
+
+    # a small screen keeps three rows for them whatever the run, so nothing moves
+    my @rule = (for $d, $c, $b -> $r {
+        $mm.sel = $mm.visible.first({ .id eq $r.id }, :k);
+        my $cv = render($mm, 24, 80);
+        (^24).first({ $cv.line($_).starts-with('────') }, :end);
+    });
+    is @rule.unique.elems, 1, 'the rule over them stands on the same row for every run' or diag @rule.raku;
+    is @rule[0], 24 - 7, 'three choices, the prompt, what is said back, the footer';
+
+    # a digit on an empty prompt chooses; once typed on, it is a character
+    $mm.sel = $mm.visible.first({ .id eq $d.id }, :k);
+    $mm.mode = 'input';
+    handle-key($mm, Key.new(:name<char>, :text<1>));
+    ok $mm.evidence && $mm.input eq '', '1 does the first thing offered, here showing the evidence';
+    is choices-for($mm)[0]<label>, 'Put the evidence away', 'which is then how to put it away';
+    my $ev = render($mm, 24, 80).text;
+    ok $ev.contains('EVIDENCE') && $ev.contains('phase     ended, done'), 'on a narrow screen the evidence has the conversation\'s place, never nowhere' or diag $ev;
+    handle-key($mm, Key.new(:name<char>, :text<1>));
+    nok $mm.evidence, 'and 1 again puts it away';
+    handle-key($mm, Key.new(:name<char>, :text<2>));
+    is ($mm.mode, $mm.input), ('input', ''), '2, asking for more, is the prompt, ready for the words';
+    ok $mm.flash.contains('Enter sends'), 'and says so';
+    handle-key($mm, Key.new(:name<char>, :text<x>));
+    handle-key($mm, Key.new(:name<char>, :text<3>));
+    is $mm.input, 'x3', 'a digit after words is a character';
+    $mm.input = ''; $mm.cursor = 0;
+    handle-key($mm, Key.new(:name<char>, :text<3>));
+    is $mm.mode, 'confirm', 'running it again still asks first, as the word does';
+    handle-key($mm, Key.new(:name<char>, :text<n>));
+    handle-key($mm, Key.new(:name<char>, :text<4>));
+    is $mm.mode, 'nav', 'a digit with no choice beside it does nothing on the lines';
+
+    # walking to a choice was the deciding: Enter does it
+    $mm.mode = 'input';
+    handle-key($mm, Key.new(:name<up>));
+    handle-key($mm, Key.new(:name<enter>));
+    ok $mm.evidence && $mm.mode eq 'input' && $mm.lit == 0, 'Enter on the lit choice does it, and the prompt has the keys again';
+    $mm.evidence = False;
+    handle-key($mm, Key.new(:name<up>));
+    handle-key($mm, Key.new(:name<char>, :text<h>));
+    is ($mm.mode, $mm.input), ('input', 'h'), 'a letter typed while walking them goes to the prompt';
+}
+
+subtest 'what has just changed is said once, and a finished run is good news' => {
+    my $h2 = temp-dir();
+    $h2.chmod(0o700);
+    private-dir(runs-root($h2));
+    my sub run-in(Str $agent, Str $request --> RunDir) {
+        my $r = run-dir(new-ulid(), $h2);
+        private-dir($r.dir);
+        private-dir($r.inbox);
+        write-atomic($r.run-file, encode-json({ schema => SCHEMA-RUN, runId => $r.id, request => $request, workspace => '/work/shop',
+            agent => { name => $agent.lc, displayName => $agent }, launchedAt => DateTime.now.utc.Str }));
+        write-atomic($r.host-file, encode-json({ pid => my-pid(), startTicks => %me<start>, bootId => boot-id() }));
+        my $log = EventLog.new(:path($r.events-file));
+        $log.append('host', 'host_started', { request => $request });
+        $log.close;
+        $r;
+    }
+    my $r = run-in('Cal', 'tidy the changelog');
+    my $mm = Model.new(:home($h2));
+    $mm.scan;
+    nok $mm.notice, 'the first look says nothing: how things stood is not news';
+    is $mm.flash, '', 'so nothing is said';
+    nok $mm.notice, 'nor while nothing changes';
+    $r.receipt-file.spurt(encode-json(%( status => 'completed', summary => 'tidied' )));
+    $r.receipt-file.chmod(0o600);
+    my $log = EventLog.new(:path($r.events-file));
+    $log.append('host', 'receipt', { status => 'completed', summary => 'tidied' });
+    $log.close;
+    .refresh for $mm.crew;
+    ok $mm.notice, 'a run that finishes is said';
+    is $mm.flash, "✓ Cal {$mm.crew[0].short} is done: tidy the changelog", 'as good news, with what it was' or diag $mm.flash;
+    my $cv = render($mm, 24, 80);
+    ok $cv.line(22).contains('is done: tidy the changelog') && $cv.line(23).contains('['), 'on the row over the footer, which keeps its keys' or diag $cv.line(22);
+    ok $cv.line(0).contains('nothing waits on you'), 'and the header says nothing waits on the person' or diag $cv.line(0);
+    $mm.flash = '';
+    nok $mm.notice, 'and it is said once';
 }
 
 done-testing;
