@@ -1,54 +1,96 @@
-# Compounding agent value: what exists, what was added, who owns what
+# Agents, skills and lessons: who owns what
 
-Written 2026-11-23 for the brief "Build compounding agent value across
-321 and 123.do". The principle: a model contributes to a job; the agent
-keeps useful skills and experience, and the organisation keeps its
-project knowledge and evidence, so a later job benefits even on another
-model or harness. 321 is the durable layer where that compounds.
+How agent work gets better over time without anything confidential
+leaving the place it was learnt. This is the part the 321 runtime plays;
+the command reference is `docs/reference.md`, under "Getting better".
 
-## Who owns what
+## The four things
 
-| Party | Owns | Never |
+| Thing | What it is | Who owns it |
 |---|---|---|
-| 123.do (api.123.do, d1on) | Tracks, Steps, Entries, the person's verdict on a result, which actor gets a Step | runs code, marks a Step done on a receipt alone |
-| 321 runtime (cli.321.do) | running an agent from a sealed package, enforcing grants, receipts, cost with its basis, local lessons, outcomes, evidence, value | grants anything from a lesson, rewrites a receipt |
-| Registry (agents.321.do) | agent identity, skills with versions, organisation contexts and their lessons, outcome reports | decides keep or revert for a person |
-| The project's repository | project lessons (`.321/lessons/`), shared on purpose and merged by people | |
-| IZ4 | promises and checks | is changed by learning |
+| **Agent** | An identity that does work. The same agent wherever it works. | Its publisher |
+| **Skill** | Know-how a person wrote: how to do a kind of work. It has versions. | The publisher, organisation or person who wrote it |
+| **Place** | Where work is done: a repository, or a place a work system keeps. | Whoever keeps it |
+| **Lesson** | What an agent learnt from doing work in one place. | That place |
 
-## What already existed (verified in code)
+A skill and a lesson differ in where they came from, not in how secret
+they are. A person writes a skill. Work teaches a lesson.
 
-- Receipts with cost basis, attempts, tokens, plan (model, harness, effort, reasons), signatures: `schemas/run-receipt.v1.json`, `lib/Do321/Run.rakumod`.
-- Lessons with scope (agent, context, skill, harness, project) and states trial/kept/reverted; outcomes beside receipts; with/without comparison; value report with honest savings (baseline required, three accepted runs minimum): `lib/Do321/Learn.rakumod`, `321 lessons`, `321 outcome`, `321 value`.
-- Curation of model size and effort from comparable judged runs, with reasons on the receipt: `lib/Do321/Curate.rakumod`.
-- Registry lessons per organisation context, pulled by 321 and by api.123.do (cached in `registry_lesson_cache`, served into 123.do packages as `context.lines`, ids kept as `actions.context.lessonsGiven`).
-- Opt-in outcome reports to the registry (`321 record share`).
+## The three rules
 
-## What was missing
+1. **Everything has one owner for life.** A skill belongs to whoever
+   wrote it. A lesson belongs to the place it was learnt in. Nothing is
+   moved, shared onward or widened.
+2. **Knowledge goes in with the agent; nothing comes out by itself.** An
+   agent at work is told its own skills, the skills it is given, and the
+   lessons of the place it is working in. Whatever the work teaches is
+   kept in that place and nowhere else.
+3. **Going wider is authorship.** A person who may read a lesson can
+   write a skill from it, in words they have read, for a wider audience.
+   The lesson stays where it is. Nothing sends words wider that a person
+   has not read and kept.
 
-1. Nothing turned an outcome into a lesson: every lesson was typed by hand.
-2. Nothing acted on evidence: keep and revert were only a person's acts, so a lesson nobody looked at stayed on trial for ever, helping or not.
-3. 123.do verdicts (approve or decline of a packaged result) never reached the 321 that ran the work, so 321's outcomes, evidence and value had no data from 123.do work.
-4. A correction a person made in 123.do never became a lesson anywhere, so the next package for that agent in that Track carried nothing learnt.
+A lesson is advice. Neither a lesson nor a skill grants a permission or
+changes an IZ4 promise.
 
-## The slices
+## Who keeps what
 
-| # | Slice | Where | Status |
-|---|---|---|---|
-| 1 | A correction with words becomes one lesson on trial for that agent on any harness; judged runs keep or revert lessons no person decided | cli.321.do | built, tested (`t/44-compounding.rakutest`) |
-| 2 | 123.do serves an agent the verdicts on its runs (`GET /me/get-run-outcomes`); the 123 worker says each new one to its 321 as `321 outcome RUN WORD [WORDS]` under `DO_321_OUTCOME_BY` | api.123.do (`Engine::RunOutcomes`), tui.123.do (`say-outcomes`, `launcher-outcome`) | built, tested (`t/integration/179`, `t/52-outcomes.rakutest`) |
-| 3 | A person's decline with words in a configured Track is taught to the registry as a trial lesson for that agent and context, key-shaped strings redacted, so the next package there carries it | api.123.do (`Engine::Lessons::report_to_registry`, migration 99) | built, tested against a stubbed registry (`t/integration/180`) |
-| 5 | Each steer a person had to give a run while it went on becomes one lesson on trial for that agent (on any verdict; the same words again are the same lesson), and each outcome records steers and answered questions, so `321 value` says how often a person stepped in | cli.321.do (`propose-from-steers`, `driven-of`, `321 outcome --steer --answered`); api.123.do serves `steers`/`answered` on run outcomes; tui.123.do passes them | built, tested (`t/44-compounding.rakutest`, api `t/integration/179` D, tui `t/52-outcomes.rakutest`) |
-| 6 | Kept lessons become a skill (`321 skills make`, a standard SKILL.md) a person can give any run with `--skill` and publish to the registry, private to their account until they make it public there | cli.321.do (`Do321::Promote`); agents.321.do `POST /api/skills` | built, tested (`t/46-skills-from-lessons.rakutest`, registry `t/18-skill-publish.t`) |
-| 4 | Each judged run's lesson ids and outcome go to the registry (`lesson-uses.v1`, opaque runKey; runs told nothing are the comparison) and each registry lesson shows its evidence | api.123.do sends; agents.321.do receives (another session) | sender built and tested against a stub; the receiving end is built in agents.321.do and not yet deployed |
+| System | Keeps | Never keeps |
+|---|---|---|
+| **A registry** | Agents and skills: their versions and who published them | Lessons, what came of a lesson, or anything about a place of work |
+| **The 321 runtime** | A repository's own lessons, in that repository; a person's own skills; its record of runs on this machine | Lessons that follow a person from one repository to another |
+| **A work system** | Its places, their members, their lessons and what came of them | |
 
-## How a correction travels
+321 does not know what a work system's place is, and needs no work
+system. It asks a registry for agents and skills and for nothing about a
+lesson.
 
-1. A person declines b1ll's result on a Step in 123.do and says why.
-2. On the person's computer, the 123 worker reads the verdict and runs `321 outcome <run> rejected <their words>`; 321 records the outcome and proposes a lesson on trial for b1ll, on any harness or model.
-3. In a Track whose context is configured, api.123.do teaches the same words to the registry for that context and reports the run's lesson uses.
-4. The next b1ll package from that Track carries the lesson as advice (`context.lines`, grants nothing); the next 321-built run anywhere carries the local one.
-5. A person who had to steer the run while it went on ("check the printer path first") is driving the harness by hand; each such steer reaches 321 with the verdict and becomes a lesson on trial, so the next run is told it and the person need not say it again. How often a person stepped in is counted per run where 123.do reported it, and unknown elsewhere.
-6. Judged runs with and without a lesson are compared: 321 keeps or reverts what no person decided; at the registry the evidence is shown and a person decides.
+## How lessons reach the agent
 
-What is deliberately not built: a model call to distil lessons, a new service or daemon, automatic keep or revert at the registry (a person decides there, `lessons_decided_by_a_person`), promotion of a lesson into a skill, organisation-wide value.
+- **Through a work system.** The work system puts the place's lessons,
+  and the skills it gives the agent, in the work package it issues. The
+  runtime tells them to the agent and keeps no copy. It adds nothing of
+  this machine's to that package, and learns nothing from the run: what
+  a person says of the result is recorded as an outcome, and the work
+  system keeps the place's lessons.
+- **With no work system.** The runtime reads the lessons in the
+  repository the run works in (`<repo>/.321/lessons`). They are files,
+  reviewed and committed like any other there. A run in one repository
+  is never told another repository's lessons, and outside a repository
+  there are none.
+
+What a person wants an agent to do everywhere is not a lesson. It is a
+skill they wrote, kept as one: `321 skills always mine/NAME` gives it to
+every run they start.
+
+## How it improves
+
+**Work teaches the place.** A person accepts a result, corrects it,
+rejects it or steers the run. A correction, a rejection or a steer, in
+the person's own words, becomes a lesson on trial in the repository the
+run worked in (`321 outcome`). It is told to the next work there. What
+people say of those results is its evidence: enough accepted results and
+it is kept, enough that were not and it is reverted. A person can keep,
+revert or remove a lesson at any time, and the evidence never moves what
+a person decided. A run that merely finished is not evidence.
+
+**A kept lesson can become a skill.** `321 skills make NAME LESSON...`
+writes a skill from kept lessons the person names, refuses words that
+show a path, an address or a secret, and shows where the words are to be
+read. `321 skills draft AGENT --json` gives another program the same
+draft to offer a person. The lessons stay where they are.
+
+**A skill can go wider.** `321 skills publish mine/NAME` sends a
+person's own skill to the registry, private to their account; making it
+public is a person's act there.
+
+Each place is measured by itself: `321 value` counts, place by place,
+how many results were accepted and how often a person had to step in. A
+figure with too little behind it is shown as unknown, never as zero, and
+savings are estimated only against a baseline a person stated.
+
+## What is deliberately not built
+
+- Nothing crosses between places automatically, not even counts.
+- The runtime sends a registry nothing about a lesson or a place.
+- No model is asked to write a lesson: only a person's words become one.

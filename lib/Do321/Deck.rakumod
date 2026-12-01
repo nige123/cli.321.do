@@ -868,7 +868,7 @@ sub evidence-rows(Crew $c --> List) is export {
     @r.push(['tokens', $s.tokens-text ne '' ?? $s.tokens-text !! 'not reported', $s.tokens-text ne '' ?? '' !! 'dim']);
     # what the run was started knowing, and what has been said of it since
     my %ap = runs-applied($c.rd.dir.parent.parent){$c.id} // {};
-    @r.push(['context', %ap<context>, '']) if (%ap<context> // '') ne '';
+    @r.push(['place', %ap<place>, '']) if (%ap<place> // '') ne '';
     @r.push(['lessons', @(%ap<lessons>).join(', ') ~ ', given as advice', '']) if @(%ap<lessons> // []);
     if $c.phase eq 'ended' {
         my %oc = run-outcomes($c.rd.dir.parent.parent){$c.id} // {};

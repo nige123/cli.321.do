@@ -6,20 +6,21 @@ use Do321::Learn;
 use Do321::Registry;
 use Do321::SkillFormat;
 
-#| Lessons become a skill.  A lesson is one piece of advice the runs have
-#| tried; a skill is the advice that held, put together under a name, with
-#| versions, that a person can give to any run (`--skill`) and share at the
-#| registry.  Only KEPT lessons go into a skill: a lesson still on trial has
-#| not been borne out, and a reverted one was found wanting.  The words are
-#| the lessons' own, so no model is asked; words that carry a path, an
-#| address, a secret or a private context's name are refused, since a skill
-#| is made to be shared.  The lessons stay as they were and are still told
-#| where their scope applies; each says which skill it is in.
+#| A person's own skills.  A lesson is one piece of advice a repository's
+#| runs have tried; a skill is know-how a person wrote, under a name, with
+#| versions, that they can give to any run (`--skill`), mark for every run
+#| they start, and share at the registry.  A person makes one in their own
+#| words from a file, or from the kept lessons of the repository they are
+#| in: a lesson still on trial has not been borne out, and a reverted one
+#| was found wanting.  Words that carry a path, an address or a secret are
+#| refused when the skill is made from lessons and again when it is
+#| published, since a skill is made to be read elsewhere.  The lessons stay
+#| where they are and are still told there; each says which skill it is in.
 #|
-#| A skill made here is this machine's, published as `mine/NAME`, private,
-#| until a person publishes it: then the registry keeps it PRIVATE to their
-#| account, as a new version each time it changes.  Making it public is a
-#| person's act on the registry's site, never this program's.
+#| A skill made here is this machine's, kept as `mine/NAME`, until a person
+#| publishes it: then the registry keeps it PRIVATE to their account, as a
+#| new version each time it changes.  Making it public is a person's act on
+#| the registry's site, never this program's.
 
 class X::Do321::Promote is Exception is export { has Str $.message }
 my sub fail-with(Str $m) { X::Do321::Promote.new(message => $m).throw }
@@ -115,19 +116,36 @@ sub skill-text-from(Str $name, Str $description, @lessons --> Str) is export {
     @l.join("\n") ~ "\n";
 }
 
-#| Make (or make the next version of) skill `mine/NAME` from these lessons.
+#| Keep words as (the next version of) the skill `mine/NAME`.
 #| Returns (meta, 'installed' | 'updated' | 'unchanged').
-sub skill-from-lessons(IO::Path $home, Str $name, @ids, Str :$description = '', Str :$project = '' --> List) is export {
+my sub keep-own(IO::Path $home, Str $name, Str $text, Str $desc, Str $purpose, %provenance, Str $source --> List) {
+    my $id = LOCAL-PUBLISHER ~ "/$name";
+    my $was = installed-skill($home, $id);
+    my $digest = text-digest($text);
+    # unchanged only when the words on disk are still these: a copy altered by hand is made again
+    return ($was.Hash, 'unchanged') if $was ~~ Associative && ($was<digest> // '') eq $digest && ($was<description> // '') eq $desc
+        && (try skill-text($home, $id)) eq $text;
+    my $version = ($was ~~ Associative ?? (($was<version> // '0').Int + 1) !! 1).Str;
+    install-skill-doc($home, %( id => $id, name => $name, publisher => LOCAL-PUBLISHER, version => $version,
+        digest => $digest, instructions => $text, description => $desc, purpose => $purpose,
+        harnesses => [], requires => [], sharing => 'private',
+        provenance => %( |%provenance, madeAt => stamp-now() ) ), :$source);
+}
+
+#| Make (or make the next version of) skill `mine/NAME` from kept lessons
+#| of a place.  Returns (meta, 'installed' | 'updated' | 'unchanged').
+sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$description = '' --> List) is export {
     fail-with("'$name' is not a skill name: 2 to 48 lowercase letters, numbers and single hyphens, not starting or ending with one") unless skill-name-ok($name);
     fail-with('name the lessons that make it: 321 lessons lists them') unless @ids;
+    fail-with('this directory is in no repository, so there are no lessons here to make a skill of') if $place eq '';
     my @ls;
     for @ids.unique -> $id {
-        my $l = lesson($home, $id, :$project);
+        my $l = lesson($place, $id);
         fail-with("no lesson here is called '$id'") without $l;
         my $state = ($l<state> // '').Str;
         fail-with("lesson $id is on trial: it goes into a skill once the runs or a person have kept it (321 lessons keep $id)") if $state eq 'trial';
         fail-with("lesson $id was reverted: it is not advice anyone should be given") unless $state eq 'kept';
-        my @why = private-in($l<text>.Str, $home);
+        my @why = private-in($l<text>.Str);
         fail-with("lesson $id cannot go into a skill that may be shared: {@why.join('; ')}") if @why;
         @ls.push($l.Hash);
     }
@@ -139,32 +157,32 @@ sub skill-from-lessons(IO::Path $home, Str $name, @ids, Str :$description = '', 
     fail-with('the description is longer than the 300 characters the registry takes') if $desc.chars > 300;
     my $text = skill-text-from($name, $desc, @ls);
     with skill-problems($text, folder => $name) -> @p { fail-with("the skill made would not meet the open format: {@p.join('; ')}") if @p }
-    my $id = LOCAL-PUBLISHER ~ "/$name";
-    my $was = installed-skill($home, $id);
-    my $digest = text-digest($text);
-    # unchanged only when the words on disk are still these: a copy altered by hand is made again
-    return ($was.Hash, 'unchanged') if $was ~~ Associative && ($was<digest> // '') eq $digest && ($was<description> // '') eq $desc
-        && (try skill-text($home, $id)) eq $text;
-    my $version = ($was ~~ Associative ?? (($was<version> // '0').Int + 1) !! 1).Str;
-    my @harnesses = @ls.map({ ((.<scope> // {})<harness> // '').Str }).grep(* ne '').unique;
-    my ($meta, $what) = install-skill-doc($home, %( id => $id, name => $name, publisher => LOCAL-PUBLISHER, version => $version,
-        digest => $digest, instructions => $text, description => $desc, purpose => "Made from {@ls.elems == 1 ?? 'a lesson' !! 'lessons'} kept by the runs.",
-        harnesses => @harnesses.Array, requires => [], sharing => 'private',
-        provenance => %( from => 'lessons', lessons => @ls.map(*<id>).Array, agents => @agents.Array, madeAt => stamp-now() ) ), source => 'lessons');
-    # each lesson says which skill it is in; it is still told as before
-    for @ls -> %l {
-        my %n = %l.grep({ .key ne 'kept-in' && .key ne 'file' });
-        %n<skills> = [ |@(%l<skills> // []).grep(* ne $id), $id ];
-        write-atomic(%l<file>.IO, encode-json(%n) ~ "\n");
-    }
+    my ($meta, $what) = keep-own($home, $name, $text, $desc, "Made from {@ls.elems == 1 ?? 'a lesson' !! 'lessons'} kept by the runs.",
+        %( from => 'lessons', lessons => @ls.map(*<id>).Array, agents => @agents.Array ), 'lessons');
+    mark-in-skill($_, $meta<id>.Str) for @ls;
     ($meta, $what);
 }
 
-#| Agents with at least SKILL-SUGGEST-AT kept lessons that are in no skill
-#| yet: agent => ids.  What `321 lessons` suggests making a skill of.
-sub skill-ready(IO::Path $home, Str :$project = '' --> Hash) is export {
+#| Make (or make the next version of) skill `mine/NAME` from a SKILL.md a
+#| person wrote, in the open format and naming itself NAME.  The words are
+#| kept as written.  Returns (meta, 'installed' | 'updated' | 'unchanged').
+sub skill-from-file(IO::Path $home, Str $name, IO::Path $file --> List) is export {
+    fail-with("'$name' is not a skill name: 2 to 48 lowercase letters, numbers and single hyphens, not starting or ending with one") unless skill-name-ok($name);
+    fail-with("there is no file at $file") unless $file.f;
+    my $text = $file.slurp;
+    with skill-problems($text, folder => $name) -> @p { fail-with("$file does not meet the open skill format: {@p.join('; ')}") if @p }
+    my ($h) = parse-frontmatter($text);
+    my $desc = ($h<description> // '').Str.subst(/\s+/, ' ', :g).trim;
+    fail-with('the description is longer than the 300 characters the registry takes') if $desc.chars > 300;
+    keep-own($home, $name, $text, $desc, '', %( from => 'person' ), 'person');
+}
+
+#| Agents with at least SKILL-SUGGEST-AT kept lessons in a place that are
+#| in no skill yet: agent => ids.  What `321 lessons` suggests making a
+#| skill of.
+sub skill-ready(Str $place --> Hash) is export {
     my %by;
-    for lessons($home, :$project).grep({ (.<state> // '') eq 'kept' && !@(.<skills> // []) && (.<kept-in> // '') ne 'project' }) -> %l {
+    for lessons($place).grep({ (.<state> // '') eq 'kept' && !@(.<skills> // []) }) -> %l {
         my $a = ((%l<scope> // {})<agent> // '').Str;
         next if $a eq '';
         %by{$a}.push(%l<id>.Str);
@@ -172,17 +190,16 @@ sub skill-ready(IO::Path $home, Str :$project = '' --> Hash) is export {
     %( %by.grep({ .value.elems >= SKILL-SUGGEST-AT }) );
 }
 
-#| A draft of the skill an agent's kept lessons make, to offer elsewhere
-#| (123.do offers it to a Track, where a person decides): every lesson
-#| kept for that agent, not only those in no skill yet, so a later draft
-#| is the next version of the same skill.  Nothing is installed or
-#| written.  A lesson whose words carry a path, an address, a secret or a
-#| private context's name is left out, never sent.  `ready` is false while
-#| fewer than SKILL-SUGGEST-AT lessons qualify.
-sub skill-draft(IO::Path $home, Str $agent, Str :$project = '' --> Hash) is export {
-    my @kept = lessons($home, :$project).grep({ (.<state> // '') eq 'kept' && (.<kept-in> // '') ne 'project'
-        && ((.<scope> // {})<agent> // '').Str eq $agent });
-    my @ls = @kept.grep({ !private-in(.<text>.Str, $home) }).sort(*<id>.Str).map(*.Hash);
+#| A draft of the skill an agent's kept lessons in a place make, to offer
+#| elsewhere (a work system offers it to a person, who decides): every
+#| lesson kept there for that agent, not only those in no skill yet, so a
+#| later draft is the next version of the same skill.  Nothing is
+#| installed or written.  A lesson whose words carry a path, an address or
+#| a secret is left out, never sent.  `ready` is false while fewer than
+#| SKILL-SUGGEST-AT lessons qualify, and so where there is no place.
+sub skill-draft(Str $place, Str $agent --> Hash) is export {
+    my @kept = lessons($place).grep({ (.<state> // '') eq 'kept' && ((.<scope> // {})<agent> // '').Str eq $agent });
+    my @ls = @kept.grep({ !private-in(.<text>.Str) }).sort(*<id>.Str).map(*.Hash);
     my $name = $agent.lc ~ '-ways';
     my %d = schema => 'skill-draft.v1', agent => $agent, name => $name, kept => @kept.elems, left-out => @kept.elems - @ls.elems;
     return %( |%d, ready => False ) if @ls < SKILL-SUGGEST-AT || !skill-name-ok($name);
@@ -193,20 +210,21 @@ sub skill-draft(IO::Path $home, Str $agent, Str :$project = '' --> Hash) is expo
     %( |%d, ready => True, description => $desc, instructions => $text, lessons => @ls.map(*<id>.Str).Array, digest => text-digest($text) );
 }
 
-#| Send a skill made here to the registry, under the account the token
-#| speaks for.  The registry keeps it private and makes a new version only
+#| Send a skill of this person's own to the registry, under the account
+#| the token speaks for: any `mine/` skill, made from lessons or written
+#| by hand.  The registry keeps it private and makes a new version only
 #| when it changed.  What it answered is kept on the skill.
 sub publish-skill(IO::Path $home, Str $id --> Hash) is export {
     my $m = installed-skill($home, $id);
     fail-with("$id is not a skill on this machine: 321 skills lists them") without $m;
-    fail-with("$id came from the registry; only a skill made here is published from here") unless ($m<source> // '') eq 'lessons';
+    fail-with("$id is not yours to publish: only a skill of your own, {LOCAL-PUBLISHER}/NAME, is published from here") unless $id.starts-with(LOCAL-PUBLISHER ~ '/');
     my $text = skill-text($home, $id);
     fail-with("the copy of $id here no longer matches its digest: make it again") unless text-digest($text) eq ($m<digest> // '');
-    my @why = private-in($text, $home);
+    my @why = private-in($text);
     fail-with("$id cannot be shared: {@why.join('; ')}") if @why;
     fail-with('publishing needs your registry token: 321 registry token') if registry-token($home) eq '';
     my %body = name => $m<name>.Str, description => $m<description>.Str, purpose => ($m<purpose> // '').Str, instructions => $text,
-        harnesses => [ |@($m<harnesses> // []) ], requires => [ |@($m<requires> // []) ], note => "version {$m<version>} made from lessons by 321";
+        harnesses => [ |@($m<harnesses> // []) ], requires => [ |@($m<requires> // []) ], note => "version {$m<version>}, published from 321";
     my $doc = registry-get($home, '/api/skills', send => encode-json(%body));
     my %pub = id => ($doc<id> // '').Str, version => ($doc<version> // '').Str, sharing => ($doc<sharing> // '').Str,
         url => ($doc<url> // '').Str, created => so($doc<created>), changed => so($doc<changed>), at => stamp-now(), fromVersion => $m<version>.Str;

@@ -55,12 +55,13 @@ sub want-for(IO::Path $home, $agent, %wp, Asked $asked = Asked.new --> Want) is 
     my %c = read-curation($agent.defined ?? $agent.curation !! Str);
     my $id = (%wp<packageId> // '').Str;
     my %applied = (runs-applied($home){$id} // {}).Hash;
-    my $context = (%applied<context> // '').Str;
+    # earlier runs are comparable where they worked in the same repository
+    my $place = place-of(((%wp<workspace> // {})<path> // '').Str);
     my @work = read-work($home, days => 90);
     curate(%c, objective => (%wp<objective> // '').Str, task => $asked.task, profile => $asked.profile,
         model => $asked.model, effort => $asked.effort,
         max-usd => ((%wp<capabilities><limits><maxUsd> // 0) ~~ Numeric ?? (%wp<capabilities><limits><maxUsd> // 0) !! 0),
-        :@work, agent => (%wp<agent><id> // '').Str, :$context,
+        :@work, agent => (%wp<agent><id> // '').Str, :$place,
         # a skill is pinned as it is installed here: its version and the digest of its text
         skills => @(%applied<skills> // []).map({
             my $d = installed-skill($home, .Str);

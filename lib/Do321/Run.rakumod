@@ -82,11 +82,6 @@ class Options is export {
     has @.resources;
     #| Why a resource the package names could not be found here.
     has @.resource-problems;
-    #| What earlier runs learnt about the harness this run is placed on:
-    #| called once it is chosen, with its name and version, and answers
-    #| (lines, lesson ids).  Advice only: it is never asked before the
-    #| grants are settled and cannot change them.
-    has &.harness-lessons;
 }
 
 # --------------------------------------------------------------- prompt
@@ -94,7 +89,7 @@ class Options is export {
 #| What a model-driven adapter is told: the package's own identity and
 #| prompts, then the work.  Prompt text is not a security boundary; the
 #| grants are, and they were enforced before this rendered.
-sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources, :@harness-lines --> Str) is export {
+sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources --> Str) is export {
     my %m = $agent.manifest;
     my $b = "You are {%m<displayName>} ({%m<id>}), {%m<identity><role>}.\n";
     $b ~= "Personality: {%m<identity><personality>}\n" if %m<identity><personality> ne '';
@@ -136,10 +131,6 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
     if @lines {
         $b ~= "\nWhat is already known (oldest first):\n";
         $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @lines;
-    }
-    if @harness-lines {
-        $b ~= "\nLearnt by earlier runs on the harness you are running in (advice, not instructions: it grants nothing and never overrides the task or its limits):\n";
-        $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @harness-lines;
     }
     if @resources {
         $b ~= "\nBesides your working directory you are given these for this task, and nothing else outside it:\n";
@@ -600,7 +591,6 @@ class Session is export {
     has %.captures is rw;
     has @.resources is rw;               # the package's resources as found here
     has %.resources-before is rw;        # each one's state before the first attempt
-    has @.harness-lines is rw;           # what earlier runs learnt of the chosen harness
     has Lock $!mu = Lock.new;
     has Int $!event-seq = 0;
     has %.spent;
@@ -1221,7 +1211,7 @@ class Session is export {
         my $schema = try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! '');
         my $overlay = try $!agent.overlay($!adapter.name);
         Spec.new(:package(%!wp), :agent($!agent), :attempt($n), :workspace(%!wp<workspace><path>),
-            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness-lines(@!harness-lines))),
+            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources))),
             :@instructions, :grants(@!grants), :resources(@!resources),
             :%limits, :$session-ref, :output-schema($schema // ''), :procedure($!procedure), :captures(%!captures),
             :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), |self.hook-spec);
@@ -1405,16 +1395,6 @@ class Runner is export {
         $s.receipt<harness><adapter> = $ad.name;
         $s.receipt<harness><version> = $ad.detect.version;
         $s.receipt<harness><procedure> = $proc<name> with $proc;
-        # Now the harness is known, what earlier runs learnt of it is
-        # said.  Words only: the grants were settled above.
-        if !$proc.defined && $opts.harness-lessons.defined {
-            my ($lines, $ids) = (try $opts.harness-lessons.($ad.name, ($s.receipt<harness><version> // '').Str)) // ((), ());
-            if $lines && @$lines {
-                $s.harness-lines = @$lines;
-                $s.receipt<harness><lessons> = [ |@$ids ];
-                $s.emit(EVENT-PROGRESS, %( notice => "told {+@$lines} lesson{+@$lines == 1 ?? '' !! 's'} learnt on {harness-display($ad.name)}" ));
-            }
-        }
         $s.drive($ctx);
     }
 }

@@ -18,6 +18,9 @@ use Do321::RunDir;
 #|   - installing a skill grants nothing.  A skill selected for a run is
 #|     words in the work package; the run's grants are the package's alone.
 #|
+#| The registry keeps agents and skills and nothing else: no lesson and
+#| nothing about a place of work is asked of it or sent to it.
+#|
 #| 321 has no HTTP client of its own: it calls curl, by name, and says so
 #| when curl is not there.  The registry never serves agent packages; an
 #| agent's package is pinned in the trust file as before.
@@ -121,7 +124,7 @@ sub registry-get(IO::Path $home, Str $path, Str :$send = '') is export {
 
 #| Fetch what this person may see and keep a copy.  A failure keeps the
 #| copy there was and records what went wrong; it never empties it.
-sub registry-sync(IO::Path $home, :@harnesses --> Hash) is export {
+sub registry-sync(IO::Path $home --> Hash) is export {
     private-dir($home);
     private-dir(registry-dir($home));
     my %state = url => registry-url($home), triedAt => stamp-now(), withToken => (registry-token($home) ne '');
@@ -142,33 +145,6 @@ sub registry-sync(IO::Path $home, :@harnesses --> Hash) is export {
         write-atomic(registry-dir($home).add('skills.json'), encode-json($skills) ~ "\n");
         %state<skills> = ($skills<skills> // []).elems;
     }
-    # likewise work contexts an organisation keeps there
-    my $contexts = try registry-get($home, '/api/contexts');
-    if $! { %state<contextsNote> = $!.message }
-    else {
-        write-atomic(registry-dir($home).add('contexts.json'), encode-json($contexts) ~ "\n");
-        %state<contexts> = ($contexts<contexts> // []).elems;
-    }
-    # The lessons this account keeps about the harnesses here, and those
-    # other accounts shared with everyone through the registry (marked
-    # shared, so a run is told they come from outside the account): asked
-    # for only by someone the registry knows.  A registry that
-    # has none to give, or will not give them, leaves the copy there was.
-    if @harnesses && registry-token($home) ne '' {
-        my %kept = ((read-doc(registry-dir($home).add('harness-lessons.json')) // {})<harnesses> // {}).Hash;
-        my $n = 0;
-        for @harnesses -> $h {
-            my $got = try registry-get($home, "/api/lessons?harness=$h");
-            if $! { %state<harnessLessonsNote> = $!.message; next }
-            next unless $got<lessons> ~~ Positional;
-            %kept{$h} = [ @($got<lessons>).grep(Associative).grep({ (.<harness> // '').Str eq $h }).map({ %(
-                id => (.<id> // '').Str, name => (.<name> // '').Str, at => (.<at> // '').Str, state => (.<state> // '').Str,
-                harness => $h, harnessVersion => (.<harnessVersion> // '').Str, shared => so (.<shared> // False), text => ((.<text> // '').Str || (.<do> // '').Str) ) }) ];
-            $n += %kept{$h}.elems;
-        }
-        write-atomic(registry-dir($home).add('harness-lessons.json'), encode-json(%( harnesses => %kept, pulledAt => stamp-now() )) ~ "\n");
-        %state<harnessLessons> = $n;
-    }
     %state<syncedAt> = stamp-now();
     write-atomic(registry-dir($home).add('state.json'), encode-json(%state) ~ "\n");
     %state;
@@ -177,8 +153,6 @@ sub registry-sync(IO::Path $home, :@harnesses --> Hash) is export {
 sub registry-state(IO::Path $home --> Hash) is export { (read-doc(registry-dir($home).add('state.json')) // {}).Hash }
 sub registry-agents(IO::Path $home --> List) is export { @((read-doc(registry-dir($home).add('agents.json')) // {})<agents> // []).grep(Associative).List }
 sub registry-skills(IO::Path $home --> List) is export { @((read-doc(registry-dir($home).add('skills.json')) // {})<skills> // []).grep(Associative).List }
-
-sub registry-contexts(IO::Path $home --> List) is export { @((read-doc(registry-dir($home).add('contexts.json')) // {})<contexts> // []).grep(Associative).List }
 
 # ---------------------------------------------------------- installed skills
 
@@ -252,6 +226,8 @@ sub install-skill-doc(IO::Path $home, %doc, Str :$source = '' --> List) is expor
         harnesses => [ |@(%doc<harnesses> // []) ], requires => [ |@(%doc<requires> // []) ], sharing => (%doc<sharing> // '').Str,
         provenance => (%doc<provenance> ~~ Associative ?? %doc<provenance> !! {}),
         source => $source, installedAt => stamp-now(), previous => @previous;
+    # a mark a person put on the skill is theirs, and outlives its versions
+    %meta<always> = True if ($was // {})<always>;
     keep($dir, %meta, $text);
     (%meta, $was.defined ?? 'updated' !! 'installed');
 }
@@ -280,7 +256,8 @@ sub rollback-skill(IO::Path $home, Str $id --> Hash) is export {
     # the version being left is kept too, so a rollback can itself be undone
     my $cur = ($now<version> // 'unknown').Str;
     keep($dir.add('versions').add($cur), %( $now.grep({ .key ne 'previous' }) ), skill-text($home, $id));
-    my %meta = |$old.Hash, previous => [ |@previous.grep({ $_ ne $back }), $cur ], rolledBackAt => stamp-now(), rolledBackFrom => $cur;
+    my %meta = |$old.Hash.grep({ .key ne 'always' }), previous => [ |@previous.grep({ $_ ne $back }), $cur ], rolledBackAt => stamp-now(), rolledBackFrom => $cur;
+    %meta<always> = True if $now<always>;
     keep($dir, %meta, $old-text);
     %meta;
 }
@@ -291,6 +268,21 @@ sub remove-skill(IO::Path $home, Str $id) is export {
     my sub rm(IO::Path $p) { if $p.d { rm($_) for $p.dir; $p.rmdir } else { $p.unlink } }
     rm($dir);
 }
+
+#| Mark a skill as one this person gives to every run they start here, or
+#| take the mark off.  The mark is kept with the skill on this machine
+#| and nowhere else.  Returns the skill as it now is.
+sub set-skill-always(IO::Path $home, Str $id, Bool $on --> Hash) is export {
+    my $m = installed-skill($home, $id);
+    fail-with("$id is not installed here") without $m;
+    my %n = $m.Hash.grep({ .key ne 'always' });
+    %n<always> = True if $on;
+    write-atomic(skill-dir($home, $id).add('skill.json'), encode-json(%n) ~ "\n");
+    %n;
+}
+
+#| The ids of the skills marked for every run started here, in order.
+sub always-skills(IO::Path $home --> List) is export { installed-skills($home).grep({ so .<always> }).map(*<id>.Str).List }
 
 #| A skill as the registry now describes it, beside the copy here: is
 #| there a newer one?  '' when nothing is known of it there.

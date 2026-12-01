@@ -50,8 +50,9 @@ each a hash with `name`, `kind` (`git`, `dir`, `file`), `path` and
 `access` (`read` or `write`). The prompt already tells the agent where
 they are; if your harness confines file access to directories it is
 told, pass them in `args`, and give write access only to those whose
-`access` is `write`. Lessons earlier runs learnt about your harness
-reach the agent in the prompt too, with nothing for you to do.
+`access` is `write`. The lessons of the repository a run works in
+reach the agent in the prompt, as part of its package, with nothing for
+you to do; no lesson is kept about a harness.
 
 ## 3. Claim only what the harness does
 

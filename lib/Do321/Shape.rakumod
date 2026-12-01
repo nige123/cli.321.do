@@ -113,7 +113,7 @@ define 'PlanEvidence', (comparable => 'int', judged => 'int', accepted => 'int',
     usdRuns => 'int?', basis => 'str');
 define 'Continuation', (runId => 'str', receiptId => 'str', receiptDigest => 'str', attempts => 'int');
 define 'RunLink', (runId => 'str', receiptId => 'str', receiptDigest => 'str');
-define 'HarnessInfo', (adapter => 'str', version => 'str?', procedure => 'str?', sessionRefs => 'strs?', lessons => 'strs?');
+define 'HarnessInfo', (adapter => 'str', version => 'str?', procedure => 'str?', sessionRefs => 'strs?');
 define 'Attempt', ( n => 'int', adapter => 'str', startedAt => 'str', endedAt => 'str', endReason => 'str',
     sessionRef => 'str?', cost => 'obj:Cost', model => 'str?', effort => 'str?', profile => 'str?');
 define 'DirectiveSummary', ( received => 'strs', applied => 'strs', rejected => 'list:RejectedDirective',

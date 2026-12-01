@@ -117,9 +117,9 @@ subtest 'what an agent asks for', {
     dies-ok { curate(%c, objective => 'x', effort => 'frantic') }, 'so is an effort nobody offers';
 }
 
-sub past(Str $profile, Str $outcome, :$usd = 0.02, Str :$task = 'read', Str :$ctx = '') {
+sub past(Str $profile, Str $outcome, :$usd = 0.02, Str :$task = 'read', Str :$place = '') {
     Work.new(id => 'r' ~ (^1e9).pick, agent => 'example.test/helper', harness => 'claudish', status => 'completed', basis => 'harness',
-        started => DateTime.now, :$usd, seconds => 30, attempts => 1, :$task, :$profile, :$outcome, context => $ctx);
+        started => DateTime.now, :$usd, seconds => 30, attempts => 1, :$task, :$profile, :$outcome, :$place);
 }
 
 subtest 'earlier comparable runs move the choice, and only when there are enough', {
@@ -132,7 +132,8 @@ subtest 'earlier comparable runs move the choice, and only when there are enough
     ok $w.reasons.first(*.contains('3 of 4 comparable runs on economy were not accepted')), 'with the count as the reason' or diag $w.reasons.raku;
     is ask([ past('economy', '') xx 9 ]).profile, 'economy', 'runs nobody judged are not evidence';
     is ask([ past('economy', 'rejected', task => 'change') xx 5 ]).profile, 'economy', 'other kinds of work are not comparable';
-    is ask([ past('economy', 'rejected', ctx => 'billing') xx 5 ], context => 'checkout').profile, 'economy', 'nor is work in another context';
+    is ask([ past('economy', 'rejected', place => '/work/billing') xx 5 ], place => '/work/checkout').profile, 'economy', 'nor is work in another place';
+    is ask([ past('economy', 'rejected', place => '/work/checkout') xx 5 ], place => '/work/checkout').profile, 'standard', 'work in the same place is';
     $w = curate(%c, objective => 'fix the build', agent => 'example.test/helper',
         work => [ past('economy', 'accepted', task => 'change') xx 5 ]);
     is $w.profile, 'economy', 'a cheaper configuration that people accepted is used instead';

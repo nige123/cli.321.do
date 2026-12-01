@@ -139,8 +139,6 @@ class Global {
     has Str $.placement is rw = '';
     has Str $.adapter is rw = '';
     has Str $.network is rw = '';
-    #| --context: the work context a run belongs to (Do321::Learn).
-    has Str $.context is rw = '';
     #| --skill: installed skills selected for a run (Do321::Registry).
     has @.skill is rw;
     has @.attach is rw;
@@ -202,7 +200,6 @@ sub parse-global(@args --> List) {
             when '--placement'       { $g.placement = need() }
             when '--adapter'         { $g.adapter = need() }
             when '--network'         { $g.network = need() }
-            when '--context'         { $g.context = need() }
             when '--task'            { $g.task = need() }
             when '--profile'         { $g.profile = need() }
             when '--model'           { $g.model = need() }
@@ -261,8 +258,6 @@ sub cmd-mission(Env $env, Global $g, @words --> Int) {
         $env.stderr.say("321: '{@words[0]}' needs Mission Control, and this build has none");
         return EXIT-USAGE;
     }
-    # what was said before the word still holds after it
-    %*ENV<DO_321_CONTEXT> = $g.context if $g.context ne '';
     my @argv = |($g.trust-path ne '' ?? ('--trust', $g.trust-path) !! ()),
                |($g.workspace ne '' ?? ('--workspace', $g.workspace) !! ()),
                |($g.brief ?? ('--brief',) !! ()), |($g.json-out ?? ('--json',) !! ()), |@words;
@@ -368,7 +363,6 @@ sub cli-run(Env $env is copy --> Int) {
         when 'log'      { return cmd-log($env, $g, @rest[1 .. *]) }
         when 'value'    { return cmd-value($env, $g, @rest[1 .. *]) }
         when 'outcome'  { return cmd-outcome($env, $g, @rest[1 .. *]) }
-        when 'context'  { return cmd-context($env, $g, @rest[1 .. *]) }
         when 'lessons'  { return cmd-lessons($env, $g, @rest[1 .. *]) }
         when 'resources' { return cmd-resources($env, $g, @rest[1 .. *]) }
         when 'skills'   { return cmd-skills($env, $g, @rest[1 .. *]) }
@@ -1010,11 +1004,22 @@ sub cmd-log(Env $env, Global $g, @args --> Int) {
     0;
 }
 
-# ------------------------------------------------- value, outcomes, contexts, lessons
+# ------------------------------------------------- value, outcomes, lessons
 
 my sub learn-say(Env $env, @lines) { $env.stdout.say($_) for @lines }
 
 my sub who-am-i(--> Str) { (%*ENV<USER> // 'someone') }
+
+#| The place a command is typed in: the repository of --workspace, or of
+#| this directory; '' when it is in none.
+my sub place-here(Global $g --> Str) { place-of(resolve-workspace($g.workspace)[0]) }
+
+#| What to say, and the one thing to do, where there is no repository.
+my sub no-place(Env $env, Str $what, Str $then --> Int) {
+    $env.stderr.say("321: this directory is in no repository, so $what");
+    $env.stderr.say(next-text('work from inside the repository, or name it', "321 --workspace <repo> $then"));
+    EXIT-USAGE;
+}
 
 my sub since-text(Int $days --> Str) { $days == 1 ?? 'the last day' !! "the last $days days" }
 
@@ -1055,7 +1060,7 @@ my sub sums-doc(%s --> Hash) {
 #| are withheld until there is enough accepted work to rest them on.
 sub cmd-value(Env $env, Global $g, @args --> Int) {
     my $home = home-of($env);
-    my ($days, $agent, $ctx, $minutes, $rate) = 30, '', $g.context, Any, Any;
+    my ($days, $agent, $here, $minutes, $rate) = 30, '', False, Any, Any;
     my $json = $g.json-out;
     my @rest = @args;
     my $sub = @rest && @rest[0] eq 'baseline' ?? @rest.shift !! '';
@@ -1073,8 +1078,8 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
             when '--minutes' { $minutes = num('minutes') // return usage-error($env, 'value', '--minutes takes a number') }
             when '--rate'    { $rate = num('rate') // return usage-error($env, 'value', '--rate takes dollars an hour, as a number') }
             when '--agent'   { $agent = (@rest.shift // '').Str; return usage-error($env, 'value', 'say which agent') if $agent eq '' }
-            when '--context' { $ctx = (@rest.shift // '').Str; return usage-error($env, 'value', 'say which work context') if $ctx eq '' }
-            default { return usage-error($env, 'value', "it takes --days N, --agent NAME, --context NAME, --json and --brief, not '$word'") }
+            when '--here'    { $here = True }
+            default { return usage-error($env, 'value', "it takes --days N, --agent NAME, --here, --json and --brief, not '$word'") }
         }
     }
     my $w = $env.stdout;
@@ -1092,13 +1097,17 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
     }
     my @work = read-work($home, :$days);
     @work = @work.grep({ .who eq $agent || .agent eq $agent }) if $agent ne '';
-    @work = @work.grep({ .context eq $ctx }) if $ctx ne '';
+    # --here: the runs that worked in the repository this is typed in
+    my $place = $here ?? place-here($g) !! '';
+    return no-place($env, 'there are no runs here to add up', 'value --here') if $here && $place eq '';
+    @work = @work.grep({ .place eq $place }) if $here;
     my %s = sums(@work);
     my $base = baseline($home);
     my %sv = savings(%s, $base);
     my %by-agent = @work.classify(*.who).map({ .key => sums(.value) });
     my %by-harness = @work.grep({ .harness ne '' && .harness ne 'none' }).classify(*.harness).map({ .key => sums(.value) });
-    my %by-context = @work.grep({ .context ne '' }).classify(*.context).map({ .key => sums(.value) });
+    # by place: a run nothing here places is in none, and is not guessed into one
+    my %by-place = @work.grep({ .place ne '' }).classify(*.place).map({ .key => sums(.value) });
     if $g.brief {
         # one record a group: kind, name, runs, finished, usd or '?', runs reporting cost, tokens or '?', seconds, accepted, rejected, corrected, unknown
         my sub rec(Str $kind, Str $name, %x) {
@@ -1108,16 +1117,16 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
         rec('all', '-', %s);
         rec('agent', .key, .value) for %by-agent.sort(*.key);
         rec('harness', .key, .value) for %by-harness.sort(*.key);
-        rec('context', .key, .value) for %by-context.sort(*.key);
+        rec('place', .key, .value) for %by-place.sort(*.key);
         $w.say(brief-line('savings', (%sv<known> ?? sprintf('%.2f', %sv<net>) !! '?'), (%sv<known> ?? %sv<assumption> !! %sv<why>)));
         return 0;
     }
     if $json {
-        $w.say(encode-json(%( schema => SCHEMA-VALUE, days => $days, agent => ($agent || Nil), context => ($ctx || Nil),
+        $w.say(encode-json(%( schema => SCHEMA-VALUE, days => $days, agent => ($agent || Nil), place => ($place || Nil),
             total => sums-doc(%s),
             byAgent => %( %by-agent.map({ .key => sums-doc(.value) }) ),
             byHarness => %( %by-harness.map({ .key => sums-doc(.value) }) ),
-            byContext => %( %by-context.map({ .key => sums-doc(.value) }) ),
+            byPlace => %( %by-place.map({ .key => sums-doc(.value) }) ),
             baseline => ($base ~~ Associative ?? $base !! Nil),
             savings => (%sv<known>
                 ?? %( estimate => True, acceptedRuns => %sv<accepted>, minutesOfAPersonsTime => %sv<minutes>, worthUsd => %sv<worth>,
@@ -1125,7 +1134,7 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
                 !! %( estimate => False, why => %sv<why>, minimumSample => MIN-SAMPLE )) )));
         return 0;
     }
-    my $what = since-text($days) ~ ($agent ne '' ?? ", $agent" !! '') ~ ($ctx ne '' ?? ", context $ctx" !! '');
+    my $what = since-text($days) ~ ($agent ne '' ?? ", $agent" !! '') ~ ($here ?? ", in {place-name($place)}" !! '');
     my @l = header('value', $what), '';
     unless @work {
         @l.append: 'No runs with a receipt in that time.', '', next-text('ask an agent for something', '321 agents');
@@ -1141,19 +1150,23 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
     else {
         @l.append: row-lines('savings:', "none estimated: {%sv<why>}");
     }
+    # a place is shown by its directory's name, and by its whole path
+    # when two places here share that name
+    my %named = %by-place.keys.classify({ place-name($_) });
     my sub group(Str $title, %g) {
-        return unless %g.elems > 1 || ($title eq 'by context' && %g);
+        return unless %g.elems > 1 || ($title eq 'by place' && %g && !$here);
         @l.append: '', $title;
         for %g.sort({ -.value<runs> }) -> $p {
             my %x = $p.value;
-            @l.push: sprintf('  %-14s %-10s %-13s %-9s %s', $p.key.substr(0, 14), many-of(%x<runs>, 'run'),
+            my $name = $title ne 'by place' ?? $p.key.substr(0, 14) !! %named{place-name($p.key)}.elems > 1 ?? $p.key !! place-name($p.key);
+            @l.push: sprintf('  %-14s %-10s %-13s %-9s %s', $name, many-of(%x<runs>, 'run'),
                 (%x<priced-runs> ?? money(%x<usd>) !! %x<unpriced-runs> ?? 'cost unknown' !! 'no model') ~ (%x<priced-runs> && %x<unpriced-runs> ?? '+' !! ''),
                 duration(%x<seconds>), (%x<accepted> + %x<rejected> + %x<corrected> ?? "{%x<accepted>} accepted of {%x<accepted> + %x<rejected> + %x<corrected>} said" !! 'outcomes not said'));
         }
     }
     group('by agent', %by-agent);
     group('by harness', %by-harness);
-    group('by context', %by-context);
+    group('by place', %by-place);
     @l.push: '';
     @l.push: !$base.defined ?? next-text('say what accepted work would have taken you, and savings can be estimated', '321 value baseline --minutes 30 --rate 60')
         !! %s<unknown> ?? next-text('say what came of a run, so it can be counted', '321 outcome <run> accepted')
@@ -1206,26 +1219,42 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
     $by = who-am-i() if $by eq '';
     my %o = (try record-outcome($home, @m[0], $word, note => @a[2 .. *].join(' '), :$by, :@steers, :$answered)) // %();
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
-    # what was said may teach something, and is evidence for what was taught
-    my %lesson = (try propose-from-outcome($home, %o)) // %();
-    # and so does every time a person had to steer it by hand
-    my @taught = (try propose-from-steers($home, %o)) // ();
-    my @moved = (try review-lessons($home, read-work($home, :days(365)))) // ();
+    # A run built on this machine teaches the repository it worked in:
+    # what was said may be a lesson there, every time a person had to
+    # steer it by hand is one, and the outcome is evidence for what that
+    # repository was taught.  A run a work system issued teaches nothing
+    # here: its place's lessons are the work system's to keep.
+    my $issuer = run-issuer-kind($home, @m[0]);
+    my $place = $issuer eq ISSUER-LOCAL ?? ((runs-applied($home){@m[0]} // {})<place> // '').Str !! '';
+    my %lesson = (try propose-from-outcome($home, $place, %o)) // %();
+    my @steered = (try propose-from-steers($home, $place, %o)) // ();
+    my @moved = $place ne '' ?? ((try review-lessons($place, read-work($home, :days(365)))) // ()) !! ();
+    my @refused = (%lesson, |@steered).grep({ .<refused>:exists });
+    %lesson = %() if %lesson<refused>:exists;
+    my @taught = @steered.grep({ !(.<refused>:exists) });
     if $json { $env.stdout.say(encode-json(%( |%o, |(%lesson ?? (lesson => %( id => %lesson<id>, state => %lesson<state>, new => !%lesson<existing> )) !! ()),
         |(@taught ?? (steerLessons => [ @taught.map({ %( id => .<id>, state => .<state>, new => !.<existing>, text => .<text> ) }) ]) !! ()),
         |(@moved ?? (reviewed => [ @moved.map({ %( id => .<id>, from => .<was>, to => .<state>, why => (.<history>[*-1]<why> // '') ) }) ]) !! ()) ))); return 0 }
     if $g.brief { $env.stdout.say(brief-line(@m[0], $word, (%lesson ?? %lesson<id> !! ''))); return 0 }
     my $had = $home.add('runs').add(@m[0]).add('receipt.json').e;
+    # why nothing was learnt here, where something was said that could have been
+    my $words = %o<note> ne '' && $word ne 'accepted' || @(%o<steers> // []);
+    my $kept-by = $issuer ne '' && $issuer ne ISSUER-LOCAL ?? 'none made here: the work system that issued this run keeps its place\'s lessons'
+        !! !$words || $place ne '' ?? ''
+        !! $issuer eq '' ?? 'none made: nothing here says who issued this run or where it worked'
+        !! 'none made: the run worked in no repository, so there is nowhere to keep one';
     learn-say($env, [header('outcome', "{@m[0].substr(*-3)} $word"), '',
         |row-lines('run:', @m[0]), |row-lines('said:', "$word, by $by" ~ (%o<note> ne '' ?? ": {%o<note>}" !! '')),
         |row-lines('receipt:', $had ?? 'unchanged; the outcome is kept beside it' !! 'none yet; the outcome is kept for when there is'),
+        |($kept-by ne '' ?? row-lines('lessons:', $kept-by) !! ()),
         |(%lesson ?? row-lines('lesson:', %lesson<existing>
             ?? "already learnt from this run as {%lesson<id>} ({%lesson<state>})"
-            !! "{%lesson<id>}, on trial: {scope-text(%lesson)} is given what you said as advice from its next run, on any model or harness") !! ()),
+            !! "{%lesson<id>}, on trial in {place-name($place)}: {scope-text(%lesson)} is given what you said as advice from its next run there, on any model or harness") !! ()),
         |((%o<answered>:exists) ?? row-lines('stepped in:', "{many-of(@(%o<steers> // []).elems, 'steer')} and {many-of(%o<answered>, 'answer')} from a person while it ran") !! ()),
         |@taught.map({ |row-lines('steer:', .<existing> ?? "already a lesson as {.<id>} ({.<state>}): {.<text>}" !! "{.<id>}, on trial, so it need not be said again: {.<text>}") }),
+        |@refused.map({ |row-lines('not kept:', "{.<refused>}: {.<text>}") }),
         |@moved.map({ |row-lines('evidence:', "{.<id>} {.<was>} -> {.<state>}: {.<history>[*-1]<why>}") }), '',
-        (%lesson && !%lesson<existing> ?? next-text('see it, and stop it if it is wrong', "321 lessons show {%lesson<id>}") !! next-text('see what the work has come to', '321 value'))]);
+        (%lesson && !%lesson<existing> ?? next-text('see it, and stop it if it is wrong', '321 ' ~ (place-here($g) eq $place ?? '' !! "--workspace $place ") ~ "lessons show {%lesson<id>}") !! next-text('see what the work has come to', '321 value'))]);
     0;
 }
 
@@ -1296,126 +1325,9 @@ sub cmd-resources(Env $env, Global $g, @args --> Int) {
     }
 }
 
-#| `321 context`: regions of related work, each with a purpose and a history.
-sub cmd-context(Env $env, Global $g, @args --> Int) {
-    my $home = home-of($env);
-    my @a = @args.grep({ $_ ne '--plain' });
-    my $json = $g.json-out || so @a.first('--json');
-    $g.brief = True if @a.first('--brief');
-    @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
-    my $w = $env.stdout;
-    my $sub = @a ?? @a[0] !! 'list';
-    my sub need-context(Str $name) {
-        my $c = context($home, $name);
-        without $c {
-            $env.stderr.say("321: no work context is called '$name'");
-            $env.stderr.say(next-text('see the ones there are', '321 context'));
-        }
-        $c;
-    }
-    given $sub {
-        when 'list' {
-            my @c = contexts($home);
-            my @work = read-work($home, :days(3650));
-            if $json { $w.say(encode-json(%( contexts => [ @c.map({ %( name => .<name>, purpose => .<purpose>, runs => @work.grep(-> $r { $r.context eq .<name> }).elems ) }) ] ))); return 0 }
-            if $g.brief { $w.say(brief-line(.<name>, @work.grep(-> $r { $r.context eq .<name> }).elems, .<purpose>)) for @c; return 0 }
-            my @l = header('context', @c ?? many-of(@c.elems, 'work context') !! 'none yet'), '';
-            for @c -> %c {
-                @l.push: sprintf('  %-28s %-9s %s', %c<name>, many-of(@work.grep({ .context eq %c<name> }).elems, 'run'), %c<purpose>);
-            }
-            # those an organisation holds at the registry and this machine has no copy of
-            my @there = registry-contexts($home).grep(-> %r { !@c.first({ .<name> eq %r<name> }).defined });
-            if @there {
-                @l.append: '', 'at the registry, not here:';
-                @l.push: sprintf('  %-28s %-9s %s', .<name>, (.<sharing> // ''), (.<purpose> // '')) for @there;
-            }
-            @l.push: '' if @c || @there;
-            @l.push: @c ?? next-text('run something in one', "321 --context {@c[0]<name>} <agent> <request...>")
-                        !! next-text('begin one: a name, and what the work is for', '321 context new checkout make checkout work on a phone');
-            learn-say($env, @l);
-            return 0;
-        }
-        when 'new' {
-            return usage-error($env, 'context', 'a context is a name and what it is for: 321 context new NAME <words...>') if @a < 3;
-            return usage-error($env, 'context', "a name is lower-case letters, digits, dots and dashes, not '{@a[1]}'") unless learn-name-ok(@a[1]);
-            if context($home, @a[1]).defined { $env.stderr.say("321: there is already a work context called '{@a[1]}'"); $env.stderr.say(next-text('see it', "321 context show {@a[1]}")); return EXIT-USAGE }
-            my %c = new-context($home, @a[1], @a[2 .. *].join(' '));
-            if $json { $w.say(encode-json(%c)); return 0 }
-            if $g.brief { $w.say(brief-line(%c<name>, 'new')); return 0 }
-            learn-say($env, [header('context new', %c<name>), '', |row-lines('for:', %c<purpose>),
-                |row-lines('owned by:', %c<owner> ne '' ?? "{%c<owner>}, by its name; the name says whose it is and grants nothing" !! 'you: a plain name is a personal context'),
-                |row-lines('kept in:', '~/.321/contexts on this machine; private' ~ (%c<owner> ne '' ?? ". {%c<owner>} shares it, if it chooses, at the registry" !! '')), '',
-                next-text('run something in it', "321 --context {%c<name>} <agent> <request...>")]);
-            return 0;
-        }
-        when 'pull' {
-            return usage-error($env, 'context', 'say which context: 321 context pull NAME') if @a < 2;
-            my $doc = try registry-get($home, "/api/contexts/{@a[1]}");
-            if $! {
-                $env.stderr.say("321: {$!.message}");
-                $env.stderr.say(next-text('a private context needs its organisation\'s token', '321 registry token'));
-                return EXIT-FAILED;
-            }
-            my %c = (try pull-context($home, $doc.Hash, registry-url($home))) // %();
-            if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
-            # the lessons kept there for it: a registry that has none to
-            # give, or will not give them, leaves the ones here as they were
-            my $why = '';
-            my $got = try registry-get($home, "/api/lessons?context={%c<name>}");
-            if $! { $why = $!.message }
-            elsif $got<lessons> ~~ Positional { %c = pull-context-lessons($home, %c<name>, @($got<lessons>)) }
-            else { $why = 'the registry\'s answer held no list of lessons' }
-            my $held = context-lessons(%c).elems;
-            if $json { $w.say(encode-json(%( |%c, |($why ne '' ?? (lessonsNote => $why) !! ()) ))); return 0 }
-            if $g.brief { $w.say(brief-line(%c<name>, 'pulled', %c<sharing>, %c<notes>.elems, $held, ($why ne '' ?? 'lessons not refreshed' !! 'lessons refreshed'))); return 0 }
-            learn-say($env, [header('context pull', %c<name>), '', |row-lines('for:', %c<purpose>),
-                |row-lines('owned by:', %c<owner>), |row-lines('sharing:', %c<sharing> eq 'public' ?? 'public: its organisation shares it with everyone' !! 'private to its organisation'),
-                |row-lines('history:', many-of(@(%c<notes>).grep({ (.<from> // '') eq 'registry' }).elems, 'entry').subst('entrys', 'entries') ~ ' from the registry; notes made here stay here'),
-                |row-lines('lessons:', $why eq '' ?? "{$held} from the registry; runs in it are told them as advice"
-                    !! "not refreshed: $why. " ~ ($held ?? "The {$held} kept from before " ~ ($held == 1 ?? 'is' !! 'are') ~ ' still in use' !! 'None are kept here')),
-                |row-lines('copy:', "from {%c<source>}; pull again to refresh it"), '',
-                next-text('run something in it', "321 --context {%c<name>} <agent> <request...>")]);
-            return 0;
-        }
-        when 'decided' | 'rejected' | 'note' {
-            return usage-error($env, 'context', "say which context and what: 321 context $sub NAME <words...>") if @a < 3;
-            need-context(@a[1]) // return EXIT-USAGE;
-            my %c = context-note($home, @a[1], ($sub eq 'decided' ?? 'decision' !! $sub), @a[2 .. *].join(' '));
-            if $json { $w.say(encode-json(%c)); return 0 }
-            if $g.brief { $w.say(brief-line(%c<name>, $sub, %c<notes>.elems)); return 0 }
-            learn-say($env, [header("context $sub", %c<name>), '', |row-lines('kept:', @a[2 .. *].join(' ')),
-                |row-lines('told to:', "runs started in this context from now on, as what is already known"), '',
-                next-text('see the whole context', "321 context show {%c<name>}")]);
-            return 0;
-        }
-        when 'show' {
-            return usage-error($env, 'context', 'say which context: 321 context show NAME') if @a < 2;
-            my %c = (need-context(@a[1]) // return EXIT-USAGE).Hash;
-            my @work = read-work($home, :days(3650)).grep({ .context eq %c<name> });
-            my %s = sums(@work);
-            my @ls = lessons($home).grep({ ((.<scope> // {})<context> // '') eq %c<name> });
-            my @kept = context-lessons(%c);
-            if $json { $w.say(encode-json(%( |%c, runs => sums-doc(%s), lessons => [ @ls.map(*<id>) ], registryLessons => [ |@kept ] ))); return 0 }
-            if $g.brief { $w.say(brief-line(%c<name>, %s<runs>, (%s<priced-runs> ?? %s<usd> !! '?'), %c<purpose>)); return 0 }
-            my @l = header('context', %c<name>), '', |row-lines('for:', %c<purpose> // '');
-            my $owner = (%c<owner> // '') || context-owner(%c<name>);
-            @l.append: row-lines('owned by:', $owner ne '' ?? $owner !! 'you');
-            @l.append: row-lines('copy of:', "{%c<source>}, pulled {age-text(%c<pulledAt> // '')}; {(%c<sharing> // 'private') eq 'public' ?? 'shared with everyone' !! 'private to its organisation'}") if (%c<source> // '') ne '';
-            for @(%c<notes> // []) -> %n { @l.append: row-lines((%n<kind> eq 'decision' ?? 'decided:' !! %n<kind> eq 'rejected' ?? 'rejected:' !! 'noted:'), %n<text>) }
-            @l.append: row-lines('lessons:', @ls ?? @ls.map({ "{.<id>} ({.<state>})" }).join(', ') !! 'none scoped to it');
-            @l.append: row-lines('registry:', "{many-of(@kept.elems, 'lesson')} kept there, pulled {age-text(%c<lessonsPulledAt> // '')}") if %c<lessonsPulledAt>:exists;
-            @l.push: '';
-            if @work { @l.append: sum-rows(%s) } else { @l.push: 'No runs in it yet.' }
-            @l.append: '', next-text('run something in it', "321 --context {%c<name>} <agent> <request...>");
-            learn-say($env, @l);
-            return 0;
-        }
-        default { return usage-error($env, 'context', "it is new, show, pull, decided, rejected or note, not '$sub'") }
-    }
-}
-
-#| `321 lessons`: what agents have learnt here.  Add one, see whether it
-#| helps, keep it or revert it; share one with the project on purpose.
+#| `321 lessons`: what agents have learnt in this repository.  Add one,
+#| see whether it helps, keep it or revert it.  A lesson is a file in the
+#| repository it was learnt in, and is told to work there and nowhere else.
 sub cmd-lessons(Env $env, Global $g, @args --> Int) {
     my $home = home-of($env);
     my @a = @args.grep({ $_ ne '--plain' });
@@ -1423,13 +1335,23 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
     my $w = $env.stdout;
-    my ($ws) = resolve-workspace($g.workspace);
-    my $project = project-root($ws);
+    my $place = place-here($g);
     my $sub = @a ?? @a.shift !! 'list';
+    return usage-error($env, 'lessons', "it is add, show, keep, revert, remove or review, not '$sub'") unless $sub eq 'list' | 'add' | 'show' | 'keep' | 'revert' | 'remove' | 'review';
+    if $place eq '' {
+        return no-place($env, 'there is nowhere to keep a lesson', 'lessons') unless $sub eq 'list';
+        if $json { $w.say(encode-json(%( place => Nil, lessons => [] ))); return 0 }
+        return 0 if $g.brief;
+        learn-say($env, [header('lessons', 'no repository here'), '',
+            'A lesson is kept in the repository it was learnt in, as a file under .321/lessons, and is told to work there. This directory is in no repository.', '',
+            next-text('see a repository\'s lessons', '321 --workspace <repo> lessons')]);
+        return 0;
+    }
+    my sub in-repo(Str $file --> Str) { $file.subst($place ~ '/', '') }
     my sub need-lesson(Str $id) {
-        my $l = lesson($home, $id, :$project);
+        my $l = lesson($place, $id);
         without $l {
-            $env.stderr.say("321: no lesson here is called '$id'");
+            $env.stderr.say("321: no lesson in {place-name($place)} is called '$id'");
             $env.stderr.say(next-text('see the ones there are', '321 lessons'));
         }
         $l;
@@ -1443,49 +1365,35 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
     }
     given $sub {
         when 'list' {
-            my @ls = lessons($home, :$project);
+            my @ls = lessons($place);
             my @work = read-work($home, :days(365));
-            # those a registry keeps, held in the contexts pulled from it: read only here
-            my @there = (|registry-lessons($home), |registry-harness-lessons($home));
-            if $json { $w.say(encode-json(%( lessons => [ @ls.map({ %( |$_, comparison => compare-lesson($_, @work) ) }) ], registry => [ |@there ] ))); return 0 }
-            if $g.brief {
-                $w.say(brief-line(.<id>, .<state>, .<kept-in>, scope-text($_), .<text>)) for @ls;
-                $w.say(brief-line(.<id>, .<state>, 'registry', (.<shared> ?? 'shared by another account' !! .<at> ne '' ?? "context {.<at>}" !! 'this organisation'), .<text>)) for @there;
-                return 0;
-            }
-            my @l = header('lessons', (@ls ?? many-of(@ls.elems, 'lesson') !! @there ?? 'none of yours yet' !! 'none yet') ~ (@there ?? ", {@there.elems} from the registry" !! '')), '';
+            if $json { $w.say(encode-json(%( place => $place, lessons => [ @ls.map({ %( |$_, comparison => compare-lesson($_, @work) ) }) ] ))); return 0 }
+            if $g.brief { $w.say(brief-line(.<id>, .<state>, $place, scope-text($_), .<text>)) for @ls; return 0 }
+            my @l = header('lessons', (@ls ?? many-of(@ls.elems, 'lesson') !! 'none yet') ~ " in {place-name($place)}"), '';
             for @ls -> %x {
-                my $n = @work.grep({ %x<id> (elem) .lessons }).elems;
-                @l.push: sprintf('  %-7s %-9s %-10s %s', %x<id>, %x<state>, (%x<kept-in> eq 'project' ?? 'project' !! 'yours'), "{scope-text(%x)}; applied to {many-of($n, 'run')}");
+                my $n = @work.grep({ .place eq $place && %x<id> (elem) .lessons }).elems;
+                @l.push: sprintf('  %-7s %-9s %s', %x<id>, %x<state>, "{scope-text(%x)}; applied to {many-of($n, 'run')}");
                 @l.append: wrap-at(%x<text>, 66).map({ (' ' x 10) ~ $_ });
             }
-            if @there {
-                @l.append: '' if @ls;
-                @l.push: 'from the registry, read only here:';
-                for @there -> %x {
-                    @l.push: sprintf('  %-28s %-9s %s', (%x<name> ne '' ?? %x<name> !! %x<id>), %x<state>, (%x<shared> ?? 'shared by another account' !! 'in ' ~ (%x<at> ne '' ?? %x<at> !! 'this organisation')));
-                    @l.append: wrap-at(%x<text>, 66).map({ (' ' x 10) ~ $_ });
-                }
-            }
-            @l.push: '' if @ls || @there;
-            # enough kept lessons for one agent to make a skill worth sharing
-            with skill-ready($home, :$project).sort(*.key).first -> $ready {
-                @l.push: next-text("{$ready.value.elems} lessons {$ready.key.uc} learnt are kept: make them a skill to share",
+            @l.push: '' if @ls;
+            # enough kept lessons for one agent to make a skill worth writing
+            with skill-ready($place).sort(*.key).first -> $ready {
+                @l.push: next-text("{$ready.value.elems} lessons {$ready.key.uc} learnt here are kept: make them a skill of yours, to use anywhere",
                     "321 skills make {$ready.key}-ways {$ready.value.join(' ')}");
             }
             @l.push: @ls ?? next-text('see whether one helps: the runs with it against the runs without', "321 lessons show {@ls[0]<id>}")
-                         !! next-text('add one; it is tried from the next run it applies to', '321 lessons add --agent <agent> <what was learnt...>');
+                         !! next-text('add one; it is tried from the next run here that it applies to', '321 lessons add --agent <agent> <what was learnt...>');
             learn-say($env, @l);
             return 0;
         }
         when 'review' {
             # let the runs move the lessons only the runs have decided
-            my @moved = review-lessons($home, read-work($home, :days(365)));
-            if $json { $w.say(encode-json(%( reviewed => [ @moved.map({ %( id => .<id>, from => .<was>, to => .<state>, why => (.<history>[*-1]<why> // ''), figures => (.<history>[*-1]<figures> // {}) ) }) ] ))); return 0 }
+            my @moved = review-lessons($place, read-work($home, :days(365)));
+            if $json { $w.say(encode-json(%( place => $place, reviewed => [ @moved.map({ %( id => .<id>, from => .<was>, to => .<state>, why => (.<history>[*-1]<why> // ''), figures => (.<history>[*-1]<figures> // {}) ) }) ] ))); return 0 }
             if $g.brief { $w.say(brief-line(.<id>, .<was>, .<state>)) for @moved; return 0 }
             learn-say($env, [header('lessons review', @moved ?? many-of(@moved.elems, 'lesson') ~ ' moved' !! 'nothing moved'), '',
                 |(@moved ?? @moved.map({ |row-lines("{.<id>}:", "{.<was>} -> {.<state>}: {.<history>[*-1]<why>}") })
-                         !! row-lines('the runs:', "no lesson on trial has {MIN-SAMPLE} judged runs either way yet; a person's keep or revert is never moved")), '',
+                         !! row-lines('the runs:', "no lesson on trial here has {MIN-SAMPLE} judged runs either way yet; a person's keep or revert is never moved")), '',
                 next-text('see them all', '321 lessons')]);
             return 0;
         }
@@ -1498,152 +1406,44 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
                 return usage-error($env, 'lessons', "$f needs a value") if $v eq '';
                 given $f {
                     when '--agent'   { %scope<agent> = $v }
-                    when '--context' { return usage-error($env, 'lessons', "no work context is called '$v'") unless context-for($home, $v).defined; %scope<context> = $v }
                     when '--skill'   { %scope<skill> = $v }
-                    when '--harness' { %scope<harness> = $v }
-                    when '--harness-version' { %scope<harnessVersion> = $v }
                     when '--from'    { $from = $v }
                     when '--when'    { $when = $v }
                     when '--because' { $because = $v }
-                    default { return usage-error($env, 'lessons', "add takes --agent, --context, --skill, --harness, --harness-version, --from, --when and --because, not '$f'") }
+                    default { return usage-error($env, 'lessons', "add takes --agent, --skill, --from, --when and --because, not '$f'") }
                 }
             }
-            %scope<context> = $g.context if $g.context ne '' && !(%scope<context>:exists);
-            return usage-error($env, 'lessons', '--harness-version goes with --harness: it says which versions of that harness the lesson holds for')
-                if (%scope<harnessVersion> // '') ne '' && (%scope<harness> // '') eq '';
-            return usage-error($env, 'lessons', "--harness-version is the leading numbers of a version (2 for every 2.x, 2.1 for every 2.1.x), not '{%scope<harnessVersion>}'")
-                if (%scope<harnessVersion> // '') ne '' && %scope<harnessVersion> !~~ / ^ \d+ ['.' \d+]* '.'? $ /;
             return usage-error($env, 'lessons', 'say what was learnt: 321 lessons add [--agent NAME] <words...>') unless @a;
-            my %l = add-lesson($home, @a.join(' '), %scope, %( from => ($from.defined ?? 'run' !! 'person'), |($from.defined ?? (runId => $from) !! ()), by => who-am-i() ), :$when, :$because);
+            my %l = (try add-lesson($place, @a.join(' '), %scope, %( from => ($from.defined ?? 'run' !! 'person'), |($from.defined ?? (runId => $from) !! ()), by => who-am-i() ), :$when, :$because)) // %();
+            if $! {
+                $env.stderr.say("321: nothing was kept: {$!.message}");
+                $env.stderr.say(next-text('say it again without the secret', '321 lessons add [--agent NAME] <words...>'));
+                return EXIT-USAGE;
+            }
             if $json { $w.say(encode-json(%l)); return 0 }
             if $g.brief { $w.say(brief-line(%l<id>, 'trial')); return 0 }
-            learn-say($env, [header('lessons add', %l<id>), '', |row-lines('lesson:', %l<text>), |row-lines('applies to:', scope-text(%l)),
-                |row-lines('state:', 'on trial: runs it applies to are given it as advice, and record that they were'),
-                |row-lines('kept in:', '~/.321/lessons, yours alone until you share it'), '',
+            learn-say($env, [header('lessons add', %l<id>), '', |row-lines('lesson:', %l<text>), |row-lines('applies to:', scope-text(%l) ~ ", in {place-name($place)}"),
+                |row-lines('state:', 'on trial: runs here that it applies to are given it as advice, and record that they were'),
+                |row-lines('kept in:', "{in-repo(%l<file>)}, this repository's own; it reaches the people who work here when it is committed, and 321 commits nothing"), '',
                 next-text('after a few runs, see whether it helps', "321 lessons show {%l<id>}")]);
             return 0;
         }
-        when 'generalise' | 'generalize' {
-            # a private lesson that turned out to be about the harness: a
-            # person says so, and every agent placed on it is told
-            my ($harness, $version) = '', '';
-            my @ids;
-            while @a {
-                my $f = @a.shift;
-                if $f eq '--harness' | '--harness-version' {
-                    my $v = (@a.shift // '').Str;
-                    return usage-error($env, 'lessons', "$f needs a value") if $v eq '';
-                    if $f eq '--harness' { $harness = $v } else { $version = $v }
-                }
-                elsif $f.starts-with('--') { return usage-error($env, 'lessons', "generalise takes --harness and --harness-version, not '$f'") }
-                else { @ids.push($f) }
-            }
-            return usage-error($env, 'lessons', 'say which lesson: 321 lessons generalise ID [--harness NAME] [--harness-version PREFIX]') unless @ids == 1;
-            my $l = need-lesson(@ids[0]) // return 3;
-            my ($new, $why) = generalise-lesson($home, $l, :$harness, :$version, by => who-am-i());
-            without $new {
-                $env.stderr.say("321: {$l<id>} stays private: " ~ @$why.join('; '));
-                $env.stderr.say(next-text('say it again as a lesson about the tool alone', "321 lessons add --harness {$harness ne '' ?? $harness !! 'NAME'} <words...>"));
-                return 3;
-            }
-            if $json { $w.say(encode-json($new)); return 0 }
-            if $g.brief { $w.say(brief-line($new<id>, $new<state>, 'harness', $new<scope><harness>)); return 0 }
-            learn-say($env, [header('lessons generalise', $new<id>), '', |row-lines('lesson:', $new<text>), |row-lines('applies to:', scope-text($new)),
-                |row-lines('learnt from:', "lesson {$l<id>}" ~ ((($new<provenance> // {})<runId> // '') ne '' ?? ", run {$new<provenance><runId>}" !! '')),
-                |row-lines('state:', $new<existing> ?? "already made: {$new<state>}" !! 'on trial: every agent placed on that harness is given it as advice'),
-                |row-lines('kept in:', '~/.321/lessons; it grants nothing and changes no limit'), '',
-                next-text('retire it if it turns out wrong', "321 lessons revert {$new<id>}")]);
-            return 0;
-        }
-        when 'teach' {
-            # the one way a lesson leaves this machine for a registry: a
-            # person types it, for one lesson, and is told where it went
-            my ($when, $because) = '', '';
-            my @ids;
-            while @a {
-                my $f = @a.shift;
-                if $f eq '--when' | '--because' {
-                    my $v = (@a.shift // '').Str;
-                    return usage-error($env, 'lessons', "$f needs a value") if $v eq '';
-                    if $f eq '--when' { $when = $v } else { $because = $v }
-                }
-                elsif $f.starts-with('--') { return usage-error($env, 'lessons', "teach takes --when and --because, not '$f'") }
-                else { @ids.push($f) }
-            }
-            return usage-error($env, 'lessons', 'say which lesson: 321 lessons teach ID [--when <words>] [--because <words>]') unless @ids.elems == 1;
-            my %l = (need-lesson(@ids[0]) // return EXIT-USAGE).Hash;
-            my %t = %l<taught> ~~ Associative ?? %l<taught>.Hash !! {};
-            if (%t<id> // '') ne '' {
-                if $json { $w.say(encode-json(%( |%l, alreadyTaught => True ))); return 0 }
-                if $g.brief { $w.say(brief-line(%l<id>, 'already taught', %t<id>, %t<at> // '')); return 0 }
-                learn-say($env, [header('lessons teach', "{%l<id>} was already taught"), '', |row-lines('lesson:', %l<text>),
-                    |row-lines('taught to:', "{%t<at> // '?'}, {%t<when> // '?'}"), |row-lines('known as:', %t<id>),
-                    |row-lines('sent:', 'nothing this time'), '', next-text('see them all', '321 lessons')]);
-                return 0;
-            }
-            my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
-            my $to = (%s<context> // '').Str;
-            # a lesson about a harness and nothing else is taught as that:
-            # to this account, for every agent it places on the harness
-            my $about = lesson-kind(%l) eq 'harness' ?? %s<harness>.Str !! '';
-            if $about ne '' {
-                my @why = private-in((%l<text> // '').Str ~ ' ' ~ $when ~ ' ' ~ $because ~ ' ' ~ (%l<when> // '') ~ ' ' ~ (%l<because> // ''), $home);
-                if @why {
-                    $env.stderr.say("321: {%l<id>} is not sent: " ~ @why.join('; '));
-                    $env.stderr.say(next-text('say it again as a lesson about the tool alone', "321 lessons add --harness $about <words...>"));
-                    return 3;
-                }
-            }
-            return usage-error($env, 'lessons', "a lesson is taught to a work context or for a harness, and {%l<id>} is scoped to neither: add it again with --context NAME or --harness NAME") if $to eq '' && $about eq '';
-            $when = (%l<when> // '').Str if $when eq '';
-            $because = (%l<because> // '').Str if $because eq '';
-            return usage-error($env, 'lessons', "say when it applies: 321 lessons teach {%l<id>} --when <words>") if $when eq '';
-            return usage-error($env, 'lessons', "say why it holds: 321 lessons teach {%l<id>} --because <words>") if $because eq '';
-            my %body = when => $when, do => (%l<text> // '').Str, because => $because;
-            if $about ne '' {
-                %body<harness> = $about;
-                %body<harnessVersion> = %s<harnessVersion>.Str.subst(/ '.' $ /, '') if (%s<harnessVersion> // '') ne '';
-            }
-            else {
-                %body<context> = $to;
-                %body<agent> = %s<agent>.split('/').tail if (%s<agent> // '') ne '';
-            }
-            my $card = try registry-get($home, '/api/lessons', send => encode-json(%body));
-            if $! {
-                $env.stderr.say("321: {$!.message}");
-                $env.stderr.say(next-text('nothing was taught, and the lesson here is as it was; see which registry this is and who you are to it', '321 registry'));
-                return EXIT-FAILED;
-            }
-            if ($card<id> // '') eq '' {
-                $env.stderr.say('321: the registry answered, but not with a lesson: it is not recorded here as taught');
-                return EXIT-FAILED;
-            }
-            my $at = ($card<at> // '').Str || $to || "harness $about";
-            my %n = mark-taught(%l, $card<id>.Str, $at, :$when, :$because);
-            if $json { $w.say(encode-json(%( |%n, card => $card ))); return 0 }
-            if $g.brief { $w.say(brief-line(%n<id>, 'taught', %n<taught><id>, $at)); return 0 }
-            learn-say($env, [header('lessons teach', "{%n<id>} taught to $at"), '', |row-lines('lesson:', %n<text>),
-                |row-lines('when:', $when), |row-lines('because:', $because),
-                |row-lines('known as:', "{%n<taught><id>} at {registry-url($home)}, " ~ (($card<state> // '') eq 'trial' ?? 'on trial there' !! ($card<state> // '') ne '' ?? "{$card<state>} there" !! 'as the registry keeps it')),
-                |row-lines('told to:', $about ne '' ?? "every agent this account places on $about, on each machine once it syncs" !! "runs in $at and the names under it, once their copy is pulled again"), '',
-                $about ne '' ?? next-text('bring another machine up to date', '321 registry sync') !! next-text('refresh your own copy', "321 context pull $at")]);
-            return 0;
-        }
-        when 'show' | 'keep' | 'revert' | 'remove' | 'share' {
+        when 'show' | 'keep' | 'revert' | 'remove' {
             return usage-error($env, 'lessons', "say which lesson: 321 lessons $sub ID") unless @a;
             my %l = (need-lesson(@a[0]) // return EXIT-USAGE).Hash;
-            my %c = compare-lesson(%l, read-work($home, :days(365)));
             given $sub {
                 when 'show' {
+                    my @work = read-work($home, :days(365));
+                    my %c = compare-lesson(%l, @work);
                     if $json { $w.say(encode-json(%( |%l, comparison => %( enough => %c<enough>, minimumSample => MIN-SAMPLE, with => sums-doc(%c<with>), without => sums-doc(%c<without>) ) ))); return 0 }
                     if $g.brief { $w.say(brief-line(%l<id>, %l<state>, %c<with><runs>, %c<without><runs>, (%c<enough> ?? 'comparable' !! 'too few'))); return 0 }
                     my %p = %l<provenance> // {};
-                    learn-say($env, [header('lessons show', %l<id>), '', |row-lines('lesson:', %l<text>), |row-lines('applies to:', scope-text(%l)),
-                        |row-lines('state:', %l<state>), |row-lines('kept in:', %l<kept-in> eq 'project' ?? "this project ({%l<file>})" !! '~/.321/lessons, yours alone'),
-                        |row-lines('came from:', (%p<from> eq 'outcome' | 'steer' ?? (%p<from> eq 'steer' ?? 'what a person had to tell run ' !! 'what was said of run ') ~ "{%p<runId>} ({%p<outcome>}" ~ ((%p<harness> // '') ne '' ?? ", run on {%p<harness>}" ~ ((%p<model> // '') ne '' ?? " {%p<model>}" !! '') !! '') ~ ')' !! %p<from> eq 'run' ?? "run {%p<runId>}" !! 'a person') ~ ", {%p<by> // '?'}, {%p<at> // '?'}" ~ ((%p<sharedBy> // '') ne '' ?? "; shared by {%p<sharedBy>}" !! '')),
-                        |((%l<taught> // {})<id> ?? row-lines('taught:', "to {%l<taught><at>}, as {%l<taught><id>}") !! ()),
+                    learn-say($env, [header('lessons show', %l<id>), '', |row-lines('lesson:', %l<text>), |row-lines('applies to:', scope-text(%l) ~ ", in {place-name($place)}"),
+                        |row-lines('state:', %l<state>), |row-lines('kept in:', in-repo(%l<file>)),
+                        |row-lines('came from:', (%p<from> eq 'outcome' | 'steer' ?? (%p<from> eq 'steer' ?? 'what a person had to tell run ' !! 'what was said of run ') ~ "{%p<runId>} ({%p<outcome>}" ~ ((%p<harness> // '') ne '' ?? ", run on {%p<harness>}" ~ ((%p<model> // '') ne '' ?? " {%p<model>}" !! '') !! '') ~ ')' !! %p<from> eq 'run' ?? "run {%p<runId>}" !! 'a person') ~ ", {%p<by> // '?'}, {%p<at> // '?'}"),
+                        |(@(%l<skills> // []) ?? row-lines('in skill:', @(%l<skills>).join(', ')) !! ()),
                         |row-lines('evidence:', verdict(%c)),
-                        |row-lines('the runs say:', judge-lesson(%l, read-work($home, :days(365)))<why>),
+                        |row-lines('the runs say:', judge-lesson(%l, @work)<why>),
                         |(@(%l<history> // []) ?? row-lines('decided:', @(%l<history>).map({ "{.<state>} by {.<by> // 'a person'}, {.<at>}" ~ ((.<why> // '') ne '' ?? ": {.<why>}" !! '') }).join('; ')) !! ()),
                         |row-lines('mind:', 'the runs are not a controlled trial: other things may differ between them'), '',
                         next-text('yours to say', "321 lessons keep {%l<id>}    or    321 lessons revert {%l<id>}")]);
@@ -1654,7 +1454,7 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
                     if $json { $w.say(encode-json(%n)); return 0 }
                     if $g.brief { $w.say(brief-line(%n<id>, %n<state>)); return 0 }
                     learn-say($env, [header("lessons $sub", %n<id>), '', |row-lines('lesson:', %n<text>),
-                        |row-lines('now:', $sub eq 'keep' ?? 'kept: it goes on being given to the runs it applies to' !! 'reverted: no run is given it; it stays on record, and keep puts it back'), '',
+                        |row-lines('now:', $sub eq 'keep' ?? 'kept: it goes on being given to the runs here that it applies to' !! 'reverted: no run is given it; it stays on record, and keep puts it back'), '',
                         next-text('see them all', '321 lessons')]);
                     return 0;
                 }
@@ -1666,24 +1466,8 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
                         |row-lines('runs:', 'the runs that were given it still say so'), '', next-text('see what is left', '321 lessons')]);
                     return 0;
                 }
-                when 'share' {
-                    if $project eq '' {
-                        $env.stderr.say('321: this directory is in no repository, so there is no project to share it with');
-                        $env.stderr.say(next-text('share from inside the project', '321 --workspace <repo> lessons share ' ~ %l<id>));
-                        return EXIT-USAGE;
-                    }
-                    my %n = share-lesson(%l, $project, who-am-i());
-                    my $file = project-lessons-dir($project).add("{%n<id>}.json").Str;
-                    if $json { $w.say(encode-json(%( |%n, file => $file ))); return 0 }
-                    if $g.brief { $w.say(brief-line(%n<id>, 'shared', $file)); return 0 }
-                    learn-say($env, [header('lessons share', %n<id>), '', |row-lines('lesson:', %n<text>), |row-lines('written:', $file),
-                        |row-lines('the team:', 'gets it when this file is committed and merged, as any other change is; 321 commits nothing'), '',
-                        next-text('review it and commit it yourself', "git add {$file.subst($project ~ '/', '')}")]);
-                    return 0;
-                }
             }
         }
-        default { return usage-error($env, 'lessons', "it is add, show, keep, revert, remove, share, teach or review, not '$sub'") }
     }
 }
 
@@ -1727,7 +1511,7 @@ sub cmd-registry(Env $env, Global $g, @args --> Int) {
             return 0;
         }
         when 'sync' | 'status' {
-            my %s = try { $sub eq 'sync' ?? registry-sync($home, harnesses => $env.adapters.all.map(*.name).grep({ $_ ne 'procedure' && $_ ~~ / ^ <[a..z 0..9]> <[a..z 0..9 . _ -]>* $ / }).List) !! registry-state($home) } // %();
+            my %s = try { $sub eq 'sync' ?? registry-sync($home) !! registry-state($home) } // %();
             if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
             my $failed = $sub eq 'sync' && (%s<error> // '') ne '';
             my $told = '';
@@ -1747,7 +1531,7 @@ sub cmd-registry(Env $env, Global $g, @args --> Int) {
             @l.append: row-lines('you are:', registry-token($home) ne '' ?? 'known to it by your token' !! 'anyone: no token, so public descriptions only');
             @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' && ($failed || $sub eq 'status');
             if $have {
-                @l.append: row-lines('copy here:', "{many-of((%s<agents> // 0).Int, 'agent')}" ~ ((%s<skills>:exists) ?? ", {many-of(%s<skills>.Int, 'skill')}" !! '') ~ ((%s<contexts>:exists) ?? ", {many-of(%s<contexts>.Int, 'work context')}" !! '') ~ ", read {age-text(%s<syncedAt>)}" ~ ($failed ?? '; still in use' !! ''));
+                @l.append: row-lines('copy here:', "{many-of((%s<agents> // 0).Int, 'agent')}" ~ ((%s<skills>:exists) ?? ", {many-of(%s<skills>.Int, 'skill')}" !! '') ~ ", read {age-text(%s<syncedAt>)}" ~ ($failed ?? '; still in use' !! ''));
                 @l.append: row-lines('skills:', "not listed by this registry ({%s<skillsNote>})") if (%s<skillsNote> // '') ne '';
             }
             else { @l.append: row-lines('copy here:', 'none yet') }
@@ -1788,7 +1572,7 @@ sub cmd-record(Env $env, Global $g, @args --> Int) {
         my @l = header('record share', $on ?? 'on' !! 'off'), '';
         @l.append: row-lines('sharing:', $on ?? "on: 321 registry sync sends what you said of your runs to {registry-url($home)}" !! 'off: nothing about your runs leaves this machine');
         @l.append: row-lines('goes:', 'for a run you gave an outcome: the agent and its version, the harness, how it ended, your outcome, tokens, cost, time, attempts');
-        @l.append: row-lines('stays:', 'the request, files, paths, contexts, lessons, your notes and the run id');
+        @l.append: row-lines('stays:', 'the request, files, paths, lessons, your notes and the run id');
         @l.append: row-lines('to send:', @p ?? many-of(@p.elems, 'run') !! 'nothing: no run with an outcome is waiting');
         my $sg = @p.grep({ .<signature>:exists }).elems;
         @l.append: row-lines('signed:', $sg ?? "$sg of them carry the signature this 321 gave their receipt; its public key goes too"
@@ -1859,11 +1643,12 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
         when 'list' {
             my @s = installed-skills($home);
             if $json { $w.say(encode-json(%( skills => [ @s.map({ %( |$_, news => skill-news($home, $_) ) }) ] ))); return 0 }
-            if $g.brief { $w.say(brief-line(.<id>, .<version>, .<digest>, .<source>, skill-news($home, $_))) for @s; return 0 }
-            my @l = header('skills', @s ?? "{many-of(@s.elems, 'skill')} here" !! 'none here yet'), '';
+            if $g.brief { $w.say(brief-line(.<id>, .<version>, .<digest>, .<source>, skill-news($home, $_), (.<always> ?? 'always' !! ''))) for @s; return 0 }
+            my @always = @s.grep({ so .<always> });
+            my @l = header('skills', @s ?? "{many-of(@s.elems, 'skill')} here" ~ (@always ?? ", {@always.elems} given to every run you start" !! '') !! 'none here yet'), '';
             for @s -> %m {
-                my $news = skill-news($home, %m);
-                @l.push: sprintf('  %-28s v%-5s %s', %m<id>, %m<version>, %m<description>.substr(0, 40)) ~ ($news ne '' ?? "   ({$news})" !! '');
+                my @notes = (%m<always> ?? 'always' !! '', skill-news($home, %m)).grep(* ne '');
+                @l.push: sprintf('  %-28s v%-5s %s', %m<id>, %m<version>, %m<description>.substr(0, 40)) ~ (@notes ?? "   ({@notes.join('; ')})" !! '');
             }
             @l.push: '' if @s;
             @l.push: @s ?? next-text('give one to a run; it adds no permission', "321 --skill {@s[0]<id>} <agent> <request...>")
@@ -1946,38 +1731,63 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
             }
         }
         when 'make' {
-            # lessons the runs kept, put together under a name: a skill of this machine's
-            my $describe = '';
+            # a skill of this person's own: the words of a file they wrote,
+            # or the kept lessons of the repository they are in, under a name
+            my ($describe, $from) = '', '';
             with @a.first('--describe', :k) -> $i { $describe = (@a[$i + 1] // '').Str; @a.splice($i, 2) }
-            return usage-error($env, 'skills', 'say its name and the kept lessons that make it: 321 skills make NAME LESSON...') if @a < 2;
-            my ($ws) = resolve-workspace($g.workspace);
-            my ($m, $what) = try skill-from-lessons($home, @a[0], @a[1 .. *], description => $describe, project => project-root($ws));
+            with @a.first('--from', :k) -> $i { $from = (@a[$i + 1] // '').Str; @a.splice($i, 2); return usage-error($env, 'skills', '--from takes the SKILL.md you wrote') if $from eq '' }
+            return usage-error($env, 'skills', 'say its name, and the kept lessons or the file that make it: 321 skills make NAME LESSON...   or   321 skills make NAME --from FILE')
+                if @a < 1 || ($from eq '' && @a < 2) || ($from ne '' && @a > 1);
+            my ($m, $what) = try { $from ne '' ?? skill-from-file($home, @a[0], $from.IO) !! skill-from-lessons($home, place-here($g), @a[0], @a[1 .. *], description => $describe) };
+            return fail-line($!.message, 'see the open skill format', 'agentskills.io/specification') if $! && $from ne '';
             return fail-line($!.message, 'see the lessons and their states', '321 lessons') if $!;
             my %m = $m.Hash;
             if $json { $w.say(encode-json(%( |%m, result => $what ))); return 0 }
             if $g.brief { $w.say(brief-line(%m<id>, %m<version>, $what, %m<digest>)); return 0 }
             my @from = @((%m<provenance> // {})<lessons> // []);
             learn-say($env, [header('skills make', "{%m<id>} $what"), '',
-                |row-lines('skill:', "{%m<id>} version {%m<version>}, private to this machine"),
-                |row-lines('made of:', "{many-of(@from.elems, 'kept lesson')}: {@from.join(', ')}; they are still told where they apply"),
+                |row-lines('skill:', "{%m<id>} version {%m<version>}, yours, on this machine"),
+                |row-lines('made of:', $from ne '' ?? "the words of $from, as you wrote them"
+                    !! "{many-of(@from.elems, 'kept lesson')} of {place-name(place-here($g))}: {@from.join(', ')}; they stay there, and are still told to work there"),
                 |row-lines('what:', %m<description>),
+                |row-lines('its words:', skill-dir($home, %m<id>).add('SKILL.md').Str.subst(($*HOME // '').Str, '~')),
                 |row-lines('use it:', "321 --skill {%m<id>} <agent> <request...>; it adds no permission"), '',
-                next-text('share it: the registry keeps it private to your account', "321 skills publish {%m<id>}")]);
+                next-text('give it to every run you start, in any repository', "321 skills always {%m<id>}")]);
             return 0;
         }
         when 'draft' {
-            # what an agent's kept lessons would make, for another program to offer; nothing is written
+            # what an agent's kept lessons here would make, for another program to offer; nothing is written
             return usage-error($env, 'skills', 'say which agent: 321 skills draft AGENT') unless @a;
-            my ($ws) = resolve-workspace($g.workspace);
-            my %d = skill-draft($home, @a[0].Str, project => project-root($ws));
+            my %d = skill-draft(place-here($g), @a[0].Str);
             if $json { $w.say(encode-json(%d)); return 0 }
             unless %d<ready> {
                 learn-say($env, [header('skills draft', @a[0]), '',
-                    |row-lines('not yet:', "{many-of(%d<kept>, 'kept lesson')} for {@a[0]}; a skill takes {SKILL-SUGGEST-AT} that can be shared"), '',
+                    |row-lines('not yet:', "{many-of(%d<kept>, 'kept lesson')} for {@a[0]} in this repository; a skill takes {SKILL-SUGGEST-AT} that can be shared"), '',
                     next-text('see the lessons and their states', '321 lessons')]);
                 return 0;
             }
             $w.print(%d<instructions>);
+            return 0;
+        }
+        when 'always' {
+            # a skill this person gives to every run they start, in any repository
+            return usage-error($env, 'skills', 'say which skill: 321 skills always PUBLISHER/NAME [off]') unless @a == 1 || (@a == 2 && @a[1] eq 'off');
+            my $on = @a == 1;
+            if $on {
+                # it must be usable before every run is made to carry it
+                try skills-instructions($home, [@a[0]]);
+                return fail-line($!.message, 'see the skills here', '321 skills') if $!;
+            }
+            my $n = try set-skill-always($home, @a[0], $on);
+            return fail-line($!.message, 'see the skills here', '321 skills') if $!;
+            if $json { $w.say(encode-json($n)); return 0 }
+            if $g.brief { $w.say(brief-line($n<id>, $n<version>, ($on ?? 'always' !! 'off'))); return 0 }
+            learn-say($env, [header('skills always', "{$n<id>} " ~ ($on ?? 'on' !! 'off')), '',
+                |row-lines('skill:', "{$n<id>} version {$n<version>}"),
+                |row-lines('now:', $on ?? 'given to every run you start on this machine, for every agent, as --skill would; it adds no permission'
+                                       !! 'given only to the runs you name it for with --skill'),
+                |row-lines('never:', 'added to a package a work system issued: that package is run as it was issued'), '',
+                $on ?? next-text('stop giving it to every run', "321 skills always {$n<id>} off") !! next-text('see the skills here', '321 skills')]);
             return 0;
         }
         when 'publish' {
@@ -2022,7 +1832,7 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
                 next-text('a harness that reads skills loads it from its skills folder, e.g. Claude Code', '321 skills export ' ~ @a[0] ~ ' ~/.claude/skills')]);
             return 0;
         }
-        default { return usage-error($env, 'skills', "it is available, install, show, rollback, remove, make, publish, export or check, not '$sub'") }
+        default { return usage-error($env, 'skills', "it is available, install, show, rollback, remove, make, draft, always, publish, export or check, not '$sub'") }
     }
 }
 
@@ -3329,29 +3139,37 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         }
         %wp<resources> = @refs;
     }
-    # What is already known: the work context this run belongs to, and the
-    # lessons whose scope matches it.  They go in as known things, beside
-    # the task and under it; nothing here adds a grant or moves a limit.
-    my $ctx = $g.context ne '' ?? $g.context !! (%*ENV<DO_321_CONTEXT> // '').Str;
-    my @lesson-ids;
-    # A skill selected for this job is words in its package: checked
-    # against the digest it was installed with, and no grant.
-    if $learn && $g.skill {
-        my $text = try skills-instructions($home, $g.skill);
+    # The skills this run is given: those named for it, and those this
+    # person marked for every run they start.  Each is words in the
+    # package, checked against the digest it was installed with, and no
+    # grant.
+    my @skills = (|$g.skill, |always-skills($home)).unique;
+    if @skills {
+        my $text = try skills-instructions($home, @skills);
         X::Do321::Usage.new(message => $!.message).throw if $!;
         %wp<instructions> = $text;
     }
+    # What is already known: the lessons of the repository this run works
+    # in, and of no other place.  They go in as known things, beside the
+    # task and under it; nothing here adds a grant or moves a limit.
+    my $place = place-of($workspace);
+    my @lesson-ids;
     if $learn {
-        X::Do321::Usage.new(message => "no work context is called '$ctx'; make it with: 321 context new $ctx <what it is for>").throw
-            if $ctx ne '' && !context-for($home, $ctx).defined;
-        my ($lines, $ids) = known-lines($home, agent => $agent.id, context => $ctx, :$harness, :$workspace,
-            skills => (|@(%m<skills> // []).grep(Str).map({ my @p = .split('/'); @p > 1 ?? @p[*-2] !! @p[0] }), |$g.skill, |$g.skill.map(*.split('/').tail)).List);
+        my ($lines, $ids) = known-lines($place, agent => $agent.id,
+            skills => (|@(%m<skills> // []).grep(Str).map({ my @p = .split('/'); @p > 1 ?? @p[*-2] !! @p[0] }), |@skills, |@skills.map(*.split('/').tail)).List);
         %wp<context><lines> = [ |@$lines ] if @$lines;
         @lesson-ids = @$ids;
     }
     my $ps = validate-work-package(%wp);
     X::Do321::Usage.new(message => $ps.Str).throw if $ps;
-    record-applied($home, %wp<packageId>, agent => $agent.id, context => $ctx, :$harness, lessons => @lesson-ids, skills => $g.skill) if $learn;
+    if $learn {
+        # What a run was told is relied on afterwards (a project's pins are
+        # checked against its skills), so that is written or the run does
+        # not start.  Where it worked, alone, is a note: a home that
+        # cannot take it leaves the place unknown and the run as it was.
+        if @lesson-ids || @skills { record-applied($home, %wp<packageId>, agent => $agent.id, :$place, :$harness, lessons => @lesson-ids, skills => @skills) }
+        else { try record-applied($home, %wp<packageId>, agent => $agent.id, :$place, :$harness) }
+    }
     %wp;
 }
 
@@ -3474,7 +3292,6 @@ sub render-receipt($w, %r, IO::Path $run-dir, Str :$invocation = '', Str :$prefi
                 !! @c ?? "changed {@c.join(', ')}" !! (%e<access> eq 'write' ?? 'nothing changed' !! 'read');
         row("{%e<name>}:", "$said; $where");
     }
-    with (%r<harness> // {})<lessons> { row('told:', many-of(.elems, 'lesson') ~ ' learnt on this harness: ' ~ .join(', ') ~ '   (321 lessons show ID)') if .elems && $verbose }
     for @(%r<evidence><toolCalls> // []) -> %c {
         last unless $verbose;
         my $state = %c<unavailable> ne '' ?? 'not performed' !! (%c<ok> ?? 'ok' !! "exit {%c<exitCode>}");
@@ -3648,7 +3465,7 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
                     !! SinkFunc.new(:f(-> % {}));
     my ($found, $absent) = resolve-resources(home-of($env), @(%wp<resources> // []));
     my %receipt = runner-of($env).run($ctx, %wp, $agent, Options.new(:$directives, :$signals, :$sink, :history-dir($run-dir.Str),
-        :resources(@$found), :resource-problems(@$absent), :harness-lessons(harness-teller(home-of($env), %wp)),
+        :resources(@$found), :resource-problems(@$absent),
         :policy($cfg.policy), :adapter($g.adapter), :package-raw($raw-package.encode('utf-8')),
         :$want, :models(models-here(home-of($env)))));
     $ctx.cancel;

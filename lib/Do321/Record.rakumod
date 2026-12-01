@@ -16,7 +16,7 @@ use Do321::Keys;
 #|   - a report is counts and names of things already public: the agent,
 #|     its version, the harness, how the run ended, what was said of it,
 #|     tokens, cost, time and attempts.  No request, no file, no path, no
-#|     context, no lesson, no note, and not the run's id: the registry
+#|     place, no lesson, no note, and not the run's id: the registry
 #|     gets a key made from the id and a salt that stays here;
 #|   - a figure the harness did not report goes as not known, never zero;
 #|   - what was sent is written down here, so it can be read;

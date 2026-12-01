@@ -1,5 +1,5 @@
 # Two people, one repository.  Each has a home of their own (their runs,
-# their trust file, their lessons); what the project knows and what it
+# their trust file, their own skills); what the project knows and what it
 # pins are files in the repository, shared by committing them.  A pin
 # grants nothing: it can refuse a run on another version, and say why.
 use lib $?FILE.IO.parent.add('lib').Str;
@@ -26,7 +26,7 @@ sub person(Str $pkg-dir = $dir.Str) {
         publishers => { 'example.test' => { packages => { helper => { path => $pkg-dir, version => '1.2.0', digest => compute($pkg-dir.IO)[0], trust => LEVEL-DEVELOPMENT } } } },
         aliases => { helper => 'example.test/helper' } })));
     %( home => $home, trust => $trust,
-       env => %( DO_321_HOME => $home.Str, DO_321_CONTEXT => '', DO_321_CLAUDE_BINARY => fake-claude().Str, DO_321_CODEX_BINARY => '/nonexistent/codex', FAKE_CLAUDE_LOG => $log.Str ) );
+       env => %( DO_321_HOME => $home.Str, DO_321_CLAUDE_BINARY => fake-claude().Str, DO_321_CODEX_BINARY => '/nonexistent/codex', FAKE_CLAUDE_LOG => $log.Str ) );
 }
 sub as(%who, *@args) { x321('--trust', %who<trust>.Str, |@args, env => %who<env>, cwd => $repo) }
 sub skill(%who, Str $text, Str $version) {
@@ -39,13 +39,12 @@ my %bob = person();
 subtest 'what one learns, the other is given' => {
     my ($rc, $out, $err) = as(%ann, '--plain', 'lessons', 'add', '--agent', 'helper', 'run', 'the', 'tests', 'with', 'prove', '-j4');
     is $rc, 0, 'one person records a lesson' or diag "$out\n$err";
-    my $id = %ann<home>.add('lessons').dir(test => /'.json'$/).head.basename.subst('.json', '');
-    is as(%ann, '--plain', 'lessons', 'share', $id)[0], 0, 'and shares it into the repository';
-    ok $repo.add('.321/lessons').dir.elems == 1, 'it is a file in the project, for the team to review and commit';
+    ok $repo.add('.321/lessons').dir(test => /'.json'$/).elems == 1, 'it is a file in the project, for the team to review and commit';
+    nok %ann<home>.add('lessons').e, 'and no copy is kept in that person\'s home';
     $log.spurt('');
     ($rc, $out, $err) = as(%bob, '--plain', '--network', 'open', 'helper', 'explain', 'the', 'build');
     is $rc, 0, 'the other person runs the agent in the same repository' or diag "$out\n$err";
-    nok %bob<home>.add('lessons').d && %bob<home>.add('lessons').dir.elems, 'having no lesson of their own';
+    nok %bob<home>.add('lessons').e, 'with nothing of it in their own home';
     my $package = parse-json(%bob<home>.add('runs').dir.grep(*.d).head.add('work-package.json').slurp);
     ok to-json-text($package).contains('prove -j4'), 'and the run is told what the project knows' or diag to-json-text($package).substr(0, 600);
 }

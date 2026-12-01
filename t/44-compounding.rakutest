@@ -4,159 +4,213 @@ use Do321Test;
 use Do321::JSON;
 use Do321::Learn;
 
-# The improvement loop: what a person says of a run becomes a lesson on
-# trial for that agent, whatever it runs on next; the judged runs may
-# keep or revert it; a person's decision always stands.  Receipts are
-# written by hand: no model is asked anywhere here.
+# The improvement loop, in one place: what a person says of a run built
+# here becomes a lesson on trial in the repository the run worked in,
+# for that agent, whatever it runs on next; the judged runs there may
+# keep or revert it; a person's decision always stands.  A run a work
+# system issued teaches nothing here.  Receipts are written by hand: no
+# model is asked anywhere.
 
 my $home = temp-dir();
 $home.chmod(0o700);
 
-sub receipt(Str $id, Str $agent, Str :$status = 'completed', Str :$harness = 'claude_code', Str :$model = 'sonnet', :$usd = 0.10) {
+sub git(IO::Path $dir, *@a) { my $p = run 'git', '-C', $dir.Str, |@a, :out, :err; $p.out.slurp(:close); $p.err.slurp(:close); $p.exitcode }
+sub repo(--> List) {
+    my $d = temp-dir();
+    git($d, |$_) for (<init -q>, <config user.email t@example.test>, <config user.name t>);
+    ($d, place-of($d.Str));
+}
+my ($shop-dir, $shop) = repo();
+my ($other-dir, $other) = repo();
+
+#| A run as it is found afterwards: its receipt, who issued it, and the
+#| place noted for it when it was started.
+sub receipt(Str $id, Str $agent, Str :$status = 'completed', Str :$harness = 'claude_code', Str :$model = 'sonnet', :$usd = 0.10,
+            Str :$issuer = 'local', Str :$place = $shop, :@lessons) {
     my $d = $home.add('runs').add($id);
     $d.mkdir;
     my $start = DateTime.now.utc.earlier(minutes => 30);
-    $d.add('receipt.json').spurt(encode-json({ runId => $id, agent => { id => $agent, version => '1.2.0' }, harness => { adapter => $harness },
+    $d.add('receipt.json').spurt(encode-json({ runId => $id, issuer => { kind => $issuer, id => 'x' }, agent => { id => $agent, version => '1.2.0' }, harness => { adapter => $harness },
         status => $status, startedAt => $start.Str, endedAt => $start.later(seconds => 90).Str, attempts => [{}],
         plan => { modelName => $model }, cost => { usd => $usd, turns => 1, tokens => 1000, basis => 'harness' } }));
+    record-applied($home, $id, :$agent, :$place, :$harness, :@lessons);
 }
 
-subtest 'a correction becomes one lesson on trial, for the agent on any harness' => {
+subtest 'a correction becomes one lesson on trial, in the repository the run worked in' => {
     receipt('C1', '321.do/b1ll', :harness<claude_code>, :model<opus>);
     my %o = record-outcome($home, 'C1', 'corrected', note => '  keep the  migration and the code in one commit ', by => 'nige');
-    my %l = propose-from-outcome($home, %o);
+    my %l = propose-from-outcome($home, $shop, %o);
     ok %l<id>, 'a lesson is proposed from what was said';
     is %l<state>, 'trial', 'on trial, not kept';
     is %l<text>, 'keep the migration and the code in one commit', 'in the person\'s own words, tidied of spacing only';
     is-deeply %l<scope>.Hash, %( agent => 'b1ll' ), 'scoped to the agent by its short name, and to no harness or model';
     is (%l<provenance><fromOutcome>, %l<provenance><outcome>, %l<provenance><by>, %l<provenance><harness>, %l<provenance><model>, %l<provenance><agentVersion>),
        ('C1', 'corrected', 'nige', 'claude_code', 'opus', '1.2.0'), 'its provenance names the run, the word, who said it and what the run ran on';
+    ok %l<file>.starts-with($shop ~ '/.321/lessons/'), 'it is a file in that repository';
+    nok $home.add('lessons').e, 'and nothing is kept for the person';
 
-    my %again = propose-from-outcome($home, record-outcome($home, 'C1', 'corrected', note => 'something else', by => 'nige'));
+    my %again = propose-from-outcome($home, $shop, record-outcome($home, 'C1', 'corrected', note => 'something else', by => 'nige'));
     ok %again<existing> && %again<id> eq %l<id>, 'saying it again proposes nothing new';
-    is lessons($home).grep({ (.<provenance><fromOutcome> // '') eq 'C1' }).elems, 1, 'one run, one lesson';
+    is lessons($shop).grep({ (.<provenance><fromOutcome> // '') eq 'C1' }).elems, 1, 'one run, one lesson';
 
     receipt('C2', '321.do/b1ll');
-    nok propose-from-outcome($home, record-outcome($home, 'C2', 'rejected', by => 'nige')), 'a rejection with no words teaches nothing';
+    nok propose-from-outcome($home, $shop, record-outcome($home, 'C2', 'rejected', by => 'nige')), 'a rejection with no words teaches nothing';
     receipt('C3', '321.do/b1ll');
-    nok propose-from-outcome($home, record-outcome($home, 'C3', 'accepted', note => 'lovely', by => 'nige')), 'nor does an acceptance';
+    nok propose-from-outcome($home, $shop, record-outcome($home, 'C3', 'accepted', note => 'lovely', by => 'nige')), 'nor does an acceptance';
+    nok propose-from-outcome($home, '', record-outcome($home, 'C2', 'rejected', note => 'words, and nowhere to keep them', by => 'nige')), 'nor a run that worked in no repository';
+    my %s = propose-from-outcome($home, $shop, record-outcome($home, 'C2', 'rejected', note => 'it printed the key sk-live-abcdefghijklmnop', by => 'nige'));
+    ok %s<refused> && !(%s<id>:exists) && !lessons($shop).first({ (.<text> // '').contains('sk-live') }), 'words that carry a secret are refused, and no file holds them';
+    record-outcome($home, 'C2', 'rejected', by => 'nige');
 
-    my ($lines, $ids) = known-lines($home, agent => '321.do/b1ll', harness => 'codex');
-    ok %l<id> (elem) $ids, 'a later b1ll run on another harness is given it';
-    ok $lines.first(*.contains('keep the migration')).defined, 'as advice in its context lines';
-    ok $lines.first(*.contains('keep the migration')).contains('grants nothing'), 'labelled as granting nothing';
-    my ($l2, $i2) = known-lines($home, agent => '321.do/qu1n', harness => 'claude_code');
-    nok %l<id> (elem) $i2, 'another agent is not';
+    my ($lines, $ids) = known-lines($shop, agent => '321.do/b1ll');
+    ok %l<id> (elem) $ids, 'a later b1ll run in that repository is given it, on any harness';
+    ok $lines.first(*.contains('keep the migration')).contains('grants nothing'), 'as advice, labelled as granting nothing';
+    nok %l<id> (elem) known-lines($shop, agent => '321.do/qu1n')[1], 'another agent there is not';
+    nok %l<id> (elem) known-lines($other, agent => '321.do/b1ll')[1], 'nor is b1ll in another repository';
 }
 
-subtest 'the runs keep a lesson only on real support' => {
-    my %l = lessons($home).first({ (.<provenance><fromOutcome> // '') eq 'C1' });
-    for 1..2 { receipt("S$_", '321.do/b1ll', :harness<codex>, :model<gpt>); record-applied($home, "S$_", :agent<321.do/b1ll>, :harness<codex>, :lessons([%l<id>])); record-outcome($home, "S$_", 'accepted') }
+subtest 'the runs in a place keep a lesson only on real support' => {
+    my %l = lessons($shop).first({ (.<provenance><fromOutcome> // '') eq 'C1' });
+    for 1..2 { receipt("S$_", '321.do/b1ll', :harness<codex>, :model<gpt>, :lessons([%l<id>])); record-outcome($home, "S$_", 'accepted') }
     is judge-lesson(%l, read-work($home))<verdict>, 'too-few', 'two accepted runs are not enough';
-    nok review-lessons($home, read-work($home)), 'and nothing moves';
-    receipt('S3', '321.do/b1ll', :harness<codex>); record-applied($home, 'S3', :agent<321.do/b1ll>, :lessons([%l<id>])); record-outcome($home, 'S3', 'accepted');
-    # without it: C1 corrected, C2 rejected, C3 accepted, judged 3, accepted 1/3
+    nok review-lessons($shop, read-work($home)), 'and nothing moves';
+    receipt('S3', '321.do/b1ll', :harness<codex>, :lessons([%l<id>])); record-outcome($home, 'S3', 'accepted');
+    # runs elsewhere that were rejected say nothing of this repository's lesson
+    for 1..5 { receipt("E$_", '321.do/b1ll', :place($other)); record-outcome($home, "E$_", 'accepted') }
+    # without it, here: C1 corrected, C2 rejected, C3 accepted, judged 3, accepted 1/3
     my %j = judge-lesson(%l, read-work($home));
-    is %j<verdict>, 'supported', 'three accepted with it, against one in three without, is support';
-    my @moved = review-lessons($home, read-work($home));
+    is (%j<verdict>, %j<figures><without-judged>), ('supported', 3), 'three accepted with it, against one in three without in the same place, is support';
+    my @moved = review-lessons($shop, read-work($home));
     is @moved.map({ "{.<id>}:{.<was>}>{.<state>}" }), ("{%l<id>}:trial>kept",), 'so the runs keep it';
-    my %n = lesson($home, %l<id>);
+    my %n = lesson($shop, %l<id>);
     is (%n<history>[*-1]<by>, %n<history>[*-1]<figures><with-accepted>), (EVIDENCE, 3), 'saying the evidence kept it, with the figures';
     nok person-decided(%n), 'which is not a person\'s decision';
+    nok review-lessons($other, read-work($home)), 'and a review of another repository moves nothing of this one';
 }
 
 subtest 'contradicted lessons are reverted and stay on record' => {
-    my %l = add-lesson($home, 'always rewrite the tests first', %( agent => 'b1ll' ), %( from => 'person', by => 'tester' ));
-    for 1..3 { receipt("X$_", '321.do/b1ll'); record-applied($home, "X$_", :agent<321.do/b1ll>, :lessons([%l<id>])); record-outcome($home, "X$_", 'rejected') }
+    my %l = add-lesson($shop, 'always rewrite the tests first', %( agent => 'b1ll' ), %( from => 'person', by => 'tester' ));
+    for 1..3 { receipt("X$_", '321.do/b1ll', :lessons([%l<id>])); record-outcome($home, "X$_", 'rejected') }
     is judge-lesson(%l, read-work($home))<verdict>, 'contradicted', 'three judged runs with it and none accepted';
-    my @moved = review-lessons($home, read-work($home));
+    my @moved = review-lessons($shop, read-work($home));
     ok @moved.first({ .<id> eq %l<id> && .<state> eq 'reverted' }), 'is reverted by the evidence';
-    my %n = lesson($home, %l<id>);
-    ok %n.defined && %n<state> eq 'reverted', 'and is still on record';
+    my %n = lesson($shop, %l<id>);
+    ok %n.defined && %n<state> eq 'reverted', 'and is still on record, in its repository';
     nok lesson-applies(%n, :agent<b1ll>), 'given to no run';
-    my ($lines, $ids) = known-lines($home, agent => '321.do/b1ll');
-    nok %l<id> (elem) $ids, 'nor told to one';
-    nok review-lessons($home, read-work($home)).first({ .<id> eq %l<id> }), 'and the evidence does not bring it back';
+    nok %l<id> (elem) known-lines($shop, agent => '321.do/b1ll')[1], 'nor told to one';
+    nok review-lessons($shop, read-work($home)).first({ .<id> eq %l<id> }), 'and the evidence does not bring it back';
 }
 
 subtest 'a lesson the evidence kept is reverted when the evidence turns' => {
-    my %k = lessons($home).first({ (.<provenance><fromOutcome> // '') eq 'C1' });
+    my %k = lessons($shop).first({ (.<provenance><fromOutcome> // '') eq 'C1' });
     is %k<state>, 'kept', 'kept by the evidence';
-    for 1..6 { receipt("T$_", '321.do/b1ll'); record-applied($home, "T$_", :agent<321.do/b1ll>, :lessons([%k<id>])); record-outcome($home, "T$_", 'rejected') }
+    for 1..6 { receipt("T$_", '321.do/b1ll', :lessons([%k<id>])); record-outcome($home, "T$_", 'rejected') }
     for 1..4 { receipt("B$_", '321.do/b1ll'); record-outcome($home, "B$_", 'accepted') }
     my %j = judge-lesson(%k, read-work($home));
     is (%j<verdict>, %j<figures><with-accepted>, %j<figures><with-judged>), ('contradicted', 3, 9), 'three accepted of nine with it, below the rate without' or diag %j<why>;
-    ok review-lessons($home, read-work($home)).first({ .<id> eq %k<id> && .<state> eq 'reverted' }), 'is reverted';
+    ok review-lessons($shop, read-work($home)).first({ .<id> eq %k<id> && .<state> eq 'reverted' }), 'is reverted';
 }
 
 subtest 'a person\'s word always stands' => {
-    my %p = add-lesson($home, 'name the branch after the step', %( agent => 'b1ll' ), %( from => 'person', by => 'tester' ));
-    set-lesson-state(lesson($home, %p<id>), 'kept', 'I like it', by => 'nige');
-    for 1..3 { receipt("P$_", '321.do/b1ll'); record-applied($home, "P$_", :agent<321.do/b1ll>, :lessons([%p<id>])); record-outcome($home, "P$_", 'rejected') }
-    is judge-lesson(lesson($home, %p<id>), read-work($home))<verdict>, 'contradicted', 'the runs are against it';
-    ok person-decided(lesson($home, %p<id>)), 'but a person kept it';
-    nok review-lessons($home, read-work($home)).first({ .<id> eq %p<id> }), 'so the evidence leaves it';
-    is lesson($home, %p<id>)<state>, 'kept', 'kept, as the person said';
+    my %p = add-lesson($shop, 'name the branch after the step', %( agent => 'b1ll' ), %( from => 'person', by => 'tester' ));
+    set-lesson-state(lesson($shop, %p<id>), 'kept', 'I like it', by => 'nige');
+    for 1..3 { receipt("P$_", '321.do/b1ll', :lessons([%p<id>])); record-outcome($home, "P$_", 'rejected') }
+    is judge-lesson(lesson($shop, %p<id>), read-work($home))<verdict>, 'contradicted', 'the runs are against it';
+    ok person-decided(lesson($shop, %p<id>)), 'but a person kept it';
+    nok review-lessons($shop, read-work($home)).first({ .<id> eq %p<id> }), 'so the evidence leaves it';
+    is lesson($shop, %p<id>)<state>, 'kept', 'kept, as the person said';
 
-    my %r = add-lesson($home, 'squash every commit', %( agent => 'qu1n' ), %( from => 'person', by => 'tester' ));
-    set-lesson-state(lesson($home, %r<id>), 'reverted', 'no', by => 'nige');
-    for 1..3 { receipt("Q$_", '321.do/qu1n'); record-applied($home, "Q$_", :agent<321.do/qu1n>, :lessons([%r<id>])); record-outcome($home, "Q$_", 'accepted') }
-    nok review-lessons($home, read-work($home)).first({ .<id> eq %r<id> }), 'a person\'s revert is not undone by good runs';
+    my %r = add-lesson($shop, 'squash every commit', %( agent => 'qu1n' ), %( from => 'person', by => 'tester' ));
+    set-lesson-state(lesson($shop, %r<id>), 'reverted', 'no', by => 'nige');
+    for 1..3 { receipt("Q$_", '321.do/qu1n', :lessons([%r<id>])); record-outcome($home, "Q$_", 'accepted') }
+    nok review-lessons($shop, read-work($home)).first({ .<id> eq %r<id> }), 'a person\'s revert is not undone by good runs';
 }
 
-subtest 'project lessons are the team\'s and are never rewritten here' => {
-    my $repo = temp-dir();
-    my %l = add-lesson($home, 'use the shared fixtures', %( agent => 'b1ll' ), %( from => 'person', by => 'tester' ));
-    share-lesson(lesson($home, %l<id>), $repo.Str, 'tester');
-    remove-lesson(lesson($home, %l<id>));
-    my %pl = lesson($home, %l<id>, project => $repo.Str);
-    is %pl<kept-in>, 'project', 'it lives in the project';
-    for 1..3 { receipt("J$_", '321.do/b1ll'); record-applied($home, "J$_", :agent<321.do/b1ll>, :lessons([%l<id>])); record-outcome($home, "J$_", 'rejected') }
-    my $before = $repo.add('.321/lessons').add("{%l<id>}.json").slurp;
-    review-lessons($home, read-work($home));
-    is $repo.add('.321/lessons').add("{%l<id>}.json").slurp, $before, 'the file in the repository is untouched';
-}
+my sub cli(*@a, IO::Path :$cwd = $home) { x321(|@a, env => %( DO_321_HOME => $home.Str, DO_321_OUTCOME_BY => '123.do:nige' ), :$cwd) }
+sub flat(Str $t --> Str) { $t.subst(/\s+/, ' ', :g) }
 
-subtest 'the command: a correction teaches, once, and says so' => {
-    my $trust = temp-dir().add('trust.json');
-    $trust.spurt(encode-json({ schema => 'trust-config.v1', agents => {} }));
-    receipt('01KCMDRUNAAAAAAAAAAAAAAAAA', '321.do/b1ll', :harness<claude_code>);
-    my sub cli(*@a) { x321(|@a, env => %( DO_321_HOME => $home.Str, DO_321_CONTEXT => '', DO_321_OUTCOME_BY => '123.do:nige' ), cwd => $home) }
+subtest 'the command: a correction of a run built here teaches its repository, once, and says so' => {
+    receipt('01KCMDRUNAAAAAAAAAAAAAAAAA', '321.do/b1ll', :harness<claude_code>, :place($other));
     my ($code, $out, $err) = cli('outcome', 'AAAAAAAA', 'corrected', 'run', 'the', 'linter', 'before', 'reporting', '--json');
     is $code, 0, 'the outcome is recorded' or diag $err;
     my $doc = parse-json($out);
-    is $doc<by>, '123.do:nige', 'by who the work system says said it';
-    ok $doc<lesson><new>, 'and a lesson is proposed';
-    my %l = lesson($home, $doc<lesson><id>);
-    is %l<text>, 'run the linter before reporting', 'in the words given';
+    is $doc<by>, '123.do:nige', 'by who the caller says said it';
+    ok $doc<lesson><new> && $doc<lesson><state> eq 'trial', 'and a lesson on trial is proposed';
+    my %l = lesson($other, $doc<lesson><id>);
+    is %l<text>, 'run the linter before reporting', 'in the words given, in the repository the run worked in';
+    nok lesson($shop, $doc<lesson><id>).defined, 'and in no other';
+    nok $home.add('lessons').e, 'nor anywhere under the person\'s home';
     ($code, $out, $err) = cli('outcome', 'AAAAAAAA', 'corrected', 'run', 'the', 'linter', 'before', 'reporting', '--json');
     $doc = parse-json($out);
     ok $doc<lesson> && !$doc<lesson><new> && $doc<lesson><id> eq %l<id>, 'the same word again proposes nothing new';
     ($code, $out, $err) = cli('outcome', 'AAAAAAAA', 'corrected', 'run', 'the', 'linter');
     ok $out.contains("already learnt from this run as {%l<id>}"), 'and a person is told so in words' or diag $out ~ $err;
-    ($code, $out, $err) = cli('lessons', 'review', '--json');
-    is $code, 0, 'review runs' or diag $err;
-    ok parse-json($out)<reviewed> ~~ Positional, 'and says what it moved';
+    ($code, $out, $err) = cli('lessons', 'review', '--json', :cwd($other-dir));
+    is $code, 0, 'review runs, in the repository' or diag $err;
+    my $rev = parse-json($out);
+    ok $rev<reviewed> ~~ Positional && $rev<place> eq $other, 'and says what it moved there';
+}
+
+subtest 'the command: the evidence of an outcome moves that repository\'s lessons' => {
+    my ($d, $place) = repo();
+    my %l = add-lesson($place, 'print a proof first', %( agent => 'b1ll' ), %( from => 'person', by => 'tester' ));
+    receipt("01KEVDNCE{$_}AAAAAAAAAAAAAAAA", '321.do/b1ll', :$place, :lessons([%l<id>])) for 1..3;
+    cli('outcome', "01KEVDNCE{$_}AAAAAAAAAAAAAAAA", 'rejected', '--json') for 1..2;
+    is lesson($place, %l<id>)<state>, 'trial', 'two judged runs move nothing';
+    my $doc = parse-json(cli('outcome', '01KEVDNCE3AAAAAAAAAAAAAAAA', 'rejected', '--json')[1]);
+    is ($doc<reviewed>[0]<id>, $doc<reviewed>[0]<from>, $doc<reviewed>[0]<to>), (%l<id>, 'trial', 'reverted'), 'the third, with none accepted, reverts it, and the answer says so';
+    is lesson($place, %l<id>)<state>, 'reverted', 'in its file';
+}
+
+subtest 'the command: a run a work system issued teaches nothing here' => {
+    my ($d, $place) = repo();
+    receipt('01KSSUEDAAAAAAAAAAAAAAAAAA', '321.do/b1ll', :issuer<work-system>, :$place);
+    my ($code, $out, $err) = cli('outcome', 'SSUEDAAAAAAAAAAAAAAAAAA', 'corrected', 'the', 'label', 'was', 'upside', 'down', '--steer', 'turn it round', '--answered', '1', '--json');
+    is $code, 0, 'the outcome is recorded' or diag $err;
+    my $doc = parse-json($out);
+    is ($doc<outcome>, $doc<note>, $doc<by>, $doc<steers>.join('|'), $doc<answered>), ('corrected', 'the label was upside down', '123.do:nige', 'turn it round', 1), 'exactly as it was told';
+    nok ($doc<lesson>:exists) || ($doc<steerLessons>:exists) || ($doc<reviewed>:exists), 'and the answer carries no lesson, no steer lesson and no review';
+    nok lessons-dir($place).e, 'no lesson was written in the repository it worked in';
+    nok $home.add('lessons').e, 'nor under the person\'s home';
+    is run-outcomes($home){'01KSSUEDAAAAAAAAAAAAAAAAAA'}<outcome>, 'corrected', 'the outcome itself is kept beside the receipt';
+    ($code, $out, $err) = cli('outcome', 'SSUEDAAAAAAAAAAAAAAAAAA', 'corrected', 'the', 'label', 'was', 'upside', 'down');
+    ok flat($out).contains('lessons: none made here: the work system that issued this run keeps its place\'s lessons'), 'a person is told, in one line, who keeps them' or diag $out ~ $err;
+    nok $out.contains('on trial'), 'and nothing is said to be on trial';
+}
+
+subtest 'the command: with nowhere to keep a lesson, none is made, and it says so' => {
+    receipt('01KNPLACEAAAAAAAAAAAAAAAAA', '321.do/b1ll', :place(''));
+    my ($code, $out, $err) = cli('outcome', 'NPLACEAAAAAAAAAAAAAAAAA', 'corrected', 'mind', 'the', 'gap', '--json');
+    my $doc = parse-json($out);
+    ok $code == 0 && !($doc<lesson>:exists), 'a run built here that worked in no repository teaches nothing' or diag $err;
+    ($code, $out, $err) = cli('outcome', 'NPLACEAAAAAAAAAAAAAAAAA', 'corrected', 'mind', 'the', 'gap');
+    ok flat($out).contains('none made: the run worked in no repository'), 'and says there is nowhere to keep one' or diag $out;
+    $home.add('runs').add('01KNBDYKNWSAAAAAAAAAAAAAAA').mkdir;
+    ($code, $out, $err) = cli('outcome', 'NBDYKNWSAAAAAAAAAAAAAAA', 'corrected', 'mind', 'the', 'gap');
+    ok $code == 0 && flat($out).contains('none made: nothing here says who issued this run'), 'a run nothing here describes is not taken for a local one' or diag $out ~ $err;
 }
 
 subtest 'a steer a person had to give becomes a lesson, and the value report counts the stepping in' => {
-    receipt('D1', '321.do/b1ll', :harness<claude_code>, :model<sonnet>);
-    record-applied($home, 'D1', :agent<321.do/b1ll>, :context<print.shop>);
+    my ($d, $place) = repo();
+    receipt('D1', '321.do/b1ll', :harness<claude_code>, :model<sonnet>, :$place);
     my %o = record-outcome($home, 'D1', 'accepted', by => '123.do:nige', steers => ['  check the workshop  printer path first ', 'keep labels at 62mm'], answered => 1);
     is (%o<steers>.join('|'), %o<answered>), ('check the workshop printer path first|keep labels at 62mm', 1), 'what the person did is kept with the outcome';
-    my @l = propose-from-steers($home, %o);
+    my @l = propose-from-steers($home, $place, %o);
     is @l.elems, 2, 'each steer proposes a lesson, even on an accepted run';
-    is (@l[0]<text>, @l[0]<state>, @l[0]<scope><agent>, @l[0]<scope><context>, @l[0]<scope><harness> // ''),
-       ('check the workshop printer path first', 'trial', 'b1ll', 'print.shop', ''), 'in the words given, on trial, for that agent in its context, on any harness';
+    is (@l[0]<text>, @l[0]<state>, @l[0]<scope>.keys.join(','), @l[0]<scope><agent>, @l[0]<place>),
+       ('check the workshop printer path first', 'trial', 'agent', 'b1ll', $place), 'in the words given, on trial, for that agent in that repository, on any harness';
     is (@l[0]<provenance><from>, @l[0]<provenance><fromSteer>, @l[0]<provenance><by>), ('steer', 'D1#0', '123.do:nige'), 'and says it came from a steer on that run';
-    my @again = propose-from-steers($home, %o);
+    my @again = propose-from-steers($home, $place, %o);
     ok @again.all.<existing> && @again[0]<id> eq @l[0]<id>, 'the same run never proposes its steers twice';
-    receipt('D2', '321.do/b1ll');
-    my @repeat = propose-from-steers($home, record-outcome($home, 'D2', 'accepted', steers => ['Check the workshop printer path first.'], answered => 0));
-    ok @repeat[0]<existing> && @repeat[0]<id> eq @l[0]<id>, 'the same words on another run are the same lesson, not a second';
-    receipt('D3', '321.do/b1ll');
+    receipt('D2', '321.do/b1ll', :$place);
+    my @repeat = propose-from-steers($home, $place, record-outcome($home, 'D2', 'accepted', steers => ['Check the workshop printer path first.'], answered => 0));
+    ok @repeat[0]<existing> && @repeat[0]<id> eq @l[0]<id>, 'the same words on another run there are the same lesson, not a second';
+    my @elsewhere = propose-from-steers($home, $other, record-outcome($home, 'D2', 'accepted', steers => ['Check the workshop printer path first.'], answered => 0));
+    ok !@elsewhere[0]<existing> && @elsewhere[0]<place> eq $other, 'in another repository they are that repository\'s own lesson';
+    receipt('D3', '321.do/b1ll', :$place);
     record-outcome($home, 'D3', 'accepted', answered => 0);
-    nok propose-from-steers($home, record-outcome($home, 'D3', 'accepted')), 'an outcome with no steers teaches nothing from them';
+    nok propose-from-steers($home, $place, record-outcome($home, 'D3', 'accepted')), 'an outcome with no steers teaches nothing from them';
+    nok propose-from-steers($home, '', %o), 'and steers of a run with no place are kept nowhere';
     my %d = run-outcomes($home);
     is (driven-of(%d<D1>), driven-of(%d<D2>), driven-of(%d<D3>).defined), (3, 1, False), 'stepped in: steers plus answers; unknown when the outcome said nothing of it';
     my @w = read-work($home, :days(365)).grep({ .id eq 'D1' | 'D2' | 'D3' });
@@ -165,16 +219,19 @@ subtest 'a steer a person had to give becomes a lesson, and the value report cou
 }
 
 subtest 'the command: --steer and --answered' => {
-    receipt('01KAAAAAAAAAAAAAAAAASTEER1', '321.do/b1ll', :harness<claude_code>);
-    my sub cli(*@a) { x321(|@a, env => %( DO_321_HOME => $home.Str, DO_321_CONTEXT => '', DO_321_OUTCOME_BY => '123.do:nige' ), cwd => $home) }
+    my ($d, $place) = repo();
+    receipt('01KAAAAAAAAAAAAAAAAASTEER1', '321.do/b1ll', :harness<claude_code>, :$place);
     my ($code, $out, $err) = cli('outcome', 'STEER1', 'accepted', '--steer', 'run the label test before reporting', '--answered', '2', '--json');
     is $code, 0, 'the outcome is recorded' or diag $err;
     my $doc = parse-json($out);
     is ($doc<steers>.join('|'), $doc<answered>), ('run the label test before reporting', 2), 'with what the person had to do';
     is $doc<steerLessons>.elems, 1, 'and the steer is a lesson';
-    ok $doc<steerLessons>[0]<new>, 'a new one';
+    ok $doc<steerLessons>[0]<new> && lesson($place, $doc<steerLessons>[0]<id>).defined, 'a new one, in the repository the run worked in';
     ($code, $out, $err) = cli('outcome', 'STEER1', 'accepted', '--steer', 'run the label test before reporting', '--answered', '2');
     ok $out.contains('stepped in:') && $out.contains('already a lesson as'), 'and a person is told it in words' or diag $out ~ $err;
+    receipt('01KAAAAAAAAAAAAAAAAASTEER2', '321.do/b1ll', :harness<claude_code>, :$place);
+    ($code, $out, $err) = cli('outcome', 'STEER2', 'accepted', '--steer', 'paste the token ghp_abcdefghijklmnop when asked');
+    ok $code == 0 && flat($out).contains('not kept:') && !lessons($place).first({ (.<text> // '').contains('ghp_') }), 'a steer that carries a secret is said, and kept in no file' or diag $out ~ $err;
     ($code, $out, $err) = cli('outcome', 'STEER1', 'accepted', '--answered', 'some');
     isnt $code, 0, 'an answered that is not a number is a usage error';
     ($code, $out, $err) = cli('value', '--days', '365');

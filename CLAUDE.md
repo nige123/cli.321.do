@@ -40,13 +40,17 @@ is in place, including hooks an earlier iz4 wrote.
 
 ## Compounding value (the principle this runtime serves)
 
-321 is the durable layer where the value of agent work compounds. A model
-contributes to a job; the agent keeps useful skills and experience, and the
-organisation keeps its project knowledge and evidence, so a later job
-benefits even on another model or harness. Concretely: lessons are scoped to
-an agent and a context, never to a model, unless a harness was named; a
-person's correction becomes a lesson on trial in their own words; the judged
-runs keep or revert only what no person decided; a lesson grants nothing;
-cost carries its basis and savings need a stated baseline. Never invent
-progress, savings or confidence. The map of what exists and who owns what is
-`docs/compounding-value.md`.
+321 is the durable layer where the value of agent work compounds. There are
+four things: an agent, a skill (know-how a person wrote), a place (here, a
+repository) and a lesson (what work in one place taught). Each has one owner
+for life: a lesson belongs to the repository it was learnt in and is kept
+only in `<repo>/.321/lessons`, never under `~/.321` and never at a registry,
+which is asked for agents and skills alone. A run is told the lessons of the
+repository it works in and of no other. A person's correction or steer of a
+run this 321 built becomes a lesson on trial there, in their own words; a
+package a work system issued is run as issued and teaches nothing here. The
+judged runs keep or revert only what no person decided; a lesson grants
+nothing. Going wider is authorship: a person makes a skill of kept lessons
+and the lessons stay where they are. Cost carries its basis and savings need
+a stated baseline. Never invent progress, savings or confidence. The whole
+design is `docs/compounding-value.md`.

@@ -12,13 +12,16 @@ use Do321::Learn;
 use Do321::Promote;
 use Do321::SkillFormat;
 
-# Lessons become a skill that can be shared.  Only KEPT lessons go in; a
+# A person's own skills.  One is made from a file they wrote, or from the
+# kept lessons of the repository they are in: only KEPT lessons go in; a
 # lesson on trial or reverted is refused, and so are words that would show
 # somebody's work (a path, an address, a secret).  The skill is mine/NAME,
-# private to this machine, made again as a new version when its lessons
-# change, and each lesson says which skill it is in.  Publishing sends it to
-# the registry under the token's account, where it stays private: making it
-# public is a person's act on the site.
+# on this machine, made again as a new version when its words change, and
+# each lesson says which skill it is in.  One marked always goes with
+# every run its person starts, and with no package a work system issued.
+# Publishing sends any mine/ skill to the registry under the token's
+# account, where it stays private: making it public is a person's act on
+# the site.
 
 my $curl = (try { my $p = run 'curl', '--version', :out, :err; $p.out.slurp(:close); $p.err.slurp(:close); $p.exitcode == 0 }) // False;
 unless $curl { plan :skip-all('curl is not installed'); exit 0 }
@@ -43,10 +46,22 @@ $bin.add('curl').spurt(qq:to/SH/);
 $bin.add('curl').chmod(0o755);
 sub answer(Int $code, %doc) { $seen.add('answer').spurt(encode-json(%doc) ~ "\n$code") }
 sub calls(--> Int) { $seen.add('calls').e ?? $seen.add('calls').lines.elems !! 0 }
-sub cli(*@args, Str :$token = '' --> List) {
-    x321('--trust', $trust.Str, |@args, env => %( DO_321_HOME => $home.Str, DO_321_REGISTRY => 'https://registry.example.test',
-        DO_321_REGISTRY_TOKEN => $token, DO_321_CONTEXT => '', PATH => "$bin:" ~ %*ENV<PATH> ), cwd => $home);
+sub repo(--> IO::Path) {
+    my $d = temp-dir();
+    for (<init -q>, <config user.email t@example.test>, <config user.name t>) -> @a { my $p = run 'git', '-C', $d.Str, |@a, :out, :err; $p.out.slurp(:close); $p.err.slurp(:close) }
+    $d;
 }
+# the repository whose lessons these are, and another that has none
+my $shop = repo();
+my $place = place-of($shop.Str);
+my $elsewhere = repo();
+sub cli(*@args, Str :$token = '', IO::Path :$cwd = $shop --> List) {
+    x321('--trust', $trust.Str, |@args, env => %( DO_321_HOME => $home.Str, DO_321_REGISTRY => 'https://registry.example.test',
+        DO_321_REGISTRY_TOKEN => $token, PATH => "$bin:" ~ %*ENV<PATH> ), :$cwd);
+}
+sub last-run(--> IO::Path) { $home.add('runs').dir.grep(*.d).sort(*.basename).tail }
+sub last-package(--> Hash) { parse-json(last-run().add('work-package.json').slurp) }
+sub last-skills(--> List) { @(runs-applied($home){last-run().basename}<skills> // []).List }
 sub flat(Str $t --> Str) { $t.subst(/\s+/, ' ', :g) }
 sub add(*@words --> Str) { cli('--brief', 'lessons', 'add', |@words)[1].split("\t")[0] }
 
@@ -69,8 +84,14 @@ subtest 'only kept lessons that show nobody\'s work make a skill' => {
 
 subtest 'the lessons make mine/NAME, a skill a run can be given' => {
     my ($rc, $out, $err) = cli('skills', 'make', 'label-printing', $a, $b);
-    ok $rc == 0 && flat($out).contains('mine/label-printing version 1, private to this machine'), 'made, private to this machine' or diag "$out$err";
-    ok flat($out).contains('321 skills publish mine/label-printing'), 'and the next step is sharing it';
+    ok $rc == 0 && flat($out).contains('mine/label-printing version 1, yours, on this machine'), 'made, the person\'s own, on this machine' or diag "$out$err";
+    ok flat($out).contains("made of: 2 kept lessons of {$shop.basename}") && flat($out).contains('they stay there'), 'it says whose lessons they are, and that they stay where they are';
+    ok flat($out).contains('its words: ') && flat($out).contains('skills/mine/label-printing/SKILL.md'), 'where to read the words it wrote';
+    ok flat($out).contains('321 skills always mine/label-printing'), 'and the next step is giving it to every run';
+    ($rc, $out, $err) = cli('skills', 'make', 'label-printing', $a, $b, :cwd($elsewhere));
+    ok $rc != 0 && $err.contains($a), 'from another repository those lessons are not there to make a skill of' or diag $err;
+    ($rc, $out, $err) = cli('skills', 'make', 'label-printing', $a, $b, :cwd($home));
+    ok $rc != 0 && $err.contains('in no repository'), 'nor from outside any repository' or diag $err;
     my $text = skill-text($home, 'mine/label-printing');
     ok $text.contains('- When a label prints: check the workshop printer path first') && $text.contains('use the narrow template'), 'its words are the lessons\' own' or diag $text;
     ok $text.contains('it grants nothing'), 'and it says it grants nothing';
@@ -79,8 +100,8 @@ subtest 'the lessons make mine/NAME, a skill a run can be given' => {
     ok @fm[2] ~~ /^ 'description: "How HELPER works, from 2 lessons kept by its runs. Use when giving HELPER work of this kind."' $/, 'and saying what it is and when to use it' or diag @fm[2];
     my $q = cli('--brief', 'skills', 'make', 'quoted', $a, '--describe', 'Print "labels" \\ well.');
     ok skill-text($home, 'mine/quoted').lines[2] eq 'description: "Print \\"labels\\" \\\\ well."', 'a description is quoted as YAML wants' or diag skill-text($home, 'mine/quoted').lines[2];
-    is (lesson($home, $b)<skills> // []).List, ('mine/label-printing',), 'each lesson says which skill it is in';
-    is lesson($home, $a)<state>, 'kept', 'and is still kept, still told where it applies';
+    is (lesson($place, $b)<skills> // []).List, ('mine/label-printing',), 'each lesson says which skill it is in';
+    is lesson($place, $a)<state>, 'kept', 'and is still kept, still told where it applies';
     ($rc, $out) = cli('--brief', 'skills', 'make', 'label-printing', $a, $b);
     ok $out.contains("\tunchanged\t") && installed-skill($home, 'mine/label-printing')<version> eq '1', 'the same lessons again change nothing' or diag $out;
     ($rc, $out) = cli('--brief', 'skills', 'make', 'label-printing', $a, $b, $c);
@@ -89,12 +110,12 @@ subtest 'the lessons make mine/NAME, a skill a run can be given' => {
 }
 
 subtest 'enough kept lessons are suggested as a skill' => {
-    my $home2 = $home;
     my $d = add('--agent', 'scribe', 'one'); my $e = add('--agent', 'scribe', 'two'); my $f = add('--agent', 'scribe', 'three');
     cli('lessons', 'keep', $_) for $d, $e;
     nok flat(cli('lessons')[1]).contains('make them a skill'), 'two kept lessons are not yet a skill';
     cli('lessons', 'keep', $f);
     my $o = cli('lessons')[1]; ok flat($o).contains("321 skills make scribe-ways " ~ ($d, $e, $f).sort.join(" ")), 'three are, and the command is given whole' or diag $o;
+    nok flat(cli('lessons', :cwd($elsewhere))[1]).contains('make them a skill'), 'in a repository with none of them, nothing is suggested';
 }
 
 subtest 'publishing sends it to the registry, which keeps it private' => {
@@ -119,6 +140,106 @@ subtest 'publishing sends it to the registry, which keeps it private' => {
     ok $rc != 0 && $err.contains('no longer matches its digest') && calls() == $n, 'words changed by hand are not sent' or diag $err;
 }
 
+subtest 'a skill a person wrote by hand is theirs to keep and to publish' => {
+    my $file = temp-dir().add('SKILL.md');
+    $file.spurt("---\nname: plain-english\ndescription: Write so that anyone can follow it. Use when writing for people.\n---\n\n# plain-english\n\nShort sentences. Say the thing.\n");
+    my ($rc, $out, $err) = cli('skills', 'make', 'plain-english', '--from', $file.Str, :cwd($home));
+    ok $rc == 0 && flat($out).contains('mine/plain-english version 1, yours, on this machine'), 'made from the file, in no repository at all' or diag "$out$err";
+    ok flat($out).contains("the words of $file, as you wrote them"), 'and it says whose words they are';
+    is skill-text($home, 'mine/plain-english'), $file.slurp, 'the words are kept exactly as written';
+    my %m = installed-skill($home, 'mine/plain-english');
+    is (%m<source>, %m<provenance><from>, %m<description>), ('person', 'person', 'Write so that anyone can follow it. Use when writing for people.'), 'it says a person wrote it, with the description they gave';
+    is cli('--brief', 'skills', 'make', 'plain-english', '--from', $file.Str)[1].split("\t")[2], 'unchanged', 'the same file again changes nothing';
+    $file.spurt($file.slurp ~ "No jargon.\n");
+    cli('skills', 'make', 'plain-english', '--from', $file.Str);
+    is installed-skill($home, 'mine/plain-english')<version>, '2', 'the file changed makes the next version';
+    my $bad = temp-dir().add('SKILL.md');
+    $bad.spurt("no frontmatter here\n");
+    ($rc, $out, $err) = cli('skills', 'make', 'no-format', '--from', $bad.Str);
+    ok $rc != 0 && $err.contains('does not meet the open skill format') && !installed-skill($home, 'mine/no-format').defined, 'a file that is not in the open format is refused, and nothing is kept' or diag $err;
+    ($rc, $out, $err) = cli('skills', 'make', 'other-name', '--from', $file.Str);
+    ok $rc != 0 && !installed-skill($home, 'mine/other-name').defined, 'so is one that names itself otherwise' or diag $err;
+    ($rc, $out, $err) = cli('skills', 'make', 'plain-english', $a, '--from', $file.Str);
+    ok $rc != 0 && $err.contains('--from FILE'), 'a skill is made of lessons or of a file, not both' or diag $err;
+
+    answer(201, %( schema => 'skill-description.v1', id => 'acme/plain-english', version => 1, sharing => 'private', created => True, changed => True, url => '' ));
+    ($rc, $out, $err) = cli('skills', 'publish', 'mine/plain-english', :token<t0ken>);
+    ok $rc == 0 && flat($out).contains('acme/plain-english version 1, new'), 'a skill made of no lesson is published like any other of the person\'s own' or diag "$out$err";
+    my %sent = parse-json($seen.add('body').slurp);
+    is (%sent<name>, %sent<instructions>), ('plain-english', skill-text($home, 'mine/plain-english')), 'the name and the words as they are here';
+    nok (%sent<note> // '').contains('lesson'), 'and nothing says it came from lessons';
+    my $theirs = "Read the diff twice.\n";
+    install-skill-doc($home, %( id => 'acme/theirs', name => 'theirs', publisher => 'acme', version => 1, digest => text-digest($theirs),
+        instructions => $theirs, description => 'someone else wrote this', harnesses => [], requires => [] ), source => 'registry');
+    my $n = calls();
+    ($rc, $out, $err) = cli('skills', 'publish', 'acme/theirs', :token<t0ken>);
+    ok $rc != 0 && $err.contains('is not yours to publish') && calls() == $n, 'a skill that is not the person\'s own is not published from here' or diag $err;
+}
+
+subtest 'a skill marked always goes with every run its person starts, and with no issued package' => {
+    my ($rc, $out, $err) = cli('skills', 'always', 'mine/nosuch');
+    ok $rc != 0 && $err.contains('not installed here'), 'a skill that is not here cannot be marked' or diag $err;
+    ($rc, $out, $err) = cli('skills', 'always', 'mine/label-printing');
+    ok $rc != 0 && $err.contains('no longer matches its digest'), 'nor one whose words no longer match what was checked' or diag $err;
+    cli('helper', 'before any mark');
+    nok (last-package()<instructions> // '').contains('plain-english'), 'before it is marked, a run is not given it';
+
+    ($rc, $out, $err) = cli('skills', 'always', 'mine/plain-english');
+    ok $rc == 0 && flat($out).contains('skills always: mine/plain-english on') && flat($out).contains('given to every run you start'), 'marked, and it says what that means' or diag "$out$err";
+    ok flat($out).contains('never: added to a package a work system issued'), 'and what it never does';
+    ok flat($out).contains('321 skills always mine/plain-english off'), 'with the way to take the mark off';
+    ok installed-skill($home, 'mine/plain-english')<always>, 'the mark is kept in the skill\'s own file';
+    is always-skills($home), ('mine/plain-english',), 'and it is the one skill so marked';
+    my $list = cli('skills')[1];
+    ok $list.lines.first({ .contains('mine/plain-english') && .contains('always') }), 'the list shows the mark' or diag $list;
+    nok $list.lines.first({ .contains('acme/theirs') && .contains('always') }), 'on that skill and no other';
+    ok flat($list).contains('1 given to every run you start'), 'and counts them';
+    is cli('--brief', 'skills')[1].lines.first(*.starts-with('mine/plain-english')).split("\t")[5], 'always', 'a tool is told too';
+
+    ($rc, $out, $err) = cli('helper', 'tidy the README');
+    is $rc, 0, 'a run started with no --skill completes' or diag "$out$err";
+    my %wp = last-package();
+    ok %wp<instructions>.contains('Short sentences. Say the thing.') && %wp<instructions>.contains('mine/plain-english, version 2'), 'and its package carries the skill, as --skill would';
+    ok %wp<instructions>.contains('adds no permission'), 'said as words that add no permission';
+    is last-skills(), ('mine/plain-english',), 'it is recorded with the run\'s skills';
+    cli('--skill', 'acme/theirs', '--skill', 'mine/plain-english', 'helper', 'with another skill named too', :cwd($elsewhere));
+    %wp = last-package();
+    ok %wp<instructions>.contains('Read the diff twice.') && %wp<instructions>.comb('mine/plain-english, version').elems == 1, 'in any repository, beside the skills named for the run, and never twice';
+    is last-skills(), ('acme/theirs', 'mine/plain-english'), 'each recorded once';
+    cli('helper', 'in no repository', :cwd($home));
+    ok last-package()<instructions>.contains('Short sentences.') && last-skills() eqv ('mine/plain-english',), 'and outside any repository too';
+
+    # a package a work system issued is run as it was issued
+    my $local = fixture('local/helper');
+    my $log = temp-dir().add('argv.log');
+    my %issued = doc('WorkPackage', schema => SCHEMA-WORK-PACKAGE, packageId => new-ulid(), issuer => { kind => 'work-system', id => '123.do' }, issuedAt => now-stamp(),
+        agent => { id => 'local/helper', digest => compute($local)[0] }, placement => PLACEMENT-CLIENT,
+        workspace => { kind => 'none', ownership => 'caller' }, objective => 'explain the build',
+        context => { lines => ['the place says: labels are 62mm'] },
+        completion => { conditions => ['done'] }, capabilities => { granted => [], limits => { network => 'open' } });
+    ($rc, $out, $err) = x321('run', '--package', '-', '--package-dir', $local.Str, '--adapter', 'claude_code', :in(to-wire('WorkPackage', %issued) ~ "\n"),
+        env => %( DO_321_HOME => $home.Str, DO_321_CLAUDE_BINARY => fake-claude().Str, DO_321_CODEX_BINARY => '/nonexistent/codex', FAKE_CLAUDE_LOG => $log.Str ), cwd => $shop);
+    is $rc, 0, 'an issued package runs, on this machine and in this repository' or diag $err;
+    my $told = $log.slurp;
+    ok $told.contains('the place says: labels are 62mm'), 'the agent is told the lines the work system gave';
+    nok $told.contains('Short sentences') || $told.contains('plain-english'), 'and not this person\'s always skill';
+    nok $told.contains('A lesson learnt in this repository') || $told.contains('workshop printer'), 'nor any lesson of this repository\'s';
+    nok runs-applied($home).values.first({ (.<runId> // '') eq %issued<packageId> && @(.<skills> // []) }), 'and no skill is recorded against it';
+
+    my $next = temp-dir().add('SKILL.md');
+    $next.spurt(skill-text($home, 'mine/plain-english') ~ "Read it aloud.\n");
+    cli('skills', 'make', 'plain-english', '--from', $next.Str);
+    ok installed-skill($home, 'mine/plain-english')<version> eq '3' && installed-skill($home, 'mine/plain-english')<always>, 'the mark outlives a new version of the skill';
+
+    ($rc, $out, $err) = cli('skills', 'always', 'mine/plain-english', 'off');
+    ok $rc == 0 && flat($out).contains('skills always: mine/plain-english off') && flat($out).contains('only to the runs you name it for'), 'off takes the mark away, and says so' or diag "$out$err";
+    nok installed-skill($home, 'mine/plain-english')<always>, 'out of the skill\'s file';
+    cli('helper', 'after the mark is gone');
+    nok (last-package()<instructions> // '').contains('Short sentences'), 'and the next run is not given it';
+    ($rc, $out, $err) = cli('skills', 'always', 'mine/plain-english', 'sometimes');
+    ok $rc != 0 && $err.contains('always PUBLISHER/NAME [off]'), 'it is on or off' or diag $err;
+}
+
 subtest 'names follow the open format: single hyphens, never at either end' => {
     ok skill-name-ok($_), "$_ is a name" for <label-printing ab a1-b2>;
     nok skill-name-ok($_), "$_ is not" for (|<-label label- label--printing a Label x_y>, 'a' x 49);
@@ -127,7 +248,7 @@ subtest 'names follow the open format: single hyphens, never at either end' => {
 subtest 'a skill is written out as an open-format folder any harness can load' => {
     my ($mrc, $mout) = cli('--brief', 'skills', 'make', 'label-printing', $a, $b, $c);
     ok $mout.contains("\tupdated\t") || $mout.contains("\tinstalled\t"), 'a copy altered by hand is made again, not called unchanged' or diag $mout;
-    is skill-text($home, 'mine/label-printing'), skill-text-from('label-printing', installed-skill($home, 'mine/label-printing')<description>, ($a, $b, $c).map({ lesson($home, $_) })),
+    is skill-text($home, 'mine/label-printing'), skill-text-from('label-printing', installed-skill($home, 'mine/label-printing')<description>, ($a, $b, $c).map({ lesson($place, $_) })),
         'and its words are the lessons\' again';
     my $to = temp-dir();
     # the format's own reference validator (github.com/agentskills/agentskills skills-ref), where installed
@@ -190,7 +311,7 @@ subtest 'a skill is written out as an open-format folder any harness can load' =
     ok $rc == 1 && flat($out).contains('does not meet the open skill format') && flat($out).contains('version'), 'check says so too, and exits 1' or diag "$out$err";
 }
 
-subtest 'a draft is what the kept lessons would make, for another program to offer' => {
+subtest 'a draft is what this repository\'s kept lessons would make, for another program to offer' => {
     my $before = $home.add('skills').dir.elems;
     my ($rc, $out) = cli('--json', 'skills', 'draft', 'helper');
     is $rc, 0, 'draft answers';
@@ -210,6 +331,11 @@ subtest 'a draft is what the kept lessons would make, for another program to off
     my %n = parse-json(cli('--json', 'skills', 'draft', 'nobody')[1]);
     nok %n<ready>, 'an agent with no kept lessons has none';
     nok %n<instructions>:exists, 'and no words';
+    my %e = parse-json(cli('--json', 'skills', 'draft', 'helper', :cwd($elsewhere))[1]);
+    is (%e<schema>, %e<ready>, %e<kept>), ('skill-draft.v1', False, 0), 'in another repository the same agent has no kept lessons, so no draft';
+    my %o = parse-json(cli('--json', 'skills', 'draft', 'helper', :cwd($home))[1]);
+    is (%o<schema>, %o<ready>, %o<kept>), ('skill-draft.v1', False, 0), 'nor outside any repository';
+    nok $home.add('lessons').e, 'and no lesson was ever kept under the person\'s home';
 }
 
 done-testing;

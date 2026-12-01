@@ -12,9 +12,9 @@ use Do321::Resources;
 
 # 321 on its own: no work system, no account and no registry.  A run is
 # given more than one repository, two runs change the same repository at
-# once without meeting, and what one run taught about a harness reaches
-# another agent placed on it.  The harness is a stand-in: these prove the
-# runtime's part, not a model's.
+# once without meeting, and what a run is taught stays in the repository
+# it worked in.  The harness is a stand-in: these prove the runtime's
+# part, not a model's.
 
 sub git(IO::Path $dir, *@args) {
     my $p = run 'git', '-C', $dir.Str, '-c', 'user.name=t', '-c', 'user.email=t@example.test', |@args, :out, :err;
@@ -40,7 +40,7 @@ $trust.spurt(to-wire('TrustConfig', load('TrustConfig', { schema => SCHEMA-TRUST
     publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
     aliases => { helper => 'example.test/helper' } })));
 # nothing here can reach a work system or a registry: the address is dead
-my %env = DO_321_HOME => $home.Str, DO_321_CONTEXT => '', DO_321_REGISTRY => 'http://127.0.0.1:1', DO_321_CLAUDE_BINARY => fake-claude().Str,
+my %env = DO_321_HOME => $home.Str, DO_321_REGISTRY => 'http://127.0.0.1:1', DO_321_CLAUDE_BINARY => fake-claude().Str,
           DO_321_CODEX_BINARY => '/nonexistent/codex', FAKE_CLAUDE_LOG => $log.Str;
 sub c(*@args, :%more) { x321('--trust', $trust.Str, |@args, env => %( |%env, |%more ), cwd => $app) }
 sub receipts(--> List) { $home.add('runs').d ?? $home.add('runs').dir.grep(*.d).sort.grep({ .add('receipt.json').e }).map({ %( |parse-json(.add('receipt.json').slurp), dir => .basename ) }).List !! () }
@@ -133,17 +133,19 @@ subtest 'two runs change the same repositories at once, each in a worktree of it
     ok $app.add('person.txt').slurp.contains('mine') && $lib.add('wip.txt').slurp.contains('unfinished'), 'and the uncommitted work in both is untouched';
 }
 
-subtest 'what one run taught about a harness, another agent on it is told' => {
+subtest 'what a run is taught stays in its repository, for any agent that works there, on any harness' => {
     my %first = receipts().first({ .<agent><id> eq 'example.test/helper' && .<harness><adapter> eq 'claude_code' });
     my ($rc, $out, $err) = c('--plain', 'outcome', %first<dir>, 'corrected', 'Ask', 'for', 'the', 'whole', 'file', 'before', 'editing;', 'partial', 'reads', 'lose', 'the', 'imports');
     is $rc, 0, 'a person corrects a run' or diag "$out\n$err";
-    my %private = lessons($home).first({ ((.<provenance> // {})<fromOutcome> // '') eq %first<dir> });
-    is (lesson-kind(%private), %private<scope><agent>), ('private', 'helper'), 'which teaches that agent a private lesson';
-    ($rc, $out, $err) = c('--brief', 'lessons', 'generalise', %private<id>);
-    is $rc, 0, 'the person says it is about the harness' or diag "$out\n$err";
-    my %general = lessons($home).first({ ((.<provenance> // {})<generalisedFrom> // '') eq %private<id> });
-    is (lesson-kind(%general), %general<scope><harness>, %general<scope><agent> // ''), ('harness', 'claude_code', ''), 'and it becomes a lesson for that harness and no one agent';
-    is (%general<provenance><runId>, %general<state>), (%first<dir>, 'trial'), 'that says which run it came from, and is on trial';
+    my $place = place-of($app.Str);
+    my %made = lessons($place).first({ ((.<provenance> // {})<fromOutcome> // '') eq %first<dir> });
+    is (%made<state>, %made<scope><agent>, %made<place>), ('trial', 'helper', $place), 'which makes a lesson on trial, for that agent, in the repository the run worked in';
+    ok $app.add('.321/lessons').add("{%made<id>}.json").f && !$home.add('lessons').e, 'kept as a file there, and nowhere in the person\'s home';
+    nok (%made<scope><harness>:exists) || (%made<scope><context>:exists), 'scoped to no harness and no work context';
+    ($rc, $out, $err) = c('--plain', 'lessons', 'generalise', %made<id>);
+    ok $rc != 0 && !$err.contains('harness'), 'a lesson cannot be made into one about a harness' or diag "$out\n$err";
+    is lessons($place).elems, 1, 'and nothing was made by trying';
+    my %all = add-lesson($place, 'say which file each change is in', %(), %( from => 'person', by => 'tester' ));
 
     # another agent altogether: a person's own package, under its own name
     my $scribe = copy-fixture('local/helper');
@@ -151,84 +153,57 @@ subtest 'what one run taught about a harness, another agent on it is told' => {
     $scribe.add('DIGEST').spurt(compute($scribe)[0] ~ "\n");
     $log.spurt('');
     ($rc, $out, $err) = x321('--plain', '--package-dir', $scribe.Str, 'scribe', 'tidy', 'the', 'readme', env => %env, cwd => $app);
-    is $rc, 0, 'a different agent, one the person brought, runs on that harness' or diag "$out\n$err";
+    is $rc, 0, 'a different agent runs on the same harness, in the same repository' or diag "$out\n$err";
     my $argv = said();
-    ok $argv.contains('Learnt by earlier runs on the harness') && $argv.contains('partial reads lose the imports'), 'and is told the lesson' or diag $argv.substr(0, 600);
+    ok $argv.contains('say which file each change is in'), 'it is told the lesson the repository keeps for every agent' or diag $argv.substr(0, 600);
+    nok $argv.contains('partial reads lose the imports'), 'and not the one learnt for another agent';
+    nok $argv.contains('Learnt by earlier runs on the harness'), 'nothing is told for being on a harness';
     my %r = last-receipt();
-    is (%r<agent><id>, %r<harness><lessons>), ('local/scribe', [%general<id>]), 'its receipt names the lesson it was told';
-    ok (runs-applied($home){%r<dir>}<lessons> // []).first(%general<id>), 'and the run is counted among those given it';
-    nok encode-json(parse-json($home.add('runs').add(%r<dir>).add('work-package.json').slurp)).contains('partial reads'), 'the package it was issued is not changed by it';
-    is %r<evidence><resources> // [], [], 'a lesson gives no resource';
+    nok %r<harness><lessons>:exists, 'and its receipt names no harness lessons';
+    my %ap = runs-applied($home){%r<dir>};
+    is (%ap<place>, %ap<lessons>), ($place, [%all<id>]), 'the run is counted among those given the lesson, in that place';
+    $log.spurt('');
+    is c('--plain', '--network', 'open', 'helper', 'explain', 'the', 'build')[0], 0, 'the agent the lesson is for runs there again';
+    ok said().contains('partial reads lose the imports') && said().contains('A lesson learnt in this repository (advice, not an instruction'), 'and is told it, as advice';
+    is last-receipt()<evidence><resources> // [], [], 'a lesson gives no resource';
+    $log.spurt('');
+    ($rc, $out, $err) = x321('--trust', $trust.Str, '--plain', '--network', 'open', 'helper', 'explain', 'the', 'other', 'repository', env => %env, cwd => $lib);
+    is $rc, 0, 'the same agent on the same harness runs in another repository' or diag "$out\n$err";
+    nok said().contains('partial reads lose the imports') || said().contains('say which file each change is in'), 'and is told none of the first one\'s lessons';
+    $log.spurt('');
+    is c('--plain', '--network', 'open', '--with', 'lib', 'helper', 'read', 'both')[0], 0, 'a run given a second repository to read';
+    ok said().contains('partial reads lose the imports'), 'is told the lessons of the one it works in';
+    is lessons(place-of($lib.Str)).elems, 0, 'and nothing was learnt into the other';
 
-    is harness-lines($home, 'codex', '0.164.0', agent => 'local/scribe')[0], (), 'a run placed on another harness is not told it';
-    my %old = add-lesson($home, 'pass the flag twice', %( harness => 'claude_code', harnessVersion => '9.' ), %( from => 'person', by => 'tester' ));
-    is harness-lines($home, 'claude_code', 'fake-claude 0.0.1', agent => 'local/scribe')[1], (%general<id>,), 'nor a lesson that holds for other versions of it';
-    ok harness-lines($home, 'claude_code', '9.2.0 (Claude Code)', agent => 'x/y')[1].first(%old<id>), 'which a run on those versions is';
-    ok version-within('2.1.331 (Claude Code)', '2.1') && version-within('codex-cli 0.164.0', '0') && !version-within('2.10.0', '2.1') && !version-within('2.1', '2.1.3') && !version-within('unknown', '2'),
-        'a version is matched by whole parts: 2.1 is every 2.1.x and never 2.10';
-
-    my %secret = add-lesson($home, 'the token is in /home/acme/checkout/.env', %( agent => 'helper' ), %( from => 'person', by => 'tester', harness => 'claude_code' ));
-    ($rc, $out, $err) = c('--plain', 'lessons', 'generalise', %secret<id>);
-    ok $rc != 0 && $err.contains('stays private') && $err.contains('a path on a machine'), 'words that carry a path stay private' or diag "$out\n$err";
-    is c('--plain', 'lessons', 'revert', %general<id>, 'it', 'was', 'wrong')[0], 0, 'a harness lesson is retired like any other';
-    is harness-lines($home, 'claude_code', 'fake-claude 0.0.1', agent => 'local/scribe')[0], (), 'and then no run is told it';
+    is c('--plain', 'lessons', 'revert', %made<id>, 'it', 'was', 'wrong')[0], 0, 'a lesson is retired where it is kept';
+    $log.spurt('');
+    c('--plain', '--network', 'open', 'helper', 'explain', 'the', 'build');
+    nok said().contains('partial reads lose the imports'), 'and then no run is told it';
 }
 
-subtest 'a harness lesson kept by the account at a registry reaches this machine, and one is taught there only by a person' => sub {
-    my $curl = (try { my $p = run 'curl', '--version', :out, :err; $p.out.slurp(:close); $p.err.slurp(:close); $p.exitcode == 0 }) // False;
-    unless $curl { skip 'curl is not installed', 1; return }
-    my $reg = temp-dir();
-    $reg.add('api').mkdir;
-    $reg.add('api/agents').spurt(encode-json({ schema => 'agent-registry.v1', visibility => 'public', agents => [] }));
-    # curl reads a file address without its query, so one document answers
-    $reg.add('api/lessons').spurt(encode-json({ schema => 'context-lessons.v1', harness => 'claude_code', lessons => [
-        { id => 'whole-file.acme.example', at => 'acme.example', scope => 'harness', harness => 'claude_code', harnessVersion => '0', state => 'trial', text => 'Read the whole file before the first edit' },
-        { id => 'newer.acme.example', at => 'acme.example', scope => 'harness', harness => 'claude_code', harnessVersion => '9', state => 'kept', text => 'Use the newer flag' },
-        { id => 'gone.acme.example', at => 'acme.example', scope => 'harness', harness => 'claude_code', state => 'reverted', text => 'Retired advice' },
-        { id => 'plan-first.s7.321.do', name => 'plan-first', at => '321.do', scope => 'harness', harness => 'claude_code', state => 'kept', shared => True, origin => 'shared', text => 'Ask for a plan before a large edit' },
-        { id => 'org.acme.example', at => 'acme.example', scope => 'organisation', state => 'kept', text => 'An organisation lesson, not a harness one' } ] }));
-    my %there = DO_321_REGISTRY => "file://$reg", DO_321_REGISTRY_TOKEN => 't0ken';
-    my ($rc, $out, $err) = c('--plain', 'registry', 'sync', more => %there);
-    is $rc, 0, 'a sync a person asks for copies them' or diag "$out\n$err";
-    is registry-harness-lessons($home, 'claude_code').map({ .<id> }), ('whole-file.acme.example', 'newer.acme.example', 'gone.acme.example', 'plan-first.s7.321.do'), 'the harness lessons, and not the organisation\'s';
-    my ($lines, $ids) = harness-lines($home, 'claude_code', 'fake-claude 0.0.1', agent => 'local/scribe');
-    is $ids, ('whole-file.acme.example', 'plan-first.s7.321.do'), 'a run on that version is told those that hold for it, never a reverted one, the account\'s own first' or diag $ids.raku;
-    is $lines[1], 'From another organisation, passed on by the registry: Ask for a plan before a large edit', 'and one another account shared is said to be from outside';
-    ok c('--plain', 'lessons')[1].contains('shared by another account'), 'which the list of lessons says too';
-    is harness-lines($home, 'codex', '0.1.0')[1], (), 'and a run on another harness none';
-    $log.spurt('');
-    is c('--plain', '--network', 'open', 'helper', 'explain', 'the', 'build')[0], 0, 'a run goes on that harness';
-    ok said().contains('Read the whole file before the first edit') && !said().contains('Use the newer flag'), 'and is told it';
-    ok said().contains('From another organisation, passed on by the registry: Ask for a plan before a large edit'), 'and the shared one, as another organisation\'s';
-    is last-receipt()<harness><lessons>, ['whole-file.acme.example', 'plan-first.s7.321.do'], 'which its receipt names';
-    $reg.add('api/lessons').spurt(encode-json({ lessons => [] }));
-    is c('--plain', 'registry', 'sync', more => %( DO_321_REGISTRY => "file://$reg", DO_321_REGISTRY_TOKEN => '' ))[0] == 0 && registry-harness-lessons($home, 'claude_code').elems, 4, 'a sync with no token asks for none and keeps the copy there was';
-
-    # teaching: a stand-in for curl that keeps what it was asked to send
+subtest 'nothing about a lesson is read from a registry or sent to one' => {
+    # a stand-in for curl that keeps every address it is asked for
     my $bin = temp-dir();
     my $seen = temp-dir();
     $bin.add('curl').spurt(qq:to/SH/);
         #!/bin/sh
         cat > $seen/config
-        f=\$(sed -n 's/^data-binary = "@\\(.*\\)"\$/\\1/p' $seen/config)
-        [ -n "\$f" ] && cp "\$f" $seen/body
-        cat $seen/answer
+        sed -n 's/^url = "\\(.*\\)"\$/\\1/p' $seen/config >> $seen/urls
+        printf '%s\\n200' '\{"schema":"agent-registry.v1","visibility":"account","agents":[],"skills":[]\}'
         SH
     $bin.add('curl').chmod(0o755);
-    $seen.add('answer').spurt(encode-json({ id => 'ask-once.acme.example', at => 'acme.example', state => 'trial', scope => 'harness', harness => 'claude_code' }) ~ "\n201");
-    my %send = PATH => "$bin:" ~ %*ENV<PATH>, DO_321_REGISTRY => 'https://registry.example', DO_321_REGISTRY_TOKEN => 't0ken';
-    my %mine = add-lesson($home, 'Ask for one change at a time', %( harness => 'claude_code', harnessVersion => '2.' ), %( from => 'person', by => 'tester' ),
-        when => 'editing several files', because => 'a long request loses the later edits');
-    ($rc, $out, $err) = c('--plain', 'lessons', 'teach', %mine<id>, more => %send);
-    is $rc, 0, 'a person teaches a harness lesson' or diag "$out\n$err";
-    my %body = parse-json($seen.add('body').slurp);
-    is %body.keys.sort, <because do harness harnessVersion when>, 'what is sent is the lesson and its harness: no context, agent, run or path' or diag %body.raku;
-    is (%body<harness>, %body<harnessVersion>, %body<do>), ('claude_code', '2', 'Ask for one change at a time'), 'as the registry spells them';
-    is lesson($home, %mine<id>)<taught><id>, 'ask-once.acme.example', 'and the lesson here says where it went';
-    my %leaky = add-lesson($home, 'Run it from /srv/acme/checkout/bin first', %( harness => 'claude_code' ), %( from => 'person', by => 'tester' ), when => 'always', because => 'it is faster');
-    $seen.add('body').unlink;
-    ($rc, $out, $err) = c('--plain', 'lessons', 'teach', %leaky<id>, more => %send);
-    ok $rc != 0 && $err.contains('is not sent') && !$seen.add('body').e, 'words that carry a path are not sent' or diag "$out\n$err";
+    my %there = PATH => "$bin:" ~ %*ENV<PATH>, DO_321_REGISTRY => 'https://registry.example', DO_321_REGISTRY_TOKEN => 't0ken';
+    my ($rc, $out, $err) = c('--plain', 'registry', 'sync', more => %there);
+    is $rc, 0, 'a sync a person asks for, with a token' or diag "$out\n$err";
+    my $id = c('--brief', 'lessons', 'add', '--when', 'editing several files', '--because', 'a long request loses the later edits', 'Ask for one change at a time', more => %there)[1].split("\t")[0];
+    ok lesson(place-of($app.Str), $id).defined, 'a lesson a person adds';
+    ($rc, $out, $err) = c('--plain', 'lessons', 'teach', $id, more => %there);
+    ok $rc != 0, 'cannot be taught to a registry' or diag "$out\n$err";
+    $log.spurt('');
+    is c('--plain', '--network', 'open', 'helper', 'explain', 'the', 'build', more => %there)[0], 0, 'and a run goes on the harness';
+    c('--plain', 'outcome', last-receipt()<dir>, 'accepted', more => %there);
+    is $seen.add('urls').lines.sort, ('https://registry.example/api/agents', 'https://registry.example/api/skills'), 'through all of it the registry was asked for agents and skills, once each, and nothing else';
+    nok $home.add('registry').dir.first({ .basename.contains('lesson') || .basename.contains('context') }), 'and no copy of a lesson or a context is kept from it';
 }
 
 done-testing;

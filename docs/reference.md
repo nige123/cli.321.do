@@ -444,7 +444,7 @@ the default below.
   request, or `--task`. A request with no marking word gets `default`,
   and the plan says it was not guessed.
 - **Evidence.** Earlier runs are comparable when they are by the same
-  agent, on the same kind of work, in the same work context. Only runs a
+  agent, on the same kind of work, in the same place. Only runs a
   person gave an outcome (`321 outcome`) are weighed, and not until there
   are three. Under half accepted: one profile up. Four in five accepted on
   the profile below: one down. A budget below what comparable runs cost
@@ -1086,167 +1086,100 @@ checkout as a working area; a branch per run (worktrees are detached at
 a commit, and the person takes or discards what a run left); resources
 shown in Mission Control.
 
-## Getting better: contexts, lessons, outcomes, value, skills
+## Getting better: lessons, outcomes, value, skills
 
 `321 help learning` lists the commands. Everything here works locally
-and needs no service: no daemon, no account, no 123.do and no IZ4. A
-registry adds to it only when a person asks: `321 context pull` reads
-from one and `321 lessons teach` sends to one.
+and needs no service: no daemon, no account, no 123.do and no IZ4.
 
-Four things are kept apart, each in a place of its own:
+There are four things, and each has one owner for life:
+
+| Thing | What it is | Whose |
+|---|---|---|
+| Agent | an identity that does work, the same wherever it works | its publisher's |
+| Skill | know-how a person wrote: how to do a kind of work, in versions | whoever wrote it |
+| Place | where work is done: here, a repository | whoever keeps it |
+| Lesson | what an agent learnt from doing work in one place | that place's |
+
+A skill and a lesson differ in where they came from: a person writes a
+skill, and work teaches a lesson. Three rules follow. Nothing is moved
+or widened: a lesson stays in the place it was learnt in. Knowledge
+goes in with the agent and nothing comes out by itself: a run is told
+its skills and the lessons of the place it works in, and what the work
+teaches is kept in that place. Going wider is authorship: a person who
+may read a lesson can write a skill from it, in words they have read,
+and the lesson stays where it is. `docs/compounding-value.md` says the
+same at more length.
+
+What this runtime keeps, and where:
 
 | What | Where | Whose |
 |---|---|---|
-| A work context: a region of related work, its purpose and history | `~/.321/contexts/<name>.json` | the person's |
-| A lesson | `~/.321/lessons/<id>.json` | the person's, until shared |
-| Project knowledge: lessons shared with a project | `<repo>/.321/lessons/<id>.json` | the team's, under version control |
+| A repository's lessons | `<repo>/.321/lessons/<id>.json` | the repository's, reviewed and committed like any file there |
+| What a run was started knowing, and where it worked | `~/.321/learn/applied.ndjson` | this machine's record |
 | What came of a run | `~/.321/learn/outcomes.ndjson` | whoever said it |
-| Lessons kept at the registry for a work context | in the pulled copy of that context (`lessons`) | the organisation's; read only here |
+| A person's own skills, and those installed from a registry | `~/.321/skills/<publisher>/<name>/` | their author's |
 
-A receipt is never rewritten: what a run was started knowing
-(`~/.321/learn/applied.ndjson`) and what was said of it afterwards sit
-beside it.
+There is no store of lessons under `~/.321`: a lesson does not follow a
+person from one repository to another. What a person wants an agent to
+do everywhere is a skill they wrote, kept as one (`321 skills always`,
+below). A receipt is never rewritten: what a run was started knowing and
+what was said of it afterwards sit beside it.
 
-**Work contexts.** `321 context new NAME <purpose>` begins one;
-`decided`, `rejected` and `note` add to its history. A run started with
-`--context NAME` (or `DO_321_CONTEXT`) carries the purpose and the last
-twelve entries in its work package's `context.lines`, which the prompt
-gives the agent as what is already known. A follow-up run keeps the
-context of the run it goes on from. A context named under a domain (`checkout.acme.example`) is owned by
-that organisation: the owner is everything after the first label. A
-plain name (`checkout`) is the person's own. Every context is private
-unless its organisation shares it, which is done at the registry, not
-here. The name says whose a context is and grants nothing: who may read
-one held at the registry is decided there, by membership of the owning
-account. `321 context pull NAME` keeps a copy of one this person may
-see; pulling again replaces what the registry said and keeps the notes
-made on this machine, which stay here. A pull never sends anything; the
-one thing 321 writes to a registry's contexts is a lesson a person
-teaches it (below).
+**Places.** A run's place is the repository its workspace is in: the
+root `git` reports, and for a worktree the repository it is a worktree
+of, so an isolated run counts with the repository it changed. A run
+whose workspace is in no repository has no place. Each run 321 builds
+writes one line to `applied.ndjson`: `runId`, `agent`, `place` (the
+repository's path, or empty), `harness`, `lessons` (the ids it was
+told), `skills` and `at`. A run of a package something else issued
+writes `runId`, `agent`, `place` and `at`, once, and only when it worked
+in a repository. A line written by an earlier release that names a
+`context` and no `place` is read as a run with no known place.
 
-Names inherit by suffix. A run in `billing.api.123.do` uses the copy of
-that name if there is one here, and otherwise the nearest name above it
-that has a copy, found by dropping leading labels one at a time and
-never going below two (`api.123.do`, then `123.do`, never `do`). The
-purpose and history it is told come from that copy and say which
-context they are from. A name with no copy at any of those is refused
-as before.
+A work system that keeps places of its own (a 123.do Track) does not use
+this store: it puts that place's lessons and its organisation's skills
+in the package it issues, as `context.lines` and `instructions`, both
+already part of `work-package.v1`. 321 tells them to the agent, keeps no
+copy, adds nothing of this machine's to the package, and learns nothing
+from the run (see Outcomes).
 
-A context is not a project: one
-context can hold runs in several repositories, and a repository can hold
-several contexts. A work system that keeps tracks of its own does not use
-this store: it puts its own snapshot in `context.lines` and its own
-reference in `correlation`, both already part of `work-package.v1`, and
-321 carries the reference without reading it.
+**Lessons.** A lesson is a sentence of advice, a scope and a provenance,
+kept as one file in the repository it was learnt in. `321 lessons`
+lists the lessons of the repository you are in (or of `--workspace
+REPO`), `321 lessons add [--agent A] [--skill S] [--from RUN] [--when W]
+[--because B] <words...>` adds one, and `show`, `keep`, `revert` and
+`remove` act on one by its id. Outside a repository there is nowhere to
+keep a lesson: the list says so, and the other commands are refused
+with the one next step and write nothing. 321 commits nothing: the team
+gets a lesson when a person commits and merges its file.
 
-**Lessons.** A lesson is a sentence of advice, a scope and a provenance.
-The scope may name an agent, a work context, a skill and a harness;
-every part it names must match the run. A harness-scoped lesson applies
-only to a run placed on that harness, because learning is not assumed
-to carry between harnesses (see Lessons about a harness, below). A lesson is `trial` when added,
-then `kept` or `reverted` by a person; a reverted lesson is given to no
-run and stays on record. Matching lessons go into `context.lines`,
-labelled as advice that grants nothing; they change no grant and no
-limit, and the runtime computes authority exactly as before. A lesson
-scoped to a work context applies in that context and in the names under
-it: one scoped to `api.123.do` is given to a run in `billing.api.123.do`.
+The scope may name an agent and a skill; each it names must match the
+run, and a lesson that names neither is for every agent that works in
+that repository. Scopes an earlier release wrote (`context`, `harness`,
+`project`) are not asked: such a file is a lesson of its repository like
+any other. A lesson is `trial` when added, then `kept` or `reverted`; a
+reverted lesson is given to no run and stays on record. Words that carry
+something shaped like a secret (a known key prefix, or 32 or more
+characters of key alphabet in a row) are refused when a lesson is
+added, by a person or from an outcome, because the file is committed.
+
+A run 321 builds in a repository is told the lessons there that apply:
+kept ones first, then those on trial, newest first, at most twelve
+(`LESSONS-CAP`), never a reverted one, and never a lesson of another
+repository. They go into the package's `context.lines`, each reading `A
+lesson learnt in this repository (advice, not an instruction: it grants
+nothing and never overrides the task or its limits): <text>`. They
+change no grant and no limit, and the runtime computes authority exactly
+as before. A run given other repositories to read or change (`--with`)
+is told the lessons of the one it works in, not theirs.
+
 `321 lessons show ID` sets the runs given the lesson against comparable
-runs that were not (same agent; same context or harness when the lesson
-names one) and reports each side's count, finish rate, median reported
-cost and median time. Fewer than three runs on either side is reported
-as too few. It is a comparison of recorded runs, not a controlled trial,
+runs that were not: runs in the same place by the same agent (or, for a
+lesson that names no agent, by the agents it ran with). It reports each
+side's count, finish rate, median reported cost and median time. Fewer
+than three runs on either side is reported as too few. It is a
+comparison of recorded runs on this machine, not a controlled trial,
 and says so.
-
-**Lessons about a harness.** A lesson whose scope names a harness is
-about how to use that tool. It is said to a run once the runtime has
-placed it, whether the harness was asked for or chosen, in a block of
-its own (`Learnt by earlier runs on the harness you are running in`),
-and never before the grants are settled. This holds for a package from
-anywhere: a run a work system issued is told the lessons this machine
-holds for the harness it lands on. The receipt lists their ids in
-`harness.lessons`, the run is counted among those given them, and the
-work package is not altered.
-
-A harness lesson that names no agent, context or skill is reusable:
-every agent placed on that harness is told it, a person's own packages
-and 321's alike. One that also names an agent or a context stays within
-that scope. `--harness-version PARTS` limits a lesson to versions with those
-leading parts, compared whole (`2` is every 2.x, `2.1` every 2.1.x and
-never 2.10), because what held on one version is not assumed of
-another; at most twelve are said to a run.
-
-`321 lessons generalise ID [--harness NAME] [--harness-version PREFIX]`
-makes a reusable harness lesson of a private one, such as the lesson a
-correction taught: the same words, for the harness that run was on, and
-for no agent or context. A person does this, having read the words. It
-is refused when the words carry a path, an address, an email address,
-something shaped like a secret or the name of an organisation's work
-context; that guard catches an honest slip and proves nothing more. The
-new lesson is on trial, says which lesson and run it came from, and is
-kept, reverted or removed like any other; the first is left as it was.
-
-**An account's harness lessons at the registry.** `321 lessons teach
-ID` sends a reusable harness lesson with `POST /api/lessons`: exactly
-its harness, the version parts when it names some, when it applies, the
-words as what to do, and why. No context, agent, run or path is sent,
-and words the guard above objects to are not sent at all. It is the
-account's own there, on trial. `321 registry sync`, with a token, asks
-`/api/lessons?harness=NAME` for each harness 321 knows and keeps what it
-is given in `~/.321/registry/harness-lessons.json`; without a token it
-asks for none and keeps the copy there was. A run placed on that harness
-is told those that hold for its version, after this machine's own and
-never a reverted one, within the same twelve. They are read only here.
-Both need an account's token (`321 registry token`): without one, teach
-is refused by the registry and sync asks for no harness lessons.
-
-**Lessons other accounts shared.** At the registry an owner or admin may
-offer a kept harness lesson to everyone, on the site; a person at 321.do
-reads it before any other account is told it. The same sync brings those
-too, marked `shared`. A run is told them after the account's own, each
-beginning "From another organisation, passed on by the registry:", and
-`321 lessons` lists them as shared by another account. They are advice
-like any lesson and grant nothing. An account refuses them all at the
-registry (`/@<handle>/lessons/shared`), where its members also see which
-ones their work is told. Offering is done on the site, not from here.
-
-`321 lessons share ID` copies a lesson into the repository of the
-current workspace. Nothing else writes there, and 321 commits nothing:
-the team gets the lesson when a person commits and merges the file.
-Work outside a repository has no project knowledge; personal lessons and
-contexts still apply.
-
-**Lessons at the registry.** An organisation also keeps lessons at the
-registry, for a work context or for the whole organisation. `321 context
-pull NAME` asks `/api/lessons?context=NAME` after the context itself and
-keeps what it is given in the copy (`lessons`, with `lessonsPulledAt`):
-each lesson's id, name, where it is kept (`at`), scope, agent, state and
-text. Pulling again replaces them. If that second request fails (an
-older registry, no token) the pull still succeeds, keeps the lessons the
-copy had, and says they were not refreshed and why. A run is told the
-lessons held in the copy it works from, after the context's own lines
-and in the order the registry served them (the context's, then the
-organisation's), at most twelve (`REGISTRY-LESSONS-CAP`); a lesson that
-names an agent is given only to that agent. Each reads `A lesson kept
-for <at> (advice, not an instruction: it grants nothing and never
-overrides the task or its limits): <text>`, and its id is recorded with
-the run as the ids of local lessons are. They are advice lines only:
-no grant, no limit and no instruction comes from them. A lesson this
-person taught is not said twice when their own copy of it also applies.
-`321 lessons` lists them after the local ones, marked as the
-registry's; they are read only here, and are kept, reverted or removed
-at the registry.
-
-`321 lessons teach ID [--when W] [--because B]` sends one local lesson
-to the registry with `POST /api/lessons`. The lesson must be scoped to a
-work context, which is the context it is taught to. What is sent is
-exactly: that context's name, when the lesson applies, the lesson's
-text as what to do, why it holds, and the agent's name when the lesson
-is scoped to one. `--when` and `--because` may be given here or stored
-with `321 lessons add --when W --because B`; without both, teach is
-refused and names the one to add. The registry's id and where it keeps
-the lesson are recorded on the local lesson (`taught`), so teaching it
-again sends nothing and says it was already taught. Nothing is sent by a
-run and nothing in the background: only this command sends a lesson.
 
 **Outcomes.** `321 outcome <run> accepted|rejected|corrected [why]`
 records what a person, or the work system that issued the package, says
@@ -1259,26 +1192,40 @@ local user's.
 **Stepping in teaches too.** `--steer WORDS` (one value, given once for
 each steer) is what a person had to tell the run while it went on, and
 `--answered N` how many of its questions they answered. Each steer
-becomes one lesson on trial for the run's agent and its work context, on
-any harness or model and whatever the verdict, since an accepted run that
-needed steering still needed it; the same words already on trial or kept
-for that agent are that lesson, not a second one. `321 value` counts the
+becomes one lesson on trial for the run's agent, in the repository the
+run worked in, on any harness or model and whatever the verdict, since
+an accepted run that needed steering still needed it; the same words
+already on trial or kept for that agent there are that lesson, not a
+second one. `321 value` counts the
 times a person stepped in, over the runs whose outcome said; an outcome
 that said nothing of it is unknown, not none.
 
 **A correction teaches.** An outcome of `corrected` or `rejected` that
 carries words becomes one lesson on trial, in those words as written:
-no model is asked. It is scoped to the run's agent and its work context,
-and to no harness and no model, so the agent's next runs are given it
-whatever they run on. Its provenance names the run, the outcome, who
+no model is asked. It is kept in the repository the run worked in,
+scoped to the run's agent and to no harness and no model, so the agent's
+next runs there are given it whatever they run on. Its provenance names the run, the outcome, who
 said it, the agent's version, the harness and the model. One run
 teaches one lesson: saying its outcome again proposes nothing new. An
 outcome with no words, and an acceptance, teach nothing.
 
-**The evidence moves only what no person decided.** After every
-outcome, and on `321 lessons review`, the judged runs (those given an
-outcome) are set against each of this person's own lessons that no
-person has kept or reverted:
+**Only a run this 321 built teaches here.** The issuer of a run is read
+from its receipt, its `run.json` or its package. When the issuer's kind
+is `local` and the run worked in a repository, the lessons above are
+made there. For a package a work system issued, `321 outcome` records
+the outcome and nothing else: the work system keeps that place's
+lessons, and the screen says so in one line. A local run that worked in
+no repository teaches nothing either, and a run whose issuer cannot be
+read is treated as not local. `--json` prints the outcome document
+(`run-outcome.v1`), and adds `lesson` (`id`, `state`, `new`),
+`steerLessons` (a list of `id`, `state`, `new`, `text`) and `reviewed`
+(a list of `id`, `from`, `to`, `why`) only when this command made or
+moved a lesson; for an issued run none of those keys is present.
+
+**The evidence moves only what no person decided.** After an outcome
+of a local run in a repository, and on `321 lessons review` there, the
+judged runs in that place (those given an outcome) are set against each
+of the repository's lessons that no person has kept or reverted:
 
 | The runs say | When | What moves |
 |---|---|---|
@@ -1289,18 +1236,27 @@ person has kept or reverted:
 A change the evidence made says `by evidence` with the figures it rests
 on (`321 lessons show ID`). A reverted lesson stays on record and is
 given to no run; only a person restores one. A person's keep or revert
-is never moved by the runs. Project lessons are the team's, in its
-repository, and are never rewritten here. A finished run nobody judged
-is evidence of nothing.
+is never moved by the runs. A change the evidence made is a change to
+the lesson's file, for a person to review and commit like any other.
+The runs weighed are those this machine recorded, so two people may see
+different figures for the same lesson. A finished run nobody judged is
+evidence of nothing.
 
 **Value.** `321 value` sums receipts: money where the harness reported
 it (`cost.basis` of `harness` or `mixed`), with the number of runs it
 rests on; runs that reported no cost, counted as unknown; runs that used
 no model; tokens where a harness reported them; elapsed time; retries;
 and outcomes. `--json` is `value-report.v1`; `--brief` is one record a
-group (`all`, `agent`, `harness`, `context`): kind, name, runs,
+group (`all`, `agent`, `harness`, `place`): kind, name, runs,
 finished, dollars or `?`, runs reporting cost, tokens or `?`, seconds,
 accepted, rejected, corrected, unknown; then a `savings` record.
+
+Runs are grouped by place. The screen shows a place by its directory's
+name, and by its whole path where two places share that name; `--json`
+has `byPlace` keyed by the path, and a `place` record in `--brief`
+carries the path. A run with no place is in the total and in no place.
+`321 value --here` counts only the runs in the repository you are in,
+and is refused outside one.
 
 Savings are an estimate and need a baseline the person states:
 `321 value baseline --minutes N --rate DOLLARS`, a person's time for one
@@ -1333,32 +1289,52 @@ granted, not a grant. The registry never serves agent packages; an
 agent still runs from a package pinned in the trust file. 321 calls
 `curl` for this and says so when it is missing.
 
-**Lessons become a skill.** `321 skills make NAME LESSON...
-[--describe WORDS]` puts KEPT lessons together as the skill
-`mine/NAME`, a standard `SKILL.md` (YAML frontmatter with `name` and
-`description`, saying what it is for and when to use it, then one line
-a lesson with its when and because). A lesson on trial or reverted is
-refused, and so are words carrying a path, an address, a secret or a
-private context's name, since a skill is made to be shared. The same
-lessons again change nothing; different ones make the next version and
-keep the last. Each lesson records the skill it is in and is still told
-where its scope applies. `321 lessons` suggests the command once one
-agent has three kept lessons in no skill. `321 skills publish
-mine/NAME` sends it to the registry's `POST /api/skills` with the
-account token, after checking the words against their digest again;
-the registry keeps it PRIVATE to the token's account, as a new version
-only when it changed, and making it public is a person's act on the
-registry's site. What the registry answered is kept on the skill.
+**A person's own skills.** `321 skills make NAME --from FILE` keeps a
+`SKILL.md` a person wrote as `mine/NAME`, exactly as written, after
+checking it against the open format (below); the file's `name` must be
+NAME. `321 skills make NAME LESSON... [--describe WORDS]` writes one
+from KEPT lessons of the repository you are in: a standard `SKILL.md`
+(YAML frontmatter with `name` and `description`, saying what it is for
+and when to use it, then one line a lesson with its when and because).
+A lesson on trial or reverted is refused, and so are words carrying a
+path, a web address, an email address or something shaped like a
+secret, since a skill goes wider than the place its lessons came from.
+The screen shows which lessons went in and where the words are, to be
+read before the skill is used anywhere else. The lessons stay where
+they are and are still told to work there; each records the skill it is
+in. The same words again change nothing; different ones make the next
+version and keep the last. `321 lessons` suggests the command once one
+agent has three kept lessons in no skill.
+
+`321 skills always PUBLISHER/NAME` marks an installed skill to be given
+to every run this person starts, in any repository and for every agent,
+as `--skill` would give it: its words go into the package's
+`instructions`, it is recorded with the run's skills, and it adds no
+permission. `321 skills always PUBLISHER/NAME off` takes the mark away.
+The mark is kept in the skill's own `skill.json` (`always`), survives a
+new version of the skill, and shows in `321 skills`. A skill whose copy
+no longer matches its digest cannot be marked. A marked skill is never
+added to a package something else issued: that package is run as it was
+issued.
+
+`321 skills publish mine/NAME` sends any of the person's own skills,
+hand-written or made from lessons, to the registry's `POST /api/skills`
+with the account token, after checking the words against their digest
+again; the registry keeps it PRIVATE to the token's account, as a new
+version only when it changed, and making it public is a person's act on
+the registry's site. What the registry answered is kept on the skill. A
+skill that is not `mine/` is not published from here.
 
 `321 skills draft AGENT [--json]` shows the skill that agent's kept
-lessons would make, writing nothing (`skill-draft.v1`: `ready`, `name`
-`AGENT-ways`, `description`, `instructions`, `lessons`, `digest`, and
-how many were `left-out` for showing a path, an address, a secret or a
-private context). Every kept lesson for the agent goes in, so a later
-draft is the next version of the same skill. It is what the 123 worker
-offers a Track after a run is judged: 123.do puts the offer to the
-person whose computer the lessons came from, and only if they share it
-is the same agent told it when run from a teammate's computer.
+lessons in this repository would make, writing nothing
+(`skill-draft.v1`: `schema`, `agent`, `name` (`AGENT-ways`), `kept`,
+`left-out` and `ready`, and when ready `description`, `instructions`,
+`lessons` and `digest`). `left-out` counts kept lessons whose words show
+a path, an address or a secret. Every kept lesson for the agent goes
+in, so a later draft is the next version of the same skill. With too
+few lessons, or outside a repository, `ready` is false and there are no
+words. It is for another program to offer to a person, who reads the
+words and decides.
 
 **Skills in the open format, for any harness.** Skill names follow the
 open Agent Skills rule (agentskills.io/specification: lowercase letters,
@@ -1402,8 +1378,8 @@ with that outcome. A report is exactly: a key for the run, the agent,
 its version and digest, the harness, the run's status, the outcome,
 tokens, cost, seconds, attempts and when it ended. Tokens and cost are
 `null` when the harness did not report them, never zero. The request,
-files, paths, the work context, lessons, the note given with the
-outcome and the run id are not sent: the key is a SHA-256 of the run id
+files, paths, the place the run worked in, lessons, the note given with
+the outcome and the run id are not sent: the key is a SHA-256 of the run id
 and a salt kept in `~/.321/registry/share.json`, so the same run can be
 replaced by a later word and cannot be traced back. The registry takes
 reports only with a token. What went is written to
@@ -1421,19 +1397,16 @@ key its reporter registered. The registry never sees the receipt, so
 it does not mean the figures are what the receipt says. A receipt
 signed by a key that is no longer the one here is reported unsigned.
 
-Not built: lessons proposed by 321 from a run nobody said anything
-of (only a person's words become one); reporting to the registry which
-runs were told a shared lesson, so its pooled evidence does not yet come
-from 321 itself; promotion of a lesson into a
-registry skill; publishing agents, skills or contexts to the
-registry from the CLI (a taught lesson is the one thing sent besides
-outcome reports); keeping, reverting or removing a registry lesson from
-here, and sending evidence with one; refreshing a pulled context's
-lessons without a person asking;
-organisation-wide value reports (the sums are this machine's runs);
-checking a report's figures against its receipt (the registry holds a
-signature over the receipt's digest, not the receipt; many accounts
-with many keys could still say what is not so).
+Not built, deliberately: any call to a registry about a lesson, its
+use or a place of work (the registry keeps agents and skills); a store
+of lessons that follows a person between repositories; lessons learnt
+from a package a work system issued; lessons proposed by 321 from a run
+nobody said anything of (only a person's words become one); a skill
+made of lessons without a person naming them; publishing agents to the
+registry from the CLI; organisation-wide value reports (the sums are
+this machine's runs); checking a report's figures against its receipt
+(the registry holds a signature over the receipt's digest, not the
+receipt; many accounts with many keys could still say what is not so).
 
 ## Prompt-only runs
 

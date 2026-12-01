@@ -29,7 +29,6 @@ use Do321::Sys;
 use Do321::RunDir;
 use Do321::Fold;
 use Do321::Harnesses;
-use Do321::Learn;
 use Do321::Resources;
 
 constant HOST-VERSION is export = '0.8.4';
@@ -51,7 +50,7 @@ constant EXIT-LOST is export = 6;
 #| gives one.  Returns (RunDir, error).
 sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
                Str :$via = 'mission-control', :%continues, RunDir :$follows, Str :$harness = '', Bool :$isolate = False,
-               Str :$context = '', :@with, :@grant --> List) is export {
+               :@with, :@grant --> List) is export {
     return (RunDir, 'say what the agent should do') if $request.trim eq '';
     # a follow-up goes on from a receipt: a run still going has none
     my $prev-bytes;
@@ -70,12 +69,9 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
         $adapter = $name;
     }
     private-umask();
-    # a follow-up belongs to the work context of the run it goes on from
-    my $ctx = $context;
-    with $follows { $ctx = ((runs-applied($home){.id} // {})<context> // '').Str if $ctx eq '' }
     my $cfg = try load-trust($trust-path ne '' ?? $trust-path.IO !! default-trust-path());
     return (RunDir, $!.message) if $!;
-    my $g = Do321::CLI::Global.new(:$trust-path, :$workspace, context => $ctx);
+    my $g = Do321::CLI::Global.new(:$trust-path, :$workspace);
     $g.with.push($_) for @with;
     $g.grant.push($_) for @grant;
     my ($agent, $err) = load-agent-named($cfg, $g, $agent-name);

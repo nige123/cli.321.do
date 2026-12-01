@@ -4,20 +4,23 @@ use Do321::JSON;
 use Do321::RunDir;
 
 #| What 321 keeps so that work gets better and its value can be seen:
-#| work contexts, lessons, what came of a run, and the sums over them.
+#| a repository's lessons, what came of a run, and the sums over them.
 #|
-#| Four things are kept apart, each in a place of its own:
-#|   a work context   ~/.321/contexts/<name>.json   a region of related work
-#|   a lesson         ~/.321/lessons/<id>.json      one person's, by scope
-#|   project lessons  <repo>/.321/lessons/<id>.json the team's, in the repo
-#|   an outcome       ~/.321/learn/outcomes.ndjson  what a person or a work
-#|                                                  system said of a run
-#| A receipt is never rewritten: what is learnt about a run afterwards sits
-#| beside it.  Nothing here is an instruction with authority: a lesson and
-#| a context reach an agent as what is already known, they grant nothing,
-#| and a run's grants are the package's alone.
+#| Each is kept in a place of its own:
+#|   a lesson    <repo>/.321/lessons/<id>.json   what work in that repository
+#|                                               taught, kept in it for life
+#|   applied     ~/.321/learn/applied.ndjson     where a run worked and what
+#|                                               it was started knowing
+#|   an outcome  ~/.321/learn/outcomes.ndjson    what a person or a work
+#|                                               system said of a run
+#| A lesson belongs to the repository it was learnt in and is told only to
+#| work there: nothing here keeps a lesson for a person, and nothing moves
+#| one.  What a person wants everywhere is a skill they wrote.  A receipt
+#| is never rewritten: what is learnt about a run afterwards sits beside
+#| it.  Nothing here is an instruction with authority: a lesson reaches an
+#| agent as what is already known, it grants nothing, and a run's grants
+#| are the package's alone.
 
-constant SCHEMA-CONTEXT  is export = 'work-context.v1';
 constant SCHEMA-LESSON   is export = 'lesson.v1';
 constant SCHEMA-OUTCOME  is export = 'run-outcome.v1';
 constant SCHEMA-VALUE    is export = 'value-report.v1';
@@ -25,12 +28,13 @@ constant OUTCOMES        is export = <accepted rejected corrected>;
 constant LESSON-STATES   is export = <trial kept reverted>;
 #| Fewer comparable runs than this is not evidence, and is said so.
 constant MIN-SAMPLE      is export = 3;
-#| The most lessons kept at the registry that one run is told.
-constant REGISTRY-LESSONS-CAP is export = 12;
+#| The most lessons one run is told.
+constant LESSONS-CAP     is export = 12;
+#| The kind of issuer a package built on this machine carries.  Any other
+#| kind is a work system, which keeps its own places' lessons.
+constant ISSUER-LOCAL    is export = 'local';
 
 my sub stamp-now(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
-
-sub learn-name-ok(Str $n --> Bool) is export { so $n ~~ / ^ <[a..z 0..9]> <[a..z 0..9 . _ -]> ** 0..63 $ / }
 
 my sub read-doc(IO::Path $f) {
     return Nil unless $f.e;
@@ -55,183 +59,72 @@ my sub read-lines(IO::Path $f --> List) {
     $f.lines.map({ try parse-json($_) }).grep(Associative).List;
 }
 
-# ----------------------------------------------------------------- contexts
+# ------------------------------------------------------------------- places
 
-sub contexts-dir(IO::Path $home --> IO::Path) is export { $home.add('contexts') }
-
-#| Every work context kept here, by name.
-sub contexts(IO::Path $home --> List) is export {
-    my $d = contexts-dir($home);
-    return () unless $d.d;
-    $d.dir(test => / '.json' $ /).sort.map({ read-doc($_) }).grep(Associative).List;
-}
-
-sub context(IO::Path $home, Str $name) is export {
-    return Nil unless learn-name-ok($name);
-    read-doc(contexts-dir($home).add("$name.json"));
-}
-
-#| The copy a run in a context works from: the one of that name, else
-#| the nearest name above it that has a copy here, found by dropping
-#| leading labels one at a time and never going below two.  A run in
-#| billing.api.123.do is told what is known at api.123.do.
-sub context-for(IO::Path $home, Str $name) is export {
-    return Nil unless learn-name-ok($name);
-    my @p = $name.split('.');
-    my $last = @p.elems > 2 ?? @p.elems - 2 !! 0;
-    for 0 .. $last -> $i {
-        my $c = context($home, @p[$i .. *].join('.'));
-        return $c if $c.defined;
-    }
-    Nil;
-}
-
-#| Is a name a context or under it?  Names inherit by suffix.
-sub context-within(Str $name, Str $of --> Bool) is export { $name eq $of || $name.ends-with('.' ~ $of) }
-
-sub save-context(IO::Path $home, %c) is export {
-    private-dir($home);
-    private-dir(contexts-dir($home));
-    write-doc(contexts-dir($home).add("{%c<name>}.json"), %c);
-}
-
-#| The organisation a context belongs to, by its name: a context named
-#| under a domain (checkout.acme.example) is that domain's; a plain name
-#| is the person's own.  The name says whose it is; it grants no access.
-sub context-owner(Str $name --> Str) is export {
-    my @p = $name.split('.');
-    @p.elems >= 3 ?? @p[1 .. *].join('.') !! '';
-}
-
-sub new-context(IO::Path $home, Str $name, Str $purpose --> Hash) is export {
-    my %c = schema => SCHEMA-CONTEXT, name => $name, owner => context-owner($name), sharing => 'private',
-            purpose => $purpose, notes => [], createdAt => stamp-now();
-    save-context($home, %c);
-    %c;
-}
-
-#| A decision, a rejected approach or a note, added to a context's history.
-sub context-note(IO::Path $home, Str $name, Str $kind, Str $text --> Hash) is export {
-    my %c = context($home, $name).Hash;
-    my @notes = @(%c<notes> // []);
-    @notes.push(%( kind => $kind, text => $text, at => stamp-now() ));
-    %c<notes> = @notes;
-    save-context($home, %c);
-    %c;
-}
-
-#| Keep a copy of a context as a registry describes it.  What the
-#| registry says replaces what it said before; notes made on this machine
-#| are kept beside it and stay here.  The copy says where it came from.
-sub pull-context(IO::Path $home, %doc, Str $source --> Hash) is export {
-    my $name = (%doc<name> // '').Str;
-    die "the registry gave a context with no usable name" unless learn-name-ok($name);
-    my %was = (context($home, $name) // {}).Hash;
-    my @mine = @(%was<notes> // []).grep({ $_ ~~ Associative && (.<from> // '') ne 'registry' });
-    my @theirs = (%doc<notes> // []).grep(Associative).map({ %( kind => (.<kind> // 'note').Str, text => (.<text> // '').Str, at => (.<at> // '').Str,
-        by => (.<by> // '').Str, from => 'registry' ) });
-    my %c = schema => SCHEMA-CONTEXT, name => $name, owner => ((%doc<owner> // '').Str || context-owner($name)),
-        sharing => (%doc<sharing> // 'private').Str, purpose => (%doc<purpose> // '').Str, notes => [ |@theirs, |@mine ],
-        createdAt => (%was<createdAt> // stamp-now()), source => $source, pulledAt => stamp-now();
-    # the lessons the registry gave before stay until it gives them again
-    %c<lessons> = %was<lessons> if %was<lessons>:exists;
-    %c<lessonsPulledAt> = %was<lessonsPulledAt> if %was<lessonsPulledAt>:exists;
-    save-context($home, %c);
-    %c;
-}
-
-#| The lessons a registry keeps for a context, held in the copy of it.
-#| What the registry says replaces what it said before.  Only what is
-#| used here is kept of each; a lesson with no words or one taken back
-#| is not kept at all.
-sub pull-context-lessons(IO::Path $home, Str $name, @cards --> Hash) is export {
-    my %c = context($home, $name).Hash;
-    my @keep = @cards.grep(Associative).grep({ (.<text> // '').Str ne '' && (.<state> // '').Str ne 'reverted' }).map({ %( id => (.<id> // '').Str, name => (.<name> // '').Str,
-        at => (.<at> // '').Str, scope => (.<scope> // '').Str, agent => (.<agent> // '').Str, state => (.<state> // '').Str, text => (.<text> // '').Str ) });
-    %c<lessons> = [ |@keep ];
-    %c<lessonsPulledAt> = stamp-now();
-    save-context($home, %c);
-    %c;
-}
-
-#| The lessons a context's copy holds from the registry, in the order served.
-sub context-lessons(%c --> List) is export { @(%c<lessons> // []).grep(Associative).List }
-
-#| Every registry lesson held in the copies here, each once.
-sub registry-lessons(IO::Path $home --> List) is export {
-    my %seen;
-    my @l;
-    for contexts($home) -> %c {
-        for context-lessons(%c) -> %r {
-            my $key = (%r<id> // '') ne '' ?? %r<id> !! %r<text>;
-            next if %seen{$key};
-            %seen{$key} = True;
-            @l.push(%r);
-        }
-    }
-    @l.List;
-}
-
-# ------------------------------------------------------------------ lessons
-
-sub lessons-dir(IO::Path $home --> IO::Path) is export { $home.add('lessons') }
-sub project-lessons-dir(Str $root --> IO::Path) is export { $root.IO.add('.321').add('lessons') }
-
-#| The repository a workspace is in, or '' when it is in none: project
-#| knowledge lives in the project, under version control, or nowhere.
-sub project-root(Str $workspace --> Str) is export {
-    return '' if $workspace eq '' || !$workspace.IO.d;
-    my $p = try run 'git', '-C', $workspace, 'rev-parse', '--show-toplevel', :out, :err;
+my sub git-says(Str $dir, *@ask --> Str) {
+    my $p = try run 'git', '-C', $dir, 'rev-parse', |@ask, :out, :err;
     return '' without $p;
     my $o = $p.out.slurp(:close).trim;
     $p.err.slurp(:close);
     $p.exitcode == 0 ?? $o !! '';
 }
 
+#| The place a directory's work is done in: the repository it is in, or
+#| '' when it is in none.  A worktree is its repository, not a place of
+#| its own, so what is learnt in one is kept where the others find it.
+sub place-of(Str $workspace --> Str) is export {
+    return '' if $workspace eq '' || !$workspace.IO.d;
+    my $common = git-says($workspace, '--path-format=absolute', '--git-common-dir');
+    return $common.IO.parent.Str if $common ne '' && $common.IO.basename eq '.git';
+    git-says($workspace, '--show-toplevel');
+}
+
+#| What a place is called on a screen: its directory's name.
+sub place-name(Str $place --> Str) is export { $place eq '' ?? '' !! $place.IO.basename }
+
+# ------------------------------------------------------------------ lessons
+
+sub lessons-dir(Str $place --> IO::Path) is export { $place.IO.add('.321').add('lessons') }
+
 my sub short-id(--> Str) { ('a'..'z', '2'..'9').flat.roll(6).join }
 
-#| Every lesson that can be read from here: the person's own, and the
-#| project's when a project is named.  Each says where it is kept.
-sub lessons(IO::Path $home, Str :$project = '' --> List) is export {
+#| The lessons of a place, each with the file it is kept in.  No place,
+#| no lessons.
+sub lessons(Str $place --> List) is export {
+    return () if $place eq '' || !lessons-dir($place).d;
     my @l;
-    my $d = lessons-dir($home);
-    if $d.d {
-        for $d.dir(test => / '.json' $ /).sort -> $f {
-            my $doc = read-doc($f) // next;
-            @l.push(%( |$doc, kept-in => 'personal', file => $f.Str ));
-        }
-    }
-    if $project ne '' && project-lessons-dir($project).d {
-        for project-lessons-dir($project).dir(test => / '.json' $ /).sort -> $f {
-            my $doc = read-doc($f) // next;
-            @l.push(%( |$doc, kept-in => 'project', file => $f.Str ));
-        }
+    for lessons-dir($place).dir(test => / '.json' $ /).sort -> $f {
+        my $doc = read-doc($f) // next;
+        @l.push(%( |$doc, :$place, file => $f.Str ));
     }
     @l.List;
 }
 
-sub lesson(IO::Path $home, Str $id, Str :$project = '') is export {
-    lessons($home, :$project).first({ (.<id> // '') eq $id });
+sub lesson(Str $place, Str $id) is export {
+    lessons($place).first({ (.<id> // '') eq $id });
 }
 
-#| A new lesson, on trial: it is tried from the next run it applies to.
-#| The scope says when it applies; the provenance, where it came from.
-#| When it holds and why may be said too: a registry asks for both.
-sub add-lesson(IO::Path $home, Str $text, %scope, %provenance, Str :$when = '', Str :$because = '' --> Hash) is export {
-    private-dir($home);
-    private-dir(lessons-dir($home));
+#| A new lesson for a place, on trial: it is tried from the next run
+#| there that it applies to.  The scope says when it applies; the
+#| provenance, where it came from.  When it holds and why may be said too.
+sub add-lesson(Str $place, Str $text, %scope, %provenance, Str :$when = '', Str :$because = '' --> Hash) is export {
+    die 'a lesson is kept in the repository it was learnt in, and this is in none' if $place eq '';
+    die 'the words carry what looks like a secret, and a lesson is a file committed with the repository' if secret-in("$text $when $because");
+    my $d = lessons-dir($place);
+    $d.parent.mkdir unless $d.parent.d;
+    $d.mkdir unless $d.d;
     my %l = schema => SCHEMA-LESSON, id => short-id(), text => $text, scope => %scope, state => 'trial',
             provenance => %( |%provenance, at => stamp-now() );
     %l<when> = $when if $when ne '';
     %l<because> = $because if $because ne '';
-    write-doc(lessons-dir($home).add("{%l<id>}.json"), %l);
-    %l;
+    write-doc($d.add("{%l<id>}.json"), %l);
+    %( |%l, :$place, file => $d.add("{%l<id>}.json").Str );
 }
 
-my sub stored(%l --> Hash) { %( %l.grep({ .key ne 'kept-in' && .key ne 'file' }) ) }
+my sub stored(%l --> Hash) { %( %l.grep({ .key ne 'place' && .key ne 'file' }) ) }
 
 #| A change of state, with who made it: a person by name, or
-#| EVIDENCE when the runs made it (lessons-review, below).
+#| EVIDENCE when the runs made it (review-lessons, below).
 sub set-lesson-state(%l, Str $state, Str $why = '', Str :$by = '', :%figures) is export {
     my %n = stored(%l);
     %n<state> = $state;
@@ -239,64 +132,25 @@ sub set-lesson-state(%l, Str $state, Str $why = '', Str :$by = '', :%figures) is
     @h.push(%( state => $state, at => stamp-now(), why => $why, |($by ne '' ?? (by => $by) !! ()), |(%figures ?? (figures => %figures) !! ()) ));
     %n<history> = @h;
     write-doc(%l<file>.IO, %n);
-    %n;
+    %( |%n, place => %l<place>, file => %l<file> );
 }
 
 sub remove-lesson(%l) is export { %l<file>.IO.unlink }
 
-#| A lesson that was taught to a registry says so: the id it has there,
-#| the context it is kept at, and when.  What was sent as its when and
-#| because is kept with it.
-sub mark-taught(%l, Str $id, Str $at, Str :$when = '', Str :$because = '' --> Hash) is export {
+#| A lesson that went into a skill says which: it is still told as before.
+sub mark-in-skill(%l, Str $skill) is export {
     my %n = stored(%l);
-    %n<when> = $when if $when ne '';
-    %n<because> = $because if $because ne '';
-    %n<taught> = %( id => $id, at => $at, when => stamp-now() );
+    %n<skills> = [ |@(%l<skills> // []).grep(* ne $skill), $skill ];
     write-doc(%l<file>.IO, %n);
-    %n;
 }
 
-#| A person's lesson put into the project, for the team: a deliberate
-#| act, never a side effect of a run.  The copy says where it came from.
-sub share-lesson(%l, Str $project, Str $by --> Hash) is export {
-    my %n = stored(%l);
-    %n<scope> = %( |(%n<scope> // {}), project => True );
-    %n<provenance> = %( |(%n<provenance> // {}), sharedBy => $by, sharedAt => stamp-now() );
-    my $d = project-lessons-dir($project);
-    $d.mkdir unless $d.d;
-    write-doc($d.add("{%n<id>}.json"), %n);
-    %n;
-}
-
-#| Is a harness's version one of those a lesson names?  The lesson gives
-#| leading parts of a version, and whole parts are compared: 2 is every
-#| 2.x, 2.1 is every 2.1.x and never 2.10.  What a harness prints may
-#| have words around the number ("2.1.331 (Claude Code)"); the first
-#| number in it is its version.
-sub version-within(Str $version, Str $of --> Bool) is export {
-    my @want = $of.trim.subst(/ '.' $ /, '').split('.');
-    return False unless @want && @want.all ~~ / ^ \d+ $ /;
-    my $found = $version ~~ / (\d+ ['.' \d+]*) /;
-    return False unless $found;
-    my @have = $found[0].Str.split('.');
-    @have.elems >= @want.elems && so (@have.head(@want.elems) Zeq @want).all;
-}
-
-#| Does a lesson apply to this piece of work?  Every scope it states must
-#| match; a scope it does not state is not asked.  A harness-scoped
-#| lesson applies only when the harness was named, because learning is
-#| not assumed to carry from one harness to another.  A project lesson
-#| applies only to work in its project.  A context's lesson applies in
-#| that context and in the names under it.
-sub lesson-applies(%l, Str :$agent = '', Str :$context = '', Str :$harness = '', Str :$harness-version = '', :@skills) is export {
+#| Does a lesson apply to this piece of work in its place?  Every scope it
+#| states must match; a scope it does not state is not asked.  A reverted
+#| lesson applies to nothing.
+sub lesson-applies(%l, Str :$agent = '', :@skills) is export {
     return False if (%l<state> // '') eq 'reverted';
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
-    # what held on one version of a harness is not assumed of another: a
-    # lesson that names versions applies where the version begins as it says
-    return False if (%s<harnessVersion> // '') ne '' && !version-within($harness-version, %s<harnessVersion>.Str);
     return False if (%s<agent> // '') ne '' && %s<agent> ne $agent && !$agent.ends-with('/' ~ %s<agent>);
-    return False if (%s<context> // '') ne '' && !context-within($context, %s<context>);
-    return False if (%s<harness> // '') ne '' && %s<harness> ne $harness;
     return False if (%s<skill> // '') ne '' && !@skills.first({ $_ eq %s<skill> }).defined;
     True;
 }
@@ -305,163 +159,41 @@ sub scope-text(%l --> Str) is export {
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
     my @p;
     @p.push("agent {%s<agent>}") if (%s<agent> // '') ne '';
-    @p.push("context {%s<context>}") if (%s<context> // '') ne '';
     @p.push("skill {%s<skill>}") if (%s<skill> // '') ne '';
-    @p.push("harness {%s<harness>}" ~ ((%s<harnessVersion> // '') ne '' ?? " {%s<harnessVersion>.subst(/ '.' $ /, '')}.x" !! '')) if (%s<harness> // '') ne '';
-    @p.push('this project') if (%l<kept-in> // '') eq 'project';
-    return "every agent placed on {@p.tail} (a harness lesson)" if lesson-kind(%l) eq 'harness';
-    @p ?? @p.join(', ') !! 'every run of yours';
+    @p ?? @p.join(', ') !! 'every agent';
 }
 
-#| What a run is told of its context and of lessons from earlier work:
-#| the lines, and the ids of the lessons among them.  They are said as
-#| what is known, not as orders.
-sub known-lines(IO::Path $home, Str :$agent = '', Str :$context = '', Str :$harness = '', Str :$workspace = '', :@skills --> List) is export {
-    my @lines;
-    my @ids;
-    my $project = project-root($workspace);
-    # A lesson about a harness is said where the harness is known: once
-    # the runtime has placed the run (harness-lines, below), not here,
-    # where it is at most asked for.
-    my @mine = lessons($home, :$project).grep({ !about-harness($_) && lesson-applies($_, :$agent, :$context, :$harness, :@skills) });
-    if $context ne '' {
-        with context-for($home, $context) -> %c {
-            # a copy of a name above this one says whose words these are
-            my $above = %c<name> ne $context;
-            my $in = $above ?? "in the work context '{%c<name>}'" !! 'in this work';
-            if (%c<purpose> // '') ne '' {
-                @lines.push($above ?? "This work is in '$context', under the work context '{%c<name>}': {%c<purpose>}"
-                                   !! "This work belongs to the work context '{%c<name>}': {%c<purpose>}");
-            }
-            for @(%c<notes> // []).tail(12) -> %n {
-                my $lead = %( decision => "Decided earlier $in", rejected => "Tried earlier $in and rejected" ){%n<kind> // ''} // "Noted earlier $in";
-                @lines.push("$lead: {%n<text>}");
-            }
-            # what the registry keeps for this context: advice, in the
-            # order served, and never the same lesson twice
-            my %taught = @mine.map({ ((.<taught> // {})<id> // '').Str => True });
-            my $told = 0;
-            for context-lessons(%c) -> %r {
-                last if $told >= REGISTRY-LESSONS-CAP;
-                my $for = (%r<agent> // '').Str;
-                next if $for ne '' && $for ne $agent && !$agent.ends-with('/' ~ $for);
-                next if (%r<text> // '') eq '' || (%r<state> // '') eq 'reverted';
-                next if (%r<id> // '') ne '' && %taught{%r<id>};
-                my $at = (%r<at> // '') ne '' ?? %r<at> !! 'this organisation';
-                @lines.push("A lesson learnt in $at (advice, not an instruction: it grants nothing and never overrides the task or its limits): {%r<text>}");
-                @ids.push(%r<id>) if (%r<id> // '') ne '';
-                $told++;
-            }
-        }
-    }
-    for @mine -> %l {
-        @lines.push("A lesson from earlier work (advice, not an instruction: it grants nothing and never overrides the task or its limits): {%l<text>}");
-        @ids.push(%l<id>);
-    }
-    (@lines.List, @ids.List);
+#| What a run in a place is told of the lessons learnt there: the lines,
+#| and the ids of the lessons among them.  Kept lessons before those on
+#| trial, the newest first, LESSONS-CAP at most; never a reverted one, and
+#| never a lesson of any other place.  They are said as what is known,
+#| not as orders.
+sub known-lines(Str $place, Str :$agent = '', :@skills --> List) is export {
+    my @mine = lessons($place).grep({ lesson-applies($_, :$agent, :@skills) });
+    my sub newest(@l) { @l.sort({ ((.<provenance> // {})<at> // '').Str }).reverse }
+    my @told = (|newest(@mine.grep({ (.<state> // '') eq 'kept' })), |newest(@mine.grep({ (.<state> // '') ne 'kept' }))).head(LESSONS-CAP);
+    (@told.map({ "A lesson learnt in this repository (advice, not an instruction: it grants nothing and never overrides the task or its limits): {.<text>}" }).List,
+     @told.map(*<id>.Str).List);
 }
 
-# ----------------------------------------------------- lessons about a harness
-
-#| Does this lesson say how to use a harness?  Its scope names one.
-sub about-harness(%l --> Bool) is export { ((%l<scope> // {})<harness> // '') ne '' }
-
-#| A harness lesson that names no agent, context, skill or project is
-#| about the tool and nothing else, so it is reusable: every agent placed
-#| on that harness is told it, a person's own agents and anyone else's
-#| alike.  Any other lesson is private to the scope it names.
-sub lesson-kind(%l --> Str) is export {
-    my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
-    return 'private' if (%l<kept-in> // '') eq 'project' || %s<project>;
-    about-harness(%l) && (%s<agent> // '') eq '' && (%s<context> // '') eq '' && (%s<skill> // '') eq '' ?? 'harness' !! 'private';
-}
-
-constant HARNESS-LESSONS-CAP is export = 12;
-#| What goes before a lesson another account shared, when a run is told it.
-constant SHARED-LESSON-SAYS is export = 'From another organisation, passed on by the registry: ';
-
-#| The harness lessons an account keeps at the registry, as `321
-#| registry sync` last copied them: read only here.
-sub registry-harness-lessons(IO::Path $home, Str $harness = '' --> List) is export {
-    my %h = ((read-doc($home.add('registry').add('harness-lessons.json')) // {})<harnesses> // {}).Hash;
-    ($harness ne '' ?? @(%h{$harness} // []) !! %h.keys.sort.map({ |@(%h{$_} // []) })).grep(Associative).List;
-}
-
-#| What a run is told once it has been placed on a harness: the lessons
-#| about that harness, at that version, that apply to this agent and
-#| this work.  Returns (lines, ids).  Words only, and asked after the
-#| grants are settled.
-sub harness-lines(IO::Path $home, Str $harness, Str $version, Str :$agent = '', Str :$context = '', Str :$workspace = '', :@skills --> List) is export {
-    return ((), ()) if $harness eq '';
-    my $project = project-root($workspace);
-    my @l = lessons($home, :$project)
-        .grep({ about-harness($_) && lesson-applies($_, :$agent, :$context, :$harness, :harness-version($version), :@skills) });
-    # then what this person's account keeps at the registry for the
-    # harness, as last synced: never one of their own a second time
-    my %taught = @l.map({ ((.<taught> // {})<id> // '').Str => True });
-    my @there = registry-harness-lessons($home, $harness).grep({
-        (.<text> // '') ne '' && (.<state> // '') ne 'reverted' && !%taught{(.<id> // '').Str}
-            && ((.<harnessVersion> // '') eq '' || version-within($version, .<harnessVersion>.Str)) });
-    # the account's own before those another account shared; a shared one
-    # is someone else's words, and the run is told so
-    my @all = (|@l, |@there.grep({ !.<shared> }), |@there.grep({ so .<shared> })).head(HARNESS-LESSONS-CAP);
-    (@all.map({ (.<shared> ?? SHARED-LESSON-SAYS !! '') ~ .<text>.Str }).List, @all.map({ .<id>.Str }).grep(* ne '').List);
-}
-
-#| What the runtime asks once a run is placed: the lessons about that
-#| harness for this package's agent, in the work context the run was
-#| started in, and a note beside the run that it was told them.
-sub harness-teller(IO::Path $home, %wp --> Callable) is export {
-    my $run = (%wp<packageId> // '').Str;
-    my $agent = ((%wp<agent> // {})<id> // '').Str;
-    my $workspace = ((%wp<workspace> // {})<path> // '').Str;
-    -> Str $harness, Str $version {
-        my %ap = (runs-applied($home){$run} // {}).Hash;
-        my ($lines, $ids) = harness-lines($home, $harness, $version, :$agent, context => (%ap<context> // '').Str, :$workspace,
-            skills => @(%ap<skills> // []).map(*.Str).List);
-        record-harness-lessons($home, $run, $harness, @$ids, :$agent);
-        ($lines, $ids);
-    }
-}
-
-#| Why these words should not be shared beyond the work they came from,
-#| or nothing when no reason is seen.  A reusable lesson is about a tool;
-#| a path, an address, a secret or the name of a private work context in
-#| it is somebody's work showing through.  This is a guard for an honest
-#| mistake, not a proof that the words are safe: a person still reads
-#| them before they go anywhere.
-sub private-in(Str $text, IO::Path $home --> List) is export {
+#| Why these words should not go into a file other people read, or
+#| nothing when no reason is seen: a path, an address or a secret in them
+#| is somebody's machine or account showing through.  This is a guard for
+#| an honest mistake, not a proof that the words are safe: a person still
+#| reads them before they go anywhere.
+sub private-in(Str $text --> List) is export {
     my @why;
     @why.push('it names a path on a machine') if $text ~~ / [ ^ | <[\s"'(=]> ] [ '/' | '~/' ] <[\w.-]>+ '/' <[\w.-]> /;
     @why.push('it carries a web address') if $text ~~ / <[a..z]>+ '://' /;
     @why.push('it carries an email address') if $text ~~ / <[\w.+-]>+ '@' <[\w-]>+ '.' <[\w]> /;
-    @why.push('it carries what looks like a secret') if $text ~~ / [ 'sk-' | 'ghp_' | 'xox' <[bpa]> '-' | 'AKIA' ] <[\w-]> ** 8..* / || $text ~~ / <[A..Za..z0..9+/_-]> ** 32..* /;
-    for contexts($home).map({ (.<name> // '').Str }).grep({ .contains('.') }) -> $c {
-        if $text.lc.contains($c.lc) { @why.push("it names the work context $c"); last }
-    }
+    @why.push('it carries what looks like a secret') if secret-in($text);
     @why.List;
 }
 
-#| Make a reusable harness lesson of a private one: the same words, for
-#| the harness the first was learnt on, and for no agent, context or
-#| project.  A person does this, having read the words; nothing does it
-#| for them.  The first lesson stays as it was, and the new one says
-#| where it came from, so either can be corrected or retired.
-#| Returns (lesson, problems).
-sub generalise-lesson(IO::Path $home, %l, Str :$harness = '', Str :$version = '', Str :$by = '' --> List) is export {
-    my %p = %l<provenance> ~~ Associative ?? %l<provenance>.Hash !! {};
-    my $h = $harness ne '' ?? $harness !! ((%l<scope> // {})<harness> // %p<harness> // '').Str;
-    return (Nil, ['it does not say which harness it was learnt on; name one with --harness']) if $h eq '';
-    my @why = private-in(%l<text>.Str, $home);
-    return (Nil, @why) if @why;
-    with lessons($home).first({ ((.<provenance> // {})<generalisedFrom> // '') eq %l<id> && ((.<scope> // {})<harness> // '') eq $h }) {
-        return (%( |$_, existing => True ), []);
-    }
-    my %scope = harness => $h;
-    %scope<harnessVersion> = $version if $version ne '';
-    my %prov = from => 'lesson', generalisedFrom => %l<id>.Str, by => $by, harness => $h;
-    %prov{$_} = %p{$_}.Str for <runId outcome agentVersion model>.grep({ (%p{$_} // '') ne '' });
-    (add-lesson($home, %l<text>.Str, %scope, %prov, when => (%l<when> // '').Str, because => (%l<because> // '').Str), []);
+#| Do these words carry what looks like a secret?  A lesson file is
+#| committed with the repository, so one is never written into it.
+sub secret-in(Str $text --> Bool) is export {
+    so $text ~~ / [ 'sk-' | 'ghp_' | 'xox' <[bpa]> '-' | 'AKIA' ] <[\w-]> ** 8..* / || $text ~~ / <[A..Za..z0..9+/_-]> ** 32..* /;
 }
 
 # ------------------------------------------------- what was applied, and what came of it
@@ -470,29 +202,43 @@ sub applied-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add
 sub outcomes-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add('outcomes.ndjson') }
 sub value-baseline-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add('baseline.json') }
 
-sub record-applied(IO::Path $home, Str $run-id, Str :$agent = '', Str :$context = '', Str :$harness = '', :@lessons, :@skills) is export {
-    return if $context eq '' && !@lessons && !@skills;
+#| A run built on this machine: the place it works in, and the lessons
+#| and skills it was started with.
+sub record-applied(IO::Path $home, Str $run-id, Str :$agent = '', Str :$place = '', Str :$harness = '', :@lessons, :@skills) is export {
+    return if $place eq '' && !@lessons && !@skills;
     private-dir($home);
     private-dir($home.add('learn'));
-    append-line(applied-file($home), %( runId => $run-id, agent => $agent, context => $context, harness => $harness,
+    append-line(applied-file($home), %( runId => $run-id, agent => $agent, place => $place, harness => $harness,
         lessons => [ |@lessons ], skills => [ |@skills ], at => stamp-now() ));
 }
 
-#| run id -> what it was started with.
-#| A run was told these lessons about the harness it was placed on: they
-#| join what it was started knowing, and the harness it really ran on is
-#| noted, so the comparisons count it.
-sub record-harness-lessons(IO::Path $home, Str $run-id, Str $harness, @ids, Str :$agent = '') is export {
-    return unless @ids;
-    my %was = (runs-applied($home){$run-id} // {}).Hash;
-    my @all = (|@(%was<lessons> // []), |@ids).unique;
+#| A run of a package issued elsewhere: the place it works in, and no
+#| more, since what it was told is the issuer's to know.  A run already
+#| noted is left as it was.
+sub record-place(IO::Path $home, Str $run-id, Str :$agent = '', Str :$workspace = '') is export {
+    return if $run-id eq '' || (runs-applied($home){$run-id}:exists);
+    my $place = place-of($workspace);
+    return if $place eq '';
     private-dir($home);
     private-dir($home.add('learn'));
-    append-line(applied-file($home), %( agent => $agent, context => '', skills => [], |%was, runId => $run-id, harness => $harness,
-        lessons => [ |@all ], at => (%was<at> // stamp-now()) ));
+    append-line(applied-file($home), %( runId => $run-id, agent => $agent, place => $place, at => stamp-now() ));
 }
 
+#| run id -> where it worked and what it was started with.
 sub runs-applied(IO::Path $home --> Hash) is export { %( read-lines(applied-file($home)).map({ (.<runId> // '') => $_ }) ) }
+
+#| The kind of issuer a run's package had, as the run's own files say
+#| (its receipt, else what it was launched with), or '' when nothing
+#| here says.  Unknown is not local.
+sub run-issuer-kind(IO::Path $home, Str $run-id --> Str) is export {
+    my $dir = $home.add('runs').add($run-id);
+    for <receipt.json run.json work-package.json> -> $f {
+        my $doc = read-doc($dir.add($f)) // next;
+        my $kind = (($doc<issuer> // {})<kind> // '').Str;
+        return $kind if $kind ne '';
+    }
+    '';
+}
 
 #| What a person or a work system says came of a run.  A run that
 #| finished is not thereby accepted: until this is said, it is unknown.
@@ -528,7 +274,7 @@ class Work is export {
     has $.tokens;
     has Numeric $.seconds = 0;
     has Int $.attempts = 0;
-    has Str $.context = '';
+    has Str $.place = '';         # the repository it worked in, '' when nothing here says
     has @.lessons;
     has Str $.outcome = '';       # accepted | rejected | corrected | '' for unknown
     has Str $.version = '';       # the agent's, as its receipt gave it
@@ -574,7 +320,7 @@ sub read-work(IO::Path $home, Int :$days = 30, Int :$cap = 2000, DateTime :$now 
             attempts => @($doc<attempts> // []).elems,
             version => (($doc<agent> // {})<version> // '').Str, digest => (($doc<agent> // {})<digest> // '').Str, ended => ($doc<endedAt> // '').Str,
             receipt-digest => ($doc<receiptDigest> // '').Str, signature => (($doc<signature> // {})<value> // '').Str, signed-by => (($doc<signature> // {})<keyId> // '').Str,
-            context => ((%ap{$id} // {})<context> // '').Str,
+            place => ((%ap{$id} // {})<place> // '').Str,
             lessons => @((%ap{$id} // {})<lessons> // []),
             task => (($doc<plan> // {})<task> // '').Str, profile => (($doc<plan> // {})<profile> // '').Str,
             model => (($doc<plan> // {})<modelName> // '').Str, effort => (($doc<plan> // {})<effort> // '').Str,
@@ -626,17 +372,15 @@ sub sums(@work --> Hash) is export {
     );
 }
 
-#| A lesson against the work it could have helped: the runs it was
-#| applied to, and comparable runs it was not (the same agent, and the
-#| same context when the lesson is scoped to one).  Two sums and whether
-#| there is enough of each to say anything.
+#| A lesson against the work it could have helped: the runs in its place
+#| that were given it, and comparable runs there that were not (the same
+#| agent).  Two sums and whether there is enough of each to say anything.
 sub compare-lesson(%l, @work --> Hash) is export {
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
-    my @with = @work.grep({ (%l<id> // '') (elem) .lessons });
-    my @pool = @work.grep({ !((%l<id> // '') (elem) .lessons) });
+    my @here = @work.grep({ .place ne '' && .place eq (%l<place> // '') });
+    my @with = @here.grep({ (%l<id> // '') (elem) .lessons });
+    my @pool = @here.grep({ !((%l<id> // '') (elem) .lessons) });
     @pool = @pool.grep({ .who eq %s<agent> || .agent eq %s<agent> }) if (%s<agent> // '') ne '';
-    @pool = @pool.grep({ context-within(.context, %s<context>) }) if (%s<context> // '') ne '';
-    @pool = @pool.grep({ .harness eq %s<harness> }) if (%s<harness> // '') ne '';
     # with no agent in its scope, compare within the agents it ran with
     if (%s<agent> // '') eq '' && @with { my %who = @with.map({ .agent => True }); @pool = @pool.grep({ %who{.agent} }) }
     %( with => sums(@with), without => sums(@pool), enough => (@with.elems >= MIN-SAMPLE && @pool.elems >= MIN-SAMPLE) );
@@ -651,28 +395,32 @@ constant LESSON-TEXT-MAX is export = 1000;
 
 #| A person's correction is the cheapest lesson there is: their own words,
 #| said of a run they judged.  An outcome of corrected or rejected that
-#| carries words becomes ONE lesson on trial, scoped to the run's agent
-#| and its work context and to no harness and no model, so it reaches the
-#| agent's next runs whatever they run on.  Its provenance names the run,
-#| the outcome, who said it and what the run ran on.  No model is asked:
-#| the words are the person's, as written.  The same run never proposes a
-#| second lesson, however often its outcome is said again; an outcome with
-#| no words proposes nothing, since there is nothing to learn from it.
-sub propose-from-outcome(IO::Path $home, %o --> Hash) is export {
+#| carries words becomes ONE lesson on trial in the place the run worked
+#| in, scoped to the run's agent and to no harness and no model, so it
+#| reaches that agent's next runs there whatever they run on.  Its
+#| provenance names the run, the outcome, who said it and what the run ran
+#| on.  No model is asked: the words are the person's, as written.  The
+#| same run never proposes a second lesson, however often its outcome is
+#| said again; an outcome with no words proposes nothing, since there is
+#| nothing to learn from it.  Words that cannot be kept come back as
+#| `refused`, with why, and nothing is written.
+sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
+    return %() if $place eq '';
     return %() unless (%o<outcome> // '') eq 'corrected' | 'rejected';
     my $text = (%o<note> // '').Str.trim.subst(/\s+/, ' ', :g);
     return %() if $text eq '';
     my $run = (%o<runId> // '').Str;
     return %() if $run eq '';
-    with lessons($home).first({ ((.<provenance> // {})<fromOutcome> // '') eq $run }) { return %( |$_, existing => True ) }
+    with lessons($place).first({ ((.<provenance> // {})<fromOutcome> // '') eq $run }) { return %( |$_, existing => True ) }
     my ($scope, $prov) = outcome-basis($home, %o);
     return %() unless $scope;
-    add-lesson($home, $text.substr(0, LESSON-TEXT-MAX), $scope.Hash, %( |$prov.Hash, from => 'outcome', fromOutcome => $run ));
+    my %l = (try add-lesson($place, $text.substr(0, LESSON-TEXT-MAX), $scope.Hash, %( |$prov.Hash, from => 'outcome', fromOutcome => $run ))) // %();
+    $! ?? %( refused => $!.message, text => $text ) !! %l;
 }
 
 #| Whose run it was and what it ran on, for a lesson learnt from what was
-#| said of it: the scope (the agent, and its work context) and the
-#| provenance.  Nil when the run names no agent.
+#| said of it: the scope (the agent) and the provenance.  Nil when the run
+#| names no agent.
 my sub outcome-basis(IO::Path $home, %o) {
     my $run = (%o<runId> // '').Str;
     my $doc = read-doc($home.add('runs').add($run).add('receipt.json'));
@@ -680,7 +428,6 @@ my sub outcome-basis(IO::Path $home, %o) {
     my $agent = ($doc ?? (($doc<agent> // {})<id> // '') !! (%ap<agent> // '')).Str;
     return Nil if $agent eq '';
     my %scope = agent => ($agent.contains('/') ?? $agent.split('/').tail !! $agent);
-    %scope<context> = %ap<context>.Str if (%ap<context> // '') ne '';
     my %plan = $doc && $doc<plan> ~~ Associative ?? $doc<plan>.Hash !! {};
     my %prov = runId => $run, outcome => (%o<outcome> // '').Str, by => (%o<by> // '').Str,
         agent => $agent, agentVersion => ($doc ?? (($doc<agent> // {})<version> // '') !! '').Str,
@@ -691,14 +438,16 @@ my sub outcome-basis(IO::Path $home, %o) {
 
 #| A steer is a person driving the work by hand: what they had to tell it
 #| while it ran is what it should have known.  Each steer an outcome
-#| carries becomes ONE lesson on trial for the run's agent (and its work
-#| context), on any harness or model, in the person's own words, whatever
-#| the verdict: an accepted run that needed steering still needed it.  The
-#| same words already on trial or kept for that agent are that lesson, not
-#| a second one (a person repeating themselves is the lesson most worth
-#| keeping, and the evidence decides it); a run never proposes a steer
-#| twice.  No model is asked.  Returns one entry per steer, in order.
-sub propose-from-steers(IO::Path $home, %o --> List) is export {
+#| carries becomes ONE lesson on trial for the run's agent in the place
+#| the run worked in, on any harness or model, in the person's own words,
+#| whatever the verdict: an accepted run that needed steering still needed
+#| it.  The same words already on trial or kept there for that agent are
+#| that lesson, not a second one (a person repeating themselves is the
+#| lesson most worth keeping, and the evidence decides it); a run never
+#| proposes a steer twice.  No model is asked.  Returns one entry per
+#| steer, in order; one whose words cannot be kept is `refused`, with why.
+sub propose-from-steers(IO::Path $home, Str $place, %o --> List) is export {
+    return () if $place eq '';
     my @steers = @(%o<steers> // []).map(*.Str.trim.subst(/\s+/, ' ', :g)).grep(* ne '');
     return () unless @steers;
     my $run = (%o<runId> // '').Str;
@@ -709,10 +458,11 @@ sub propose-from-steers(IO::Path $home, %o --> List) is export {
     my @out;
     for @steers.kv -> $i, $text {
         my $words = $text.substr(0, LESSON-TEXT-MAX);
-        my @mine = lessons($home).grep({ ((.<scope> // {})<agent> // '') eq ($scope<agent> // "") });
+        my @mine = lessons($place).grep({ ((.<scope> // {})<agent> // '') eq ($scope<agent> // "") });
         with @mine.first({ ((.<provenance> // {})<fromSteer> // '') eq "$run#$i" }) { @out.push(%( |$_, existing => True )); next }
         with @mine.first({ (.<state> // '') eq 'trial' | 'kept' && same((.<text> // '').Str) eq same($words) }) { @out.push(%( |$_, existing => True )); next }
-        @out.push(add-lesson($home, $words, $scope.Hash, %( |$prov.Hash, from => 'steer', fromSteer => "$run#$i" )));
+        my %l = (try add-lesson($place, $words, $scope.Hash, %( |$prov.Hash, from => 'steer', fromSteer => "$run#$i" ))) // %();
+        @out.push($! ?? %( refused => $!.message, text => $words ) !! %l);
     }
     @out.List;
 }
@@ -750,17 +500,15 @@ sub judge-lesson(%l, @work --> Hash) is export {
     %( verdict => 'supported', figures => %f, why => "accepted {pct($wr)} of {$wj} runs with it, against {pct($or)} of {$oj} without" );
 }
 
-#| Let the runs move the lessons the runs may move: this person's own
-#| lessons that no person has decided, on trial or kept by the evidence.
+#| Let the runs move the lessons the runs may move: a place's lessons
+#| that no person has decided, on trial or kept by the evidence.
 #| Supported moves trial to kept; contradicted moves trial, or kept by
 #| the evidence, to reverted, where it stays on record and is given to
 #| no run.  A person's keep or revert stands, and only a person restores
-#| a reverted lesson.  Project lessons are the team's, kept in its
-#| repository, and are never rewritten here.  Returns what changed.
-sub review-lessons(IO::Path $home, @work --> List) is export {
+#| a reverted lesson.  Returns what changed.
+sub review-lessons(Str $place, @work --> List) is export {
     my @changed;
-    # lessons() named no project, so these are this person's own only
-    for lessons($home).grep({ !person-decided($_) }) -> %l {
+    for lessons($place).grep({ !person-decided($_) }) -> %l {
         my $state = (%l<state> // '').Str;
         next unless $state eq 'trial' | 'kept';
         my %j = judge-lesson(%l, @work);

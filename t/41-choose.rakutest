@@ -35,7 +35,7 @@ my $link = $bin.add('claude');
 run 'ln', '-s', $versions.add('1.1.0').Str, $link.Str;
 my $log = temp-dir().add('argv.log');
 
-my %ENV = DO_321_HOME => $home.Str, DO_321_CONTEXT => '', PATH => "{$bin}:{%*ENV<PATH>}", FAKE_CLAUDE_LOG => $log.Str, DO_321_CODEX_BINARY => '/nonexistent/codex';
+my %ENV = DO_321_HOME => $home.Str, PATH => "{$bin}:{%*ENV<PATH>}", FAKE_CLAUDE_LOG => $log.Str, DO_321_CODEX_BINARY => '/nonexistent/codex';
 sub cli(*@args --> List) { x321('--trust', $trust.Str, |@args, env => %ENV, cwd => $home) }
 sub last-receipt(--> Hash) { parse-json($home.add('runs').dir.grep(*.d).sort(*.basename).tail.add('receipt.json').slurp) }
 

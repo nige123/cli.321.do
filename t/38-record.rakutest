@@ -27,7 +27,7 @@ $reg.add('api').mkdir;
 $reg.add('api/agents').mkdir;
 $reg.add('api/agents/helper').mkdir;
 
-sub cli(*@args --> List) { x321('--trust', $trust.Str, |@args, env => %( DO_321_HOME => $home.Str, DO_321_CONTEXT => '', DO_321_REGISTRY => "file://$reg", DO_321_REGISTRY_TOKEN => '' ), cwd => $home) }
+sub cli(*@args --> List) { x321('--trust', $trust.Str, |@args, env => %( DO_321_HOME => $home.Str, DO_321_REGISTRY => "file://$reg", DO_321_REGISTRY_TOKEN => '' ), cwd => $home) }
 sub last-run(--> Str) { $home.add('runs').dir.grep(*.d).sort(*.basename).tail.basename }
 
 subtest 'nothing is shared until it is turned on' => {
@@ -40,8 +40,12 @@ subtest 'nothing is shared until it is turned on' => {
 }
 
 subtest 'only a run given an outcome is reported, and only by its named keys' => {
-    is cli('context', 'new', 'secretplace', 'the purpose nobody else should read')[0], 0, 'a context';
-    is cli('--context', 'secretplace', 'helper', 'a request with private words in it')[0], 0, 'a run in it';
+    my $place = temp-dir().add('secretplace');
+    $place.mkdir;
+    { my $p = run 'git', '-C', $place.Str, 'init', '-q', :out, :err; $p.out.slurp(:close); $p.err.slurp(:close) }
+    is cli('--workspace', $place.Str, 'lessons', 'add', 'a lesson nobody else should read')[0], 0, 'a repository with a lesson of its own';
+    is cli('--workspace', $place.Str, 'helper', 'a request with private words in it')[0], 0, 'a run in it';
+    ok $home.add('learn').add('applied.ndjson').slurp.contains('secretplace'), 'this machine notes where the run worked';
     my $first = last-run();
     is cli('helper', 'another private request')[0], 0, 'and a second run';
     my $second = last-run();
@@ -56,7 +60,7 @@ subtest 'only a run given an outcome is reported, and only by its named keys' =>
     is (%r<agent>, %r<outcome>, %r<version>), ('example.test/helper', 'accepted', '1.2.0'), 'the agent, its version and what was said';
     ok %r<run> ~~ / ^ 'sha256:' <[0..9 a..f]> ** 64 $ / && !%r<run>.contains($first), 'the run goes by a key, not its id';
     my $wire = encode-json(%r);
-    nok $wire.contains('private') || $wire.contains('secretplace') || $wire.contains('stays here') || $wire.contains($home.Str), 'no request, context, note or path is in it';
+    nok $wire.contains('private') || $wire.contains('secretplace') || $wire.contains('nobody else') || $wire.contains('stays here') || $wire.contains($home.Str), 'no request, place, lesson, note or path is in it';
     ok !%r<tokens>.defined || %r<tokens> > 0, 'tokens are a count or not known, never a zero that was not reported';
     my ($rc, $out) = cli('record', 'share');
     ok $out.contains('1 run') && $out.contains('example.test/helper') && $out.contains('accepted'), 'the screen shows what would go' or diag $out;
@@ -111,7 +115,7 @@ subtest 'an agent record is shown as it was reported' => {
 
 subtest 'a receipt this 321 signed is reported with its signature, and no other is' => {
     my $h = temp-dir(); $h.chmod(0o700);
-    my sub c(*@args --> List) { x321('--trust', $trust.Str, |@args, env => %( DO_321_HOME => $h.Str, DO_321_CONTEXT => '', DO_321_REGISTRY => "file://$reg", DO_321_REGISTRY_TOKEN => '' ), cwd => $h) }
+    my sub c(*@args --> List) { x321('--trust', $trust.Str, |@args, env => %( DO_321_HOME => $h.Str, DO_321_REGISTRY => "file://$reg", DO_321_REGISTRY_TOKEN => '' ), cwd => $h) }
     my sub newest(--> Str) { $h.add('runs').dir.grep(*.d).sort(*.basename).tail.basename }
     is c('helper', 'before there was a key')[0], 0, 'a run before the key';
     my $unsigned = newest();

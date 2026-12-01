@@ -130,9 +130,9 @@ my sub median(@n) {
 }
 
 #| The earlier runs a choice may rest on: the same agent doing the same
-#| kind of work, and in the same work context when the run has one.
-sub comparable(@work, Str :$agent, Str :$task, Str :$context = '' --> List) is export {
-    @work.grep({ .agent eq $agent && .task eq $task && .task ne '' && ($context eq '' || .context eq $context) }).List;
+#| kind of work, and in the same place when the run has one.
+sub comparable(@work, Str :$agent, Str :$task, Str :$place = '' --> List) is export {
+    @work.grep({ .agent eq $agent && .task eq $task && .task ne '' && ($place eq '' || .place eq $place) }).List;
 }
 
 #| What is known of one profile from comparable runs.
@@ -156,7 +156,7 @@ sub profile-evidence(@runs, Str $profile, Str $basis --> Hash) is export {
 #|   max-usd    the spend limit of the job, 0 when there is none
 #|   work       earlier runs (Do321::Learn::Work), for evidence
 sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$model = '', Str :$effort = '',
-           :$max-usd = 0, :@work, Str :$agent = '', Str :$context = '', :@skills --> Want) is export {
+           :$max-usd = 0, :@work, Str :$agent = '', Str :$place = '', :@skills --> Want) is export {
     my %profiles = %(%c<profiles>);
     my @order = @(%c<order>);
     my (@reasons, @overrides);
@@ -167,9 +167,9 @@ sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$
         !! $from eq 'matched' ?? "the request reads as $type work (it says '$word'): {$chosen} is what the agent uses for it"
         !! "the request names no kind of work the agent tells apart: its usual, {$chosen}, is used");
 
-    my @runs = comparable(@work, :$agent, task => $type, :$context);
+    my @runs = comparable(@work, :$agent, task => $type, :$place);
     my $basis = $type eq '' ?? 'no kind of work was read, so no earlier run is comparable'
-        !! 'the same agent on ' ~ $type ~ ' work' ~ ($context ne '' ?? " in the context $context" !! '');
+        !! 'the same agent on ' ~ $type ~ ' work' ~ ($place ne '' ?? " in {$place.IO.basename}" !! '');
     my sub ev(Str $p) { profile-evidence(@runs, $p, $basis) }
     my sub rank(Str $p) { @order.first($p, :k) // 0 }
 

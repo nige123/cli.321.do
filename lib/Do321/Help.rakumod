@@ -124,20 +124,16 @@ sub topics(--> List) is export {
       '321 restart 3by', :shown('restart <run>')),
 
     t('value', LEARN, 'what the work cost, and what it saved',
-      ['321 value', '321 value --days N --agent NAME --context NAME', '321 value baseline --minutes N --rate DOLLARS'],
-      'Money and tokens as each harness reported them, time, retries, and what people said of the results. A run that reported no cost is unknown, never free. Savings are an estimate against your own baseline: they count only accepted work, set everything spent against it, and are withheld until there is enough of it. --json is the whole calculation.',
+      ['321 value', '321 value --days N --agent NAME --here', '321 value baseline --minutes N --rate DOLLARS'],
+      'Money and tokens as each harness reported them, time, retries, and what people said of the results. A run that reported no cost is unknown, never free. Savings are an estimate against your own baseline: they count only accepted work, set everything spent against it, and are withheld until there is enough of it. --here counts this repository\'s runs. --json is all of it.',
       '321 value --days 30'),
     t('outcome', LEARN, 'say what came of a run',
       ['321 outcome <run> accepted|rejected|corrected [why...]', '  [--steer WORDS]... [--answered N]'],
-      'A run that finished is not thereby accepted: until someone says, its outcome is unknown. A person says it here; a work system that called 321 says it the same way. The receipt is not changed: the outcome is kept beside it, and the last word said stands. A run is named by its id or its last three characters. Each --steer (what a person had to tell it as it ran) becomes a lesson on trial; value counts steers and --answered.',
+      'A finished run is not thereby accepted: until someone says, its outcome is unknown. A person says it here; a work system says it the same way. The receipt is unchanged: the outcome is kept beside it, and the last word stands. A run is named by its id or last three characters. For a run you started in a repository, a correction and each --steer become lessons on trial there; a run a work system issued teaches nothing here.',
       '321 outcome 3by accepted', :shown('outcome <run> WORD')),
-    t('context', LEARN, 'related runs, their purpose and history',
-      ['321 context [show|pull NAME]', '321 context new NAME <what it is for...>', '321 context decided|rejected|note NAME <words...>', '321 --context NAME <agent> <request...>'],
-      'Related work: its purpose, what was decided and rejected. A run started with --context NAME is told these as known; with no copy of NAME here, the nearest name above it is used. A name under a domain is that organisation\'s; pull copies one from the registry, with its lessons. A plain name is yours.',
-      '321 context new checkout make checkout work on a phone'),
-    t('lessons', LEARN, 'what agents have learnt here',
-      ['321 lessons [show ID]', '321 lessons add [--agent A] [--context C] [--harness H] <words...>', '321 lessons keep|revert|remove|share ID', '321 lessons teach ID [--when W] [--because B]'],
-      'Advice with a scope and a provenance, on trial from the next run its scope matches; show sets runs given it against those without. It grants nothing. share copies one into this repository; teach sends one to the registry for its context. add also takes --skill, --from, --when, --because.',
+    t('lessons', LEARN, 'what agents have learnt in this repository',
+      ['321 lessons [show ID]', '321 lessons add [--agent A] [--skill S] <words...>', '321 lessons keep|revert|remove ID', '321 lessons review'],
+      'Advice learnt doing work in this repository, kept in it under .321/lessons and told only to runs here, on trial from the next one its scope matches. show sets runs given it against those without; review lets judged runs keep or revert. It grants nothing. add also takes --from, --when, --because.',
       '321 lessons add --agent helper run the tests with prove -j4'),
 
     t('resources', 'Agents and trust', 'other repositories and files a run can be given',
@@ -146,8 +142,8 @@ sub topics(--> List) is export {
       '321 --with api:write --with docs b1ll rename the field in both'),
 
     t('skills', LEARN, 'skills here, and those the registry offers',
-      ['321 skills [available]', '321 skills install|show|rollback|remove PUBLISHER/NAME', '321 skills make NAME LESSON... | publish mine/NAME', '321 skills export ID DIR | check ID|DIR | draft AGENT', '321 --skill PUBLISHER/NAME <agent> <request...>'],
-      'Know-how for a kind of work, in the open skill format. make puts kept lessons together as mine/NAME; publish sends it to the registry, private to you; export writes it for other harnesses. A skill grants nothing.',
+      ['321 skills [available] | install|show|rollback|remove PUBLISHER/NAME', '321 skills make NAME LESSON... | make NAME --from FILE | always ID [off]', '321 skills publish mine/NAME | draft AGENT | export ID DIR | check ID|DIR', '321 --skill PUBLISHER/NAME <agent> <request...>'],
+      'Know-how a person wrote, in the open skill format. make keeps yours as mine/NAME, from a SKILL.md or this repository\'s kept lessons; always gives one to every run you start; publish sends it to the registry. It grants nothing.',
       '321 skills install acme/review'),
     t('registry', LEARN, 'the agent registry and your copy of it',
       ['321 registry [sync]', '321 registry token   (the token from standard input)', '321 registry use URL'],
@@ -155,7 +151,7 @@ sub topics(--> List) is export {
       '321 registry sync'),
     t('record', LEARN, 'how an agent has done, as reported',
       ['321 record AGENT', '321 record share [on|off]'],
-      'An agent version shows its record at the registry once enough people have reported: how often its work was accepted, and what it took. They are reports, not verified. share on adds yours at the next registry sync: only runs you gave an outcome, and never the request, files, contexts or notes. share alone shows what would go. Off by default.',
+      'An agent version shows its record at the registry once enough people have reported: how often its work was accepted, and what it took. They are reports, not verified. share on adds yours at the next registry sync: only runs you gave an outcome, and never the request, files, lessons or notes. share alone shows what would go. Off by default.',
       '321 record 1da'),
     t('choose', LEARN, 'what an agent would run a request on, and why',
       ['321 choose AGENT <request...>', '321 --profile deep choose AGENT <request...>'],
@@ -307,7 +303,7 @@ sub help-more(%ctx = %() --> Str) is export {
         @l.push: '';
     }
     @l.push: '321 help COMMAND    more on one command, with an example';
-    @l.push: '321 help learning   cost and savings, outcomes, contexts, lessons, skills';
+    @l.push: '321 help learning   cost and savings, outcomes, lessons, skills';
     @l.push: '321 help machine    the commands a tool calls';
     @l.push: '';
     @l.push: 'Highlights appear only on a terminal: NO_COLOR, --plain or DO_321_COLOR=0 turns them off, DO_321_COLOR=1 keeps them; --json and --brief are for tools.';
@@ -317,13 +313,13 @@ sub help-more(%ctx = %() --> Str) is export {
 
 #| Getting better: what the work cost, what came of it, and what was learnt.
 sub help-learning(%ctx = %() --> Str) is export {
-    my @l = '', "{icon()} 321 help learning: cost, outcomes, contexts, lessons, skills", '';
+    my @l = '', "{icon()} 321 help learning: cost, outcomes, lessons, skills", '';
     @l.push: listing($_, 24, %ctx) for topics().grep({ .group eq LEARN });
     @l.push: '';
-    @l.push: 'A run is told its work context and the lessons that apply as what is already';
-    @l.push: 'known. They grant nothing. What you learn stays yours (~/.321) until you share';
-    @l.push: 'it with a project (a file in its repository) or teach it to the registry, where';
-    @l.push: 'it is kept for a work context and the names under it.';
+    @l.push: 'A lesson belongs to the repository it was learnt in (.321/lessons) and is told';
+    @l.push: 'only to runs there, as what is already known. It grants nothing. What you want';
+    @l.push: 'an agent to do everywhere is a skill you wrote: 321 skills always gives it to';
+    @l.push: 'every run you start. A work system keeps the lessons of its own places.';
     @l.push: '';
     @l.push: '321 help COMMAND    more on one command, with an example';
     @l.push: '';

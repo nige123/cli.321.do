@@ -311,13 +311,15 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
     %run-opts<policy> = $opts.trust.policy with $opts.trust;
     # A package from anywhere names its resources; this machine says
     # where they are, and a run started with worktrees of its own says
-    # where those are.  What earlier runs learnt of the harness is said
-    # too, once the run is placed.
+    # where those are.  Where the run works is noted beside it, and no
+    # more: what a package issued elsewhere was told is its issuer's to
+    # know, and nothing is learnt from it here.
     if $opts.home ne '' {
         my ($found, $absent) = resolve-resources($opts.home.IO, @(($wp<resources> // [])), at => read-run-resources($opts.history-dir));
         %run-opts<resources> = @$found;
         %run-opts<resource-problems> = @$absent;
-        %run-opts<harness-lessons> = harness-teller($opts.home.IO, %$wp);
+        try record-place($opts.home.IO, ($opts.run-id ne '' ?? $opts.run-id !! ($wp<packageId> // '').Str), agent => (($wp<agent> // {})<id> // '').Str,
+            workspace => (($wp<workspace> // {})<path> // '').Str);
     }
     my $run-options = Options.new(|%run-opts);
 
