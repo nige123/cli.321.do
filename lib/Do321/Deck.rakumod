@@ -166,6 +166,7 @@ class Model is export {
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
     has Str $.layout is rw = 'table';     # table | lines: a row a run, or a trackline an agent
     has %.was;                            # how each run stood at the last look, for notice
+    has @.pft;                            # please-fix-this notes said and not yet written down
 
     #| Where a draft waits while an editor has it: the person's alone.
     method draft-file(--> IO::Path) { private-dir($!home.add('tmp')).add("draft-{$*PID}.md") }
@@ -1302,10 +1303,49 @@ sub pick-run(Model $m, Str $ref --> Crew) {
     $c;
 }
 
+#| Whether a line is a please-fix-this note: the token pft anywhere in
+#| it, a word by itself, in either case, as 123 takes it.
+sub is-pft(Str $line --> Bool) is export { so $line ~~ /:i [^ | <-alnum>] 'pft' [<-alnum> | $]/ }
+
+#| Where the notes are kept: beside the screen's own log.
+sub pft-path(--> IO::Path) is export { tui-log-path().parent.add('pft.log') }
+
+#| Write a please-fix-this note down: what was said, where the person
+#| was, the keys that led there and the screen as it stood.  It is the
+#| one log that holds what was on screen, because it is asked for, one
+#| note at a time; it stays on this machine, readable by its owner.
+sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
+    my $file = pft-path();
+    my $c = $m.selected;
+    my @trail = (try tui-log-path().lines.tail(30)) // ();
+    my $cv = render($m, $rows, $cols);
+    my $text = (
+        '=== pft ' ~ DateTime.now(:timezone(0)).truncated-to('second'),
+        'said: ' ~ (%note<words> || '(nothing more)'),
+        "where: mode={$m.mode} layout={$m.layout} view={$m.filter}" ~ ($m.zoom ?? ' alone' !! '') ~ ($m.evidence ?? ' evidence' !! '')
+            ~ ($c.defined ?? " run={$c.short} agent={$c.name} phase={$c.phase}" ~ ($c.outcome ne '' ?? " outcome={$c.outcome}" !! '') !! ' no run')
+            ~ " size={$cols}x$rows",
+        'said back before: ' ~ (%note<said> // ''),
+        'keys:', |@trail.map({ '  ' ~ $_ }),
+        'screen:', |(^$rows).map({ '  |' ~ $cv.line($_) }),
+        '', '',
+    ).join("\n");
+    try { mkdir-private($file.parent); my $h = open($file, :a); $h.print($text); $h.close; $file.chmod(0o600) };
+}
+
 #| A line from the input: a steer, or a run word said as '/word', the same
 #| words '321 <word>' takes at the shell (Do321::RunWords).
 sub run-line(Model $m, Str $line) is export {
     .note("line: $line") with $m.log;
+    # pft: please fix this.  A note for whoever mends 321, kept on this
+    # machine with the screen it was said over.  Nothing is sent: not to
+    # the run under the cursor, and nowhere else.
+    if is-pft($line) {
+        $m.pft.push(%( words => $line.trim.subst(/:i ^ '/'? 'pft' <|w> \s*/, '').trim, said => $m.flash ));
+        $m.input = ''; $m.cursor = 0;
+        $m.tell("noted for fixing · {pft-path()}");
+        return;
+    }
     # a line that begins by naming an agent here is work for that agent
     my $said = $line;
     if $line.trim ~~ /^ '@' (\S+) \s+ \S / && agents-here().first({ .lc eq $0.Str.lc }) -> $name {
@@ -1743,6 +1783,8 @@ sub run-deck(Str :$focus = '' --> Int) is export {
                     $m.tell("that went wrong: {.message.lines.head}; {$log.path} has the detail");
                 } }
             }
+            # a note for fixing is written with the screen as it stood when it was said
+            while $m.pft { write-pft($m, $m.pft.shift, $rows, $cols); $log.note('pft noted') }
             my $after = seen();
             # a letter typed is logged only when it changed what is shown
             $log.note("key $name" ~ ($after ne $before ?? " → $after" !! '')) if $name ne 'typed' || $after ne $before;

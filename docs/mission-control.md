@@ -114,6 +114,16 @@ from run to run. The strip has none.
 No letter does anything to a run, as none does on 123: `h` is help on
 both. What is done to a run is a choice or a word.
 
+### Please fix this
+
+A line with the word `pft` in it, anywhere, is a note for whoever mends
+321 (`the footer is cut off pft`, or `/pft the footer is cut off`). It
+is sent to no run. It is written to `~/.321/logs/pft.log` with where you
+were, the last thirty lines of the screen's own log (`tui.log`: every
+key and where it went, never the characters typed) and the screen as it
+stood, so what was odd can be read back and not guessed at. The file
+stays on this machine, readable by you alone; nothing is sent anywhere.
+
 When a run finishes, or comes to wait on you, the row over the keys
 says so once (`✓ b1ll KD2 is done: fix flaky t/19-status`). What ended
 before the screen opened is not news and is not said.

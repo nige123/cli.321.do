@@ -843,4 +843,37 @@ subtest 'what has just changed is said once, and a finished run is good news' =>
     nok $mm.notice, 'and it is said once';
 }
 
+subtest 'pft: a note for whoever mends 321, kept with the screen it was said over' => {
+    my $dir = temp-dir();
+    temp %*ENV<DO_321_TUI_LOG> = $dir.add('logs').add('tui.log').Str;
+    ok is-pft('pft the footer is cut off') && is-pft('/pft cut off') && is-pft('this is odd, PFT') && is-pft('the rule (pft) jumps'), 'the token pft, anywhere in a line, in either case';
+    nok is-pft('swiftpft') || is-pft('pfttt what') || is-pft('use base64url'), 'only as a word by itself';
+    my $mm = Model.new(:$home);
+    $mm.scan;
+    $mm.sel = $mm.crew.first({ .id eq $b.id }, :k);
+    take-inbox($b);
+    $mm.mode = 'input';
+    handle-key($mm, Key.new(:name<char>, :text($_))) for 'the footer is cut off pft'.comb;
+    handle-key($mm, Key.new(:name<enter>));
+    is take-inbox($b).elems, 0, 'it is sent to no run';
+    is $mm.input, '', 'the prompt is cleared';
+    ok $mm.flash.starts-with('noted for fixing') && $mm.flash.contains('pft.log'), 'and it says where the note is kept' or diag $mm.flash;
+    is $mm.pft.elems, 1, 'the note waits to be written with the screen';
+    is $mm.pft[0]<words>, 'the footer is cut off pft', 'in the person\'s own words';
+    write-pft($mm, $mm.pft.shift, 24, 80);
+    my $f = pft-path();
+    is $f, $dir.add('logs').add('pft.log'), 'beside the screen\'s own log';
+    my $t = $f.slurp;
+    ok $t.starts-with('=== pft 2') && $t.contains('said: the footer is cut off pft'), 'the note says when and what' or diag $t;
+    ok $t.contains("run={$b.short} agent=BEA") && $t.contains('size=80x24') && $t.contains('mode=input'), 'where the person was';
+    ok $t.contains('screen:') && $t.contains('  |❮▣❯ 321·do'), 'and the screen as it stood';
+    is $t.lines.grep(*.starts-with('  |')).elems, 24, 'every row of it';
+    is $f.mode, '0600', 'readable by its owner alone' if $*DISTRO.is-win.not;
+    $mm.input = ''; $mm.cursor = 0;
+    run-line($mm, '/pft');
+    write-pft($mm, $mm.pft.shift, 24, 80);
+    is $f.slurp.comb('=== pft ').elems, 2, 'a second note is added after the first';
+    ok $f.slurp.contains('said: (nothing more)'), 'and pft alone is a note too: the screen says the rest';
+}
+
 done-testing;

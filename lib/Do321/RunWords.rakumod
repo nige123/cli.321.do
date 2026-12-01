@@ -33,6 +33,7 @@ sub run-words(--> List) is export {
     RunWord.new(name => 'find',    usage => '<words...>',       what => "find words in this run's conversation", :screen-only),
     RunWord.new(name => 'edit',    usage => '[words...]',       what => 'write what you are saying in your own editor ($EDITOR)', :screen-only),
     RunWord.new(name => 'view',    usage => '[all|active|needs|lines|table|evidence]', what => 'which runs the deck shows, as a line per agent or a table; evidence shows or hides a run\'s', :screen-only),
+    RunWord.new(name => 'pft',     usage => '<words...>',       what => 'please fix this: a note for whoever mends 321, with this screen; kept on this machine', :screen-only),
     RunWord.new(name => 'quit',    usage => '',                 what => 'leave Mission Control; every run keeps going', :screen-only),
     )
 }
@@ -110,7 +111,7 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
             %r<words> = @a.join(' ');
             return %r;
         }
-        when 'edit' { %r<words> = @a.join(' '); return %r }
+        when 'edit' | 'pft' { %r<words> = @a.join(' '); return %r }
         when 'view' {
             return err('view takes one of: ' ~ RUN-VIEWS.join(', ')) if @a > 1 || (@a && @a[0] ne any(RUN-VIEWS));
             %r<view> = @a ?? @a[0] !! '';
