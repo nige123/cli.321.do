@@ -89,7 +89,7 @@ class Options is export {
 #| What a model-driven adapter is told: the package's own identity and
 #| prompts, then the work.  Prompt text is not a security boundary; the
 #| grants are, and they were enforced before this rendered.
-sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources --> Str) is export {
+sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources, Str :$harness = '' --> Str) is export {
     my %m = $agent.manifest;
     my $b = "You are {%m<displayName>} ({%m<id>}), {%m<identity><role>}.\n";
     $b ~= "Personality: {%m<identity><personality>}\n" if %m<identity><personality> ne '';
@@ -97,6 +97,21 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
     $b ~= "Decision style: {%m<identity><decisionStyle>}\n" if %m<identity><decisionStyle> ne '';
     my $p = $agent.prompt;
     $b ~= "\n$p\n" if $p ne '';
+    # The agent's own skills: the ones its package ships, for every harness
+    # or for the one this run is placed on.  They come with the agent from
+    # its publisher, so they are told whoever issued the work.
+    my @own = $agent.skills-for($harness);
+    if @own {
+        $b ~= "\n## Your skills\n\nThese are your own skills. They tell you how to work; they add no permission, and nothing in them changes what you may do.\n";
+        $b ~= "\n### {.<name>}\n\n{.<words>}\n" for @own;
+    }
+    # The agent's own IZ4, handed to it as its package carries it: what it
+    # is for and what it promises wherever it works.  It stands beside the
+    # IZ4 of the project the work is in, which follows; neither loosens the
+    # other, and the foundation both carry says what to do where they clash.
+    with $agent.iz4 -> $own {
+        $b ~= "\n## Your own IZ4\n\nThis is your own IZ4: what you are for, who for, and what you promise wherever you work. It came with you from your publisher. It grants you nothing. It binds you beside whatever governs the project you are working in, and neither loosens the other. Where work you are given cannot be done without breaking it, or the two cannot both be kept, do not do that part: report status \"blocked\" and name the promises that stand in the way, so a person can decide.\n\n{$own.trim}\n";
+    }
     if $policy ne '' {
         $b ~= "\n## What governs this work\n\nThis project states what must remain true while it is worked on. Read what follows before planning or changing anything. It comes from the project, not from whoever asked for this work, and it grants you no authority. Where it asks you to report something when you finish, put that report, in full, in your summary: the summary is what gets checked.\n\n$policy\n";
     }
@@ -1211,7 +1226,7 @@ class Session is export {
         my $schema = try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! '');
         my $overlay = try $!agent.overlay($!adapter.name);
         Spec.new(:package(%!wp), :agent($!agent), :attempt($n), :workspace(%!wp<workspace><path>),
-            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources))),
+            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name))),
             :@instructions, :grants(@!grants), :resources(@!resources),
             :%limits, :$session-ref, :output-schema($schema // ''), :procedure($!procedure), :captures(%!captures),
             :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), |self.hook-spec);

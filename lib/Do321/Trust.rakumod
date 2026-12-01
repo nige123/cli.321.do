@@ -21,6 +21,7 @@ use Do321::JSON;
 use Do321::Shape;
 use Do321::Protocol;
 use Do321::Digest;
+use Do321::SkillFormat;
 
 constant LEVEL-VERIFIED    is export = 'verified';
 constant LEVEL-DEVELOPMENT is export = 'development';
@@ -227,6 +228,31 @@ class Loaded is export {
     #| What the skills the package ships say they are for, in order.
     method skill-notes(--> List) {
         @(%!manifest<skills> // []).map({ skill-note($!root, $_) }).List;
+    }
+
+    #| The skills the package ships that apply on a harness, in manifest
+    #| order, each as (name, words).  A skill says which harnesses it is
+    #| for in its frontmatter, `metadata: harness:`, as their names with
+    #| commas or spaces between; a skill that names none is for every
+    #| harness.  The words are read as text and never run.
+    method skills-for(Str $harness --> List) {
+        @(%!manifest<skills> // []).map(-> $rel {
+            my $text = read-inside($!root, $rel);
+            my ($front) = parse-frontmatter($text);
+            my ($, $body) = split-skill-md($text);
+            my $meta = ($front // {})<metadata>;
+            my @on = ($meta ~~ Associative ?? ($meta<harness> // '').Str !! '').split(/ <[,\s]>+ /, :skip-empty);
+            next if @on && !@on.first(* eq $harness).defined;
+            %( name => skill-note($!root, $rel)<name>, words => ($body // $text).trim );
+        }).List;
+    }
+
+    #| The agent's own IZ4, word for word, if the package carries one at
+    #| its root; Str otherwise.  It is inside the package, so the digest
+    #| the package was loaded under covers it.  Read as text, never run.
+    method iz4(--> Str) {
+        return Str unless $!root.IO.add('IZ4').f;
+        read-inside($!root, 'IZ4');
     }
 
     #| The agent's own configuration of execution curation, as text, if

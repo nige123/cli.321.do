@@ -63,6 +63,34 @@ What a person wants an agent to do everywhere is not a lesson. It is a
 skill they wrote, kept as one: `321 skills always mine/NAME` gives it to
 every run they start.
 
+## An agent's own skills, and the harness it is on
+
+An agent has skills: the ones its package ships. They come with the agent
+from its publisher, so the runtime tells them to the harness on every run,
+whoever issued the work. Each is told as words that add no permission.
+
+A skill may say which harnesses it is for, in its `SKILL.md` frontmatter:
+
+    metadata:
+      harness: claude_code
+
+A skill that names a harness is told only on a run placed on it. A skill
+that names none is told on every harness. So an agent can carry one skill
+for driving any harness well, and one for each harness it knows.
+
+## An agent's own IZ4
+
+An agent is software, so it may carry an ordinary IZ4 at the root of its
+package: what it is for, who for, and what it promises wherever it works.
+The package's digest covers the file, so the promises are bound to the
+version that was pinned.
+
+The runtime hands the agent its IZ4 word for word on every run, beside the
+IZ4 of the project the work is in. Neither loosens the other. Where the two
+cannot both be kept, the agent does not do that part and reports blocked,
+naming the promises, so a person decides. The runtime parses neither file:
+iz4 is the reader of an IZ4.
+
 ## How it improves
 
 **Work teaches the place.** A person accepts a result, corrects it,

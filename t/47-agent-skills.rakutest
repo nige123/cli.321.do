@@ -1,0 +1,105 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Run;
+use Do321RunTest;
+
+# An agent has skills: the ones its package ships come with it from its
+# publisher and are told to the harness on every run, whoever issued the
+# work.  A skill that names harnesses in `metadata: harness:` is told only
+# on those; one that names none is told on every harness.  So an agent can
+# carry one skill for driving any harness well and one for each harness it
+# knows.  A skill is words: it adds no permission.
+
+sub package-with(*@skills --> Loaded) {
+    my $dir = temp-dir().add('helper');
+    run 'cp', '-r', fixture('example.test/helper').Str, $dir.Str;
+    my %m = parse-json($dir.add('agent.json').slurp);
+    for @skills -> $kv {
+        my $d = $dir.add('skills').add($kv.key);
+        $d.mkdir;
+        $d.add('SKILL.md').spurt($kv.value);
+        %m<skills>.push("skills/{$kv.key}/SKILL.md");
+    }
+    $dir.add('agent.json').spurt(encode-json(%m));
+    write-digest-file($dir, compute($dir)[0]);
+    my $c = trust-config({ schema => SCHEMA-TRUST-CONFIG, publishers => { 'example.test' => {
+        packages => { helper => { path => $dir.Str, version => %m<version>, digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } } });
+    load-resolved($c.resolve('example.test/helper'));
+}
+
+my $agent = package-with(
+    'harness' => "---\nname: harness\ndescription: Drive any harness well.\n---\n\n# Any harness\n\nRead before you edit.\n",
+    'harness-claude-code' => "---\nname: harness-claude-code\ndescription: Drive Claude Code well.\nmetadata:\n  harness: claude_code\n---\n\nUse the edit tool, not sed.\n",
+    'harness-two' => "---\nname: harness-two\ndescription: For two of them.\nmetadata:\n  harness: codex, acme\n---\n\nKeep the sandbox on.\n",
+);
+
+is $agent.skills-for('claude_code').map(*<name>).join(' '), 'checklist harness harness-claude-code',
+    'on claude_code: the skills for every harness and the one for it, in package order';
+is $agent.skills-for('codex').map(*<name>).join(' '), 'checklist harness harness-two', 'on codex: the general ones and its own';
+is $agent.skills-for('acme').map(*<name>).join(' '), 'checklist harness harness-two', 'a skill may name more than one harness';
+is $agent.skills-for('other').map(*<name>).join(' '), 'checklist harness', 'on a harness no skill names: the general ones alone';
+is $agent.skills-for('').map(*<name>).join(' '), 'checklist harness', 'and the same where the harness is not known';
+nok $agent.skills-for('claude_code').first(*<words>.contains('name:')), 'the words are the body: no frontmatter is told';
+
+my %wp = pkg-for($agent, 'fix the thing', 'tests pass');
+my $p = render-prompt(%wp, $agent, [CAP-REPO-READ], [], :harness('claude_code'));
+ok $p.contains('## Your skills'), 'the prompt has the agent\'s own skills';
+ok $p.contains('they add no permission'), 'said to add no permission';
+ok $p.contains('Read before you edit.') && $p.contains('Use the edit tool, not sed.') && $p.contains('say whether it is met'), 'each skill\'s words are there';
+nok $p.contains('Keep the sandbox on.'), 'a skill for another harness is not told';
+ok $p.index('## Your skills') < $p.index('## The work'), 'before the work, with who the agent is';
+
+my $on-codex = render-prompt(%wp, $agent, [CAP-REPO-READ], [], :harness('codex'));
+ok $on-codex.contains('Keep the sandbox on.') && !$on-codex.contains('Use the edit tool, not sed.'), 'the same agent on another harness is told that harness\'s skill';
+
+# a package with no skills says nothing of skills
+{
+    my $dir = temp-dir().add('bare');
+    run 'cp', '-r', fixture('example.test/helper').Str, $dir.Str;
+    my %m = parse-json($dir.add('agent.json').slurp);
+    %m<skills> = [];
+    $dir.add('agent.json').spurt(encode-json(%m));
+    write-digest-file($dir, compute($dir)[0]);
+    my $c = trust-config({ schema => SCHEMA-TRUST-CONFIG, publishers => { 'example.test' => {
+        packages => { helper => { path => $dir.Str, version => %m<version>, digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } } });
+    my $bare = load-resolved($c.resolve('example.test/helper'));
+    nok render-prompt(pkg-for($bare, 'x', 'y'), $bare, [CAP-REPO-READ], []).contains('Your skills'), 'no skills, no section';
+}
+
+# An agent's own IZ4 is inside its package and is handed to it word for
+# word, beside whatever governs the project.  A package with none says
+# nothing of one.
+{
+    my $text = "IZ4 helper.example.test\n\nIS FOR WHAT?  Helping.\n\nPROMISE asks-first.helper.example.test\n\n  WHEN      money could be spent\n  ALWAYS    ask before spending\n";
+    my $dir = temp-dir().add('promised');
+    run 'cp', '-r', fixture('example.test/helper').Str, $dir.Str;
+    $dir.add('IZ4').spurt($text);
+    write-digest-file($dir, compute($dir)[0]);
+    my %m = parse-json($dir.add('agent.json').slurp);
+    my $c = trust-config({ schema => SCHEMA-TRUST-CONFIG, publishers => { 'example.test' => {
+        packages => { helper => { path => $dir.Str, version => %m<version>, digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } } });
+    my $promised = load-resolved($c.resolve('example.test/helper'));
+
+    is $promised.iz4, $text, 'the package gives its IZ4 as written';
+    my $with = render-prompt(pkg-for($promised, 'x', 'y'), $promised, [CAP-REPO-READ], [], :policy('The project says: keep the tests green.'));
+    ok $with.contains('## Your own IZ4') && $with.contains($text.trim), 'the agent is handed it word for word';
+    ok $with.contains('It grants you nothing'), 'said to grant nothing';
+    ok $with.contains('name the promises that stand in the way'), 'and what to do where it cannot be kept';
+    ok $with.index('## Your own IZ4') < $with.index('## What governs this work'), "beside the project's, which follows";
+    ok $with.index('## What governs this work') < $with.index('## The work'), 'and both before the work';
+
+    nok $agent.iz4.defined, 'a package with no IZ4 gives none';
+    nok $p.contains('Your own IZ4'), 'and its agent is told of none';
+
+    # the digest covers it: a changed IZ4 is a changed package
+    $dir.add('IZ4').spurt($text ~ "\nPROMISE slipped-in.helper.example.test\n");
+    dies-ok { load-resolved($c.resolve('example.test/helper')) }, 'an IZ4 changed after the package was pinned is refused with the package';
+}
+
+done-testing;
