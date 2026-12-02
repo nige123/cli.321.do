@@ -329,6 +329,10 @@ class Acp does Adapter is export {
         %( features().map({ $_ => so %yes{$_} }) );
     }
 
+    method via(--> Str) { 'acp' }
+    # the result document is read and checked by 321 after it is written
+    method enforced-by(--> Hash) { %( FEAT-STRUCTURED-OUTPUT, '321' ) }
+
     method manifest(--> Hash) {
         # The protocol carries a session's cost when the agent chooses to
         # say it, and no count of tokens spent: neither is promised.

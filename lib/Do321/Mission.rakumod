@@ -385,7 +385,7 @@ sub cmd-runs(%o --> Int) {
 #| can do for a person watching a run.
 sub cmd-harnesses(%o --> Int) {
     my @h = harness-records();
-    if %o<json> { say encode-json(%( harnesses => @h )); return EXIT-OK }
+    if %o<json> { say encode-json(%( schema => SCHEMA-HARNESS-CAPABILITIES, harnesses => @h )); return EXIT-OK }
     if %o<brief> {
         say record-line(.<name>, (.<ready> ?? 'ready' !! .<available> ?? 'not driven' !! 'not installed'), .<version>,
             .<enforces>.join(','), .<cannot>.join(',')) for @h;
@@ -396,7 +396,7 @@ sub cmd-harnesses(%o --> Int) {
     say '';
     for @h -> %h {
         my $state = %h<ready> ?? "ready, {%h<version>}" !! %h<available> ?? "installed ({%h<version>}); this 321 does not drive it yet" !! "not here: {%h<reason>}";
-        .say for row-lines(%h<display> ~ ':', $state);
+        .say for row-lines(%h<display> ~ ':', (%h<standing> eq 'supported' ?? '' !! "{%h<standing>}; ") ~ $state);
         if %h<available> {
             .say for row-lines('  enforces:', %h<enforces>.join(', '));
             .say for row-lines('  cannot:', %h<cannot>.join(', ') || 'nothing it is asked for');

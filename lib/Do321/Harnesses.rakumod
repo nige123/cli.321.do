@@ -10,6 +10,12 @@ unit module Do321::Harnesses;
 use Do321::Protocol;
 use Do321::Adapter;
 use Do321::CLI;
+use Do321::Versions;
+
+my sub versions-home(--> IO::Path) { (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str).IO }
+
+#| The capability report's name: what `321 harness can --json` prints.
+constant SCHEMA-HARNESS-CAPABILITIES is export = '321.harness-capabilities.v1';
 
 #| Display names: each adapter's own label, said when it is registered.
 sub harness-name(Str $adapter --> Str) is export { known-registry(); harness-display($adapter) }
@@ -59,9 +65,21 @@ sub fresh-records(--> List) {
     $k.all.grep({ !$k.hidden{.name} }).map(-> $a {
         my $d = $a.detect;
         my $driven = $run.get($a.name).defined;
+        my %e = $a.enforcement;
+        my %by = $a.enforced-by;
+        my %m = $a.manifest;
+        # Each feature, as this adapter claims it for the harness: held or
+        # not, and when held, by the harness or by 321 itself.  A claim is
+        # the adapter's; `promoted` is the version a person has accepted
+        # work from, which is the only proof kept here.
+        my %capabilities = features().map(-> $f { $f => (%e{$f} ?? %( status => 'enforced', by => (%by{$f} // 'harness') ) !! %( status => 'not_enforced' )) });
         %( name => $a.name, display => harness-name($a.name), available => $d.available, version => $d.version,
            reason => $d.reason, driven => $driven,
            ready => $d.available && $driven,
+           standing => $a.standing, via => $a.via, note => $a.note,
+           promoted => (known-good(versions-home(), $a.name)<version> // '').Str,
+           providers => [ |(%m<providers> // []) ], reports => %( usd => so %m<reports><usd>, tokens => so %m<reports><tokens> ),
+           :%capabilities,
            |abilities($a) )
     }).List;
 }
@@ -76,4 +94,25 @@ sub check-harness(Str $want --> List) is export {
     return (Str, "{harness-name($w)} is not available here: {$d.reason}") unless $d.available;
     return (Str, "{harness-name($w)} is installed, and this 321 does not drive it yet") without runtime-registry().get($w);
     ($w, Str);
+}
+
+#| The compatibility matrix, as Markdown: a row a feature, a column a
+#| harness, from each adapter's own claims.  Nothing here is detected on
+#| this machine: it is what this build of 321 claims, the same on every
+#| one.  docs/harnesses.md carries it, and a test fails when the two differ.
+sub harness-matrix(--> Str) is export {
+    my $k = known-registry();
+    my @a = $k.all.grep({ !$k.hidden{.name} });
+    my @rows;
+    @rows.push: '| | ' ~ @a.map(*.label).join(' | ') ~ ' |';
+    @rows.push: '|---|' ~ ('---|' x @a.elems);
+    @rows.push: '| `--harness` | ' ~ @a.map({ "`{.name}`" }).join(' | ') ~ ' |';
+    @rows.push: '| standing | ' ~ @a.map(*.standing).join(' | ') ~ ' |';
+    @rows.push: '| driven through | ' ~ @a.map({ .via eq 'acp' ?? 'ACP' !! 'its own interface' }).join(' | ') ~ ' |';
+    for features() -> $f {
+        @rows.push: "| `$f` | " ~ @a.map(-> $h { my %e = $h.enforcement; %e{$f} ?? (($h.enforced-by{$f} // '') eq '321' ?? 'yes, by 321' !! 'yes') !! 'no' }).join(' | ') ~ ' |';
+    }
+    @rows.push: '| reports cost | ' ~ @a.map({ .manifest<reports><usd> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
+    @rows.push: '| reports tokens | ' ~ @a.map({ .manifest<reports><tokens> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
+    @rows.join("\n") ~ "\n";
 }

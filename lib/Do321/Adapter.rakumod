@@ -91,6 +91,17 @@ role Adapter is export {
     #| adapter, so no screen keeps a list of harnesses.
     method label(--> Str) { self.name }
     method note(--> Str) { '' }
+    #| How far this adapter has been proved: 'supported' once real runs
+    #| on the harness itself have been accepted, 'experimental' until
+    #| then.  Said by the adapter, and by default the modest one.
+    method standing(--> Str) { 'experimental' }
+    #| How the harness is driven: its own interface ('native'), or a
+    #| protocol many harnesses speak ('acp').
+    method via(--> Str) { 'native' }
+    #| Of the features it enforces, those 321 holds by itself and not the
+    #| harness: feature => '321'.  A feature not named here is the
+    #| harness's own doing.
+    method enforced-by(--> Hash) { %() }
     #| What this harness can be asked for, beyond what it enforces: whose
     #| models it reaches and how, whether a model and an effort can be
     #| named for one run, and what it reports of a run's cost.  Claim only
@@ -1061,6 +1072,7 @@ class ClaudeCode does Adapter is export {
 
     method name(--> Str) { 'claude_code' }
     method label(--> Str) { 'Claude Code' }
+    method standing(--> Str) { 'supported' }
     method manifest(--> Hash) {
         %( providers => ['anthropic'], access => 'harness', sets-model => True, efforts => [<low medium high xhigh max>],
            reports => %( usd => True, tokens => True ), spend-cap => True )

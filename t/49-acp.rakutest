@@ -159,4 +159,21 @@ subtest 'placement: a package that grants tools is never put on it' => {
     ok !$chosen.defined && @why[0].Str.contains('spend_limit'), 'nor work with a spend limit it cannot hold';
 }
 
+subtest 'the capability report and the published matrix say what the adapters claim' => {
+    use Do321::Harnesses;
+    my @h = harness-records();
+    my %g = @h.first({ .<name> eq 'gemini' });
+    is (%g<standing>, %g<via>), <experimental acp>, 'an ACP harness is experimental, and says how it is driven';
+    is %g<capabilities><structured_output>, { status => 'enforced', by => '321' }, 'what 321 holds itself is said to be 321\'s doing';
+    is %g<capabilities><tool_allowlist>, { status => 'not_enforced' }, 'and what is not held is said so';
+    is @h.first({ .<name> eq 'claude_code' })<standing>, 'supported', 'Claude Code is supported';
+    is @h.first({ .<name> eq 'claude_code' })<capabilities><tool_allowlist><by>, 'harness', 'and holds its tools itself';
+    my $doc = repo-root().add('docs/harnesses.md');
+    if $doc.e {
+        my $kept = ($doc.slurp ~~ / '<!-- matrix -->' \n (.*?) '<!-- /matrix -->' /) ?? ~$0 !! '';
+        is $kept, harness-matrix(), 'docs/harnesses.md carries the matrix as the adapters claim it (tools/harness-matrix prints it)';
+    }
+    else { skip 'the documentation is not in this copy', 1 }
+}
+
 done-testing;
