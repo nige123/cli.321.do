@@ -51,7 +51,7 @@ sub settings(IO::Path $ws) { parse-json($ws.add('.claude/settings.json').slurp) 
     my %env = DO_321_CODEX_BINARY => $bin.add('codex').Str, PATH => "{$bin.Str}:/usr/bin:/bin";
     my ($rc, $out, $err) = c('iz4', 'status', '--workspace', $ws.Str, :%env);
     like $out, /^^ \s+ 'codex' \s+ 'runs under 321, but nothing checks the turn end' /, 'a harness 321 runs but cannot hook is named, with the gap' or diag "$out $err";
-    like $out, /^^ \s+ 'gemini' \s+ 'not known to 321: nothing is checked there' /, 'and one it does not know';
+    like $out, /^^ \s+ 'gemini' \s+ 'runs under 321, but nothing checks the turn end' /, 'as is one driven through ACP';
     ($rc, $out, $err) = c('--json', 'iz4', 'status', '--workspace', $ws.Str, :%env);
     is parse-json($out)<unwired>.map(*<harness>).sort.join(','), 'codex,gemini', 'the --json form lists them too';
     ($rc, $out, $err) = c('iz4', 'status', '--workspace', $ws.Str, :env(%( DO_321_CODEX_BINARY => '/nowhere/codex', PATH => '/usr/bin:/bin' )));

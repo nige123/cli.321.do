@@ -224,6 +224,7 @@ class Registry is export {
 
     method register(Adapter $a) { %LABELS{$a.name} = $a.label; @!adapters.push($a); self }
     method register-hidden(Adapter $a) { %LABELS{$a.name} = $a.label; %!hidden{$a.name} = True; @!adapters.push($a); self }
+    method register-all(@a) { self.register($_) for @a; self }
     method get(Str $name) { @!adapters.first(*.name eq $name) }
     method all(--> List) { @!adapters.List }
 

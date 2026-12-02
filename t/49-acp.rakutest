@@ -1,0 +1,162 @@
+# The ACP adapter against a stand-in agent (testdata/fakeacp/agent.raku)
+# that speaks the protocol over its standard input and output: what the
+# adapter claims, the conversation it holds, what it refuses, and how it
+# stops.  No model is involved.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Adapter;
+use Do321::Acp;
+
+my $rakupp = on-path('rakupp');
+unless $rakupp.defined { plan :skip-all('the stand-in agent is run by rakupp, which is not on PATH'); exit }
+my $root = repo-root();
+my $dir = temp-dir();
+my $schema = '{"type":"object","required":["status","summary"],"properties":{"status":{"type":"string","enum":["changed","no_change","blocked"]},"summary":{"type":"string"},"conditions":{"type":"array"}}}';
+
+sub drive(Str $mode, :@grants, Str :$schema = '', Numeric :$stop-after --> List) {
+    my @events;
+    my $ctl = Control.new(:emit(-> $k, %p { @events.push(%( kind => $k, |%p )) }));
+    my $log = $dir.add("acp-$mode.log");
+    $log.unlink if $log.e;
+    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
+                    :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
+                    :env(%( %*ENV, FAKE_ACP_MODE => $mode, FAKE_ACP_LOG => $log.Str )));
+    my $cancel = Cancel.new;
+    with $stop-after { my $s = $_; start { sleep $s; $cancel.cancel('asked to stop') } }
+    my $out = $a.run($cancel, Spec.new(:prompt('rename the helper'), :workspace($dir.Str), :@grants, :output-schema($schema)), $ctl);
+    my @got = $log.e ?? $log.lines.map({ parse-json($_) }) !! ();
+    ($out, @events.List, @got.List);
+}
+
+subtest 'what it claims, and only that' => {
+    my %e = Acp.new(:id<x>, :argv(<x acp>)).enforcement;
+    ok %e{FEAT-STRUCTURED-OUTPUT} && %e{FEAT-TIMEOUT} && %e{FEAT-EVENT-STREAM} && %e{FEAT-GRACEFUL-STOP}, 'a checked result, a timeout, a stream and a clean stop';
+    nok %e{FEAT-TOOL-ALLOWLIST}, 'no tool allowlist: nothing makes an agent ask before it acts';
+    nok %e{FEAT-NETWORK-DENY} || %e{FEAT-REPO-SCOPE} || %e{FEAT-SPEND-LIMIT} || %e{FEAT-TURN-LIMIT}, 'nor a network, repository, spend or turn limit';
+    nok %e{FEAT-SESSION-CONTINUE} || %e{FEAT-LIVE-STEER} || %e{FEAT-PAUSE}, 'nor a session taken up again, a live steer or a hold';
+    is %e.keys.sort, features().sort, 'every feature is answered, yes or no';
+    my @h = acp-harnesses($*ERR);
+    is @h.map(*.name), <gemini opencode>, 'Gemini CLI and OpenCode are driven this way';
+    is @h.map({ .argv.join(' ') }), ('gemini --acp', 'opencode acp'), 'each by the command its own documentation gives';
+    nok Acp.new(:id<x>, :argv(('no-such-acp-agent-here', 'acp'))).detect.available, 'one that is not installed is not available';
+    my %m = @h[0].manifest;
+    nok %m<reports><usd> || %m<reports><tokens> || %m<spend-cap>, 'no cost, token count or spend cap is promised';
+}
+
+subtest 'a tool is covered by a grant, or it is not' => {
+    ok acp-covered('read', [CAP-REPO-READ]) && acp-covered('search', [CAP-FILES-READ]), 'reading needs a grant to read';
+    ok acp-covered('edit', [CAP-REPO-WRITE]) && !acp-covered('delete', [CAP-REPO-READ]), 'changing needs a grant to write';
+    ok acp-covered('execute', [CAP-SHELL-RUN]) && !acp-covered('execute', [CAP-REPO-WRITE]), 'running a command needs the shell';
+    ok acp-covered('fetch', [CAP-NET-FETCH]) && !acp-covered('fetch', [CAP-SHELL-RUN]), 'fetching needs the network: a shell never implies it';
+    ok acp-covered('think', []), 'thinking needs none';
+    nok acp-covered('other', [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN, CAP-NET-FETCH]) || acp-covered('teleport', [CAP-SHELL-RUN]), 'a kind 321 does not know is covered by nothing';
+}
+
+subtest 'the result document is checked by 321' => {
+    is result-problem('{"status":"changed","summary":"done"}', $schema), '', 'a document with what the schema requires passes';
+    ok result-problem('All done.', $schema).contains('not a JSON document'), 'prose does not';
+    ok result-problem('{"status":"changed"}', $schema).contains("no 'summary'"), 'nor a document missing a required field';
+    ok result-problem('{"status":"changed","summary":7}', $schema).contains("'summary' is not a string"), 'nor one with a field of the wrong type';
+    ok result-problem('{"status":"splendid","summary":"x"}', $schema).contains('none of the values'), 'nor a value the schema does not allow';
+}
+
+subtest 'a conversation, start to finish' => {
+    my ($out, $ev, $got) = drive('answer');
+    is $out.status, STATUS-COMPLETED, 'the turn finished, and so did the attempt';
+    is $got.grep({ .<method>:exists }).map(*.<method>), <initialize session/new session/prompt>, 'initialize, a session, the prompt, in that order';
+    my %init = $got[0]<params>;
+    is %init<protocolVersion>, 1, 'it says the protocol version it speaks';
+    nok %init<clientCapabilities><terminal> || %init<clientCapabilities><fs><writeTextFile> || %init<clientCapabilities><fs><readTextFile>, 'and offers no file or terminal service';
+    is $got[1]<params><cwd>, $dir.Str, 'the session is in the workspace';
+    is $got[2]<params><prompt>[0]<text>, 'rename the helper', 'the prompt goes in a message, never on a command line';
+    is $out.final-words, "The build runs prove over t/.\nNothing else is needed.", 'the pieces of a message are put together';
+    is $out.cost<basis>, COST-UNREPORTED, 'no cost was reported, and none is invented';
+    is $out.session-ref, '', 'no session is handed on: taking one up again is not claimed';
+    $out = drive('noise')[0];
+    is $out.status, STATUS-COMPLETED, 'a line that is not a message is passed over';
+}
+
+subtest 'the result must be the document asked for' => {
+    my ($out, $ev, $got) = drive('structured', :$schema);
+    is ($out.status, $out.summary, $out.conditions[0]<met>), (STATUS-COMPLETED, 'renamed the helper', True), 'a document is read as the result';
+    is $got.grep({ (.<method> // '') eq 'session/prompt' }).elems, 1, 'and nothing more is asked';
+    ($out, $ev, $got) = drive('prose-then-structured', :$schema);
+    is ($out.status, $out.summary), (STATUS-COMPLETED, 'renamed the helper'), 'prose is asked for again, as the document, in the same session';
+    my @p = $got.grep({ (.<method> // '') eq 'session/prompt' });
+    ok @p.elems == 2 && @p[1]<params><prompt>[0]<text>.contains('JSON document alone'), 'once';
+    ($out, $ev, $got) = drive('prose', :$schema);
+    is ($out.status, $out.end-reason), (STATUS-FAILED, 'no_result'), 'prose twice is no result: the attempt fails, it is not called done';
+    is $got.grep({ (.<method> // '') eq 'session/prompt' }).elems, 2, 'and it is not asked a third time';
+    $out = drive('prose')[0];
+    is $out.status, STATUS-COMPLETED, 'where no document was asked for, words are the answer';
+}
+
+subtest 'a tool is allowed by a grant, one call at a time' => {
+    my ($out, $ev, $got) = drive('ask', :grants([CAP-SHELL-RUN]), :$schema);
+    my $answer = $got.first({ (.<id> // 0) == 900 });
+    is $answer<result><outcome>, { outcome => 'selected', optionId => 'yes' }, 'a tool the grants cover is allowed once, never always';
+    is ($out.status, $out.denials.elems), (STATUS-COMPLETED, 0), 'and the work goes on';
+    ok $ev.first({ .<kind> eq EVENT-TOOL-CALL && .<tool> eq 'execute' && .<target> eq 'prove t/' }), 'the tool it used is in the run\'s events';
+    ($out, $ev, $got) = drive('ask', :grants([CAP-REPO-READ]), :$schema);
+    $answer = $got.first({ (.<id> // 0) == 900 });
+    is $answer<result><outcome>, { outcome => 'selected', optionId => 'no' }, 'a tool no grant covers is refused';
+    is $out.denials, ('execute: prove t/',), 'the refusal is on the outcome';
+    ok $ev.first({ .<kind> eq EVENT-DENIED && .<tool> eq 'execute' }), 'and in the events';
+    is $out.status, STATUS-BLOCKED, 'the agent says what it could not do, and the attempt is blocked, not done';
+}
+
+subtest 'a tool seen in use outside the grants ends the attempt' => {
+    my ($out, $ev, $got) = drive('tool', :grants([CAP-REPO-READ]), :$schema);
+    is $out.status, STATUS-COMPLETED, 'a read with a grant to read goes on';
+    ($out, $ev, $got) = drive('tool', :$schema);
+    is ($out.status, $out.end-reason), (STATUS-FAILED, 'outside_grants'), 'the same read with no grant fails the attempt: it is never called done';
+    ok $out.errors[0].contains('read: cat lib/Helper.pm'), 'and says which tool' or diag $out.errors;
+    ok $got.first({ (.<method> // '') eq 'session/cancel' }), 'the turn is cancelled as soon as it is seen';
+}
+
+subtest 'cost is the agent\'s own figure' => {
+    my ($out, $ev) = drive('usage', :$schema);
+    is ($out.cost<usd>, $out.cost<basis>), (0.0125, COST-HARNESS), 'a cost it reports is recorded as its own';
+    is $out.cost<tokens>, 0, 'the size of its context is not counted as tokens spent';
+}
+
+subtest 'what can go wrong is said as it is' => {
+    my $out = drive('auth')[0];
+    ok $out.status eq STATUS-FAILED && $out.errors[0].contains('not signed in') && $out.errors[0].contains('sign in with Fake Agent itself'), 'not signed in: said, with what to do; 321 signs nobody in' or diag $out.errors;
+    $out = drive('oldproto')[0];
+    ok $out.status eq STATUS-FAILED && $out.errors[0].contains('version 99'), 'a protocol version 321 does not speak is refused' or diag $out.errors;
+    $out = drive('crash')[0];
+    is ($out.status, $out.end-reason), (STATUS-FAILED, 'process_failed'), 'an agent that dies mid-turn is a failure';
+    $out = drive('refusal')[0];
+    ok $out.status eq STATUS-FAILED && $out.errors[0].contains("'refusal'"), 'a turn that ends any way but finished is not a success' or diag $out.errors;
+}
+
+subtest 'stopping' => {
+    my ($out, $ev, $got) = drive('hang', :stop-after(1.5));
+    is ($out.status, $out.end-reason), (STATUS-STOPPED, 'cancelled'), 'a stop is a stop';
+    ok $got.first({ (.<method> // '') eq 'session/cancel' && .<params><sessionId> eq 's-1' }), 'asked in the protocol\'s own words first';
+    my $t = now;
+    $out = drive('deaf', :stop-after(1.5))[0];
+    is $out.status, STATUS-STOPPED, 'an agent that does not answer the cancel is stopped all the same';
+    ok now - $t < 15, 'by a signal, without waiting for ever';
+}
+
+subtest 'placement: a package that grants tools is never put on it' => {
+    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str));
+    my $r = Registry.new.register($a);
+    my %m = harness => %( requires => [] );
+    my ($chosen, @why) = $r.select(requirements(%m, %( capabilities => %( limits => %() ) ), [CAP-MODEL-TEXT]), %());
+    is $chosen.?name, 'fake', 'work that needs no tools can be placed on it';
+    ($chosen, @why) = $r.select(requirements(%m, %( capabilities => %( limits => %() ) ), [CAP-MODEL-TEXT, CAP-REPO-READ, CAP-REPO-WRITE]), %());
+    nok $chosen.defined, 'work that grants tools cannot: the run is refused before it starts';
+    ok @why[0].Str.contains('cannot enforce tool_allowlist'), 'and the refusal says what it cannot hold the agent to' or diag @why[0].Str;
+    ($chosen, @why) = $r.select(requirements(%m, %( capabilities => %( limits => %( maxUsd => 1 ) ) ), [CAP-MODEL-TEXT]), %());
+    ok !$chosen.defined && @why[0].Str.contains('spend_limit'), 'nor work with a spend limit it cannot hold';
+}
+
+done-testing;

@@ -49,6 +49,7 @@ use Do321::Resources;
 use Do321::Promote;
 use Do321::SkillFormat;
 use Do321::Upgrade;
+use Do321::Acp;
 
 #| Stamped at build time in the release workflow.
 constant VERSION is export = '0.9.0';
@@ -93,7 +94,11 @@ sub default-registry($stderr --> Registry) is export {
         # Codex is chosen only where its claims cover the package: it has
         # a sandbox, not a tool allowlist, so a package with tool grants is
         # never placed on it.
-        .register(Codex.new(:binary(%*ENV<DO_321_CODEX_BINARY> // ''), :stderr($stderr)));
+        .register(Codex.new(:binary(%*ENV<DO_321_CODEX_BINARY> // ''), :stderr($stderr)))
+        # Harnesses driven through the Agent Client Protocol.  Each claims
+        # only what the protocol lets 321 hold it to, which is no tool
+        # allowlist: a package that grants tools is never placed on one.
+        .register-all(acp-harnesses($stderr));
 }
 
 my sub versions-home(--> IO::Path) { (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str).IO }
@@ -2399,13 +2404,12 @@ sub harness-adapters(Env $env --> List) {
 
 #| The harnesses here that a controller is not wired into, so a status can
 #| say the gap rather than leave it out: a harness 321 runs but cannot
-#| hook (Codex), and one it does not know (Gemini).  Each with why.
+#| hook (Codex, and those driven through ACP).  Each with why.
 sub unwired-harnesses(Env $env --> List) {
     # a harness that is installed counts, logged in or not: the gap is there either way
     my @out = $env.adapters.all.grep({ .controls.elems == 0 })
         .map({ $_ => .detect }).grep({ .value.version ne 'built-in' && !.value.reason.contains('not on PATH') })
         .map({ %( harness => .key.name, why => 'runs under 321, but nothing checks the turn end: 321 cannot wire hooks into it yet' ) });
-    @out.push(%( harness => 'gemini', why => 'not known to 321: nothing is checked there' )) if on-path('gemini').defined;
     @out.List;
 }
 

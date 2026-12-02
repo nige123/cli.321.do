@@ -1,8 +1,33 @@
-# ACP: what it would give 321, and what it would not
+# ACP: what it gives 321, and what it does not
 
-Written 2026-11-24 while building the Claude Code path for 123.do. Nothing
-here is built. It records what was checked so the next harness choice is
-made from facts.
+First written 2026-11-24 as research. Since 2026-12-02 the adapter is
+built (`lib/Do321/Acp.rakumod`): one class drives any agent that speaks
+the protocol, and Gemini CLI (`gemini --acp`) and OpenCode
+(`opencode acp`) are registered through it. Both are experimental: the
+conversation is tested against a stand-in agent that speaks the
+protocol, and neither real harness has been run through it yet.
+
+## What the adapter claims today
+
+| It enforces | How |
+|---|---|
+| `structured_output` | 321 reads the agent's last message itself: a JSON document with every field the package's schema requires, each of the type the schema gives. One that is not is asked for once more in the same session; then the attempt fails |
+| `timeout`, `graceful_stop` | `session/cancel`, then SIGTERM, then SIGKILL |
+| `event_stream` | `session/update` as it comes |
+
+It claims no tool allowlist, so **a package that grants tools is never
+placed on an ACP harness**: nothing in the protocol makes an agent ask
+before it acts. Two checks are made all the same, and are checks on
+what the agent showed, never a confinement of what it could do: a
+permission request for a tool no grant covers is refused (and an
+allowed one is allowed once, never always), and a tool seen in use that
+no grant covers ends the attempt as failed. 321 offers the agent no
+file or terminal service, signs nobody in, and hands no session on.
+
+A cost the agent reports for its session is recorded as its own figure.
+The context size it reports is not counted as tokens spent.
+
+The rest of this page is the research the adapter was built from.
 
 ## What ACP is
 
@@ -59,12 +84,12 @@ launched without other providers' keys) applies unchanged. Using Claude
 Code through ACP is still using Claude Code: the same terms apply to whose
 credentials it runs on.
 
-## Recommendation
+## What would let an agent with tools run on one
 
-Keep Claude Code on its own adapter: it enforces more than ACP can carry
-(tool allowlist on the command line, structured output, turn and spend
-limits, session resume). Add an `acp` adapter when a second harness is
-wanted that has no adapter of its own, claiming only what the protocol and
-that agent were shown to enforce, and denying a package that needs more.
-Codex is better driven through its app-server, which has the live steer
-ACP lacks.
+A decision, not more code. Today a package with tool grants needs
+`tool_allowlist`, and only Claude Code claims it. An ACP agent could
+earn it one of two ways: by being shown, agent by agent and version by
+version, to ask before every tool it uses, with 321's refusal holding;
+or by 321 providing the file and terminal services itself, so every
+read, write and command passes through it. Until one of those is agreed
+and tested per agent, the claim is not made.

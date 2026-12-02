@@ -27,6 +27,7 @@
   "test-depends": [],
   "build-depends": [],
   "provides": {
+    "Do321::Acp": "lib/Do321/Acp.rakumod",
     "Do321::Adapter": "lib/Do321/Adapter.rakumod",
     "Do321::Async": "lib/Do321/Async.rakumod",
     "Do321::CLI": "lib/Do321/CLI.rakumod",
