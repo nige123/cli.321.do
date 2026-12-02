@@ -158,10 +158,10 @@ and `t/46-skills-from-lessons`.
   agent's record only past a minimum number of reports and accounts.
   No mathematical privacy guarantee is implemented, and none is claimed.
 
-## The promise this proposes
+## The promise
 
-Not yet in the IZ4: adding a promise is the owner's act
-(`iz4 add`, then `iz4 establish`).
+In the IZ4, exploring: its words may still change until the owner
+establishes it (`iz4 establish confidential-learning`).
 
 ```
 PROMISE confidential-learning.cli.321.do

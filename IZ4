@@ -199,6 +199,20 @@ PROMISE approval-carries-proposal.cli.321.do
   CHANGES REQUIRE signed human approval for the exact change
   CHECKED WITH    linked tests; failures block commit
 
+PROMISE confidential-learning.cli.321.do
+
+  WHEN      an agent runs, or anything is kept, learnt, retrieved, reported or
+            published from a run
+  ALWAYS    Confidential information remains within its authorised boundary.
+            Derived knowledge inherits its source restrictions. Wider disclosure
+            requires explicit authority and verified confidentiality controls.
+            Learning never increases access authority.
+  PROTECTS  human privacy, organisational confidentiality, intellectual property
+            and trust
+
+  CHANGES REQUIRE no approval; current promise still applies
+  CHECKED WITH    linked tests; failures warn, never block
+
 # ----------------------------------------------------------------------
 # The foundation: the same words in every IZ4.
 # Invariant Zero, humans-first.iz4.you, is the foundation of the foundation.
