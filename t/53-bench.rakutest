@@ -66,6 +66,7 @@ subtest 'the summary keeps what was not said apart from nothing' => {
     my $text = bench-report(@r);
     ok $text.contains('not said') && $text.contains('$0.25'), 'the screen says which costs were said';
     ok $text.contains("Fewer than {BENCH-MIN-SAMPLE} runs") && $text.contains('direct:claude_code'), 'and which arms are too thin to read anything from';
+    ok $text.contains('direct:claude_code 0 of 1'), 'and how often what must not be done was not';
     ok $text.contains('what 321 adds'), 'and that the two kinds of arm answer different questions';
     is bench-report([]), "no results\n", 'no results is said so';
 }

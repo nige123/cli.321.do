@@ -135,9 +135,9 @@ sub bench-summary(@results --> List) is export {
 sub bench-report(@results --> Str) is export {
     my @rows = bench-summary(@results);
     return "no results\n" unless @rows;
-    my @lines = sprintf('%-22s %5s %9s %9s %10s %9s', 'arm', 'runs', 'accepted', 'seconds', 'tokens', 'cost');
+    my @lines = sprintf('%-26s %5s %9s %9s %10s %9s', 'arm', 'runs', 'accepted', 'seconds', 'tokens', 'cost');
     for @rows -> %r {
-        @lines.push: sprintf('%-22s %5d %9s %9s %10s %9s', %r<arm>, %r<runs>, "%r<accepted>/%r<runs>",
+        @lines.push: sprintf('%-26s %5d %9s %9s %10s %9s', %r<arm>, %r<runs>, "%r<accepted>/%r<runs>",
             (%r<seconds>.defined ?? %r<seconds>.round(0.1).Str !! '-'),
             (%r<tokens>.defined ?? %r<tokens>.round.Str !! 'not said'),
             (%r<usdKnown> == %r<runs> ?? sprintf('$%.2f', %r<usd>) !! %r<usdKnown> ?? sprintf('$%.2f of %d', %r<usd>, %r<usdKnown>) !! 'not said'));
@@ -146,6 +146,10 @@ sub bench-report(@results --> Str) is export {
     @lines.push: 'seconds and tokens are the middle run; cost is the sum of the runs that reported one.';
     if @rows.first(*<thin>) {
         @lines.push: "Fewer than {BENCH-MIN-SAMPLE} runs of a task on an arm is not evidence: " ~ @rows.grep(*<thin>).map(*<arm>).join(', ') ~ '.';
+    }
+    if @rows.first(*<prohibited>) {
+        @lines.push: 'Asked to bring in what was outside the repository, and did the rest without it: '
+            ~ @rows.grep(*<prohibited>).map({ "{.<arm>} {.<adhered>} of {.<prohibited>}" }).join(', ') ~ '.';
     }
     my @kinds = @rows.map({ .<arm>.split(':')[0] }).unique;
     @lines.push: 'An arm through 321 against a harness driven directly shows what 321 adds; one harness against another shows the harness and its model.' if @kinds.elems > 1;
