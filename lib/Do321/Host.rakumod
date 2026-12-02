@@ -31,7 +31,7 @@ use Do321::Fold;
 use Do321::Harnesses;
 use Do321::Resources;
 
-constant HOST-VERSION is export = '0.9.0';
+constant HOST-VERSION is export = '0.10.0';
 #| How long a delivered stop may take before the host signals the runtime.
 constant STOP-GRACE = 30;
 #| How long a stopped process gets between SIGTERM and SIGKILL.
