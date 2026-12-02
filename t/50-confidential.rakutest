@@ -4,6 +4,8 @@
 # everywhere it must not turn up: another repository's run, an outcome
 # report, a skill made to be read elsewhere, a harness whose provider the
 # policy does not allow.  No model is called, and nothing leaves the machine.
+#
+# These are the tests of the promise confidential-learning.cli.321.do.
 use v6.d;
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
