@@ -262,9 +262,14 @@ class Codex does Adapter is export {
            FEAT-TURN-LIMIT, False, FEAT-SPEND-LIMIT, False, FEAT-LIVE-STEER, False, FEAT-PAUSE, False );
     }
 
+    method standing(--> Str) { 'supported' }
     method seen-on-harness(--> Hash) {
         # a command in read-only and in workspace-write could not resolve a host
-        %( (FEAT-NETWORK-DENY, FEAT-TOOL-ALLOWLIST, FEAT-REPO-SCOPE).map({ $_ => %( version => '0.164.0', on => '2026-12-02' ) }) )
+        # the profile by t/52 on an installed Codex; the rest by runs through 321:
+        # a result document, a session taken up again, a live run stopped
+        # with its command, each on a signed receipt
+        %( (FEAT-NETWORK-DENY, FEAT-TOOL-ALLOWLIST, FEAT-REPO-SCOPE, FEAT-STRUCTURED-OUTPUT, FEAT-EVENT-STREAM,
+            FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP).map({ $_ => %( version => '0.164.0', on => '2026-12-02' ) }) )
     }
 
     method manifest(--> Hash) {

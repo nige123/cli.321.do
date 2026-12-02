@@ -14,20 +14,20 @@ which are installed and ready; `321 harness can --json` is the document
 | | Claude Code | Codex | Gemini CLI | OpenCode |
 |---|---|---|---|---|
 | `--harness` | `claude_code` | `codex` | `gemini` | `opencode` |
-| standing | supported | experimental | experimental | experimental |
+| standing | supported | supported | experimental | experimental |
 | driven through | its own interface | its own interface | ACP | ACP |
 | `tool_allowlist` | yes | yes, seen on 0.164.0 | no | no |
 | `repo_scope` | no | yes, seen on 0.164.0 | no | no |
 | `network_deny` | no | yes, seen on 0.164.0 | no | no |
-| `structured_output` | yes | yes | yes, by 321, seen on 0.72.0 | yes, by 321 |
+| `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321, seen on 0.72.0 | yes, by 321 |
 | `turn_limit` | yes | no | no | no |
 | `spend_limit` | yes | no | no | no |
 | `timeout` | yes | yes | yes | yes |
-| `event_stream` | yes | yes | yes, seen on 0.72.0 | yes |
+| `event_stream` | yes | yes, seen on 0.164.0 | yes, seen on 0.72.0 | yes |
 | `live_steer` | no | no | no | no |
 | `pause` | no | no | no | no |
-| `session_continue` | yes | yes | no | no |
-| `graceful_stop` | yes | yes | yes | yes |
+| `session_continue` | yes | yes, seen on 0.164.0 | no | no |
+| `graceful_stop` | yes | yes, seen on 0.164.0 | yes | yes |
 | `keeps_no_state` | yes, seen on 2.1.334 | no | no | no |
 | reports cost | yes | not promised | not promised | not promised |
 | reports tokens | yes | yes | not promised | not promised |
@@ -95,8 +95,12 @@ What Codex does not do, so work that needs it is not placed there:
   (B1LL does) is refused.
 - `keeps_no_state`. Its instructions for every project
   (`~/.codex/AGENTS.md`) reach a run whatever flag is given.
-- Not tried: a workspace under `/tmp`; stopping a live run and taking a session up again on the
-  real harness. It stays experimental until those are.
+
+Also seen there, through 321: a workspace under `/tmp`; a session taken
+up again, which knew what it had done before; a run interrupted while
+its command was going, which left no process, no file and a signed
+receipt saying stopped. On that evidence Codex is supported, for the
+work it can hold.
 
 An ACP agent asks permission for the tools it chooses to ask about, and
 nothing holds it to a list: `docs/acp.md`.

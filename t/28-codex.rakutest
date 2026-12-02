@@ -46,6 +46,8 @@ subtest 'what it claims, and only that' => {
         ok !$chosen.defined && @why[0].Str.contains('no network to grant'), 'work it cannot hold is refused, in its own words' or diag @why.map(*.Str).join("\n");
     }
     nok %e{FEAT-TURN-LIMIT} || %e{FEAT-SPEND-LIMIT}, 'nor a turn or spend limit';
+    is Codex.new.standing, 'supported', 'it is supported: runs on the harness itself were seen to hold';
+    ok Codex.new.seen-on-harness{FEAT-TOOL-ALLOWLIST}<version>, 'and each claim seen there says the version it was seen on';
     nok %e{FEAT-LIVE-STEER} || %e{FEAT-PAUSE}, 'nor live steering or hold';
     is codex-sandbox([CAP-REPO-READ, CAP-SHELL-RUN]), 'read-only', 'reading with a shell runs read-only';
     is codex-sandbox([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]), 'workspace-write', 'writing runs in the workspace only';
