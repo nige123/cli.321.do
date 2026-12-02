@@ -160,8 +160,8 @@ and `t/46-skills-from-lessons`.
 
 ## The promise
 
-In the IZ4, exploring: its words may still change until the owner
-establishes it (`iz4 establish confidential-learning`).
+In the IZ4, established: a change to its words waits for the owner's
+signed approval.
 
 ```
 PROMISE confidential-learning.cli.321.do

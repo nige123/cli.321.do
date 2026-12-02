@@ -210,8 +210,8 @@ PROMISE confidential-learning.cli.321.do
   PROTECTS  human privacy, organisational confidentiality, intellectual property
             and trust
 
-  CHANGES REQUIRE no approval; current promise still applies
-  CHECKED WITH    linked tests; failures warn, never block
+  CHANGES REQUIRE signed human approval for the exact change
+  CHECKED WITH    linked tests; failures block commit
 
 # ----------------------------------------------------------------------
 # The foundation: the same words in every IZ4.
