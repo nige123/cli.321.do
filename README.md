@@ -51,6 +51,11 @@ chmod +x 321-linux-x86_64 && mv 321-linux-x86_64 ~/.local/bin/321
 321 doctor
 ```
 
+Later, `321 upgrade` fetches the latest release, checks it against the
+sha256 published beside it, puts it where this one is and keeps the one
+it replaced; `321 upgrade check` only looks. 321 never looks for a newer
+version by itself.
+
 Each file stands alone. To build one from source, use
 [Raku++](https://github.com/ash/rakupp):
 

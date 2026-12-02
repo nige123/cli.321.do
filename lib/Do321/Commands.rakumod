@@ -198,6 +198,9 @@ sub commands(--> List) is export {
                  Word.new(name => 'words', what => 'the candidates for a typed line (a shell calls this)'))),
     Cmd.new(name => 'help', group => TOOL, what => 'the commands, or one of them with an example'),
     Cmd.new(name => 'version', group => TOOL, what => 'which 321 this is'),
+    Cmd.new(name => 'upgrade', group => TOOL, what => 'put the latest released 321 where this one is',
+        subs => (Word.new(name => 'check', what => 'only say whether a newer one is out'),
+                 Word.new(name => 'to', what => 'that version, not the latest'))),
 
     Cmd.new(name => 'tui', group => RUNS, what => 'Mission Control: every run on one screen, watched and steered'),
     Cmd.new(name => 'start', group => RUNS-MORE, values => 'agent', what => 'start a run that keeps going when you leave',

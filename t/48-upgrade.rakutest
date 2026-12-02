@@ -1,0 +1,123 @@
+# 321 upgrade: the latest release, put where this 321 is, and only once
+# the file is whole and answers as the version it says.  The releases
+# here are a directory laid out as the real ones are; nothing is fetched.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::Upgrade;
+
+# the command, with these releases and a home of its own
+my sub cli(*@args --> List) {
+    my $home = temp-dir();
+    x321('--trust', $home.add('no-trust.json').Str, |@args, :env(%( DO_321_HOME => $home.Str, LANG => 'C.UTF-8', DO_321_RELEASES => %*ENV<DO_321_RELEASES> )));
+}
+
+if $*DISTRO.is-win { plan :skip-all('upgrade replaces a file in place, which Windows does not allow'); exit }
+
+subtest 'versions are compared as numbers, part by part' => {
+    ok newer('0.10.0', '0.9.9'), '0.10.0 is later than 0.9.9';
+    ok newer('1.0', '0.99.99'), 'and 1.0 than 0.99.99';
+    nok newer('0.9.0', '0.9.0'), 'a version is not later than itself';
+    nok newer('0.8.4', '0.9.0'), 'nor an earlier one';
+    ok newer('v0.9.1', '0.9.0'), 'a v before it is the same version';
+    ok version-word('0.9.0') && version-word('v1.2.3') && !version-word('latest') && !version-word('1; rm'), 'a version is digits and dots, nothing else';
+}
+
+subtest 'each system has its own file' => {
+    is asset-name(:kernel<linux>, :arch<x86_64>), '321-linux-x86_64', 'Linux on x86_64';
+    is asset-name(:kernel<linux>, :arch<aarch64>), '321-linux-aarch64', 'Linux on arm';
+    is asset-name(:kernel<darwin>, :arch<arm64>), '321-macos-universal', 'macOS, either chip';
+    is asset-name(:kernel<win32>, :arch<x86_64>), '321-windows-x64.exe', 'Windows';
+    is asset-name(:kernel<plan9>, :arch<x86_64>), '', 'and a system with none says so';
+}
+
+# a release directory, and a 321 to replace: each "321" is a script that says which it is
+my $name = asset-name();
+my sub fake(Str $v --> Str) { "#!/bin/sh\necho \"321 $v\"\n" }
+my sub release(IO::Path $root, Str $v, Str :$body = fake($v), Str :$sum) {
+    my $d = $root.add("download/v$v");
+    $d.mkdir;
+    $d.add($name).spurt($body);
+    $d.add("$name.sha256").spurt(($sum // file-sha256($d.add($name))) ~ "  $name\n");
+}
+my sub says(IO::Path $f --> Str) { my $p = run $f.Str, 'version', :out; $p.out.slurp(:close).trim }
+
+my $rel = temp-dir();
+release($rel, '9.1.0');
+release($rel, '9.0.0');
+$rel.add('latest').spurt("v9.1.0\n");
+temp %*ENV<DO_321_RELEASES> = $rel.Str;
+
+subtest 'the latest is what the releases name' => {
+    is latest-version(), '9.1.0', 'read from the releases';
+    temp %*ENV<DO_321_RELEASES> = temp-dir().Str;
+    throws-like { latest-version() }, X::Do321::Upgrade, 'and releases that name none say so';
+}
+
+subtest 'one file in place: the new one takes its name, the old one is kept beside it' => {
+    my $bin = temp-dir();
+    my $f = $bin.add('321');
+    $f.spurt(fake('9.0.0')); $f.chmod(0o755);
+    my %u = upgrade-to('9.1.0', '9.0.0', %( kind => 'binary', command => $f.Str, file => $f.Str ));
+    is says($f), '321 9.1.0', 'the command is the new 321';
+    is says($bin.add('321-9.0.0')), '321 9.0.0', 'the one it replaced still runs, beside it';
+    is (%u<path>, %u<kept>), ($f.Str, $bin.add('321-9.0.0').Str), 'and the result says where both are';
+    is $bin.dir.map(*.basename).sort, <321 321-9.0.0>, 'nothing else is left behind';
+}
+
+subtest 'versions side by side, the command a link: the link moves' => {
+    my $bin = temp-dir();
+    my $old = $bin.add('321-9.0.0');
+    $old.spurt(fake('9.0.0')); $old.chmod(0o755);
+    run 'ln', '-s', '321-9.0.0', $bin.add('321').Str;
+    my %u = upgrade-to('9.1.0', '9.0.0', %( kind => 'binary', command => $bin.add('321').Str, file => $old.Str ));
+    ok $bin.add('321').l, 'the command is still a link';
+    is says($bin.add('321')), '321 9.1.0', 'to the new 321';
+    is says($old), '321 9.0.0', 'and the old one is where it was';
+    is $bin.dir.map(*.basename).sort, <321 321-9.0.0 321-9.1.0>, 'nothing else is left behind';
+}
+
+subtest 'a file that is not what the release published changes nothing' => {
+    my $bin = temp-dir();
+    my $f = $bin.add('321');
+    $f.spurt(fake('9.0.0')); $f.chmod(0o755);
+    my %inst = kind => 'binary', command => $f.Str, file => $f.Str;
+    release($rel, '9.2.0', :sum('0' x 64));
+    throws-like { upgrade-to('9.2.0', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'not the one release 9.2.0 published' .* 'nothing was changed' /, 'a sha256 that does not match is refused';
+    release($rel, '9.3.0', :body(fake('1.2.3')));
+    throws-like { upgrade-to('9.3.0', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'does not run here as 321 9.3.0' /, 'as is a file that answers as another version';
+    release($rel, '9.4.0');
+    $rel.add("download/v9.4.0/$name.sha256").spurt("no digest here\n");
+    throws-like { upgrade-to('9.4.0', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'publishes no sha256' /, 'and one with no sha256 published';
+    throws-like { upgrade-to('9.9.9', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'has no' /, 'and a version that was never released';
+    is says($f), '321 9.0.0', 'each time, this 321 is as it was';
+    is $bin.dir.map(*.basename).sort, ('321',), 'with nothing left beside it';
+}
+
+subtest 'the command: check only looks, and says the next step' => {
+    my ($code, $out, $err) = cli('upgrade', 'check');
+    is $code, 0, 'check succeeds';
+    ok $out.lines[0].contains('321 upgrade check: 9.1.0 is out'), 'the title says a newer one is out' or diag $out;
+    ok $out.contains('latest:') && $out.contains('321 9.1.0') && $out.contains('321 upgrade'), 'and the next step is the command that takes it';
+    ($code, $out, $err) = cli('--brief', 'upgrade', 'check');
+    like $out, / ^ 'available' \t \S+ \t '9.1.0' \n $ /, 'in a pipe it is one record: available, this version, the latest';
+    ($code, $out, $err) = cli('--json', 'upgrade', 'check');
+    ok $out.contains('"schema":"321-upgrade/1"') || $out.contains('"schema": "321-upgrade/1"'), 'or a document with its schema named' or diag $out;
+    $rel.add('latest').spurt("v0.0.1\n");
+    ($code, $out, $err) = cli('upgrade');
+    ok $code == 0 && $out.contains('nothing to do') && !$out.contains('next:'), 'with nothing newer out, upgrading has nothing to do and says so' or diag $out;
+    $rel.add('latest').spurt("v9.1.0\n");
+    ($code, $out, $err) = cli('upgrade', 'sideways');
+    is $code, 64, 'a word it does not take is a usage error';
+    ($code, $out, $err) = cli('upgrade', 'to', 'latest');
+    is $code, 64, 'as is a version that is not one';
+    # only from source: a built file under test would be replaced for real
+    if %*ENV<DO_321_TEST_BIN> { skip 'the suite is running a built 321, which this would replace', 1 }
+    else {
+        ($code, $out, $err) = cli('upgrade');
+        ok $code != 0 && $out eq '' && $err.contains('git pull'), 'a 321 run from source is not replaced by a release: it says to bring the source up to date' or diag $err;
+    }
+}
+
+done-testing;

@@ -76,6 +76,7 @@
     "Do321::Tool": "lib/Do321/Tool.rakumod",
     "Do321::Trust": "lib/Do321/Trust.rakumod",
     "Do321::TuiLog": "lib/Do321/TuiLog.rakumod",
+    "Do321::Upgrade": "lib/Do321/Upgrade.rakumod",
     "Do321::Versions": "lib/Do321/Versions.rakumod",
     "Do321::Wire": "lib/Do321/Wire.rakumod"
   }
