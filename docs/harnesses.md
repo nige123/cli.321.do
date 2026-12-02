@@ -57,6 +57,12 @@ list of tools; an ACP agent asks permission for the tools it chooses to
 ask about. Either could come to run that work, and how is a decision
 recorded in `docs/acp.md`, not a claim made here.
 
+## Where the work goes
+
+A harness sends the work to whoever runs its model. Policy can name the
+providers work may go to, and it is applied before a harness is chosen:
+`docs/confidential-learning.md`.
+
 ## Not built
 
 | Harness | State |

@@ -91,6 +91,10 @@ role Adapter is export {
     #| adapter, so no screen keeps a list of harnesses.
     method label(--> Str) { self.name }
     method note(--> Str) { '' }
+    #| True only for an adapter that calls no model at all, so the work it
+    #| is given goes to no provider.  Said outright, never assumed: an
+    #| adapter that says nothing is taken to send the work somewhere.
+    method sends-nowhere(--> Bool) { False }
     #| How far this adapter has been proved: 'supported' once real runs
     #| on the harness itself have been accepted, 'experimental' until
     #| then.  Said by the adapter, and by default the modest one.
@@ -212,12 +216,36 @@ class Rejection is export {
     has @.missing;
     has Bool $.denied = False;
     has Str $.unfit = '';        # it enforces enough, and cannot run what the plan asks
+    has Str $.provider = '';     # policy does not let the work go to the provider it reaches
     method Str {
         return "$!adapter: denied by policy" if $!denied;
+        return "$!adapter: denied by policy: $!provider" if $!provider ne '';
         return "$!adapter: $!unfit" if $!unfit ne '';
         return "$!adapter: unavailable: $!unavailable" if $!unavailable ne '';
         "$!adapter: cannot enforce {@!missing.join(', ')}";
     }
+}
+
+#| Why policy does not let work go to this harness's model provider, or ''
+#| when it may.  A harness sends the work, with everything the agent is
+#| told and reads, to whoever runs its model: `providers` names the only
+#| providers allowed, `deniedProviders` those never allowed.  A harness
+#| that does not say whose models it reaches is refused wherever either
+#| is set: what cannot be shown to stay inside the boundary is outside it.
+#| One that calls no model (a procedure) sends the work nowhere.
+sub provider-refusal($a, %policy --> Str) is export {
+    my @allowed = @(%policy<providers> // []);
+    my @never = @(%policy<deniedProviders> // []);
+    return '' unless (%policy<providers>:exists) || @never;
+    return '' if $a.sends-nowhere;
+    my %m = $a.manifest;
+    my @reaches = @(%m<providers> // []);
+    return 'it does not say whose models it reaches, and policy names where work may go' unless @reaches;
+    if @reaches.first({ is-in($_, @never) }) -> $p { return "it sends the work to $p, which policy never allows" }
+    if (%policy<providers>:exists) {
+        if @reaches.first({ !is-in($_, @allowed) }) -> $p { return "it sends the work to $p, which is not among the providers policy allows ({@allowed.join(', ') || 'none'})" }
+    }
+    '';
 }
 
 #| A harness's name as a person reads it: what its adapter said when it
@@ -252,6 +280,8 @@ class Registry is export {
             next if $only ne '' && $a.name ne $only;
             next if %!hidden{$a.name} && $only ne $a.name && !%preferred{$a.name};
             if %denied{$a.name} { @rejections.push(Rejection.new(:adapter($a.name), :denied)); next }
+            # where the work may be sent comes before whether it is installed, and long before how well it does
+            if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             my $det = $a.detect;
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
@@ -277,6 +307,8 @@ class Registry is export {
             next if $only ne '' && $a.name ne $only;
             next if %!hidden{$a.name} && $only ne $a.name && !%preferred{$a.name};
             if %denied{$a.name} { @rejections.push(Rejection.new(:adapter($a.name), :denied)); next }
+            # where the work may be sent comes before whether it is installed, and long before how well it does
+            if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             my $det = $a.detect;
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
@@ -407,6 +439,8 @@ class ProcedureAdapter does Adapter is export {
         %!fake-manifest ?? %!fake-manifest
             !! %( providers => [], access => 'none', sets-model => False, efforts => [], reports => %( usd => False, tokens => False ), spend-cap => False )
     }
+    # a procedure's steps are run here, and no model is called
+    method sends-nowhere(--> Bool) { !%!fake-manifest }
     method detect(--> Detection) { Detection.new(:available, :version<built-in>) }
     method enforcement(--> Hash) { %( features().map({ $_ => True }) ) }
     #| Deterministic steps have no model, so there is no tool call, write or
