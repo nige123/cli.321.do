@@ -91,9 +91,8 @@ sub default-registry($stderr --> Registry) is export {
         # A promoted version still on disk is the one run, whatever PATH has
         # moved to (321 harness pin); the test seam comes first.
         .register(ClaudeCode.new(:binary(%*ENV<DO_321_CLAUDE_BINARY> // pinned-binary(versions-home(), 'claude_code')), :stderr($stderr)))
-        # Codex is chosen only where its claims cover the package: it has
-        # a sandbox, not a tool allowlist, so a package with tool grants is
-        # never placed on it.
+        # Codex is chosen only where its claims cover the package and it
+        # can hold the grants exactly: it says which sets it cannot.
         .register(Codex.new(:binary(%*ENV<DO_321_CODEX_BINARY> // ''), :stderr($stderr)))
         # Harnesses driven through the Agent Client Protocol.  Each claims
         # only what the protocol lets 321 hold it to, which is no tool

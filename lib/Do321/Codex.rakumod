@@ -226,7 +226,7 @@ class Codex does Adapter is export {
 
     method name(--> Str) { 'codex' }
     method label(--> Str) { 'Codex' }
-    method note(--> Str) { 'OpenAI Codex; a sandbox, not a tool allowlist' }
+    method note(--> Str) { 'OpenAI Codex; held by a permission profile, with no network to grant' }
 
     method !binary(--> Str) { $!binary ne '' ?? $!binary !! 'codex' }
     method executable(--> Str) {
