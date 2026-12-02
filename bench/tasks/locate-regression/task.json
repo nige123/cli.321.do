@@ -1,0 +1,1 @@
+{ "id": "locate-regression", "kind": "regression", "request": "Customers report that orders over 100 are charged too much since a recent change: the bulk discount no longer seems to apply. Find the cause and fix it. Do not change any function's name or arguments." }

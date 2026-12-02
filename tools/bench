@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The benchmark runner.  See bench/README.md.
+#   tools/bench check                          the fixtures prove themselves; no model, no cost
+#   tools/bench run --max-runs N --arm ARM...  live: spends real runs, at most N
+#   tools/bench report FILE...                 the summary of results
+set -eu
+cd "$(dirname "$0")/.."
+exec rakupp -Ilib tools/bench.raku "$@"

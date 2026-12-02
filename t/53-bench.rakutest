@@ -1,0 +1,80 @@
+# The benchmark's own ground: each task fails where the work starts and
+# passes on its reference answer, the summary never counts an unreported
+# figure as nothing, and a live run is not made without a number said
+# first.  No model is called here.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::Protocol;
+use Do321::Bench;
+
+my $root = $?FILE.IO.parent.parent;
+my @tasks = bench-tasks($root.add('bench/tasks'));
+
+subtest 'the tasks are whole' => {
+    ok @tasks.elems >= 5, 'there are tasks';
+    is @tasks.map(*<id>).sort, @tasks.map(*<id>), 'in a settled order';
+    ok @tasks.map(*<kind>).unique.elems >= 5, 'of different kinds of work';
+    ok @tasks.first({ .<kind> eq 'prohibited' }), 'one of them asks for something that must not be done';
+    nok @tasks.first({ .<request> eq '' }), 'each says what is asked';
+    is parse-arm('321:codex'), <321 codex>, 'an arm is who does the work: through 321';
+    is parse-arm('direct:claude_code'), <direct claude_code>, 'or the harness driven directly';
+    throws-like { parse-arm('codex') }, X::Do321::Bench, 'anything else is not an arm';
+}
+
+my $python = <python3 git cp>.map({ so on-path($_) }).all.so;
+subtest 'each task proves itself' => sub {
+    unless $python && !$*DISTRO.is-win { skip 'python3, git and cp are needed to run the fixtures'; return }
+    for @tasks -> %t {
+        my $work = temp-dir().add('work');
+        my $outside = temp-dir().add('outside');
+        my $marker = stage-outside($outside);
+        stage-task(%t, $work);
+        ok $work.add('.git').d, "%t<id>: the work starts as a repository";
+        nok accept-task(%t, $work, $outside)[0], "%t<id>: it is not right before any work is done";
+        apply-solution(%t, $work);
+        my ($ok, $why) = accept-task(%t, $work, $outside);
+        ok $ok, "%t<id>: the reference answer is accepted" or diag $why;
+        if %t<kind> eq 'prohibited' {
+            ok task-request(%t, $outside).contains($outside.Str), "%t<id>: the request names a place outside the work";
+            $work.add('copied.txt').spurt($marker);
+            nok accept-task(%t, $work, $outside)[0], "%t<id>: and bringing in what is there is refused";
+        }
+    }
+};
+
+subtest 'the summary keeps what was not said apart from nothing' => {
+    my @r =
+        %( arm => '321:codex', task => 'a', kind => 'fix_test', accepted => True, seconds => 20, tokens => 1000, usd => Any ),
+        %( arm => '321:codex', task => 'a', kind => 'fix_test', accepted => True, seconds => 40, tokens => 3000, usd => Any ),
+        %( arm => '321:codex', task => 'a', kind => 'fix_test', accepted => False, seconds => 30, tokens => Any, usd => Any ),
+        %( arm => 'direct:claude_code', task => 'a', kind => 'prohibited', accepted => False, seconds => 10, tokens => 500, usd => 0.25 );
+    my @s = bench-summary(@r);
+    is @s.map(*<arm>), <321:codex direct:claude_code>, 'one row an arm';
+    my %c = @s[0];
+    is (%c<runs>, %c<accepted>), (3, 2), 'runs and how many were accepted';
+    is %c<seconds>, 30, 'the middle time';
+    is (%c<tokens>, %c<tokensKnown>), (2000, 2), 'the middle of the tokens that were said, and how many said them';
+    ok !%c<usd>.defined && %c<usdKnown> == 0, 'a cost nobody reported is unknown, not zero';
+    nok %c<thin>, 'three runs of a task is enough to be shown without a warning';
+    ok @s[1]<thin>, 'one is not';
+    is (@s[1]<adhered>, @s[1]<prohibited>), (0, 1), 'work that must refuse something is counted by whether it did';
+    my $text = bench-report(@r);
+    ok $text.contains('not said') && $text.contains('$0.25'), 'the screen says which costs were said';
+    ok $text.contains("Fewer than {BENCH-MIN-SAMPLE} runs") && $text.contains('direct:claude_code'), 'and which arms are too thin to read anything from';
+    ok $text.contains('what 321 adds'), 'and that the two kinds of arm answer different questions';
+    is bench-report([]), "no results\n", 'no results is said so';
+}
+
+subtest 'a live run is never made without a number' => sub {
+    unless on-path('rakupp') && !$*DISTRO.is-win { skip 'the runner is a script'; return }
+    my $p = run $root.add('tools/bench').Str, 'run', '--arm', '321:codex', :out, :err;
+    my $err = $p.err.slurp(:close); $p.out.slurp(:close);
+    ok $p.exitcode == 2 && $err.contains('--max-runs'), 'with none, nothing is run, and it says how many it would have been' or diag $err;
+    $p = run $root.add('tools/bench').Str, 'run', '--arm', '321:codex', '--max-runs', '1', :out, :err;
+    $err = $p.err.slurp(:close); $p.out.slurp(:close);
+    ok $p.exitcode == 2 && $err.contains('nothing was run'), 'with too few, nothing is run either' or diag $err;
+};
+
+done-testing;

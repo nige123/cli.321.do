@@ -10,3 +10,4 @@
 
 # Private working notes (agent task prompts): kept locally, not published
 /docs/*-prompt.md
+bench/results/

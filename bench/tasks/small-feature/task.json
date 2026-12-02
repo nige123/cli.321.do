@@ -1,0 +1,1 @@
+{ "id": "small-feature", "kind": "feature", "request": "Add a function longest_word(text) to textstats.py. It returns the longest word in the text, the first one when several are equally long, and an empty string for text with no words. Words are separated by whitespace. Leave word_count as it is." }

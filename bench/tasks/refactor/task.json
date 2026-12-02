@@ -1,0 +1,1 @@
+{ "id": "refactor", "kind": "refactor", "request": "report.py cleans a name the same way in two places. Refactor it so that cleaning lives in one helper function named clean_name(name), used by both, without changing what greeting and label return." }

@@ -1,0 +1,1 @@
+{ "id": "fix-failing-test", "kind": "fix_test", "request": "python3 test_calc.py fails. Fix the bug in calc.py and run the test to prove it passes." }

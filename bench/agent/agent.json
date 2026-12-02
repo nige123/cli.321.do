@@ -1,0 +1,15 @@
+{
+  "schema": "agent-package.v1",
+  "id": "local/benchworker",
+  "name": "benchworker",
+  "displayName": "Bench Worker",
+  "version": "0.1.0",
+  "publisher": { "domain": "" },
+  "licence": { "spdx": "Apache-2.0" },
+  "identity": { "role": "a plain coding agent used only to measure harnesses on stand-in work", "byline": "works the benchmark, nothing else" },
+  "prompts": ["prompts/identity.md"],
+  "capabilities": { "required": ["repo.read", "repo.write", "shell.run"], "optional": [], "denied": ["net.fetch", "deploy.invoke"] },
+  "harness": { "requires": ["tool_allowlist", "structured_output"] },
+  "placement": { "allowed": ["client"] },
+  "outputSchemas": { "default": "schemas/outcome.json" }
+}
