@@ -155,7 +155,7 @@ sub cli(IO::Path $trust, *@args, :%env, Str :$in = '' --> List) {
     ($rc, $out) = cli($tp, 'trust', 'network', 'provider_only');
     is parse-json($tp.slurp)<policy><limits><network>, 'provider_only', 'and it narrows again';
     ($rc, $out) = cli($tp, 'doctor');
-    ok $rc == 0 && $out.contains('fake') && $out.contains('enforces 12 of 12 features'), 'doctor' or diag $out;
+    ok $rc == 0 && $out.contains('fake') && $out.contains('enforces 13 of 13 features'), 'doctor' or diag $out;
     ($rc, $out) = cli($tp, 'doctor', '--verbose');
     ok $rc == 0 && $out.contains('enforces:     tool_allowlist'), 'doctor --verbose lists the features' or diag $out;
     # trust check verifies a signed pin (the Go runtime's listing lost the keys and never could)

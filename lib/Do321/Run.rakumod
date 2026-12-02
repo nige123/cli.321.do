@@ -809,7 +809,7 @@ class Session is export {
         $!dir.start($run-ctx, $run-ctx);
         $!dir.drain-now;
         if $!opts.stop-first { for ^200 { last if $!dir.stop-requested; sleep 0.05; $!dir.drain-now } }
-        my %live = $!adapter.enforcement;
+        my %live = self.live-enforcement;
         self.apply-controllers;
 
         my $last = Outcome.new;
@@ -1206,7 +1206,7 @@ class Session is export {
     }
 
     method run-attempt(Cancel $ctx, Spec $spec --> List) {
-        my %live = $!adapter.enforcement;
+        my %live = self.live-enforcement;
         my $self = self;
         my $ctl = Control.new(
             emit     => -> $kind, %payload { $self.emit($kind, %payload) },
@@ -1221,6 +1221,15 @@ class Session is export {
         ($out, Str);
     }
 
+    #| Whether policy says the harness keeps nothing of this work.
+    method no-state(--> Bool) { state-none($!opts.policy<adapters> // {}) }
+    #| What the harness enforces for this run: one that keeps no session
+    #| has none to continue.
+    method live-enforcement(--> Hash) {
+        my %live = $!adapter.enforcement;
+        %live{FEAT-SESSION-CONTINUE} = False if self.no-state;
+        %live;
+    }
     method spec(Int $n, @instructions, Str $session-ref --> Spec) {
         my %limits = self.remaining;
         my $schema = try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! '');
@@ -1229,7 +1238,7 @@ class Session is export {
             :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name))),
             :@instructions, :grants(@!grants), :resources(@!resources),
             :%limits, :$session-ref, :output-schema($schema // ''), :procedure($!procedure), :captures(%!captures),
-            :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), |self.hook-spec);
+            :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), |self.hook-spec);
     }
 
     #| What this attempt may still spend: the package limits less

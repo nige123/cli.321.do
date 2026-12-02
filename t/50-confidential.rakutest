@@ -110,4 +110,28 @@ subtest 'work is not sent to a provider the policy does not allow, whatever harn
     ok $rej.grep({ .adapter ne 'claude_code' }).map(*.Str).all.contains('denied by policy'), 'the others never get that far';
 }
 
+subtest 'with state none, only a harness that can keep nothing of the work is given it' => {
+    my $claude = ClaudeCode.new(:binary('/nonexistent/claude'));
+    my $codex = Codex.new(:binary('/nonexistent/codex'));
+    my ($gemini, $opencode) = acp-harnesses($*ERR);
+    my %none = state => 'none';
+    is state-refusal($codex, %()), '', 'with no word on state, nothing is refused on that account';
+    is state-refusal($codex, %( state => 'kept' )), '', 'nor when policy says a harness may keep what it keeps';
+    is state-refusal($claude, %none), '', 'a harness that can be run keeping nothing may be used';
+    for $codex, $gemini, $opencode -> $a {
+        ok state-refusal($a, %none).contains('keeps its own record'), "{$a.name} does not claim it, so it is refused";
+    }
+    is state-refusal(new-procedure(:tools(%())), %none), '', 'a procedure calls no harness, so there is no such record';
+    ok state-refusal($claude, %( state => 'sometimes' )).contains('not a word 321 knows'), 'a word 321 does not know refuses every harness: an unreadable rule is not a permission';
+    my ($chosen, @why) = Do321::Adapter::Registry.new.register($claude).register($codex).select((), %none, 'codex');
+    ok !$chosen.defined && @why[0].Str.starts-with('codex: denied by policy: it keeps its own record'), 'and naming the harness does not get round it';
+
+    my @kept = $claude.args(Spec.new(:grants([CAP-MODEL-TEXT]), :session-ref('0a7ebcab-earlier')));
+    ok @kept.join(' ').contains('--resume 0a7ebcab-earlier') && !@kept.first('--no-session-persistence'), 'as things were, an earlier session is taken up and this one is saved';
+    my @none = $claude.args(Spec.new(:grants([CAP-MODEL-TEXT]), :session-ref('0a7ebcab-earlier'), :no-state));
+    ok @none.first('--no-session-persistence'), 'with state none the session is not saved';
+    ok @none.join(' ').contains('--setting-sources project,local') && @none.first('--strict-mcp-config'), 'what the person keeps for every project is not loaded: instructions, settings, MCP servers';
+    nok @none.first('--resume'), 'and no earlier session is read into it';
+}
+
 done-testing;

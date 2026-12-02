@@ -55,11 +55,18 @@ constant FEAT-LIVE-STEER        is export = 'live_steer';
 constant FEAT-PAUSE             is export = 'pause';
 constant FEAT-SESSION-CONTINUE  is export = 'session_continue';
 constant FEAT-GRACEFUL-STOP     is export = 'graceful_stop';
+#| A run can be made to leave nothing of the work in the harness's own
+#| state (no saved session, no history) and to load nothing the person
+#| keeps for every project (their instructions, settings, MCP servers).
+constant FEAT-NO-STATE          is export = 'keeps_no_state';
+#| policy.adapters.state: what a harness may keep of the work it is given.
+constant STATE-KEPT             is export = 'kept';
+constant STATE-NONE             is export = 'none';
 
 sub features(--> List) is export {
     (FEAT-TOOL-ALLOWLIST, FEAT-REPO-SCOPE, FEAT-NETWORK-DENY, FEAT-STRUCTURED-OUTPUT, FEAT-TURN-LIMIT,
      FEAT-SPEND-LIMIT, FEAT-TIMEOUT, FEAT-EVENT-STREAM, FEAT-LIVE-STEER, FEAT-PAUSE,
-     FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP);
+     FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP, FEAT-NO-STATE);
 }
 
 # Controls a harness may let a controller operate, and how strongly.

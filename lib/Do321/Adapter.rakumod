@@ -52,6 +52,7 @@ class Spec is export {
     has Str $.hook-self = '';    # the 321 command the harness should call back
     has %.hook-env;              # extra environment for the harness, so its hooks can report back
     has @.resources;             # what the run is given besides its workspace: name, kind, path, access
+    has Bool $.no-state = False; # policy says the harness keeps nothing of this work and loads nothing global
 }
 
 #| What the adapter can say and hear while it runs.
@@ -216,7 +217,7 @@ class Rejection is export {
     has @.missing;
     has Bool $.denied = False;
     has Str $.unfit = '';        # it enforces enough, and cannot run what the plan asks
-    has Str $.provider = '';     # policy does not let the work go to the provider it reaches
+    has Str $.provider = '';     # why policy does not let this harness have the work: where it sends it, or what it keeps of it
     method Str {
         return "$!adapter: denied by policy" if $!denied;
         return "$!adapter: denied by policy: $!provider" if $!provider ne '';
@@ -246,6 +247,26 @@ sub provider-refusal($a, %policy --> Str) is export {
         if @reaches.first({ !is-in($_, @allowed) }) -> $p { return "it sends the work to $p, which is not among the providers policy allows ({@allowed.join(', ') || 'none'})" }
     }
     '';
+}
+
+#| Does policy say a harness keeps nothing of the work?
+#| The word policy gives for state: nothing written is 'kept', as it was.
+sub state-word(%policy --> Str) is export { ((%policy<state> // '').Str.trim) || STATE-KEPT }
+sub state-none(%policy --> Bool) is export { state-word(%policy) eq STATE-NONE }
+
+#| Why policy does not let this harness have the work on account of what
+#| it would keep of it, or '' when it may.  A harness keeps its own
+#| record of what it was asked and what it read, in the home directory of
+#| whoever runs it, where work in another repository can reach it.  With
+#| `state: none` only a harness that can be run leaving no such record,
+#| and loading nothing kept for every project, is given work.  A word
+#| 321 does not know is refused for every harness: an unreadable rule
+#| is not a permission.
+sub state-refusal($a, %policy --> Str) is export {
+    my $state = state-word(%policy);
+    return '' if $state eq STATE-KEPT || $a.sends-nowhere;
+    return "policy.adapters.state is '$state', which is not a word 321 knows ({STATE-KEPT}, {STATE-NONE})" unless $state eq STATE-NONE;
+    enforces($a.enforcement, FEAT-NO-STATE) ?? '' !! 'it keeps its own record of the work, and policy says a harness keeps none';
 }
 
 #| A harness's name as a person reads it: what its adapter said when it
@@ -282,6 +303,7 @@ class Registry is export {
             if %denied{$a.name} { @rejections.push(Rejection.new(:adapter($a.name), :denied)); next }
             # where the work may be sent comes before whether it is installed, and long before how well it does
             if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
+            if state-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             my $det = $a.detect;
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
@@ -309,6 +331,7 @@ class Registry is export {
             if %denied{$a.name} { @rejections.push(Rejection.new(:adapter($a.name), :denied)); next }
             # where the work may be sent comes before whether it is installed, and long before how well it does
             if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
+            if state-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             my $det = $a.detect;
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
@@ -1120,7 +1143,7 @@ class ClaudeCode does Adapter is export {
     }
     method command-name(--> Str) { 'claude' }
     method help-argv(--> List) { ('--help',) }
-    method flags-used(--> List) { <--print --output-format --json-schema --model --effort --max-budget-usd --max-turns --permission-mode --resume --settings --verbose> }
+    method flags-used(--> List) { <--print --output-format --json-schema --model --effort --max-budget-usd --max-turns --permission-mode --resume --settings --verbose --no-session-persistence --setting-sources --strict-mcp-config> }
 
     method detect(--> Detection) {
         my $bin = self!binary;
@@ -1135,7 +1158,7 @@ class ClaudeCode does Adapter is export {
 
     method enforcement(--> Hash) {
         %( FEAT-TOOL-ALLOWLIST, True, FEAT-STRUCTURED-OUTPUT, True, FEAT-TURN-LIMIT, True, FEAT-SPEND-LIMIT, True,
-           FEAT-TIMEOUT, True, FEAT-EVENT-STREAM, True, FEAT-SESSION-CONTINUE, True, FEAT-GRACEFUL-STOP, True,
+           FEAT-TIMEOUT, True, FEAT-EVENT-STREAM, True, FEAT-SESSION-CONTINUE, True, FEAT-GRACEFUL-STOP, True, FEAT-NO-STATE, True,
            FEAT-REPO-SCOPE, False, FEAT-NETWORK-DENY, False, FEAT-LIVE-STEER, False, FEAT-PAUSE, False );
     }
 
@@ -1195,7 +1218,14 @@ class ClaudeCode does Adapter is export {
         @args.push('--json-schema', $spec.output-schema) if $spec.output-schema ne '';
         @args.push('--max-turns', ($spec.limits<maxTurns> // 0).Str) if ($spec.limits<maxTurns> // 0) > 0;
         @args.push('--max-budget-usd', sprintf('%.2f', $spec.limits<maxUsd>)) if ($spec.limits<maxUsd> // 0) > 0;
-        @args.push('--resume', $spec.session-ref) if $spec.session-ref ne '';
+        if $spec.no-state {
+            # nothing of the work is saved, and only what the repository
+            # holds is loaded: not the person's instructions for every
+            # project, their settings, or their MCP servers.  A session
+            # that was never saved cannot be taken up again.
+            @args.push('--no-session-persistence', '--setting-sources', 'project,local', '--strict-mcp-config');
+        }
+        elsif $spec.session-ref ne '' { @args.push('--resume', $spec.session-ref) }
         # the directories the run was given besides its own: a file names
         # the directory it is in
         for $spec.resources -> %r { @args.push('--add-dir', %r<kind> eq 'file' ?? %r<path>.IO.parent.Str !! %r<path>) }

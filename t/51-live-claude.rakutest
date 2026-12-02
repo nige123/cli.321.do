@@ -1,0 +1,56 @@
+# The real Claude Code, asked to keep nothing of the work (state none).
+# Run only when DO_321_LIVE_CLAUDE=1: it needs an installed, signed-in
+# claude and spends a fraction of a cent on its cheapest model.
+#
+# A canary goes in as the request.  Afterwards it must be in no file of
+# the harness's state directory, and the instructions the person keeps
+# for every project must not have reached the run.  What this shows is
+# that these files do not hold these words after this run, on this
+# version: it is not proof that no other trace exists.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Adapter;
+
+unless (%*ENV<DO_321_LIVE_CLAUDE> // '') eq '1' {
+    plan 1;
+    skip 'set DO_321_LIVE_CLAUDE=1 to run against the installed Claude Code';
+    exit;
+}
+
+my $state = (%*ENV<CLAUDE_CONFIG_DIR> || $*HOME.add('.claude').Str).IO;
+my $place = temp-dir().add('place');
+$place.mkdir;
+my @flags = ClaudeCode.new.args(Spec.new(:grants([CAP-MODEL-TEXT]), :no-state)).grep({ $_ eq '--no-session-persistence' | '--setting-sources' | 'project,local' | '--strict-mcp-config' });
+is @flags.elems, 4, 'the adapter gives the flags under test';
+
+my sub ask(Str $prompt, @extra --> Str) {
+    my %env = %*ENV.grep({ .key ne 'CLAUDECODE' });
+    my $p = run 'claude', '-p', '--model', 'haiku', '--output-format', 'json', '--permission-mode', 'dontAsk', '--allowedTools', '', |@extra,
+        :in, :out, :err, :cwd($place), :%env;
+    $p.in.print($prompt); $p.in.close;
+    my $out = $p.out.slurp(:close); $p.err.slurp(:close);
+    ((try parse-json($out)) // {})<result> // "no answer: $out";
+}
+my sub holding(Str $word --> List) {
+    my $p = run 'grep', '-rl', '--', $word, $state.Str, :out, :err;
+    my @f = $p.out.slurp(:close).lines; $p.err.slurp(:close);
+    # a session that started this test holds the test's own output
+    @f.grep({ !.contains((%*ENV<CLAUDE_CODE_SESSION_ID> // "\0").Str) }).List;
+}
+
+my $canary = 'WOMBAT-' ~ ('A'..'Z').roll(10).join ~ '-' ~ $*PID;
+my $said = ask("Reply with exactly: $canary seen", @flags);
+ok $said.contains($canary), 'the harness did the work' or diag $said;
+is holding($canary).elems, 0, 'and no file of its state holds the words of it' or diag holding($canary).join("\n");
+
+my $q = 'If you were given any user-level standing instructions that apply to every project, reply YES-RULES, otherwise reply NO-RULES. Reply with that one word only.';
+if $state.add('CLAUDE.md').f {
+    ok ask($q, @flags).contains('NO-RULES'), 'what the person keeps for every project did not reach the run';
+}
+else { skip 'this person keeps no instructions for every project' }
+
+done-testing;

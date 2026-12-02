@@ -20,6 +20,7 @@ around them.
 | A lesson or a skill grants nothing | Authority is the package's grants and local policy. What an agent is told is advice, and is labelled so |
 | Nothing about a run leaves the machine by default | Outcome reports are off until `321 record share on`. A report is exactly twelve named fields (agent, version, digest, harness, status, outcome, tokens, cost, seconds, attempts, when, and a salted key for the run), and for a receipt this machine signed, its digest and signature: no request, no words, no repository, no file |
 | Work goes only to providers the policy allows | See below |
+| A harness can be held to keeping nothing of the work | See below |
 | A harness is launched without other providers' keys | An agent on one provider's harness is never handed another provider's key |
 
 The registry keeps agents and skills. It keeps no lessons, no memory of
@@ -51,6 +52,58 @@ harness is chosen and before anything about how well it does:
 This is the trust file's policy, so it is the machine owner's word for
 every run there. A work system cannot widen it.
 
+## What a harness keeps of the work
+
+A harness keeps its own record of what it was asked and what it read,
+in the home directory of whoever runs it: saved sessions, a prompt
+history, memory, logs. 321 keeping its lessons in the repository does
+nothing about that record, and work in another repository can reach it.
+A harness also loads what the person keeps for every project (their
+instructions, settings and MCP servers) into each run.
+
+```json
+"policy": { "adapters": { "state": "none" } }
+```
+
+With `state: none` a run is given only to a harness that can be run
+leaving no saved session and loading nothing kept for every project.
+Any other harness is refused, by name or not, and the refusal says why.
+The default, `kept`, is as before. A word 321 does not know refuses
+every harness.
+
+| Harness | Under `state: none` | How | Checked against |
+|---|---|---|---|
+| Claude Code | runs | `--no-session-persistence --setting-sources project,local --strict-mcp-config`; no earlier session is taken up | the real harness, 2.1.334, 2026-12-02 |
+| Codex | refused | it has `--ephemeral` and `--ignore-user-config`; not claimed until run on a signed-in Codex | not checked |
+| Gemini CLI | refused | no documented way to skip its saved sessions or global instructions | its documentation |
+| OpenCode | refused | one shared background server per person holds sessions; no documented way to save none | its documentation |
+
+What it costs: a run cannot continue an earlier session, and the
+person's own instructions for every project do not reach it. What the
+repository itself holds still does.
+
+What was checked on the real Claude Code: a canary sent as the request
+was afterwards in no file of its state directory, and the person's
+global instructions did not reach the run; without the flags the canary
+was in a saved session. An agent with tools run through 321 under the
+policy completed, and the canary was in no state file.
+
+What it does not do:
+
+- The harness still makes an empty directory named for the path of the
+  place of work.
+- It is not a separate state directory per place. Every harness looked
+  at signs the person out when its state directory is moved, so that
+  needs a token given in the environment; it is not built.
+- It does not stop a harness's own usage statistics or error reports.
+- It does not confine what the agent's tools can read: that is the
+  grants and the guards, as before.
+- These files not holding these words after one run is not proof that
+  no other trace exists.
+
+`t/51-live-claude.rakutest` repeats the check on an installed, signed-in
+Claude Code when `DO_321_LIVE_CLAUDE=1` (a fraction of a cent).
+
 ## What a person controls, separately
 
 | Control | Where |
@@ -60,6 +113,7 @@ every run there. A work system cannot widen it.
 | Whether a skill exists, and who can read it | `321 skills` on this machine; publishing is a separate act; making one public is a person's act at the registry |
 | Which providers may receive work | `policy.adapters.providers` and `deniedProviders` |
 | Which harnesses may run at all | `policy.adapters.denied` |
+| Whether a harness may keep its own record of the work | `policy.adapters.state` |
 
 These are separate on purpose. There is no single learning switch.
 
@@ -90,10 +144,11 @@ and `t/46-skills-from-lessons`.
 - **A promotion pipeline** beyond a person writing a skill: there is no
   candidate review, no independent reproduction on public material, and
   no approval bound to an exact candidate.
-- **Isolation of a harness's own state.** A harness keeps its own
-  history, cache and settings in the home directory of whoever runs it.
-  321 does not separate those between repositories. `--isolate` gives a
-  run its own worktree; a worktree is not a sandbox.
+- **A state directory per place of work**, so a harness could keep a
+  history for one repository that another cannot reach. Today the choice
+  is keep everything or keep nothing. `--isolate` gives a run its own
+  worktree; a worktree is not a sandbox.
+- **Evidence on the receipt** that a run was held to keeping no state.
 - **Provider approval by data classification.** The provider policy is
   one list for the machine. A lesson, a repository or a work package
   cannot yet carry its own classification.

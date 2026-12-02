@@ -28,6 +28,7 @@ which are installed and ready; `321 harness can --json` is the document
 | `pause` | no | no | no | no |
 | `session_continue` | yes | yes | no | no |
 | `graceful_stop` | yes | yes | yes | yes |
+| `keeps_no_state` | yes | no | no | no |
 | reports cost | yes | not promised | not promised | not promised |
 | reports tokens | yes | yes | not promised | not promised |
 <!-- /matrix -->
