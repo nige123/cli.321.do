@@ -293,6 +293,9 @@ class Acp does Adapter is export {
     has Str $.title = '';            # how a person reads it
     has Str $.about = '';            # a few words on what it is
     has @.argv is required;          # the command that starts it as an ACP agent, then its arguments
+    has Str $.model-flag = '';       # the argument that names a model for one run, '' when it has none
+    has %.seen;                      # features seen to hold on the harness itself: feature => %( version, on )
+    method seen-on-harness(--> Hash) { %!seen }
     has @.providers;                 # whose models it reaches, when that is one provider
     has Str $.binary = '';           # replaces the command (tests, or a pinned path)
     has @.prefix;                    # arguments before the agent's own (tests)
@@ -312,7 +315,7 @@ class Acp does Adapter is export {
     }
     method command-name(--> Str) { @!argv[0] }
     method help-argv(--> List) { ('--help',) }
-    method flags-used(--> List) { @!argv[1 .. *].grep(*.starts-with('-')).List }
+    method flags-used(--> List) { (|@!argv[1 .. *].grep(*.starts-with('-')), |($!model-flag ne '' ?? ($!model-flag,) !! ())).List }
 
     method detect(--> Detection) {
         my $path = self.executable;
@@ -336,7 +339,7 @@ class Acp does Adapter is export {
     method manifest(--> Hash) {
         # The protocol carries a session's cost when the agent chooses to
         # say it, and no count of tokens spent: neither is promised.
-        %( providers => [ |@!providers ], access => 'harness', sets-model => False, efforts => [],
+        %( providers => [ |@!providers ], access => 'harness', sets-model => $!model-flag ne '', efforts => [],
            reports => %( usd => False, tokens => False ), spend-cap => False )
     }
 
@@ -344,7 +347,9 @@ class Acp does Adapter is export {
         my $start = now;
         my $talk = AcpTalk.new(:$ctl, :cwd($spec.workspace ne '' ?? $spec.workspace !! $*CWD.Str), :prompt($spec.prompt),
                                :schema($spec.output-schema), :grants($spec.grants), :label(self.label));
-        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, [ |@!prefix, |@!argv[1 .. *] ], %!env, $spec.hook-env));
+        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, [ |@!prefix, |@!argv[1 .. *], |($!model-flag ne '' && $spec.model ne '' ?? ($!model-flag, $spec.model) !! ()) ], %!env, $spec.hook-env,
+            # one that does not say whose models it reaches is left the keys it may need
+            unset => (@!providers ?? foreign-keys(@!providers) !! ())));
         my $err = '';
         my $lock = Lock.new;
         my $over = Promise.new;
@@ -441,7 +446,9 @@ class Acp does Adapter is export {
 #| test that must not reach the one installed.
 sub acp-harnesses($stderr --> List) is export {
     (
-        Acp.new(:id<gemini>, :title('Gemini CLI'), :argv(<gemini --acp>), :providers(['google']), :binary(%*ENV<DO_321_GEMINI_BINARY> // ''), :$stderr),
+        Acp.new(:id<gemini>, :title('Gemini CLI'), :argv(<gemini --acp>), :model-flag<--model>, :providers(['google']),
+            # a run through 321: the session, the stream, and the result document asked for again and given
+            :seen(%( (FEAT-STRUCTURED-OUTPUT, FEAT-EVENT-STREAM).map({ $_ => %( version => '0.72.0', on => '2026-12-02' ) }) )), :binary(%*ENV<DO_321_GEMINI_BINARY> // ''), :$stderr),
         Acp.new(:id<opencode>, :title('OpenCode'), :argv(<opencode acp>), :binary(%*ENV<DO_321_OPENCODE_BINARY> // ''), :$stderr),
     );
 }

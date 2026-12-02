@@ -164,7 +164,7 @@ subtest 'the capability report and the published matrix say what the adapters cl
     my @h = harness-records();
     my %g = @h.first({ .<name> eq 'gemini' });
     is (%g<standing>, %g<via>), <experimental acp>, 'an ACP harness is experimental, and says how it is driven';
-    is %g<capabilities><structured_output>, { status => 'enforced', by => '321', evidence => 'declared' }, 'what 321 holds itself is said to be 321\'s doing';
+    is %g<capabilities><structured_output>, { status => 'enforced', by => '321', evidence => 'seen_on_harness', seenVersion => '0.72.0', seenOn => '2026-12-02' }, 'what 321 holds itself is said to be 321\'s doing';
     is %g<capabilities><tool_allowlist>, { status => 'not_enforced' }, 'and what is not held is said so';
     is @h.first({ .<name> eq 'claude_code' })<standing>, 'supported', 'Claude Code is supported';
     is @h.first({ .<name> eq 'claude_code' })<capabilities><tool_allowlist><by>, 'harness', 'and holds its tools itself';

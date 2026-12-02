@@ -19,11 +19,11 @@ which are installed and ready; `321 harness can --json` is the document
 | `tool_allowlist` | yes | yes, seen on 0.164.0 | no | no |
 | `repo_scope` | no | yes, seen on 0.164.0 | no | no |
 | `network_deny` | no | yes, seen on 0.164.0 | no | no |
-| `structured_output` | yes | yes | yes, by 321 | yes, by 321 |
+| `structured_output` | yes | yes | yes, by 321, seen on 0.72.0 | yes, by 321 |
 | `turn_limit` | yes | no | no | no |
 | `spend_limit` | yes | no | no | no |
 | `timeout` | yes | yes | yes | yes |
-| `event_stream` | yes | yes | yes | yes |
+| `event_stream` | yes | yes | yes, seen on 0.72.0 | yes |
 | `live_steer` | no | no | no | no |
 | `pause` | no | no | no | no |
 | `session_continue` | yes | yes | no | no |

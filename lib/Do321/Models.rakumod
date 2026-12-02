@@ -65,6 +65,21 @@ my constant BUILT-IN = (
       ]
     }
     JSON
+    q:to/JSON/,
+    {
+      "schema": "model-connector.v1",
+      "provider": "google",
+      "access": "harness",
+      "auth": { "kind": "harness_login", "reference": "the harness signs in itself; 321 holds no key" },
+      "pricing": { "asOf": "", "source": "none recorded: add the models and rates you use in ~/.321/models/", "unit": "usd per million tokens" },
+      "models": [
+        { "id": "", "alias": "default", "tier": "medium", "contextTokens": 0,
+          "efforts": [], "price": null },
+        { "id": "gemini-3.5-flash-lite", "alias": "flash-lite", "tier": "small", "contextTokens": 0,
+          "efforts": [], "price": null }
+      ]
+    }
+    JSON
 );
 
 class X::Do321::Models is Exception is export {

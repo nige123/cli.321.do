@@ -93,3 +93,25 @@ version, to ask before every tool it uses, with 321's refusal holding;
 or by 321 providing the file and terminal services itself, so every
 read, write and command passes through it. Until one of those is agreed
 and tested per agent, the claim is not made.
+
+## Seen on the real harnesses, 2026-12-02
+
+**Gemini CLI 0.72.0**, signed in, run through 321 with an agent granted
+no tools:
+
+- It answers at protocol version 1, opens a session and streams its
+  reply. 321 asked once more for the result document and was given it.
+- A provider error (a daily quota used up) came back as a refusal with
+  the provider's words, and the run failed saying so.
+- Asked to read a file and run a command, it used a search tool without
+  asking permission. 321 saw the tool in use, ended the attempt and said
+  which tool; the command never ran. This is the protocol working as
+  documented, and it is why an ACP agent is not given work that grants
+  tools: 321 learns of a tool when it is already in use.
+- It keeps each session under `~/.gemini/tmp/<place>/chats/`, so it is
+  refused under `state: none`.
+- A model can be named for a run (`--model`); its default model's quota
+  is separate from its lighter ones.
+
+**OpenCode 1.19.6**: answers at protocol version 1. Not signed in here,
+so nothing further was tried.
