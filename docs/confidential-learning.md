@@ -164,19 +164,22 @@ Not yet in the IZ4: adding a promise is the owner's act
 (`iz4 add`, then `iz4 establish`).
 
 ```
-PROMISE learning-stays-inside-its-boundary.cli.321.do
+PROMISE confidential-learning.cli.321.do
 
-  WHEN      a run is told what is known, something is learnt from a run,
-            a report is sent, or a harness is chosen
-  ALWAYS    What work teaches stays in the place it was learnt in, and is
-            told only to work there. Nothing about a run leaves the
-            machine unless a person turned that on, and then only named
-            fields that carry none of the work. Work is never sent to a
-            model provider the policy does not allow. Nothing an agent is
-            told grants authority.
-  PROTECTS  people's privacy, an organisation's confidential work and
-            what it owns, and the trust that lets them use agents at all
+  WHEN      an agent runs, or anything is kept, learnt, retrieved,
+            reported or published from a run
+  ALWAYS    Confidential information remains within its authorised
+            boundary. Derived knowledge inherits its source restrictions.
+            Wider disclosure requires explicit authority and verified
+            confidentiality controls. Learning never increases access
+            authority.
+  PROTECTS  human privacy, organisational confidentiality, intellectual
+            property and trust
 
   CHANGES REQUIRE signed human approval for the exact change
   CHECKED WITH    linked tests; failures block commit
 ```
+
+What the linked tests would hold it to today is the list under "What is
+tested". The second sentence has little to bite on yet: the only derived
+knowledge 321 makes is a skill from kept lessons, which is checked.
