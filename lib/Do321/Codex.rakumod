@@ -79,13 +79,14 @@ sub codex-program-dir(Str $bin --> Str) is export {
 #| each resource.  What may be written: the workspace when writing is
 #| granted, each resource given to change, and a temporary directory of
 #| the run's own.  Nothing else, and no network.
-sub codex-profile(@grants, @resources, Str :$program-dir = '', Str :$tmp = '', Bool :$workspace = True --> List) is export {
+sub codex-profile(@grants, @resources, Str :$program-dir = '', Str :$tmp = '', Bool :$workspace = True, :@readable --> List) is export {
     my %g = @grants.map({ $_ => True });
     my $write = so (%g{CAP-REPO-WRITE} || %g{CAP-FILES-WRITE});
     my $read = so ($write || %g{CAP-REPO-READ} || %g{CAP-FILES-READ} || %g{CAP-SHELL-RUN});
     my @fs = '":minimal"="read"';
     @fs.push(toml-str($program-dir) ~ '="read"') if $program-dir ne '';
     @fs.push(toml-str($tmp) ~ '="write"') if $tmp ne '';
+    @fs.push(toml-str($_) ~ '="read"') for @readable.grep(* ne '');
     for @resources -> %r {
         my $path = %r<path> // '';
         next if $path eq '';
@@ -290,7 +291,7 @@ class Codex does Adapter is export {
         # set one, and it names MCP servers no grant covers.  Their login
         # is not in that file and still stands.
         my @common = '--json', '--ignore-user-config', '-c', 'approval_policy="never"',
-                     |codex-profile($spec.grants, $spec.resources, :program-dir(codex-program-dir(self!binary)), :$tmp, :workspace($spec.workspace ne '')),
+                     |codex-profile($spec.grants, $spec.resources, :program-dir(codex-program-dir(self!binary)), :$tmp, :workspace($spec.workspace ne ''), :readable($spec.readable)),
                      |codex-tool-switches($spec.grants);
         @common.push('--output-schema', $schema-file) if $schema-file ne '';
         @common.push('--skip-git-repo-check') if $spec.workspace eq '' || !$spec.workspace.IO.add('.git').e;

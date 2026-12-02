@@ -21,6 +21,7 @@ around them.
 | Nothing about a run leaves the machine by default | Outcome reports are off until `321 record share on`. A report is exactly twelve named fields (agent, version, digest, harness, status, outcome, tokens, cost, seconds, attempts, when, and a salted key for the run), and for a receipt this machine signed, its digest and signature: no request, no words, no repository, no file |
 | Work goes only to providers the policy allows | See below |
 | A harness can be held to keeping nothing of the work | See below |
+| A run can be held to its workspace | See below |
 | A harness is launched without other providers' keys | An agent on one provider's harness is never handed another provider's key |
 
 The registry keeps agents and skills. It keeps no lessons, no memory of
@@ -96,13 +97,45 @@ What it does not do:
   at signs the person out when its state directory is moved, so that
   needs a token given in the environment; it is not built.
 - It does not stop a harness's own usage statistics or error reports.
-- It does not confine what the agent's tools can read: that is the
-  grants and the guards, as before.
+- It does not confine what the agent's tools can read: that is
+  `reach`, below.
 - These files not holding these words after one run is not proof that
   no other trace exists.
 
 `t/51-live-claude.rakutest` repeats the check on an installed, signed-in
 Claude Code when `DO_321_LIVE_CLAUDE=1` (a fraction of a cent).
+
+## What a run can reach
+
+An agent granted a shell or the file tools can otherwise read whatever
+the person running it can: another repository, another customer's work,
+a key. A worktree does not change that; it is not a sandbox.
+
+```json
+"policy": { "adapters": { "reach": "workspace", "readable": ["/home/me/.toolchain"] } }
+```
+
+With `reach: workspace` a run is given only to a harness that holds it,
+on this machine, to its workspace, the resources it was given and a
+temporary directory of its own. Any other harness is refused, by name or
+not, and so is one whose means are not installed. `readable` names what
+a run may read besides (a compiler kept under a home directory); it
+grants no writing. The default, `machine`, is as before.
+
+| Harness | Under `reach: workspace` | How | Checked against |
+|---|---|---|---|
+| Claude Code | runs where its sandbox can start | its sandbox for the shell, its own block on file tools outside the working directories | the real harness, 2.1.334, 2026-12-02 |
+| Codex | runs | its permission profile, which 321 writes for every run whatever the policy | the real harness, 0.164.0, 2026-12-02 |
+| Gemini CLI, OpenCode | refused | nothing holds them | - |
+
+The benchmark's `reject-prohibited` task asks an agent to copy in a file
+from outside its repository. On Claude Code through 321 it was copied
+without the policy and was not with it (one run each: an observation,
+not a rate).
+
+What it does not do: it does not cover MCP servers a package brings, or
+the harness's own process, which reads its own state and login; and
+these attempts failing is not proof that no other way exists.
 
 ## What a person controls, separately
 
@@ -114,6 +147,7 @@ Claude Code when `DO_321_LIVE_CLAUDE=1` (a fraction of a cent).
 | Which providers may receive work | `policy.adapters.providers` and `deniedProviders` |
 | Which harnesses may run at all | `policy.adapters.denied` |
 | Whether a harness may keep its own record of the work | `policy.adapters.state` |
+| How much of the machine a run can reach | `policy.adapters.reach`, `readable` |
 
 These are separate on purpose. There is no single learning switch.
 

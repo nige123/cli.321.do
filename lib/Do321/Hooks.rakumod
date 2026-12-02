@@ -125,7 +125,7 @@ sub doctor-document(Registry $adapters, @tool-bindings, %trust --> Hash) is expo
     my @a;
     for $adapters.all -> $ad {
         my $det = $ad.detect;
-        my %enf = $ad.enforcement;
+        my %enf = holds-here($ad);
         my $h = harness-named($ad.name);
         @a.push(%(
             name => $ad.name, available => $det.available, version => $det.version, reason => $det.reason,

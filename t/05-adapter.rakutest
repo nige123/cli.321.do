@@ -78,8 +78,33 @@ is foreign-keys(['anthropic']).join(' '), 'CODEX_API_KEY GEMINI_API_KEY GOOGLE_A
     ok @a.grep(*.starts-with('ANTHROPIC_API_KEY=')) && !@a.grep(*.starts-with('OPENAI_API_KEY=')), 'a replaced environment loses them too' or diag @a.raku;
 }
 my %enf = $c.enforcement;
-ok !enforces(%enf, FEAT-NETWORK-DENY) && !enforces(%enf, FEAT-REPO-SCOPE) && !enforces(%enf, FEAT-LIVE-STEER) && !enforces(%enf, FEAT-PAUSE),
-    'claude_code does not claim network_deny, repo_scope, live_steer or pause';
+ok !enforces(%enf, FEAT-LIVE-STEER) && !enforces(%enf, FEAT-PAUSE), 'claude_code does not claim live_steer or pause';
+ok enforces(%enf, FEAT-NETWORK-DENY) && enforces(%enf, FEAT-REPO-SCOPE), 'it claims network_deny and repo_scope, by its sandbox';
+{
+    my $off = ClaudeCode.new(:env(%( DO_321_CLAUDE_SANDBOX => 'off' )));
+    my $on  = ClaudeCode.new(:env(%( DO_321_CLAUDE_SANDBOX => 'on' )));
+    ok $off.lacks(FEAT-REPO-SCOPE) ne '' && $off.lacks(FEAT-NETWORK-DENY) ne '' && $off.lacks(FEAT-TOOL-ALLOWLIST) eq '', 'and says so where the sandbox cannot start';
+    ok !holds-here($off){FEAT-REPO-SCOPE} && holds-here($on){FEAT-REPO-SCOPE} && holds-here($off){FEAT-TOOL-ALLOWLIST}, 'what holds here is the claims less what cannot be had';
+    is reach-refusal($on, %()), '', 'with no reach policy nothing is refused on that account';
+    is reach-refusal($on, %( reach => 'workspace' )), '', 'under reach workspace a harness that holds a run to its workspace may have the work';
+    ok reach-refusal($off, %( reach => 'workspace' )).contains('here'), 'one that cannot here is refused, and told why';
+    ok reach-refusal($on, %( reach => 'anywhere' )).contains('not a word'), 'a word 321 does not know refuses every harness';
+    my $shell = Spec.new(:grants([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]), :workspace</w>, :package(%( capabilities => %( limits => %( network => NETWORK-PROVIDER-ONLY ) ) )));
+    is $off.sandbox-settings($shell), %(), 'without the sandbox and unconfined, a run is as it was';
+    my %s = $on.sandbox-settings($shell, :tmp</t>);
+    ok %s<sandbox><enabled> && %s<sandbox><failIfUnavailable> && !%s<sandbox><allowUnsandboxedCommands>, 'with it, the shell is sandboxed, must be, and cannot step out';
+    nok %s<sandbox><filesystem><denyRead>.defined || %s<permissions>.defined, 'unconfined, reading is not narrowed';
+    my $held = Spec.new(:grants([CAP-REPO-READ, CAP-SHELL-RUN]), :workspace</w>, :confined, :readable(['/home/x/.tool']),
+        :resources([%( kind => 'dir', path => '/r', access => 'read' ),]), :package(%()));
+    %s = $on.sandbox-settings($held, :tmp</t>);
+    is %s<sandbox><filesystem><denyRead>, ['/'], 'confined, nothing of the machine is readable';
+    ok %s<sandbox><filesystem><allowRead>.grep('/w' | '/r' | '/t' | '/usr' | '/home/x/.tool').elems == 5, 'but the system, the workspace, the resources, its own temp and what policy names';
+    ok %s<sandbox><filesystem><denyWrite>.grep('/w' | '/r').elems == 2, 'and with no write grant nothing of the work is writable';
+    ok %s<permissions><blockReadsOutsideWorkingDirectories> && %s<permissions><blockWritesOutsideWorkingDirectories>, 'the file tools are held to the same directories';
+    my $files = Spec.new(:grants([CAP-REPO-READ]), :workspace</w>, :confined, :package(%()));
+    %s = $on.sandbox-settings($files);
+    ok !%s<sandbox>.defined && %s<permissions><blockReadsOutsideWorkingDirectories>, 'with no shell there is no sandbox to start, only the file tools held';
+}
 ok enforces(%enf, FEAT-TOOL-ALLOWLIST) && enforces(%enf, FEAT-SESSION-CONTINUE) && enforces(%enf, FEAT-GRACEFUL-STOP), 'and claims what it enforces';
 my $det = ClaudeCode.new(:binary(fake-claude().Str)).detect;
 ok $det.available && $det.version eq 'fake-claude 0.0.1', 'detection reads the version';

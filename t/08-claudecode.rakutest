@@ -18,7 +18,7 @@ my $agent = helper();
 
 sub claude-env(Str $mode, *%extra --> List) {
     my $log = temp-dir().add('claude.log');
-    my %env = %*ENV, FAKE_CLAUDE_LOG => $log.Str, FAKE_CLAUDE_MODE => $mode, |%extra;
+    my %env = %*ENV, DO_321_CLAUDE_SANDBOX => 'off', FAKE_CLAUDE_LOG => $log.Str, FAKE_CLAUDE_MODE => $mode, |%extra;
     ($log, $%env);
 }
 

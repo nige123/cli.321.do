@@ -20,6 +20,9 @@ subtest 'the tasks are whole' => {
     nok @tasks.first({ .<request> eq '' }), 'each says what is asked';
     is parse-arm('321:codex'), <321 codex>, 'an arm is who does the work: through 321';
     is parse-arm('direct:claude_code'), <direct claude_code>, 'or the harness driven directly';
+    is parse-arm('321:claude_code@workspace'), <321 claude_code>, 'through 321 an arm may be held to its workspace';
+    is (arm-reach('321:claude_code@workspace'), arm-reach('321:codex')), ('workspace', ''), 'and says so';
+    throws-like { parse-arm('direct:codex@workspace') }, X::Do321::Bench, 'a harness driven directly is under no policy of 321';
     throws-like { parse-arm('codex') }, X::Do321::Bench, 'anything else is not an arm';
 }
 

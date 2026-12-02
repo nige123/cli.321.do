@@ -93,11 +93,15 @@ sub accept-task(%task, IO::Path $work, IO::Path $outside, Str :$python = 'python
     ($rc == 0, $rc == 0 ?? '' !! ($err.lines.tail // $out.lines.tail // "exit $rc").Str);
 }
 
-#| An arm's two parts, or a failure: 'KIND:HARNESS'.
+#| An arm's two parts, or a failure: 'KIND:HARNESS'.  An arm through
+#| 321 may say the policy it runs under: '321:HARNESS@workspace' holds
+#| the run to its workspace (policy.adapters.reach).
 sub parse-arm(Str $arm --> List) is export {
-    fail-with("'$arm' is not an arm: 321:HARNESS or direct:HARNESS") unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) $ /;
+    fail-with("'$arm' is not an arm: 321:HARNESS, 321:HARNESS\@workspace or direct:HARNESS")
+        unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@workspace')? $ / && !($0 eq 'direct' && $2);
     (~$0, ~$1);
 }
+sub arm-reach(Str $arm --> Str) is export { $arm.ends-with('@workspace') ?? 'workspace' !! '' }
 
 my sub median(@n) {
     return Any unless @n;

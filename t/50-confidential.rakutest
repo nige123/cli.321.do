@@ -136,4 +136,19 @@ subtest 'with state none, only a harness that can keep nothing of the work is gi
     nok @none.first('--resume'), 'and no earlier session is read into it';
 }
 
+subtest 'with reach workspace, only a harness that holds a run to its workspace is given it' => {
+    my $held = ClaudeCode.new(:env(%( DO_321_CLAUDE_SANDBOX => 'on' )));
+    my $open = ClaudeCode.new(:env(%( DO_321_CLAUDE_SANDBOX => 'off' )));
+    my %ws = reach => 'workspace';
+    is reach-refusal($open, %()), '', 'with no policy nothing is refused on that account';
+    is reach-refusal($held, %ws), '', 'a harness that can hold it here may have the work';
+    ok reach-refusal($open, %ws).contains('cannot hold a run to its workspace here'), 'the same harness where its means are missing may not';
+    my $r = Do321::Adapter::Registry.new.register($open);
+    my ($a, $rej) = $r.select([], %ws, 'claude_code');
+    ok !$a.defined && @$rej[0].Str.contains('denied by policy'), 'and naming it does not get round the policy' or diag @$rej.map(*.Str);
+    my %s = $held.sandbox-settings(Spec.new(:grants([CAP-REPO-READ, CAP-SHELL-RUN]), :workspace</place/a>, :confined, :package(%())));
+    nok %s<sandbox><filesystem><allowRead>.grep(*.contains('/place/b')), 'another place of work is not among what a held run can read';
+    is %s<sandbox><filesystem><denyRead>, ['/'], 'and everything not named is denied';
+}
+
 done-testing;

@@ -12,6 +12,10 @@ It exists to answer three different questions, and keeps them apart:
 3. **What a learnt improvement adds.** The same arm before and after.
    Not built yet.
 
+An arm through 321 can be held to its workspace by policy:
+`321:claude_code@workspace`. Each such run has a trust file of its own;
+the person's is not read.
+
 A better model is not 321's doing, and a result under the first
 question is never offered as an answer to the second.
 

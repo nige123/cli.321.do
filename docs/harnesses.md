@@ -17,8 +17,8 @@ which are installed and ready; `321 harness can --json` is the document
 | standing | supported | supported | experimental | experimental |
 | driven through | its own interface | its own interface | ACP | ACP |
 | `tool_allowlist` | yes | yes, seen on 0.164.0 | no | no |
-| `repo_scope` | no | yes, seen on 0.164.0 | no | no |
-| `network_deny` | no | yes, seen on 0.164.0 | no | no |
+| `repo_scope` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no |
+| `network_deny` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no |
 | `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321, seen on 0.72.0 | yes, by 321 |
 | `turn_limit` | yes | no | no | no |
 | `spend_limit` | yes | no | no | no |
@@ -61,7 +61,35 @@ running commands) needs `tool_allowlist`: the harness must hold the
 agent to exactly its grants. Two harnesses claim it, by different means.
 
 **Claude Code** has a list of tools, and is given the ones the grants
-name.
+name. Its shell can also be put in a sandbox, which 321 writes for the
+run where it is needed:
+
+- With `shell.run` and the network shut (the default), commands run in
+  the sandbox: no network, and writes only to the workspace and a
+  temporary directory of the run's own. Reading is not narrowed.
+- Under `policy.adapters.reach: workspace`, reading is narrowed too:
+  the system's own directories, the workspace, the resources the run
+  was given and what policy names as `readable`, and nothing else of
+  the machine. The file tools are held to the same directories.
+- The sandbox must start or the run does not, and a command cannot
+  step out of it.
+
+On Linux the sandbox needs `bwrap` and `socat`. Where either is missing
+Claude Code would run commands unconfined, so 321 looks first:
+`repo_scope` and `network_deny` then do not hold on that machine, work
+that needs them is refused, and `321 doctor` says what to install.
+
+Seen on Claude Code 2.1.334 on Linux, 2026-12-02 (`t/51-live-claude`
+repeats it with `DO_321_LIVE_CLAUDE=1`, for about a cent): a file under
+the home directory was not read by the shell or the file tools; nothing
+was written outside the workspace by either; a host was not reached;
+the work inside was done. Through 321, an agent asked to copy in a file
+from outside its repository did so without the policy and could not
+with it.
+
+What it does not do: a held shell has no network even when the package
+opens it; MCP servers and hooks are not inside the sandbox; a toolchain
+kept under a home directory is unreadable until policy names it.
 
 **Codex** has no list of tools. It is held by two things together:
 

@@ -2296,7 +2296,7 @@ sub cmd-doctor(Env $env, Global $g, @args --> Int) {
     my @adapters;
     for $env.adapters.all -> $a {
         my $det = $a.detect;
-        my %enf = $a.enforcement;
+        my %enf = holds-here($a);
         my @yes = features().grep({ enforces(%enf, $_) });
         my @no  = features().grep({ !enforces(%enf, $_) });
         my %c = $a.controls;
@@ -2305,7 +2305,8 @@ sub cmd-doctor(Env $env, Global $g, @args --> Int) {
         my @cn = controls().grep({ control-strength(%c, $_) eq STRENGTH-NONE });
         my $what = "enforces {@yes.elems} of {features().elems} features"
                  ~ ($a.controls.elems > 0 ?? ", {@ce.elems} of {controls().elems} controls" !! '')
-                 ~ ($a.note ne '' ?? "; {$a.note}" !! '');
+                 ~ ($a.note ne '' ?? "; {$a.note}" !! '')
+                 ~ (features().map({ $a.lacks($_) }).grep(* ne '').unique.map({ "; $_" }).join);
         @adapters.push(%( name => $a.name, available => $det.available,
             where => ($det.available ?? ($det.version eq 'built-in' ?? 'built in' !! $det.version) !! "not here: {$det.reason}"),
             what => $what, yes => @yes, no => @no, ce => @ce, ca => @ca, cn => @cn, harness => ($a.controls.elems > 0) ));

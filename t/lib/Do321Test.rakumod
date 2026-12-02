@@ -79,7 +79,7 @@ sub x321(*@args, Str :$in = '', :%env, IO::Path :$cwd --> List) is export {
     # machine would be given real work by a test that meant none.  Claude
     # Code is left as it was: tests that use it name the fake.
     my %e = %*ENV, DO_321_IZ4 => '/nonexistent/iz4', DP_BIN => '', DP_EXECUTE => '',
-        DO_321_CODEX_BINARY => '/nonexistent/codex', DO_321_GEMINI_BINARY => '/nonexistent/gemini', DO_321_OPENCODE_BINARY => '/nonexistent/opencode', %env;
+        DO_321_CLAUDE_SANDBOX => 'off', DO_321_CODEX_BINARY => '/nonexistent/codex', DO_321_GEMINI_BINARY => '/nonexistent/gemini', DO_321_OPENCODE_BINARY => '/nonexistent/opencode', %env;
     my $proc = run |runtime-command(), |@args, :in, :out, :err, :env(%e), |($cwd ?? (:cwd($cwd.Str)) !! ());
     $proc.in.print($in);
     # Raku++ 5.1 returns the Proc from closing stdin; a child that exited

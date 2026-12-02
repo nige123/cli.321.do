@@ -53,6 +53,8 @@ class Spec is export {
     has %.hook-env;              # extra environment for the harness, so its hooks can report back
     has @.resources;             # what the run is given besides its workspace: name, kind, path, access
     has Bool $.no-state = False; # policy says the harness keeps nothing of this work and loads nothing global
+    has Bool $.confined = False; # policy says the run reads and writes its workspace and resources, and no further
+    has @.readable;              # paths policy lets a confined run read besides (a toolchain kept under a home directory)
 }
 
 #| What the adapter can say and hear while it runs.
@@ -113,6 +115,10 @@ role Adapter is export {
     #| means fit some sets and not others (a sandbox with no network to
     #| grant, say) names what it cannot hold, and is not given that work.
     method cannot-hold(@grants --> Str) { '' }
+    #| Why a feature this adapter claims cannot be held on this machine
+    #| now, or '' when it can: a harness whose means need something that
+    #| is not installed says so here, and is not given work that needs it.
+    method lacks(Str $feature --> Str) { '' }
     #| Of the features it claims, those seen to hold on the harness
     #| itself, each with the version it was seen on and the day:
     #| feature => %( version, on ).  A feature not named here is the
@@ -267,6 +273,32 @@ sub provider-refusal($a, %policy --> Str) is export {
     '';
 }
 
+#| What an adapter enforces on this machine now: its claims, less any
+#| whose means are not installed here.
+sub holds-here($a --> Hash) is export {
+    my %enf = $a.enforcement;
+    %( %enf.keys.map({ $_ => (so %enf{$_}) && $a.lacks($_) eq '' }) );
+}
+
+#| The word policy gives for reach: nothing written is 'machine', as it was.
+sub reach-word(%policy --> Str) is export { ((%policy<reach> // '').Str.trim) || REACH-MACHINE }
+sub reach-workspace(%policy --> Bool) is export { reach-word(%policy) eq REACH-WORKSPACE }
+
+#| Why policy does not let this harness have the work on account of what
+#| it could reach, or '' when it may.  An agent granted a shell or the
+#| file tools can otherwise read whatever the person running it can:
+#| another repository, another customer's work, a key.  With
+#| `reach: workspace` only a harness that holds a run to its workspace
+#| and the resources it was given, here and now, is given work.
+sub reach-refusal($a, %policy --> Str) is export {
+    my $reach = reach-word(%policy);
+    return '' if $reach eq REACH-MACHINE;
+    return "policy.adapters.reach is '$reach', which is not a word 321 knows ({REACH-MACHINE}, {REACH-WORKSPACE})" unless $reach eq REACH-WORKSPACE;
+    return 'it cannot hold a run to its workspace, and policy says a run reaches no further' unless enforces($a.enforcement, FEAT-REPO-SCOPE);
+    my $lacks = $a.lacks(FEAT-REPO-SCOPE);
+    $lacks ne '' ?? "it cannot hold a run to its workspace here ($lacks), and policy says a run reaches no further" !! '';
+}
+
 #| Does policy say a harness keeps nothing of the work?
 #| The word policy gives for state: nothing written is 'kept', as it was.
 sub state-word(%policy --> Str) is export { ((%policy<state> // '').Str.trim) || STATE-KEPT }
@@ -322,10 +354,13 @@ class Registry is export {
             # where the work may be sent comes before whether it is installed, and long before how well it does
             if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             if state-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
+            if reach-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             my $det = $a.detect;
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
             my @missing = @reqs.grep({ !enforces(%enf, .feature) }).map({ "{.feature} ({.reason})" });
+            # claimed, and not to be had on this machine now
+            for @reqs.grep({ enforces(%enf, .feature) }) -> $r { my $l = $a.lacks($r.feature); @missing.push("{$r.feature} ({$r.reason}; $l)") if $l ne '' }
             for @reqs.grep({ .feature eq FEAT-TOOL-ALLOWLIST && enforces(%enf, .feature) }) -> $r {
                 my $why = $a.cannot-hold($r.grants);
                 @missing.push("{$r.feature} ($why)") if $why ne '';
@@ -354,10 +389,13 @@ class Registry is export {
             # where the work may be sent comes before whether it is installed, and long before how well it does
             if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             if state-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
+            if reach-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
             my $det = $a.detect;
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
             my @missing = @reqs.grep({ !enforces(%enf, .feature) }).map({ "{.feature} ({.reason})" });
+            # claimed, and not to be had on this machine now
+            for @reqs.grep({ enforces(%enf, .feature) }) -> $r { my $l = $a.lacks($r.feature); @missing.push("{$r.feature} ({$r.reason}; $l)") if $l ne '' }
             # a harness that holds some sets of grants and not others says which
             for @reqs.grep({ .feature eq FEAT-TOOL-ALLOWLIST && enforces(%enf, .feature) }) -> $r {
                 my $why = $a.cannot-hold($r.grants);
@@ -1158,8 +1196,10 @@ class ClaudeCode does Adapter is export {
     method label(--> Str) { 'Claude Code' }
     method standing(--> Str) { 'supported' }
     method seen-on-harness(--> Hash) {
-        # t/51-live-claude repeats this one on an installed harness
-        %( FEAT-NO-STATE, %( version => '2.1.334', on => '2026-12-02' ) )
+        # t/51-live-claude repeats these on an installed harness
+        %( FEAT-NO-STATE, %( version => '2.1.334', on => '2026-12-02' ),
+           FEAT-REPO-SCOPE, %( version => '2.1.334', on => '2026-12-02' ),
+           FEAT-NETWORK-DENY, %( version => '2.1.334', on => '2026-12-02' ) )
     }
     method manifest(--> Hash) {
         %( providers => ['anthropic'], access => 'harness', sets-model => True, efforts => [<low medium high xhigh max>],
@@ -1190,7 +1230,56 @@ class ClaudeCode does Adapter is export {
     method enforcement(--> Hash) {
         %( FEAT-TOOL-ALLOWLIST, True, FEAT-STRUCTURED-OUTPUT, True, FEAT-TURN-LIMIT, True, FEAT-SPEND-LIMIT, True,
            FEAT-TIMEOUT, True, FEAT-EVENT-STREAM, True, FEAT-SESSION-CONTINUE, True, FEAT-GRACEFUL-STOP, True, FEAT-NO-STATE, True,
-           FEAT-REPO-SCOPE, False, FEAT-NETWORK-DENY, False, FEAT-LIVE-STEER, False, FEAT-PAUSE, False );
+           FEAT-REPO-SCOPE, True, FEAT-NETWORK-DENY, True, FEAT-LIVE-STEER, False, FEAT-PAUSE, False );
+    }
+
+    #| What Claude Code's sandbox for shell commands needs here, or ''
+    #| when it can start.  Without it Claude Code says so and runs the
+    #| command unconfined (seen on 2.1.334), so 321 looks for itself.
+    #| DO_321_CLAUDE_SANDBOX=on|off says it outright, for tests.
+    method sandbox-missing(--> Str) {
+        given (%!env ?? (%!env<DO_321_CLAUDE_SANDBOX> // '') !! (%*ENV<DO_321_CLAUDE_SANDBOX> // '')) {
+            when 'on'  { return '' }
+            when 'off' { return 'its sandbox is switched off here' }
+        }
+        return 'it has no sandbox on Windows' if $*DISTRO.is-win;
+        return '' if $*KERNEL.name.lc eq 'darwin';
+        my @need = <bwrap socat>.grep({ !on-path($_) });
+        @need ?? "its sandbox needs {@need.join(' and ')}, not installed here" !! '';
+    }
+    method lacks(Str $feature --> Str) {
+        $feature eq FEAT-REPO-SCOPE | FEAT-NETWORK-DENY ?? self.sandbox-missing !! '';
+    }
+
+    #| The settings that hold one run, or an empty hash when none are
+    #| called for.  The shell runs in Claude Code's sandbox, which must
+    #| start or the run does not, and cannot be stepped out of.  Its
+    #| network is closed unless the package opens it and the run is not
+    #| confined.  A confined run reads the system's own directories, its
+    #| workspace, its resources and what policy names, and nothing else of
+    #| the machine; the file tools are held to the same directories.
+    method sandbox-settings(Spec $spec, Str :$tmp = '' --> Hash) {
+        my $shell = is-in(CAP-SHELL-RUN, $spec.grants);
+        my $closed = effective-network($spec.package) ne NETWORK-OPEN;
+        return %() unless $spec.confined || ($shell && $closed && self.sandbox-missing eq '');
+        my %s;
+        if $shell {
+            my %fs;
+            if $spec.confined {
+                my $write = is-in(CAP-REPO-WRITE, $spec.grants) || is-in(CAP-FILES-WRITE, $spec.grants);
+                %fs<denyRead> = ['/'];
+                %fs<allowRead> = [ |<usr bin sbin lib lib64 etc dev proc sys opt run>.map({ "/$_" }),
+                    |($spec.workspace ne '' ?? ($spec.workspace,) !! ()), |$spec.resources.map({ (.<path> // '').Str }).grep(* ne ''),
+                    |$spec.readable, |($tmp ne '' ?? ($tmp,) !! ()) ].unique.Array;
+                my @no-write = |$spec.resources.grep({ (.<access> // '') ne 'write' || !$write }).map({ (.<path> // '').Str }).grep(* ne ''),
+                    |(!$write && $spec.workspace ne '' ?? ($spec.workspace,) !! ());
+                %fs<denyWrite> = @no-write.Array if @no-write;
+            }
+            %fs<allowWrite> = [$tmp] if $tmp ne '';
+            %s<sandbox> = %( enabled => True, failIfUnavailable => True, allowUnsandboxedCommands => False, |(%fs ?? (filesystem => %fs) !! ()) );
+        }
+        %s<permissions> = %( blockReadsOutsideWorkingDirectories => True, blockWritesOutsideWorkingDirectories => True ) if $spec.confined;
+        %s;
     }
 
     #| Claude Code runs hooks at a session's start, around every tool call
@@ -1239,7 +1328,7 @@ class ClaudeCode does Adapter is export {
 
     #| The whole invocation, exported so the surface is testable without a
     #| process.
-    method args(Spec $spec --> List) {
+    method args(Spec $spec, Str :$tmp = '' --> List) {
         my @tools = tool-names($spec.grants, CLAUDE-CODE-TOOLS);
         @tools.push('TodoWrite');
         # The prompt goes on stdin (see run): on the command line it is
@@ -1262,10 +1351,13 @@ class ClaudeCode does Adapter is export {
         for $spec.resources -> %r { @args.push('--add-dir', %r<kind> eq 'file' ?? %r<path>.IO.parent.Str !! %r<path>) }
         # Hooks for this run only: handed to the harness on its command
         # line, so the caller's settings file is not written.
+        my %settings = self.sandbox-settings($spec, :$tmp);
         if $spec.hook-controls && $spec.hook-self ne '' {
-            my $settings = claude-run-settings($spec.hook-self, $spec.hook-controls);
-            @args.push('--settings', $settings) if $settings ne '';
+            my $hooks = claude-run-settings($spec.hook-self, $spec.hook-controls);
+            my $doc = $hooks ne '' ?? (try parse-json($hooks)) !! Any;
+            %settings<hooks> = $doc<hooks> if $doc ~~ Associative && $doc<hooks>.defined;
         }
+        @args.push('--settings', encode-json(%settings)) if %settings;
         # The pinned plan names the model; a package's own overlay is the
         # older way and stands only when no plan named one.
         if $spec.model ne '' { @args.push('--model', $spec.model) }
@@ -1281,7 +1373,17 @@ class ClaudeCode does Adapter is export {
 
     method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
         my $start = now;
-        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, self.args($spec), %!env, $spec.hook-env,
+        # a temporary directory of the run's own when its shell is held:
+        # the one Claude Code would use is shared by every session of the
+        # person, in every repository
+        my $tmp = IO::Path;
+        if self.sandbox-settings($spec) {
+            $tmp = $*TMPDIR.add("321-claude-tmp-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
+            $tmp = (try { $tmp.mkdir(0o700); $tmp }) // IO::Path;
+        }
+        LEAVE { with $tmp { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm } }
+        my %more = |$spec.hook-env, |($tmp.defined ?? (CLAUDE_CODE_TMPDIR => $tmp.Str) !! ());
+        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, self.args($spec, :tmp($tmp.defined ?? $tmp.Str !! '')), %!env, %more,
             unset => foreign-keys(self.manifest<providers>)));
         my $consumer = StreamConsumer.new(:transcript($!transcript), :$ctl);
         my $err = '';

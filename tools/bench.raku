@@ -55,6 +55,12 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
         my $home = scratch("h$n");
         $home.chmod(0o700);
         %env<DO_321_HOME> = $home.Str;
+        # a trust file of the run's own: the person's is not read, so
+        # their policy does not shape the figures, and the arm's does
+        my $reach = arm-reach($arm);
+        $home.add('trust.json').spurt(encode-json(%( schema => 'trust-config.v1', policy => %( adapters => ($reach ?? %( :$reach ) !! %()) ) )));
+        $home.add('trust.json').chmod(0o600);
+        %env<DO_321_TRUST> = $home.add('trust.json').Str;
         my ($rc, $out, $err) = bench-run([$bin, '--plain', '--adapter', $harness, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
         my $receipt = $home.add('runs').d ?? $home.add('runs').dir.grep(*.d).sort(*.basename).tail !! IO::Path;
         my $doc = $receipt.defined ?? (try parse-json($receipt.add('receipt.json').slurp)) !! Any;
@@ -68,7 +74,7 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
             %r<model> = ($doc<plan><modelName> // '').Str;
             %r<effort> = ($doc<plan><effort> // '').Str;
         }
-        else { %r<status> = "no receipt (exit $rc)" }
+        else { %r<status> = "no receipt (exit $rc): " ~ ($err.lines.grep(*.trim ne '').tail // '').substr(0, 200) }
     }
     elsif $harness eq 'claude_code' {
         my ($rc, $out, $err) = bench-run(['claude', '-p', '--output-format', 'json', '--permission-mode', 'acceptEdits',

@@ -62,6 +62,9 @@ constant FEAT-NO-STATE          is export = 'keeps_no_state';
 #| policy.adapters.state: what a harness may keep of the work it is given.
 constant STATE-KEPT             is export = 'kept';
 constant STATE-NONE             is export = 'none';
+#| policy.adapters.reach: how much of the machine a run can read and write.
+constant REACH-MACHINE          is export = 'machine';
+constant REACH-WORKSPACE        is export = 'workspace';
 
 sub features(--> List) is export {
     (FEAT-TOOL-ALLOWLIST, FEAT-REPO-SCOPE, FEAT-NETWORK-DENY, FEAT-STRUCTURED-OUTPUT, FEAT-TURN-LIMIT,

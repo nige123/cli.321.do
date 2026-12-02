@@ -1238,7 +1238,8 @@ class Session is export {
             :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name))),
             :@instructions, :grants(@!grants), :resources(@!resources),
             :%limits, :$session-ref, :output-schema($schema // ''), :procedure($!procedure), :captures(%!captures),
-            :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), |self.hook-spec);
+            :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), :confined(reach-workspace($!opts.policy<adapters> // {})),
+            :readable(@($!opts.policy<adapters><readable> // [])), |self.hook-spec);
     }
 
     #| What this attempt may still spend: the package limits less
@@ -1404,7 +1405,7 @@ class Runner is export {
                 # the one step that most often puts it right: a shell with
                 # the network shut needs a harness none installed is
                 @details.push('to run it here: 321 trust network open grants the network to every run started here, --network open to one; shell.run never grants it by itself')
-                    if @reqs.first(*.feature eq FEAT-NETWORK-DENY);
+                    if @reqs.first(*.feature eq FEAT-NETWORK-DENY) && @$rejections.first({ .Str.contains(FEAT-NETWORK-DENY) });
                 return $s.deny('no installed adapter can enforce what this package requires', @details);
             }
             $ad = $chosen;
