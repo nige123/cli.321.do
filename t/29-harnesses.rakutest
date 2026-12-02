@@ -73,7 +73,7 @@ subtest 'what this machine can run on' => {
     ok $out.lines.first(*.starts-with("claude_code\tready")), 'Claude Code is ready' or diag $out;
     ok $out.lines.first(*.starts-with("codex\tready")), 'and so is Codex' or diag $out;
     my @codex = $out.lines.first(*.starts-with('codex')).split("\t");
-    ok @codex[3].contains('network_deny') && @codex[4].contains('tool_allowlist'), 'with what it enforces and cannot, in the feature words' or diag @codex.raku;
+    ok @codex[3].contains('network_deny') && @codex[4].contains('spend_limit'), 'with what it enforces and cannot, in the feature words' or diag @codex.raku;
     my ($rc2, $, $err) = mc('start', '--harness', 'nosuch', 'helper', 'tidy the README');
     ok $err.contains("no harness is called 'nosuch'"), 'nor one that does not exist' or diag $err;
 }

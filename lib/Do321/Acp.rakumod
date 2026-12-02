@@ -436,9 +436,12 @@ class Acp does Adapter is export {
 
 #| The harnesses 321 drives through the protocol, each by the command
 #| its own documentation gives for starting it as an ACP agent.
+#| DO_321_GEMINI_BINARY and DO_321_OPENCODE_BINARY name the executables,
+#| as their fellows do for Claude Code and Codex: an isolated run, or a
+#| test that must not reach the one installed.
 sub acp-harnesses($stderr --> List) is export {
     (
-        Acp.new(:id<gemini>, :title('Gemini CLI'), :argv(<gemini --acp>), :providers(['google']), :$stderr),
-        Acp.new(:id<opencode>, :title('OpenCode'), :argv(<opencode acp>), :$stderr),
+        Acp.new(:id<gemini>, :title('Gemini CLI'), :argv(<gemini --acp>), :providers(['google']), :binary(%*ENV<DO_321_GEMINI_BINARY> // ''), :$stderr),
+        Acp.new(:id<opencode>, :title('OpenCode'), :argv(<opencode acp>), :binary(%*ENV<DO_321_OPENCODE_BINARY> // ''), :$stderr),
     );
 }

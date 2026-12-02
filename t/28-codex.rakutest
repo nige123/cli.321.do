@@ -31,7 +31,20 @@ sub drive(Spec $s, *%env --> List) {
 subtest 'what it claims, and only that' => {
     my %e = Codex.new.enforcement;
     ok %e{FEAT-NETWORK-DENY}, 'its sandbox denies the network';
-    nok %e{FEAT-TOOL-ALLOWLIST}, 'it has no list of tools, and does not claim one';
+    ok %e{FEAT-TOOL-ALLOWLIST} && %e{FEAT-REPO-SCOPE}, 'it holds an agent to its grants and its workspace, by a permission profile and by taking tools away';
+    is codex-cannot-hold([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]), '', 'reading, writing and a shell are held';
+    is codex-cannot-hold([CAP-MODEL-TEXT]), '', 'and so is an agent with no tools at all';
+    ok codex-cannot-hold([CAP-REPO-READ, CAP-SHELL-RUN, CAP-NET-FETCH]).contains('no network to grant'), 'the network is not: it has none to grant';
+    ok codex-cannot-hold([CAP-SHELL-RUN, CAP-DEPLOY-INVOKE]).contains(CAP-DEPLOY-INVOKE), 'nor a grant it has no means for, which it names';
+    ok codex-cannot-hold([CAP-REPO-READ]).contains('only through its shell'), 'nor files without a shell, which is the only way it reads them';
+    {
+        my $r = Do321::Adapter::Registry.new.register(Codex.new(:binary($fake), :env(%*ENV)));
+        my @held = requirements(%( harness => %( requires => [] ) ), %( capabilities => %( limits => %() ) ), [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]);
+        ok $r.select(@held, %())[0].defined, 'work it can hold is placed on it';
+        my @not = requirements(%( harness => %( requires => [] ) ), %( capabilities => %( limits => %(), network => 'open' ) ), [CAP-REPO-READ, CAP-SHELL-RUN, CAP-NET-FETCH]);
+        my ($chosen, @why) = $r.select(@not, %());
+        ok !$chosen.defined && @why[0].Str.contains('no network to grant'), 'work it cannot hold is refused, in its own words' or diag @why.map(*.Str).join("\n");
+    }
     nok %e{FEAT-TURN-LIMIT} || %e{FEAT-SPEND-LIMIT}, 'nor a turn or spend limit';
     nok %e{FEAT-LIVE-STEER} || %e{FEAT-PAUSE}, 'nor live steering or hold';
     is codex-sandbox([CAP-REPO-READ, CAP-SHELL-RUN]), 'read-only', 'reading with a shell runs read-only';
@@ -40,7 +53,7 @@ subtest 'what it claims, and only that' => {
     is codex-sandbox([CAP-REPO-READ, CAP-SHELL-RUN, CAP-NET-FETCH]), '', 'nor with the network granted';
     is codex-sandbox([CAP-SHELL-RUN, CAP-DEPLOY-INVOKE]), '', 'nor with anything it does not know';
     ok Codex.new.confines([CAP-REPO-WRITE, CAP-SHELL-RUN]), 'confines() says the same';
-    ok abilities(Codex.new)<cannot>.first(FEAT-TOOL-ALLOWLIST), 'and the screens list tool_allowlist under cannot';
+    ok abilities(Codex.new)<cannot>.first(FEAT-SPEND-LIMIT), 'and the screens list spend_limit under cannot';
     nok Codex.new(:binary('/nonexistent/codex')).detect.available, 'a missing binary is not available';
     ok Codex.new(:binary($fake), :env(%*ENV)).detect.available, 'an installed, signed-in codex is available';
     {
@@ -54,15 +67,32 @@ subtest 'what it claims, and only that' => {
 subtest 'the command it builds' => {
     my @a = Codex.new.args(spec(:grants([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN])));
     is @a[0], 'exec', 'codex exec';
-    ok @a.join(' ').contains('sandbox_mode="workspace-write"'), 'in the sandbox the grant allows';
-    ok @a.join(' ').contains('network_access=false'), 'with the network off';
+    my $line = @a.join(' ');
+    nok $line.contains('sandbox_mode') || @a.first('--sandbox') || @a.first('-s'), 'no sandbox mode is named: Codex would set the profile aside for it';
+    ok $line.contains('default_permissions="p321"') && $line.contains('":workspace_roots"={"."="write"}'), 'a permission profile of the run: the workspace, to change';
+    ok $line.contains('":minimal"="read"') && !$line.contains('":root"') && !$line.contains(':tmpdir') && !$line.contains(':slash_tmp'), 'the rest of the machine is not in it, nor its shared temporary directories';
+    ok $line.contains('permissions.p321.network={enabled=false}'), 'with the network off';
+    ok @a.first('--ignore-user-config'), 'the person\'s own config, and the MCP servers it names, are not loaded';
+    ok $line.contains('web_search="disabled"') && $line.contains('--disable apps') && $line.contains('--disable browser_use') && $line.contains('--disable multi_agent_v2'), 'and the tools no grant covers are taken away';
+    nok $line.contains('--disable shell_tool'), 'the shell stays where shell.run is granted';
+    ok Codex.new.args(spec(:grants([CAP-MODEL-TEXT]))).join(' ').contains('--disable shell_tool --disable unified_exec'), 'and goes where it is not';
+    my @w = Codex.new.args(spec(:grants([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]),
+        :resources([%( path => '/srv/docs', access => 'read', kind => 'directory' ), %( path => '/srv/other "repo"', access => 'write', kind => 'git' )])), :tmp('/tmp/own'));
+    ok @w.join(' ').contains('"/srv/docs"="read"') && @w.join(' ').contains('"/srv/other \\"repo\\""="write"'), 'a resource is in the profile, to read or to change, its path quoted';
+    ok @w.join(' ').contains('"/tmp/own"="write"'), 'with a temporary directory of the run\'s own';
     ok @a.join(' ').contains('approval_policy="never"'), 'never waiting on a person';
     is @a.tail, '-', 'the prompt comes on standard input';
     nok @a.grep(*.contains('encoding')), 'never on the command line';
     my @r = Codex.new.args(spec(:grants([CAP-REPO-READ, CAP-SHELL-RUN]), :session-ref('T-1')));
     is @r[0, 1].List, <exec resume>, 'a later attempt resumes';
     is @r[*-2], 'T-1', 'the same thread';
-    ok @r.join(' ').contains('sandbox_mode="read-only"'), 'in the sandbox for the grant';
+    ok @r.join(' ').contains('":workspace_roots"={"."="read"}'), 'with the workspace to read and not to change';
+    my %strict = codex-strict-schema(%( type => 'object', required => ['status'], properties => %( status => %( type => 'string' ), blocked_on => %( type => 'string' ),
+        conditions => %( type => 'array', items => %( type => 'object', properties => %( met => %( type => 'boolean' ) ) ) ) ) ));
+    is %strict<required>.sort, <blocked_on conditions status>, 'the result schema lists every property as required, as its provider insists';
+    ok %strict<additionalProperties> === False && %strict<properties><conditions><items><additionalProperties> === False, 'allowing no others, at every depth';
+    is %strict<properties><blocked_on><type>, ['string', 'null'], 'a property the package left optional may be null';
+    is %strict<properties><status><type>, 'string', 'and a required one is as it was';
 }
 
 subtest 'a run, read from its stream' => {

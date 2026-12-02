@@ -324,7 +324,7 @@ subtest 'the agent first, the harness beside it' => {
     $mm.sel = $mm.crew.first({ .id eq $h2.id }, :k);
     my $w = render($mm, 40, 160).text;
     ok $w.contains('on Codex'), 'from 150 columns the conversation is headed with the engine too';
-    ok $w.lines.first({ .contains('cannot') && .contains('tool_allowlist') }), 'and the evidence says what that engine cannot do';
+    ok $w.lines.first({ .contains('cannot') && .contains('spend_limit') }), 'and the evidence says what that engine cannot do';
     ok $w.lines.first({ .contains('Codex · add a coupon') }), 'the rail names each run\'s engine';
 }
 

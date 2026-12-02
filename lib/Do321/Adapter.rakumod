@@ -107,6 +107,19 @@ role Adapter is export {
     #| harness: feature => '321'.  A feature not named here is the
     #| harness's own doing.
     method enforced-by(--> Hash) { %() }
+    #| Why this harness cannot hold an agent to exactly these grants, or
+    #| '' when it can.  Asked only of an adapter that claims
+    #| tool_allowlist: one that holds any set says nothing here; one whose
+    #| means fit some sets and not others (a sandbox with no network to
+    #| grant, say) names what it cannot hold, and is not given that work.
+    method cannot-hold(@grants --> Str) { '' }
+    #| Of the features it claims, those seen to hold on the harness
+    #| itself, each with the version it was seen on and the day:
+    #| feature => %( version, on ).  A feature not named here is the
+    #| adapter's claim and no more: it may be tested against a stand-in,
+    #| which shows that 321 drives it as written, not that the harness
+    #| does what it says.
+    method seen-on-harness(--> Hash) { %() }
     #| What this harness can be asked for, beyond what it enforces: whose
     #| models it reaches and how, whether a model and an effort can be
     #| named for one run, and what it reports of a run's cost.  Claim only
@@ -179,6 +192,7 @@ role Adapter is export {
 class Requirement is export {
     has Str $.feature;
     has Str $.reason;
+    has @.grants;      # for tool_allowlist: the grants the harness must hold the agent to
 }
 
 #| The package's network mode with the default applied: unspecified means
@@ -201,6 +215,10 @@ sub requirements(%m, %wp, @grants --> List) is export {
     my sub holds(Str $c) { is-in($c, @grants) }
     my $toolish = holds(CAP-REPO-READ) || holds(CAP-REPO-WRITE) || holds(CAP-SHELL-RUN) || holds(CAP-NET-FETCH) || holds(CAP-FILES-READ) || holds(CAP-FILES-WRITE);
     add(FEAT-TOOL-ALLOWLIST, 'tools are granted, so the harness must confine them to the grant') if $toolish;
+    # whichever asked for it, the harness is held to these grants exactly
+    with @reqs.first(*.feature eq FEAT-TOOL-ALLOWLIST) -> $r {
+        @reqs[@reqs.first(* === $r, :k)] = Requirement.new(:feature($r.feature), :reason($r.reason), :grants(@grants));
+    }
     add(FEAT-STRUCTURED-OUTPUT, 'the package declares an output schema');
     add(FEAT-TURN-LIMIT, 'a turn limit is set') if (%wp<capabilities><limits><maxTurns> // 0) > 0;
     add(FEAT-SPEND-LIMIT, 'a spend limit is set') if (%wp<capabilities><limits><maxUsd> // 0) > 0;
@@ -308,6 +326,10 @@ class Registry is export {
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
             my @missing = @reqs.grep({ !enforces(%enf, .feature) }).map({ "{.feature} ({.reason})" });
+            for @reqs.grep({ .feature eq FEAT-TOOL-ALLOWLIST && enforces(%enf, .feature) }) -> $r {
+                my $why = $a.cannot-hold($r.grants);
+                @missing.push("{$r.feature} ($why)") if $why ne '';
+            }
             if @missing { @rejections.push(Rejection.new(:adapter($a.name), :@missing)); next }
             return ($a, @rejections);
         }
@@ -336,6 +358,11 @@ class Registry is export {
             unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
             my %enf = $a.enforcement;
             my @missing = @reqs.grep({ !enforces(%enf, .feature) }).map({ "{.feature} ({.reason})" });
+            # a harness that holds some sets of grants and not others says which
+            for @reqs.grep({ .feature eq FEAT-TOOL-ALLOWLIST && enforces(%enf, .feature) }) -> $r {
+                my $why = $a.cannot-hold($r.grants);
+                @missing.push("{$r.feature} ($why)") if $why ne '';
+            }
             if @missing { @rejections.push(Rejection.new(:adapter($a.name), :@missing)); next }
             @ok.push($a);
         }
@@ -1130,6 +1157,10 @@ class ClaudeCode does Adapter is export {
     method name(--> Str) { 'claude_code' }
     method label(--> Str) { 'Claude Code' }
     method standing(--> Str) { 'supported' }
+    method seen-on-harness(--> Hash) {
+        # t/51-live-claude repeats this one on an installed harness
+        %( FEAT-NO-STATE, %( version => '2.1.334', on => '2026-12-02' ) )
+    }
     method manifest(--> Hash) {
         %( providers => ['anthropic'], access => 'harness', sets-model => True, efforts => [<low medium high xhigh max>],
            reports => %( usd => True, tokens => True ), spend-cap => True )

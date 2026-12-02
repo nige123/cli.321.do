@@ -12,18 +12,26 @@ unit module Do321::Codex;
 #|   event_stream       --json is read line by line
 #|   session_continue   `codex exec resume <thread>` on a later attempt
 #|   graceful_stop      SIGTERM, then SIGKILL after a wait
-#| What it does not enforce, and says so: tool_allowlist (it has a
-#| sandbox, not a list of tools), turn_limit, spend_limit, repo_scope
-#| (writes are confined to the workspace, reads are not), live_steer,
-#| pause.
+#|   tool_allowlist     for the grant sets cannot-hold() accepts, by two
+#|                      means together.  A permission profile written for
+#|                      the run: commands and the patch tool read and
+#|                      write the workspace and the resources given, and
+#|                      nothing else of the machine is there to read (seen
+#|                      on 0.164.0: a file under the home directory, the
+#|                      harness's own login and another harness's state
+#|                      were not found; a patch outside was rejected).
+#|                      And the tools no grant covers taken away: web
+#|                      search, apps, browser and computer use, image
+#|                      generation, plugins, other agents, and the
+#|                      person's own MCP servers (their config is not
+#|                      loaded).  Without shell.run the shell goes too.
+#|   repo_scope         the same profile
+#| What it does not enforce, and says so: turn_limit, spend_limit (it
+#| says what it used only when a turn ends), live_steer, pause.
 #|
-#| Its sandbox limits what a command's effects can reach; it does not
-#| limit which tools the agent uses.  Its own web search and any MCP
-#| servers in the user's Codex config run outside the sandbox, so the
-#| sandbox is not a tool allowlist and is not offered as one.
-#| codex-sandbox() and confines() say which sandbox matches a grant set,
-#| for a per-grant enforcement model if one is agreed; selection does not
-#| use them.
+#| It has no network to grant, so a grant set with net.fetch is not held
+#| and is refused.  Its view_image tool is held by the profile too (seen:
+#| it could not open a file outside the workspace).
 
 use Do321::JSON;
 use Do321::Shape;
@@ -40,6 +48,86 @@ sub codex-sandbox(@grants --> Str) is export {
     my @known = CAP-REPO-READ, CAP-REPO-WRITE, CAP-FILES-READ, CAP-FILES-WRITE, CAP-SHELL-RUN, CAP-MODEL-TEXT;
     return '' if %g.keys.grep({ $_ !(elem) @known });
     %g{CAP-REPO-WRITE} || %g{CAP-FILES-WRITE} ?? 'workspace-write' !! 'read-only';
+}
+
+#| Why Codex cannot hold an agent to exactly these grants, or ''.
+sub codex-cannot-hold(@grants --> Str) is export {
+    my %g = @grants.map({ $_ => True });
+    return 'its sandbox has no network to grant, and net.fetch is granted' if %g{CAP-NET-FETCH};
+    my @known = CAP-REPO-READ, CAP-REPO-WRITE, CAP-FILES-READ, CAP-FILES-WRITE, CAP-SHELL-RUN, CAP-MODEL-TEXT;
+    if %g.keys.sort.first({ $_ !(elem) @known }) -> $c { return "it has no way to hold $c" }
+    my $files = %g{CAP-REPO-READ} || %g{CAP-REPO-WRITE} || %g{CAP-FILES-READ} || %g{CAP-FILES-WRITE};
+    return 'it reads files only through its shell, and shell.run is not granted' if $files && !%g{CAP-SHELL-RUN};
+    '';
+}
+
+my sub toml-str(Str $s --> Str) { '"' ~ $s.subst('\\', '\\\\', :g).subst('"', '\\"', :g) ~ '"' }
+
+#| Where the codex program itself is, which its sandbox must be able to
+#| read to start a command: the package it was installed as, or the
+#| directory of the file.
+sub codex-program-dir(Str $bin --> Str) is export {
+    my $f = $bin.contains('/') ?? $bin.IO !! (on-path($bin) // IO::Path);
+    return '' without $f;
+    $f = (try $f.resolve) // $f;
+    ($f.extension eq 'js' && $f.parent.basename eq 'bin' ?? $f.parent.parent !! $f.parent).Str;
+}
+
+#| The permission profile for one run, as the -c arguments that define
+#| and select it.  What may be read: the paths a command needs to run at
+#| all, the program itself, the workspace when reading is granted, and
+#| each resource.  What may be written: the workspace when writing is
+#| granted, each resource given to change, and a temporary directory of
+#| the run's own.  Nothing else, and no network.
+sub codex-profile(@grants, @resources, Str :$program-dir = '', Str :$tmp = '', Bool :$workspace = True --> List) is export {
+    my %g = @grants.map({ $_ => True });
+    my $write = so (%g{CAP-REPO-WRITE} || %g{CAP-FILES-WRITE});
+    my $read = so ($write || %g{CAP-REPO-READ} || %g{CAP-FILES-READ} || %g{CAP-SHELL-RUN});
+    my @fs = '":minimal"="read"';
+    @fs.push(toml-str($program-dir) ~ '="read"') if $program-dir ne '';
+    @fs.push(toml-str($tmp) ~ '="write"') if $tmp ne '';
+    for @resources -> %r {
+        my $path = %r<path> // '';
+        next if $path eq '';
+        @fs.push(toml-str($path) ~ '="' ~ ((%r<access> // '') eq 'write' && $write ?? 'write' !! 'read') ~ '"');
+    }
+    @fs.push('":workspace_roots"={"."="' ~ ($write ?? 'write' !! 'read') ~ '"}') if $workspace && $read;
+    ('-c', 'default_permissions="p321"',
+     '-c', 'permissions.p321.filesystem={' ~ @fs.join(',') ~ '}',
+     '-c', 'permissions.p321.network={enabled=false}').List;
+}
+
+#| The tools no grant covers, taken away for the run.
+sub codex-tool-switches(@grants --> List) is export {
+    my @off = <apps browser_use computer_use image_generation plugins memories multi_agent multi_agent_v2 goals>;
+    @off.append(<shell_tool unified_exec>) unless is-in(CAP-SHELL-RUN, @grants);
+    ('-c', 'web_search="disabled"', '-c', 'agents.enabled=false', |@off.map({ |('--disable', $_) })).List;
+}
+
+#| A result schema in the form Codex's provider accepts (seen refused
+#| otherwise on 0.164.0): every object lists all its properties as
+#| required and allows no others.  A property the package left optional
+#| stays optional in meaning: it may be null.
+sub codex-strict-schema($s) is export {
+    return $s.map({ codex-strict-schema($_) }).Array if $s ~~ Positional;
+    return $s unless $s ~~ Associative;
+    my %o = $s.map({ .key => (.key eq 'properties' && .value ~~ Associative
+        ?? %( .value.map({ .key => codex-strict-schema(.value) }) ) !! codex-strict-schema(.value)) });
+    if %o<properties> ~~ Associative {
+        my %was = @(%o<required> // []).map({ $_ => True });
+        for %o<properties>.keys -> $k {
+            next if %was{$k};
+            my $p = %o<properties>{$k};
+            next unless $p ~~ Associative;
+            my $t = $p<type>;
+            if $t ~~ Str { %o<properties>{$k} = %( |$p, type => [$t, 'null'] ) }
+            elsif $t ~~ Positional && !$t.first('null') { %o<properties>{$k} = %( |$p, type => [|$t, 'null'] ) }
+            %o<properties>{$k}<enum> = [ |%o<properties>{$k}<enum>, Any ] if %o<properties>{$k}<enum> ~~ Positional && $t.defined;
+        }
+        %o<required> = %o<properties>.keys.sort.Array;
+        %o<additionalProperties> = False;
+    }
+    %o;
 }
 
 sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
@@ -148,7 +236,7 @@ class Codex does Adapter is export {
     }
     method command-name(--> Str) { 'codex' }
     method help-argv(--> List) { ('exec', '--help') }
-    method flags-used(--> List) { <--json --model --config --output-schema --skip-git-repo-check> }
+    method flags-used(--> List) { <--json --model --config --output-schema --skip-git-repo-check --disable --ignore-user-config --add-dir> }
 
     method detect(--> Detection) {
         my $bin = self!binary;
@@ -170,8 +258,13 @@ class Codex does Adapter is export {
     method enforcement(--> Hash) {
         %( FEAT-NETWORK-DENY, True, FEAT-STRUCTURED-OUTPUT, True, FEAT-TIMEOUT, True, FEAT-EVENT-STREAM, True,
            FEAT-SESSION-CONTINUE, True, FEAT-GRACEFUL-STOP, True,
-           FEAT-TOOL-ALLOWLIST, False, FEAT-TURN-LIMIT, False, FEAT-SPEND-LIMIT, False,
-           FEAT-REPO-SCOPE, False, FEAT-LIVE-STEER, False, FEAT-PAUSE, False );
+           FEAT-TOOL-ALLOWLIST, True, FEAT-REPO-SCOPE, True,
+           FEAT-TURN-LIMIT, False, FEAT-SPEND-LIMIT, False, FEAT-LIVE-STEER, False, FEAT-PAUSE, False );
+    }
+
+    method seen-on-harness(--> Hash) {
+        # a command in read-only and in workspace-write could not resolve a host
+        %( (FEAT-NETWORK-DENY, FEAT-TOOL-ALLOWLIST, FEAT-REPO-SCOPE).map({ $_ => %( version => '0.164.0', on => '2026-12-02' ) }) )
     }
 
     method manifest(--> Hash) {
@@ -182,13 +275,18 @@ class Codex does Adapter is export {
 
     #| Whether its sandbox holds the agent to exactly these grants.
     method confines(@grants --> Bool) { codex-sandbox(@grants) ne '' }
+    method cannot-hold(@grants --> Str) { codex-cannot-hold(@grants) }
 
     #| The invocation, without a process, so it can be tested.  The prompt
     #| goes on standard input ('-'), never on the command line.
-    method args(Spec $spec, Str :$schema-file = '' --> List) {
-        my $sandbox = codex-sandbox($spec.grants) || 'read-only';
-        my @common = '--json', '-c', 'approval_policy="never"', '-c', "sandbox_mode=\"$sandbox\"",
-                     '-c', 'sandbox_workspace_write.network_access=false';
+    method args(Spec $spec, Str :$schema-file = '', Str :$tmp = '' --> List) {
+        # No sandbox_mode and no --sandbox: either would make Codex set the
+        # profile aside.  The person's own config is not loaded: it could
+        # set one, and it names MCP servers no grant covers.  Their login
+        # is not in that file and still stands.
+        my @common = '--json', '--ignore-user-config', '-c', 'approval_policy="never"',
+                     |codex-profile($spec.grants, $spec.resources, :program-dir(codex-program-dir(self!binary)), :$tmp, :workspace($spec.workspace ne '')),
+                     |codex-tool-switches($spec.grants);
         @common.push('--output-schema', $schema-file) if $schema-file ne '';
         @common.push('--skip-git-repo-check') if $spec.workspace eq '' || !$spec.workspace.IO.add('.git').e;
         if $spec.model ne '' { @common.push('--model', $spec.model) }
@@ -199,13 +297,6 @@ class Codex does Adapter is export {
             }
         }
         @common.push('-c', "model_reasoning_effort=\"{$spec.effort}\"") if $spec.effort ne '';
-        # A resource to change is one more place the sandbox lets it write.
-        # One to read needs nothing: the sandbox reads anywhere and writes
-        # only where it is told.  Not on a resumed session, which keeps the
-        # places it began with.
-        if $spec.session-ref eq '' && $sandbox ne 'read-only' {
-            for $spec.resources.grep({ .<access> eq 'write' && .<kind> ne 'file' }) -> %r { @common.push('--add-dir', %r<path>) }
-        }
         $spec.session-ref ne ''
             ?? ('exec', 'resume', |@common, $spec.session-ref, '-').List
             !! ('exec', |@common, '-').List;
@@ -216,10 +307,21 @@ class Codex does Adapter is export {
         my $schema-file = '';
         if $spec.output-schema ne '' {
             $schema-file = $*TMPDIR.add("321-codex-schema-{$*PID}-{now.Num.Int}-{(^1e6).pick}.json").Str;
-            $schema-file.IO.spurt($spec.output-schema);
+            my $strict = try encode-json(codex-strict-schema(parse-json($spec.output-schema)));
+            $schema-file.IO.spurt($strict // $spec.output-schema);
+            $schema-file.IO.chmod(0o600);
         }
-        LEAVE { try $schema-file.IO.unlink if $schema-file ne '' }
-        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, self.args($spec, :$schema-file), %!env, $spec.hook-env));
+        # a temporary directory of the run's own: the machine's shared one
+        # is not in the profile, and most builds and tests want somewhere
+        my $tmp = $*TMPDIR.add("321-codex-tmp-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
+        $tmp = (try { $tmp.mkdir(0o700); $tmp }) // IO::Path;
+        LEAVE {
+            try $schema-file.IO.unlink if $schema-file ne '';
+            with $tmp { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm }
+        }
+        my %more = |$spec.hook-env, |($tmp.defined ?? (TMPDIR => $tmp.Str) !! ());
+        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, self.args($spec, :$schema-file, :tmp($tmp.defined ?? $tmp.Str !! '')), %!env, %more,
+            unset => foreign-keys(self.manifest<providers>)));
         my $stream = CodexStream.new(:$ctl);
         my $err = '';
         my $lock = Lock.new;

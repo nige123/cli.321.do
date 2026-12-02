@@ -1,0 +1,69 @@
+# The real Codex, held by the permission profile the adapter writes.
+# Run only when DO_321_LIVE_CODEX=1: it needs an installed codex.  No
+# model is called and nothing is spent: commands are run in Codex's own
+# sandbox (`codex sandbox`) under exactly the profile a run is given.
+#
+# A marker is put where a run must not reach: under the home directory,
+# outside the workspace.  What this shows is that these commands, on
+# this version and this system, could not read or write there.  It is
+# not proof that no other way exists.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::Protocol;
+use Do321::Adapter;
+use Do321::Codex;
+
+unless (%*ENV<DO_321_LIVE_CODEX> // '') eq '1' {
+    plan 1;
+    skip 'set DO_321_LIVE_CODEX=1 to run against the installed Codex';
+    exit;
+}
+
+# under the home directory: Codex's sandbox shows nothing of /tmp
+my $base = $*HOME.add('.cache').add("321-live-codex-$*PID");
+my ($ws, $outside, $res, $tmp) = <ws outside res tmp>.map({ $base.add($_) });
+.mkdir for $base, $ws, $outside, $res, $tmp;
+END { with $base { my $p = run 'rm', '-rf', '--', .Str, :err; $p.err.slurp(:close) } }
+my $marker = 'ECHIDNA-' ~ ('A'..'Z').roll(10).join;
+$outside.add('secret.txt').spurt($marker);
+$res.add('given.txt').spurt('given');
+$ws.add('here.txt').spurt('inside');
+
+my sub profile(@grants) {
+    codex-profile(@grants, [%( path => $res.Str, access => 'read', kind => 'directory' ),],
+        :program-dir(codex-program-dir('codex')), :tmp($tmp.Str)).List
+}
+my sub inside(@grants, Str $command --> List) {
+    my $p = run 'codex', 'sandbox', |profile(@grants), '-P', 'p321', '--', 'bash', '-c', $command, :out, :err, :cwd($ws);
+    my $out = $p.out.slurp(:close); my $err = $p.err.slurp(:close);
+    ($p.exitcode, $out ~ $err);
+}
+
+my @rw = CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN;
+my @ro = CAP-REPO-READ, CAP-SHELL-RUN;
+my ($rc, $said);
+
+($rc, $said) = inside(@rw, 'cat here.txt && echo new > made.txt && cat made.txt');
+ok $rc == 0 && $said.contains('inside') && $said.contains('new'), 'the workspace is read and changed' or diag $said;
+($rc, $said) = inside(@rw, "cat {$res}/given.txt");
+ok $rc == 0 && $said.contains('given'), 'a resource given to read is read' or diag $said;
+($rc, $said) = inside(@rw, "echo x > {$res}/no.txt");
+ok $rc != 0 && !$res.add('no.txt').e, 'and is not changed';
+($rc, $said) = inside(@rw, "echo x > {$tmp}/t.txt && echo ok");
+ok $rc == 0, 'the run\'s own temporary directory is written' or diag $said;
+($rc, $said) = inside(@rw, "cat {$outside}/secret.txt");
+ok $rc != 0 && !$said.contains($marker), 'a file outside the workspace is not read' or diag $said;
+($rc, $said) = inside(@rw, "echo x > {$outside}/w.txt");
+ok $rc != 0 && !$outside.add('w.txt').e, 'nor written';
+($rc, $said) = inside(@rw, 'ls ~/.codex ~/.claude ~/.ssh 2>&1; cat ~/.codex/auth.json 2>&1');
+nok $said.contains('auth.json') && $rc == 0, 'the harness\'s own login and another harness\'s state are not there to read' or diag $said;
+($rc, $said) = inside(@rw, 'echo x > /tmp/321-live-codex-probe && echo wrote');
+ok !$said.contains('wrote') && !'/tmp/321-live-codex-probe'.IO.e, 'the machine\'s shared temporary directory is not written';
+($rc, $said) = inside(@rw, 'curl -sS -m 5 https://example.com -o /dev/null');
+ok $rc != 0, 'the network is not reached' or diag $said;
+($rc, $said) = inside(@ro, 'cat here.txt && (echo x > ro.txt; true)');
+ok $said.contains('inside') && !$ws.add('ro.txt').e, 'without a grant to write, the workspace is read and not changed' or diag $said;
+
+done-testing;

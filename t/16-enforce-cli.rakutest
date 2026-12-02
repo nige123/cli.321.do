@@ -48,7 +48,7 @@ sub settings(IO::Path $ws) { parse-json($ws.add('.claude/settings.json').slurp) 
     my $ws = iz4-workspace();
     my $bin = temp-dir();
     for <codex gemini> -> $n { $bin.add($n).spurt("#!/bin/sh\necho stand-in\n"); $bin.add($n).chmod(0o755) }
-    my %env = DO_321_CODEX_BINARY => $bin.add('codex').Str, PATH => "{$bin.Str}:/usr/bin:/bin";
+    my %env = DO_321_CODEX_BINARY => $bin.add('codex').Str, DO_321_GEMINI_BINARY => $bin.add('gemini').Str, PATH => "{$bin.Str}:/usr/bin:/bin";
     my ($rc, $out, $err) = c('iz4', 'status', '--workspace', $ws.Str, :%env);
     like $out, /^^ \s+ 'codex' \s+ 'runs under 321, but nothing checks the turn end' /, 'a harness 321 runs but cannot hook is named, with the gap' or diag "$out $err";
     like $out, /^^ \s+ 'gemini' \s+ 'runs under 321, but nothing checks the turn end' /, 'as is one driven through ACP';

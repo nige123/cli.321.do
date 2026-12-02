@@ -16,9 +16,9 @@ which are installed and ready; `321 harness can --json` is the document
 | `--harness` | `claude_code` | `codex` | `gemini` | `opencode` |
 | standing | supported | experimental | experimental | experimental |
 | driven through | its own interface | its own interface | ACP | ACP |
-| `tool_allowlist` | yes | no | no | no |
-| `repo_scope` | no | no | no | no |
-| `network_deny` | no | yes | no | no |
+| `tool_allowlist` | yes | yes, seen on 0.164.0 | no | no |
+| `repo_scope` | no | yes, seen on 0.164.0 | no | no |
+| `network_deny` | no | yes, seen on 0.164.0 | no | no |
 | `structured_output` | yes | yes | yes, by 321 | yes, by 321 |
 | `turn_limit` | yes | no | no | no |
 | `spend_limit` | yes | no | no | no |
@@ -28,10 +28,15 @@ which are installed and ready; `321 harness can --json` is the document
 | `pause` | no | no | no | no |
 | `session_continue` | yes | yes | no | no |
 | `graceful_stop` | yes | yes | yes | yes |
-| `keeps_no_state` | yes | no | no | no |
+| `keeps_no_state` | yes, seen on 2.1.334 | no | no | no |
 | reports cost | yes | not promised | not promised | not promised |
 | reports tokens | yes | yes | not promised | not promised |
 <!-- /matrix -->
+
+A plain `yes` is the adapter's claim. `seen on VERSION` means the feature
+was seen to hold on that version of the harness itself. A claim tested
+only against a stand-in shows that 321 drives the harness as written,
+not that the harness does what it says.
 
 ## Reading it
 
@@ -52,11 +57,49 @@ which are installed and ready; `321 harness can --json` is the document
 ## What this means today
 
 Work that grants an agent tools (reading or changing a repository,
-running commands) needs `tool_allowlist`, and only Claude Code holds
-one. So such work runs on Claude Code. Codex has a sandbox and not a
-list of tools; an ACP agent asks permission for the tools it chooses to
-ask about. Either could come to run that work, and how is a decision
-recorded in `docs/acp.md`, not a claim made here.
+running commands) needs `tool_allowlist`: the harness must hold the
+agent to exactly its grants. Two harnesses claim it, by different means.
+
+**Claude Code** has a list of tools, and is given the ones the grants
+name.
+
+**Codex** has no list of tools. It is held by two things together:
+
+- A permission profile written for the run. Its commands and its patch
+  tool read and write the workspace and the resources the run was
+  given, a temporary directory of the run's own, and nothing else: the
+  rest of the machine is not there to read. No network.
+- The tools no grant covers are taken away: web search, apps, browser
+  and computer use, image generation, plugins, other agents. The
+  person's Codex config is not loaded, so neither are the MCP servers it
+  names. Without `shell.run` the shell goes too.
+
+So Codex is given work only where that holds the grants exactly:
+reading, writing and a shell, in any combination that includes the
+shell, or no tools at all. A grant set with `net.fetch`, or any grant it
+has no means for, is refused, and the refusal says which.
+
+Seen on Codex 0.164.0 on Linux, 2026-12-02 (`t/52-live-codex.rakutest`
+repeats it with `DO_321_LIVE_CODEX=1`, calling no model): a file under
+the home directory, Codex's own login and another harness's state were
+not readable; writes outside the workspace, to the shared temporary
+directory and to `.git` were refused; a patch outside was rejected; its image tool
+could not open a file outside; a host could not be resolved. An agent run through 321 mended a failing
+test in a small repository and its receipt names Codex and the tokens
+used.
+
+What Codex does not do, so work that needs it is not placed there:
+
+- `turn_limit` and `spend_limit`. It says what it used only when a turn
+  ends, in tokens and not money. An agent whose package requires either
+  (B1LL does) is refused.
+- `keeps_no_state`. Its instructions for every project
+  (`~/.codex/AGENTS.md`) reach a run whatever flag is given.
+- Not tried: a workspace under `/tmp`; stopping a live run and taking a session up again on the
+  real harness. It stays experimental until those are.
+
+An ACP agent asks permission for the tools it chooses to ask about, and
+nothing holds it to a list: `docs/acp.md`.
 
 ## Where the work goes
 

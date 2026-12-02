@@ -72,7 +72,13 @@ sub fresh-records(--> List) {
         # not, and when held, by the harness or by 321 itself.  A claim is
         # the adapter's; `promoted` is the version a person has accepted
         # work from, which is the only proof kept here.
-        my %capabilities = features().map(-> $f { $f => (%e{$f} ?? %( status => 'enforced', by => (%by{$f} // 'harness') ) !! %( status => 'not_enforced' )) });
+        # `evidence` says how far a claim has been taken: seen on the harness
+        # itself (with the version and the day), or declared by the adapter.
+        my %seen = $a.seen-on-harness;
+        my %capabilities = features().map(-> $f { $f => (%e{$f}
+            ?? %( status => 'enforced', by => (%by{$f} // 'harness'),
+                  |(%seen{$f} ?? (evidence => 'seen_on_harness', seenVersion => %seen{$f}<version>, seenOn => %seen{$f}<on>) !! (evidence => 'declared')) )
+            !! %( status => 'not_enforced' )) });
         %( name => $a.name, display => harness-name($a.name), available => $d.available, version => $d.version,
            reason => $d.reason, driven => $driven,
            ready => $d.available && $driven,
@@ -110,7 +116,7 @@ sub harness-matrix(--> Str) is export {
     @rows.push: '| standing | ' ~ @a.map(*.standing).join(' | ') ~ ' |';
     @rows.push: '| driven through | ' ~ @a.map({ .via eq 'acp' ?? 'ACP' !! 'its own interface' }).join(' | ') ~ ' |';
     for features() -> $f {
-        @rows.push: "| `$f` | " ~ @a.map(-> $h { my %e = $h.enforcement; %e{$f} ?? (($h.enforced-by{$f} // '') eq '321' ?? 'yes, by 321' !! 'yes') !! 'no' }).join(' | ') ~ ' |';
+        @rows.push: "| `$f` | " ~ @a.map(-> $h { my %e = $h.enforcement; %e{$f} ?? ((($h.enforced-by{$f} // '') eq '321' ?? 'yes, by 321' !! 'yes') ~ ($h.seen-on-harness{$f} ?? ', seen on ' ~ $h.seen-on-harness{$f}<version> !! '')) !! 'no' }).join(' | ') ~ ' |';
     }
     @rows.push: '| reports cost | ' ~ @a.map({ .manifest<reports><usd> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
     @rows.push: '| reports tokens | ' ~ @a.map({ .manifest<reports><tokens> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
