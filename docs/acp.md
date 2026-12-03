@@ -26,7 +26,7 @@ configuration**, which 321 writes for the run from the grants:
 |---|---|---|
 | Gemini CLI | a policy file at its admin tier (`--admin-policy`): the tools the grants cover are allowed, every other tool is denied, an MCP server's included | seen on 0.72.0, 2026-12-03 |
 | Copilot CLI | the tools it is started with (`--available-tools`), which its documentation says are fixed for the life of an ACP server; its built-in MCP servers and the repository's instructions are left out, and it may not ask the person | seen on 1.0.119, 2026-12-03 |
-| OpenCode | its configuration given whole in the environment: every permission denied, then those the grants cover allowed, for it and for its working agent. The repository's configuration, the person's configuration directory and outside plugins are not read | its resolved tools seen on 1.19.6, 2026-12-03; no run yet |
+| OpenCode | its configuration given whole in the environment: every permission denied, then those the grants cover allowed, for it and for its working agent. The repository's configuration, the person's configuration directory and outside plugins are not read. Only the providers it is signed in to are enabled | its resolved tools seen on 1.19.6, 2026-12-03; no run yet |
 
 Copilot CLI documents a sandbox of its own for commands; 321 does not
 yet ask it for one, and claims nothing from it. So for all three
@@ -152,6 +152,25 @@ configuration allows everything and adds an MCP server:
 - Without that, a repository's rule for a named agent turns tools back
   on over a configuration given in the environment. This is why the
   repository's configuration is not read.
+- Signed in to nothing, it still lists hosted models of its own
+  (`opencode models`) and would run on them. With `enabled_providers`
+  naming a provider it lists that provider's models and no others;
+  naming none, it lists none.
+
+### Whose models OpenCode reaches
+
+OpenCode takes whatever provider the person signs it in to, a model
+provider or a router such as OpenRouter. 321 asks it which providers it
+lists models for (the names only; no credential is read), leaves out
+its own hosted models unless their key is in the environment, and:
+
+- says those providers wherever a provider limit is read, so a package
+  or policy that names providers is checked against where the work
+  would really go. A router is a provider in its own right: work
+  limited to one model maker does not go through `openrouter` unless
+  `openrouter` is named too;
+- enables those providers alone for a run;
+- calls OpenCode not ready when there are none.
 
 ## Seen on the real harnesses, 2026-12-02
 

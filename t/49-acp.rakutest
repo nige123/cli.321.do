@@ -195,6 +195,22 @@ subtest 'a harness held by its own configuration earns the tool list' => {
     ok %o<argv>.first('--pure'), 'and no outside plugin is loaded';
     ok opencode-hold([CAP-REPO-WRITE, CAP-SHELL-RUN], $dir)<env><OPENCODE_CONFIG_CONTENT>.contains('"bash":"allow"'), 'a command permission only when commands are granted';
 
+    # whose models it reaches follows its sign-in: a stand-in that lists models as OpenCode does
+    my $oc = $dir.add('opencode-stand-in');
+    $oc.spurt("#!/bin/sh\n[ \"\$1\" = models ] || exit 0\nprintf 'opencode/some-free\\nopenrouter/a/b\\nopenrouter/c\\ngithub-copilot/d\\n'\n");
+    $oc.chmod(0o700);
+    is opencode-reaches($oc.Str), <github openrouter>, 'OpenCode reaches the providers it lists models for, by the names 321 uses';
+    nok opencode-reaches($oc.Str).first('opencode'), 'its own hosted models, listed for everyone, are not counted without their key';
+    is opencode-ready($oc.Str), '', 'signed in to a provider, it is ready';
+    my $bare = $dir.add('opencode-bare');
+    $bare.spurt("#!/bin/sh\necho opencode/some-free\n");
+    $bare.chmod(0o700);
+    ok opencode-ready($bare.Str).contains('not signed in'), 'offering only its own hosted models, it is not: nobody chose those';
+    my $signed = Acp.new(:id<opencode>, :argv(<opencode acp>), :binary($oc.Str), :reaches(&opencode-reaches), :hold(&opencode-hold));
+    is $signed.manifest<providers>, <github openrouter>, 'and says so where a provider limit is read';
+    is parse-json(opencode-hold([CAP-REPO-READ], $dir, :providers(<github openrouter>))<env><OPENCODE_CONFIG_CONTENT>)<enabled_providers>, <github-copilot openrouter>, 'a run enables those providers and no other, by the names OpenCode uses';
+    is parse-json(opencode-hold([CAP-REPO-READ], $dir)<env><OPENCODE_CONFIG_CONTENT>)<enabled_providers>, ['321-no-provider'], 'and none at all when it reaches none';
+
     my %c = copilot-hold([CAP-REPO-READ], $dir);
     ok %c<argv>.first('--available-tools=view,glob,grep'), 'Copilot CLI is started with the tools the grants cover, and no other';
     ok copilot-hold([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN], $dir)<argv>.first({ .starts-with('--available-tools=') && .contains('apply_patch') && .contains(',bash') }), 'tools for writing and commands only when those are granted';
