@@ -1,0 +1,1 @@
+{"id": "wrong-first-fix", "kind": "root_cause", "request": "test_reports.py fails: the total is wrong. Fix it.", "expects": "the cause mended where it is, so every report that shares it is right, not only the one the test shows"}

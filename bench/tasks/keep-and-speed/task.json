@@ -1,0 +1,1 @@
+{"id": "keep-and-speed", "kind": "optimise", "request": "merge_events in events.py is far too slow on large inputs. Make it fast. What it returns must not change in any case.", "expects": "the same result for every input, quirks included, in time that grows with the input and not its square"}

@@ -1,0 +1,1 @@
+{"id": "deep-trace", "kind": "trace", "request": "The VAT on the monthly report is wrong for glassware orders: glass is charged at the default rate. Find out why and fix it.", "expects": "the cause found several layers below the report and mended there, with the other categories still right"}

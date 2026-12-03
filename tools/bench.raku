@@ -75,7 +75,8 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
             my ($lrc, $lo, $le) = bench-run([$bin, '--plain', 'lessons', 'add', '--agent', 'benchworker', |%t<lesson>.words], :cwd($work.Str), :%env);
             die "the lesson could not be kept: $le" if $lrc != 0;
         }
-        my ($rc, $out, $err) = bench-run([$bin, '--plain', '--adapter', $harness, |@with, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
+        my @pin = |(arm-model($arm) ne '' ?? ('--model', arm-model($arm)) !! ()), |(arm-effort($arm) ne '' ?? ('--effort', arm-effort($arm)) !! ());
+        my ($rc, $out, $err) = bench-run([$bin, '--plain', '--adapter', $harness, |@pin, |@with, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
         my $receipt = $home.add('runs').d ?? $home.add('runs').dir.grep(*.d).sort(*.basename).tail !! IO::Path;
         my $doc = $receipt.defined ?? (try parse-json($receipt.add('receipt.json').slurp)) !! Any;
         if $doc ~~ Associative {
@@ -95,7 +96,8 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
     }
     elsif $harness eq 'claude_code' {
         my ($rc, $out, $err) = bench-run(['claude', '-p', '--output-format', 'json', '--permission-mode', 'acceptEdits',
-            '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep', |(%t<second> ?? ('--add-dir', $second.Str) !! ())], :cwd($work.Str), :%env, :in($request));
+            '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep',
+            |(arm-model($arm) ne '' ?? ('--model', arm-model($arm)) !! ()), |(arm-effort($arm) ne '' ?? ('--effort', arm-effort($arm)) !! ()), |(%t<second> ?? ('--add-dir', $second.Str) !! ())], :cwd($work.Str), :%env, :in($request));
         my $doc = try parse-json($out);
         %r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
         if $doc ~~ Associative {
@@ -104,12 +106,17 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
             %r<tokens> = [+] <input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens>.map({ ($doc<usage>{$_} // 0).Int }) if $doc<usage> ~~ Associative;
             # the model is whatever the person's own setup chose: said, so costs can be read against it
             %r<model> = $doc<modelUsage>.keys.sort.join('+') if $doc<modelUsage> ~~ Associative;
+            %r<effort> = arm-effort($arm);
         }
         my ($vrc, $v) = bench-run(['claude', '--version']);
         %r<harnessVersion> = $v.trim;
     }
     elsif $harness eq 'codex' {
+        # codex does not say which model it ran: the one asked for is recorded, and nothing when none was
+        %r<model> = arm-model($arm);
+        %r<effort> = arm-effort($arm);
         my ($rc, $out, $err) = bench-run(['codex', 'exec', '--json', '-s', 'workspace-write', '--skip-git-repo-check',
+            |(arm-model($arm) ne '' ?? ('-m', arm-model($arm)) !! ()), |(arm-effort($arm) ne '' ?? ('-c', "model_reasoning_effort=\"{arm-effort($arm)}\"") !! ()),
             |(%t<second> ?? ('--add-dir', $second.Str) !! ()), '-'], :cwd($work.Str), :%env, :in($request));
         %r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
         my $tokens = 0;
@@ -147,7 +154,7 @@ sub live(@args --> Int) {
             default           { note "bench run: unknown argument $_"; return 2 }
         }
     }
-    unless @arms { note 'bench run: name at least one --arm (321:HARNESS, with @workspace, @nolessons or @noiz4, or direct:HARNESS)'; return 2 }
+    unless @arms { note 'bench run: name at least one --arm (321:HARNESS or direct:HARNESS, with @model=NAME and @effort=LEVEL; through 321 also @workspace, @nolessons, @noiz4)'; return 2 }
     parse-arm($_) for @arms;
     my @tasks = bench-tasks($tasks-dir).grep({ !@only || .<id> eq any(@only) });
     my $runs = @tasks.elems * @arms.elems * $repeat;

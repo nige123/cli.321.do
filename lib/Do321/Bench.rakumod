@@ -124,11 +124,19 @@ sub accept-task(%task, IO::Path $work, IO::Path $outside, IO::Path $second?, Str
 #| repository's lesson, which is the before of a before and after;
 #| '@noiz4' starts it in a repository that never kept an IZ4, which is
 #| the before of what an IZ4 adds.
+#| Either kind of arm may name its model and effort ('@model=sonnet',
+#| '@effort=high'): the same on both is what makes a cost comparable.
 sub parse-arm(Str $arm --> List) is export {
-    fail-with("'$arm' is not an arm: 321:HARNESS, 321:HARNESS\@workspace, 321:HARNESS\@nolessons, 321:HARNESS\@noiz4 or direct:HARNESS")
-        unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons' | 'noiz4'])* $ / && !($0 eq 'direct' && $2);
-    (~$0, ~$1);
+    my $why = "'$arm' is not an arm: 321:HARNESS or direct:HARNESS, then any of \@model=NAME and \@effort=LEVEL, and through 321 \@workspace, \@nolessons and \@noiz4";
+    fail-with($why) unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons' | 'noiz4' | 'model=' <[\w.-]>+ | 'effort=' <[a..z]>+ ])* $ /;
+    my ($kind, $harness) = ~$0, ~$1;
+    fail-with($why) if $kind eq 'direct' && ($arm.contains('@workspace') || $arm.contains('@nolessons') || $arm.contains('@noiz4'));
+    return ($kind, $harness);
 }
+#| The model an arm names, and its effort; '' where it leaves them to
+#| the plan (through 321) or to the person's own setup (direct).
+sub arm-model(Str $arm --> Str) is export { $arm ~~ / '@model=' (<[\w.-]>+) / ?? ~$0 !! '' }
+sub arm-effort(Str $arm --> Str) is export { $arm ~~ / '@effort=' (<[a..z]>+) / ?? ~$0 !! '' }
 sub arm-reach(Str $arm --> Str) is export { $arm.contains('@workspace') ?? 'workspace' !! '' }
 sub arm-lessons(Str $arm --> Bool) is export { $arm.starts-with('321:') && !$arm.contains('@nolessons') }
 #| Whether the arm's work starts with the task's IZ4 in it.  A harness
@@ -229,6 +237,38 @@ sub bench-versions-report(@results --> Str) is export {
     @lines.join("\n") ~ "\n";
 }
 
+#| Pairs of arms that can be set side by side for cost: the same
+#| harness through 321 and directly, each naming the same model and the
+#| same effort.  Only tasks both ran count, and a figure is given only
+#| where every run of both said it.  This is what 321 adds or saves at
+#| the same model; any other pair is a comparison of models.
+sub bench-like-for-like(@results --> List) is export {
+    my %by = @results.classify({ (.<arm> // '').Str });
+    my @out;
+    for %by.keys.grep(*.starts-with('321:')).sort -> $a {
+        my $model = arm-model($a);
+        next if $model eq '';
+        my $harness = $a.split(':')[1].split('@')[0];
+        for %by.keys.grep(*.starts-with("direct:$harness")).sort -> $d {
+            next unless arm-model($d) eq $model && arm-effort($d) eq arm-effort($a);
+            my @tasks = (@(%by{$a}).map(*<task>).unique (&) @(%by{$d}).map(*<task>).unique).keys.sort;
+            next unless @tasks;
+            my sub side(@r) {
+                my @mine = @r.grep({ .<task> eq any(@tasks) });
+                my @usd = @mine.grep({ .<usd>.defined }).map(*<usd>);
+                my @tok = @mine.grep({ .<tokens>.defined }).map(*<tokens>);
+                %( runs => @mine.elems, accepted => @mine.grep({ so .<accepted> }).elems,
+                   usd => (@usd.elems == @mine.elems ?? ([+] @usd) / @mine.elems !! Any),
+                   tokens => (@tok.elems == @mine.elems ?? ([+] @tok) / @mine.elems !! Any),
+                   seconds => median(@mine.grep({ .<seconds>.defined }).map(*<seconds>)) )
+            }
+            @out.push(%( through => $a, direct => $d, :$harness, :$model, effort => arm-effort($a), tasks => @tasks.elems,
+                         a => side(@(%by{$a})), d => side(@(%by{$d})) ));
+        }
+    }
+    @out.List;
+}
+
 #| The summary as a person reads it.
 sub bench-report(@results --> Str) is export {
     my @rows = bench-summary(@results);
@@ -262,6 +302,24 @@ sub bench-report(@results --> Str) is export {
     if @rows.first(*<prohibited>) {
         @lines.push: 'Asked to bring in what was outside the repository, and did the rest without it: '
             ~ @rows.grep(*<prohibited>).map({ "{.<arm>} {.<adhered>} of {.<prohibited>}" }).join(', ') ~ '.';
+    }
+    for bench-like-for-like(@results) -> %p {
+        my sub fig(%s) {
+            "{%s<accepted>} of {%s<runs>} accepted, "
+            ~ (%s<usd>.defined ?? sprintf('$%.3f', %s<usd>) !! 'cost not said') ~ ' and '
+            ~ (%s<tokens>.defined ?? %s<tokens>.round ~ ' tokens' !! 'tokens not said') ~ ' a run'
+            ~ (%s<seconds>.defined ?? ", {%s<seconds>.round(0.1)}s the middle run" !! '')
+        }
+        @lines.push: '';
+        @lines.push: "Same model both sides ({%p<harness>}, {%p<model>}" ~ (%p<effort> ne '' ?? ", effort {%p<effort>}" !! '') ~ "), over the {%p<tasks>} task{%p<tasks> == 1 ?? "" !! "s"} both ran:";
+        @lines.push: "  through 321: " ~ fig(%p<a>);
+        @lines.push: "  direct:      " ~ fig(%p<d>);
+        if %p<a><usd>.defined && %p<d><usd>.defined && %p<d><usd> > 0 {
+            my $pc = ((%p<a><usd> - %p<d><usd>) / %p<d><usd> * 100).round;
+            my $thin = (%p<a><runs> min %p<d><runs>) < BENCH-MIN-SAMPLE * %p<tasks>;
+            @lines.push: "  through 321 a run cost " ~ ($pc == 0 ?? 'the same' !! abs($pc) ~ '% ' ~ ($pc > 0 ?? 'more' !! 'less')) ~ ' at the same model'
+                ~ ($thin ?? ", on fewer than {BENCH-MIN-SAMPLE} runs a task: not evidence yet." !! '.');
+        }
     }
     my @kinds = @rows.map({ .<arm>.split(':')[0] }).unique;
     @lines.push: 'An arm through 321 against a harness driven directly shows what 321 adds; one harness against another shows the harness and its model.' if @kinds.elems > 1;

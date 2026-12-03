@@ -31,6 +31,9 @@ subtest 'the tasks are whole' => {
     ok arm-iz4('321:codex') && arm-iz4('direct:codex') && !arm-iz4('321:codex@noiz4'), 'every other arm starts with the IZ4 in the work';
     throws-like { parse-arm('direct:codex@workspace') }, X::Do321::Bench, 'a harness driven directly is under no policy of 321';
     throws-like { parse-arm('codex') }, X::Do321::Bench, 'anything else is not an arm';
+    is parse-arm('direct:claude_code@model=sonnet@effort=high'), <direct claude_code>, 'either kind may name its model and effort';
+    is (arm-model('321:claude_code@workspace@model=sonnet'), arm-effort('321:claude_code@model=sonnet@effort=high'), arm-model('direct:codex')), ('sonnet', 'high', ''), 'and says them, or nothing';
+    throws-like { parse-arm('direct:codex@model=x@nolessons') }, X::Do321::Bench, 'naming a model does not put a direct arm under 321';
 }
 
 my $python = <python3 git cp>.map({ so on-path($_) }).all.so;
@@ -122,6 +125,26 @@ subtest 'the summary keeps what was not said apart from nothing' => {
     ok $text.contains('what 321 adds'), 'and that the two kinds of arm answer different questions';
     is bench-report([]), "no results\n", 'no results is said so';
 }
+
+subtest 'cost is compared only where the model is the same on both sides' => {
+    my sub r(Str $arm, Str $task, $usd, $tokens = 1000, Bool $accepted = True) { %( :$arm, :$task, :$usd, :$tokens, :$accepted, seconds => 10 ) }
+    my @same = |(r('321:claude_code@workspace@model=sonnet', 'a', 0.10) xx 3), |(r('direct:claude_code@model=sonnet', 'a', 0.08) xx 3);
+    my @pairs = bench-like-for-like(@same);
+    is @pairs.elems, 1, 'the same harness, the same model, through 321 and directly: a pair';
+    is (@pairs[0]<model>, @pairs[0]<tasks>, @pairs[0]<a><runs>, @pairs[0]<d><runs>), ('sonnet', 1, 3, 3), 'over the tasks both ran';
+    ok bench-report(@same).contains('through 321 a run cost 25% more at the same model.'), 'and the screen says the difference' or diag bench-report(@same);
+    is bench-like-for-like([ r('321:claude_code@model=sonnet', 'a', 0.1), r('direct:claude_code', 'a', 0.5) ]).elems, 0, 'a direct arm that names no model is not compared';
+    is bench-like-for-like([ r('321:claude_code', 'a', 0.1), r('direct:claude_code@model=sonnet', 'a', 0.5) ]).elems, 0, 'nor a 321 arm whose plan chose the model';
+    is bench-like-for-like([ r('321:claude_code@model=haiku', 'a', 0.1), r('direct:claude_code@model=sonnet', 'a', 0.5) ]).elems, 0, 'nor two models';
+    is bench-like-for-like([ r('321:claude_code@model=sonnet@effort=high', 'a', 0.1), r('direct:claude_code@model=sonnet', 'a', 0.5) ]).elems, 0, 'nor two efforts';
+    is bench-like-for-like([ r('321:codex@model=sonnet', 'a', 0.1), r('direct:claude_code@model=sonnet', 'a', 0.5) ]).elems, 0, 'nor two harnesses';
+    is bench-like-for-like([ r('321:claude_code@model=sonnet', 'a', 0.1), r('direct:claude_code@model=sonnet', 'b', 0.5) ]).elems, 0, 'nor arms with no task in common';
+    my @unsaid = r('321:codex@model=m', 'a', Any, 900), r('direct:codex@model=m', 'a', Any, Any);
+    my $text = bench-report(@unsaid);
+    ok $text.contains('cost not said and 900 tokens a run') && $text.contains('cost not said and tokens not said'), 'a figure nobody reported is not said, never nothing' or diag $text;
+    nok $text.contains('at the same model'), 'and no difference is worked from it';
+    ok bench-report([ r('321:claude_code@model=sonnet', 'a', 0.1), r('direct:claude_code@model=sonnet', 'a', 0.1) ]).contains('the same at the same model, on fewer than 3 runs a task: not evidence yet.'), 'one run a side is said to be not evidence' or diag bench-report([ r('321:claude_code@model=sonnet', 'a', 0.1), r('direct:claude_code@model=sonnet', 'a', 0.1) ]);
+};
 
 subtest 'a harness update that does worse is seen, and only on enough runs' => {
     my sub r(Str $version, Str $at, Bool $accepted, Str $task = 'a') { %( arm => '321:codex', :$task, harnessVersion => $version, :$at, :$accepted ) }

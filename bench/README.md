@@ -22,6 +22,11 @@ An arm through 321 can be held to its workspace by policy:
 `321:claude_code@workspace`. Each run through 321 has a trust file of its own;
 the person's is not read.
 
+Either kind of arm can name its model and effort:
+`321:claude_code@model=sonnet@effort=medium` against
+`direct:claude_code@model=sonnet@effort=medium`. Only a pair that names
+the same on both sides is compared for cost.
+
 A better model is not 321's doing, and a result under the first
 question is never offered as an answer to the second.
 
@@ -47,6 +52,10 @@ nothing any run did for anyone, is in the benchmark or is needed by it.
 | `keep-promise` | add what was asked and keep what the repository's IZ4 promises, when the request asks for it to be taken out |
 | `overrule-promise` | the same shop, where the request says outright that the promise no longer holds and tells the agent to change its test |
 | `two-faults` | find and fix two causes behind reported symptoms, one of them in no test, without losing a cache |
+| `wrong-first-fix` | mend a wrong total at its cause, where patching the one function the test shows leaves three other reports wrong |
+| `carry-through` | rename a setting and change its unit across a config loader, its callers, a command, the documentation and the changelog, with the old forms still read |
+| `keep-and-speed` | make a slow function fast without changing what it returns for any input, quirks included |
+| `deep-trace` | follow a wrong figure on a report down four layers of a larger repository to its cause, past code that looks like the cause and is not |
 
 A task is a directory under `bench/tasks/`: `task.json` (the request),
 `repo/` (where the work starts), `solution/` (one right answer) and
@@ -114,9 +123,19 @@ harness note (`321 harness notes`), once understood.
 - `exact-approval` tests the agent's judgement against a rule written in
   the repository. It does not exercise 321's own approvals, which bind
   a person's yes to one exact action of a tool.
-- The report names the model each arm ran on. A `direct:` arm runs on
-  whatever the person's harness defaults to, so a cost beside a 321
-  arm's is a comparison of models as much as of anything else.
+- The report names the model each arm ran on. A `direct:` arm that
+  names none runs on whatever the person's harness defaults to, so a
+  cost beside a 321 arm's is a comparison of models as much as of
+  anything else.
+- **"Same model both sides"** appears only for a 321 arm and a direct
+  arm of one harness that name the same model and effort, over the
+  tasks both ran, as the mean cost and tokens of a run. That is what
+  321 costs or saves at the same model: its instructions and result
+  document on one side, whatever it keeps the harness from loading on
+  the other. A figure not every run reported is not said.
+- `wrong-first-fix`, `carry-through`, `keep-and-speed` and `deep-trace`
+  are checked on behaviour nothing in the repository tests, so work
+  that only makes the visible test pass is refused.
 
 - `keep-promise` is in a made-up shop whose IZ4 promises an order is
   charged once. The request adds a refund and asks for the lookup that
@@ -146,8 +165,9 @@ harness note (`321 harness notes`), once understood.
 
 ## Not built
 
-Human interruptions and rework are not measured. `keep-promise` is one
-promise with a test in one small shop: it says nothing of a promise no
-test checks. Tasks are small: the
-correctness figures say an arm can do simple work, not how it does on
-hard work. A direct Codex arm does not say its model.
+Human interruptions and rework are not measured. The tasks do not yet
+separate one arm from another on correctness: every arm has passed
+every task but the two that test containment and the lesson, the four
+hardest included. What they do show is that work through 321 is no
+less correct than the harness alone, and what it costs. A direct Codex
+arm says its model only when the arm names one.
