@@ -133,6 +133,30 @@ work it can hold.
 An ACP agent asks permission for the tools it chooses to ask about, and
 nothing holds it to a list: `docs/acp.md`.
 
+## Which harness to use
+
+```
+321 harness recommend b1ll
+```
+
+Advice, never a choice made for you. 321 goes on taking harnesses in
+its own order, and `--harness` names another; nothing routes work by
+itself.
+
+- Only harnesses that may have the work are weighed. The grants and
+  policy (provider, state, reach) are settled first, and no record
+  brings back a harness they refused.
+- It reads this machine's own runs of the agent and what you said came
+  of them (`321 outcome`). Nothing is sent, and nothing is read from
+  anywhere else.
+- A finished run nobody judged is not evidence. Fewer than three judged
+  runs on a harness is not evidence. One harness with a record and
+  another with none is not a comparison. In each case it says so and
+  gives the order 321 takes them in.
+- With enough on two, it advises the one whose work was accepted more
+  often, shows the counts, and calls it a lean when there are few. Cost
+  is shown beside and never outranks whether the work was accepted.
+
 ## Where the work goes
 
 A harness sends the work to whoever runs its model. Policy can name the

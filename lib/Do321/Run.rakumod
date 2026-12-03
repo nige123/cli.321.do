@@ -1420,6 +1420,12 @@ class Runner is export {
         $s.receipt<harness><adapter> = $ad.name;
         $s.receipt<harness><version> = $ad.detect.version;
         $s.receipt<harness><procedure> = $proc<name> with $proc;
+        # what policy held the harness to, on the receipt and under its signature
+        without $proc {
+            my %pol = $opts.policy<adapters> // {};
+            my %held = |(state-none(%pol) ?? (state => STATE-NONE) !! ()), |(reach-workspace(%pol) ?? (reach => REACH-WORKSPACE) !! ());
+            $s.receipt<harness><held> = %held if %held;
+        }
         $s.drive($ctx);
     }
 }

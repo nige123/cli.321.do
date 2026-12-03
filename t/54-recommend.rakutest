@@ -1,0 +1,80 @@
+# Which harness to run an agent on, as advice: only among harnesses that
+# may have the work, only from judged runs, and never a choice made for
+# anyone.  No model is called.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Learn;
+use Do321::Recommend;
+
+my sub runs(Str $harness, Int $accepted, Int $rejected = 0, Int $unjudged = 0, :$usd) {
+    |(^$accepted).map({ Work.new(:id("a$_"), :$harness, :outcome<accepted>, :status<completed>, :$usd) }),
+    |(^$rejected).map({ Work.new(:id("r$_"), :$harness, :outcome<rejected>, :status<completed>, :$usd) }),
+    |(^$unjudged).map({ Work.new(:id("u$_"), :$harness, :status<completed>, :$usd) });
+}
+
+subtest 'advice rests on judged runs, and says when there are too few' => {
+    my %r = recommend-harness([], []);
+    is (%r<pick>, %r<basis>), ('', 'none'), 'no harness may have the work: nothing is advised';
+    %r = recommend-harness(<claude_code codex>, []);
+    is (%r<pick>, %r<basis>), ('claude_code', 'order'), 'no runs: the order 321 takes them in, and it says that is all it is';
+    ok %r<why>.contains('nothing to tell them apart'), 'in words';
+    %r = recommend-harness(<claude_code codex>, [ |runs('codex', 0, 0, 40) ]);
+    is %r<basis>, 'order', 'finished runs nobody judged are not evidence, however many';
+    %r = recommend-harness(<claude_code codex>, [ |runs('codex', 2), |runs('claude_code', 2) ]);
+    is %r<basis>, 'order', "fewer than {MIN-SAMPLE} judged runs on a harness is not evidence";
+    %r = recommend-harness(<claude_code codex>, [ |runs('codex', 9) ]);
+    is (%r<pick>, %r<basis>), ('claude_code', 'one'), 'one harness alone, however good, is not a comparison: the order stands';
+    ok %r<why>.contains('not a comparison'), 'and it says so';
+}
+
+subtest 'with enough on two, the one more often accepted is advised' => {
+    my %r = recommend-harness(<claude_code codex>, [ |runs('codex', 5, 1), |runs('claude_code', 3, 3) ]);
+    is (%r<pick>, %r<basis>), ('codex', 'evidence'), 'the harness later in the order is advised when its runs were accepted more often';
+    ok %r<why>.contains('codex 5 of 6') && %r<why>.contains('claude_code 3 of 6'), 'with the counts it rests on';
+    ok %r<why>.contains('a lean and not a finding'), 'and few runs are called a lean';
+    %r = recommend-harness(<claude_code codex>, [ |runs('codex', 12, 0), |runs('claude_code', 6, 6) ]);
+    nok %r<why>.contains('lean'), 'ten or more on each is said plainly';
+    %r = recommend-harness(<claude_code codex>, [ |runs('codex', 3, 1), |runs('claude_code', 3, 1) ]);
+    is (%r<pick>, %r<basis>), ('claude_code', 'level'), 'level: nothing is made of it, and the order stands';
+    %r = recommend-harness(<claude_code codex>, [ |runs('codex', 3, 3, 0, :usd(0.01)), |runs('claude_code', 5, 1, 0, :usd(9)) ]);
+    is %r<pick>, 'claude_code', 'a cheaper harness is not advised over one whose work was accepted more often';
+    my %e = %r<harnesses>.first({ .<harness> eq 'codex' });
+    is (%e<medianUsd>, %e<pricedRuns>), (0.01, 6), 'the cost is shown beside it, with how many runs said one';
+    %e = recommend-harness(['codex'], [ |runs('codex', 3) ])<harnesses>[0];
+    ok !%e<medianUsd>.defined && %e<pricedRuns> == 0, 'a cost nobody reported is unknown, not nothing';
+}
+
+subtest 'a harness that may not have the work is never advised' => {
+    # the caller passes only those that may: evidence for another changes nothing
+    my %r = recommend-harness(['claude_code'], [ |runs('codex', 50), |runs('claude_code', 1, 5) ]);
+    is %r<pick>, 'claude_code', 'however good the record of one policy refused';
+    nok %r<harnesses>.first({ .<harness> eq 'codex' }), 'it is not weighed at all';
+    nok %r<why>.contains('codex'), 'nor named as a reason';
+}
+
+subtest 'the command advises and runs nothing' => {
+    my $agent = $?FILE.IO.parent.parent.add('bench/agent').Str;
+    my %on = DO_321_CLAUDE_SANDBOX => 'on', DO_321_CLAUDE_BINARY => fake-claude().Str;
+    my ($rc, $out, $err) = x321('--package-dir', $agent, 'harness', 'recommend', 'benchworker', :env(%on));
+    is $rc, 0, 'it answers' or diag $err;
+    ok $out.contains('run it on:') && $out.contains('Claude Code') && $out.contains('nothing is chosen for you'), 'with a harness and that it is advice' or diag $out;
+    ok $out.contains('321 outcome'), 'and how to give it more to go on';
+    ($rc, $out, $err) = x321('--json', '--package-dir', $agent, 'harness', 'recommend', 'benchworker', :env(%on));
+    my $doc = parse-json($out);
+    is ($doc<schema>, $doc<pick>, $doc<basis>), (SCHEMA-RECOMMENDATION, 'claude_code', 'order'), 'the same as a document';
+    ok $doc<refused>.elems >= 1, 'which says who may not have the work';
+    # policy is settled first: under reach workspace, with no sandbox, nothing may have it
+    my $trust = temp-dir().add('trust.json');
+    $trust.spurt(encode-json(%( schema => SCHEMA-TRUST-CONFIG, policy => %( adapters => %( reach => 'workspace' ) ) )));
+    $trust.chmod(0o600);
+    ($rc, $out, $err) = x321('--trust', $trust.Str, '--package-dir', $agent, 'harness', 'recommend', 'benchworker');
+    ok $rc != 0 && $out.contains('no harness here may have this work') && $out.contains('denied by policy'), 'where policy refuses every harness, it advises nothing and says why' or diag $out ~ $err;
+    ($rc, $out, $err) = x321('harness', 'recommend');
+    ok $rc != 0 && $err.contains('name an agent'), 'an agent must be named' or diag $err;
+}
+
+done-testing;

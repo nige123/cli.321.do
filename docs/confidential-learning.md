@@ -137,6 +137,19 @@ What it does not do: it does not cover MCP servers a package brings, or
 the harness's own process, which reads its own state and login; and
 these attempts failing is not proof that no other way exists.
 
+## What the receipt says
+
+A run placed under `state: none` or `reach: workspace` says so on its
+receipt, under the receipt's signature:
+
+```json
+"harness": { "adapter": "claude_code", "version": "2.1.335", "held": { "state": "none", "reach": "workspace" } }
+```
+
+Only what was in force is named; a run under neither has no `held`. It
+records that the run was given to a harness that claims to hold it and
+was started that way. It is not a record that nothing got out.
+
 ## What a person controls, separately
 
 | Control | Where |
@@ -182,7 +195,6 @@ and `t/46-skills-from-lessons`.
   history for one repository that another cannot reach. Today the choice
   is keep everything or keep nothing. `--isolate` gives a run its own
   worktree; a worktree is not a sandbox.
-- **Evidence on the receipt** that a run was held to keeping no state.
 - **Provider approval by data classification.** The provider policy is
   one list for the machine. A lesson, a repository or a work package
   cannot yet carry its own classification.

@@ -37,6 +37,7 @@ use Do321::Look;
 use Do321::Screens;
 use Do321::History :read;
 use Do321::Learn;
+use Do321::Recommend;
 use Do321::Registry;
 use Do321::Record;
 use Do321::Complete;
@@ -2448,7 +2449,8 @@ sub parse-harness-options(Env $env, Global $g, @args, Str $what --> List) {
 sub cmd-harness(Env $env, Global $g, @args --> Int) {
     return cmd-mission($env, $g, ['harnesses', |@args[1 .. *]]) if @args && @args[0] eq 'can';
     return cmd-harness-versions($env, $g, @args) if @args && @args[0] eq 'check' | 'pin' | 'rollback';
-    return usage-error($env, 'harness detect', @args ?? "there is no 'harness {@args[0]}'" !! 'say what to do: detect, can, check, pin or rollback') if !@args || @args[0] ne 'detect';
+    return cmd-harness-recommend($env, $g, @args[1 .. *]) if @args && @args[0] eq 'recommend';
+    return usage-error($env, 'harness detect', @args ?? "there is no 'harness {@args[0]}'" !! 'say what to do: detect, can, recommend, check, pin or rollback') if !@args || @args[0] ne 'detect';
     my ($workspace, $, $json, $, $verbose) = try parse-harness-options($env, $g, @args[1 .. *], 'harness detect');
     if $! { return usage-error($env, 'harness detect', $!.message) }
     my @records;
@@ -2550,6 +2552,63 @@ sub cmd-models(Env $env, Global $g, @args --> Int) {
     @l.push: '';
     my $first = (try trust-of($env).aliases.keys.sort.head) // 'helper';
     @l.push: next-text('see what an agent would run a request on', "321 choose $first <request...>");
+    learn-say($env, @l);
+    0;
+}
+
+#| `321 harness recommend AGENT [request...]`: which harness this
+#| machine's own judged runs of the agent point to, among those that may
+#| have the work.  Advice: nothing is run, recorded, sent or routed.
+sub cmd-harness-recommend(Env $env, Global $g, @args --> Int) {
+    my @a = @args.grep({ $_ ne '--plain' });
+    my $json = $g.json-out || so @a.first('--json');
+    @a = @a.grep({ $_ ne '--json' });
+    return usage-error($env, 'harness recommend', 'name an agent: 321 harness recommend b1ll') if @a < 1;
+    my $name = @a[0];
+    my $request = @a[1 .. *].join(' ').trim || 'work';
+    my $cfg = try trust-of($env);
+    if $! { $env.stderr.say("321: {$!.message}"); return EXIT-INTERNAL }
+    my ($agent, $err) = load-agent-named($cfg, $g, $name);
+    with $err { $env.stderr.say("321: $err"); return EXIT-USAGE }
+    my ($workspace, $kind) = resolve-workspace($g.workspace);
+    ($workspace, $kind) = ('', 'none') unless touches-workspace($agent.manifest);
+    my $home = home-of($env);
+    my %wp = (try build-package($cfg, $agent, $g, $request, $workspace, $kind, :$home, :!learn)) // %();
+    if $! { $env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
+    my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted>));
+    # what may have the work is settled first, by the grants and by policy
+    my ($ok, $rejections) = $env.adapters.qualifying(@reqs, $cfg.policy<adapters> // {});
+    my @may = @$ok.grep({ .detect.available }).map(*.name);
+    my @work = read-work($home, :days(90)).grep({ .agent eq $agent.id });
+    my %r = recommend-harness(@may, @work);
+    my @refused = @$rejections.map(*.Str);
+    if $json { $env.stdout.say(encode-json-pretty(%( |%r, agent => $agent.id, refused => @refused ))); return %r<pick> eq '' ?? EXIT-FAILED !! 0 }
+    if $g.brief {
+        $env.stdout.say(brief-line(%r<pick>, %r<basis>, %r<why>));
+        return %r<pick> eq '' ?? EXIT-FAILED !! 0;
+    }
+    my @l = header("harness recommend $name", 'advice from your own judged runs; nothing is chosen for you'), '';
+    if %r<pick> eq '' {
+        @l.push: "{glyph('no')} no harness here may have this work";
+        @l.push: "  $_" for @refused;
+        @l.push: '', next-text('see what each harness can hold', '321 harness can');
+        learn-say($env, @l);
+        return EXIT-FAILED;
+    }
+    @l.append: row-lines('run it on:', harness-label(%r<pick>));
+    @l.append: row-lines('why:', %r<why>);
+    @l.push: '';
+    for @(%r<harnesses>) -> %e {
+        my $said = %e<judged> == 0 ?? (%e<runs> == 0 ?? 'no runs of this agent' !! many-of(%e<runs>, 'run') ~ ', none judged')
+            !! "%e<accepted> of %e<judged> judged accepted" ~ (%e<corrected> ?? ", %e<corrected> corrected" !! '') ~ (%e<rejected> ?? ", %e<rejected> rejected" !! '')
+               ~ (%e<runs> > %e<judged> ?? "; {%e<runs> - %e<judged>} not judged" !! '');
+        my $cost = %e<pricedRuns> ?? 'about ' ~ usd-words(%e<medianUsd>) ~ ' a run' !! (%e<runs> ?? 'cost not reported' !! '');
+        @l.append: row-lines(harness-label(%e<harness>) ~ ':', $said ~ ($cost ne '' ?? "; $cost" !! ''));
+    }
+    @l.append: row-lines('may not:', $_) for @refused;
+    @l.push: '';
+    @l.push: next-text('run it there', "321 --harness {%r<pick>} $name <request...>");
+    @l.push: 'then:  say what came of a run, so the next advice has more to go on: 321 outcome <run> accepted|rejected|corrected';
     learn-say($env, @l);
     0;
 }

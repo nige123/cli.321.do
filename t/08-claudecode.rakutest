@@ -51,6 +51,27 @@ sub claude-registry(%env --> Registry) {
     ok !$log.e, 'the harness was not spawned';
 }
 
+# held to its workspace and to keeping nothing: the sandbox is asked for, and the receipt says what held the run
+{
+    my ($log, $env) = claude-env('complete', DO_321_CLAUDE_SANDBOX => 'on');
+    my %wp = pkg-for($agent, 'build it', 'built');
+    %wp<capabilities><granted> = [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN];
+    my %policy = adapters => %( state => 'none', reach => 'workspace' );
+    my %r = runner(claude-registry(%$env)).run($bg, %wp, $agent, Options.new(:%policy));
+    is %r<status>, STATUS-COMPLETED, 'a shell with the network shut has a harness where the sandbox can start' or diag %r<status>;
+    is-deeply %r<harness><held>.Hash, %( state => 'none', reach => 'workspace' ), 'the receipt names what policy held the harness to';
+    my $argv = $log.slurp;
+    ok $argv.contains('failIfUnavailable') && $argv.contains('denyRead') && $argv.contains('blockReadsOutsideWorkingDirectories'), 'the harness was started in its sandbox, reading held to the workspace' or diag $argv.substr(0, 600);
+    ok $argv.contains('--no-session-persistence'), 'and keeping nothing';
+    ($log, $env) = claude-env('complete', DO_321_CLAUDE_SANDBOX => 'on');
+    %r = runner(claude-registry(%$env)).run($bg, %wp, $agent, Options.new);
+    ok %r<status> eq STATUS-COMPLETED && !%r<harness><held>.defined, 'with no such policy the receipt claims no such thing';
+    ok $log.slurp.contains('failIfUnavailable') && !$log.slurp.contains('denyRead'), 'the shell is still sandboxed off the network, and reading is not narrowed';
+    ($log, $env) = claude-env('complete');
+    %r = runner(claude-registry(%$env)).run($bg, %wp, $agent, Options.new(:%policy));
+    ok %r<status> eq STATUS-DENIED && !$log.e, 'where the sandbox cannot start the run is refused before the harness is spawned';
+}
+
 # claude_code runs with an enforceable envelope
 {
     my ($log, $env) = claude-env('complete', FAKE_CLAUDE_CONDITIONS => '2');

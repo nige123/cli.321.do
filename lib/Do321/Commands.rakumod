@@ -185,6 +185,7 @@ sub commands(--> List) is export {
     Cmd.new(name => 'harness', group => HARNESS, what => 'the agent environments 321 knows, and which are here',
         subs => (Word.new(name => 'detect', what => 'what is installed, and what this project is wired into'),
                  Word.new(name => 'can', what => 'what each can enforce when it runs an agent'),
+                 Word.new(name => 'recommend', what => 'which one your judged runs point to'),
                  Word.new(name => 'check', what => 'the installed versions against what 321 asks of them'),
                  Word.new(name => 'pin', what => 'promote a version as known good'),
                  Word.new(name => 'rollback', what => 'go back to the version promoted before'))),

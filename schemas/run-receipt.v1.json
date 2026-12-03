@@ -22,6 +22,7 @@
     "harness": {
       "type": "object", "additionalProperties": false, "required": ["adapter"],
       "properties": { "adapter": { "type": "string" }, "version": { "type": "string" }, "procedure": { "type": "string" }, "sessionRefs": { "type": "array", "items": { "type": "string" } },
+        "held": { "type": "object", "additionalProperties": false, "description": "What policy held the harness to for this run beyond the grants; only what was in force is named.", "properties": { "state": { "enum": ["none"] }, "reach": { "enum": ["workspace"] } } },
         "lessons": { "type": "array", "items": { "type": "string" }, "description": "The ids of the lessons about this harness the run was told once it was placed on it. Advice in the prompt; no grant or limit comes from one." } }
     },
     "attempts": {
