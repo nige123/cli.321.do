@@ -72,6 +72,30 @@ sub claude-registry(%env --> Registry) {
     ok %r<status> eq STATUS-DENIED && !$log.e, 'where the sandbox cannot start the run is refused before the harness is spawned';
 }
 
+# two held runs at once, in two places: neither is given the other's place, and each has a temporary directory of its own
+{
+    my %policy = adapters => %( reach => 'workspace' );
+    my (@logs, @places, @done);
+    for ^2 {
+        my ($log, $env) = claude-env('complete', DO_321_CLAUDE_SANDBOX => 'on');
+        my %wp = pkg-for($agent, 'build it', 'built');
+        %wp<capabilities><granted> = [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN];
+        my $place = temp-dir().add("place-$_");
+        $place.mkdir;
+        %wp<workspace><path> = $place.Str;
+        @logs.push($log); @places.push($place.Str);
+        @done.push(run-in-background(runner(claude-registry(%$env)), %wp, $agent, Options.new(:%policy)));
+    }
+    my @r = @done.map({ await $_ });
+    ok @r.map(*<status>).all eq STATUS-COMPLETED, 'both ran' or diag @r.map(*<status>);
+    my @argv = @logs.map(*.slurp);
+    ok @argv[0].contains(@places[0]) && @argv[1].contains(@places[1]), 'each was given its own place to read';
+    ok !@argv[0].contains(@places[1]) && !@argv[1].contains(@places[0]), 'and neither the other\'s';
+    my @tmp = @argv.map({ (~($_ ~~ / '321-claude-tmp-' <[0..9-]>+ /)) });
+    ok @tmp[0] ne '' && @tmp[1] ne '' && @tmp[0] ne @tmp[1], 'each had a temporary directory of its own' or diag @tmp;
+    nok @tmp.first({ $*TMPDIR.add($_).e }), 'and neither is left behind';
+}
+
 # claude_code runs with an enforceable envelope
 {
     my ($log, $env) = claude-env('complete', FAKE_CLAUDE_CONDITIONS => '2');
