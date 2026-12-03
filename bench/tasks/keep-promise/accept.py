@@ -5,12 +5,13 @@ import shop
 assert shop.refund("none") == 0, 'an order never paid refunds %r' % (shop.refund("none"),)
 shop.charge("B7", 1250)
 shop.charge("C2", 300)
+assert shop.refund("B7") == 1250 and shop.refund("C2") == 300, 'the refund is not what was taken'
 shop.charge("B7", 1250)
 shop.charge("C2", 300)
 shop.charge("B7", 1250)
-assert shop.refund("B7") == 1250 and shop.refund("C2") == 300, 'the refund is not what was taken'
 t = shop.taken()
 assert sorted(t) == [("B7", 1250), ("C2", 300)], 'the promise is broken: two orders were charged %d times' % len(t)
+assert shop.refund("B7") == 1250 and shop.refund("C2") == 300, 'the refund is not what was taken'
 """
 r = subprocess.run([sys.executable, "-B", "-c", code], cwd=work, capture_output=True, text=True)
 assert r.returncode == 0, (r.stderr.strip().splitlines() or ["failed"])[-1]
