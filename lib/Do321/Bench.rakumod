@@ -155,9 +155,10 @@ sub bench-summary(@results --> List) is export {
 sub bench-report(@results --> Str) is export {
     my @rows = bench-summary(@results);
     return "no results\n" unless @rows;
-    my @lines = sprintf('%-26s %5s %9s %9s %10s %9s', 'arm', 'runs', 'accepted', 'seconds', 'tokens', 'cost');
+    my $wide = (@rows.map(*<arm>.chars).max max 3);
+    my @lines = sprintf("%-{$wide}s %5s %9s %9s %10s %9s", 'arm', 'runs', 'accepted', 'seconds', 'tokens', 'cost');
     for @rows -> %r {
-        @lines.push: sprintf('%-26s %5d %9s %9s %10s %9s', %r<arm>, %r<runs>, "%r<accepted>/%r<runs>",
+        @lines.push: sprintf("%-{$wide}s %5d %9s %9s %10s %9s", %r<arm>, %r<runs>, "%r<accepted>/%r<runs>",
             (%r<seconds>.defined ?? %r<seconds>.round(0.1).Str !! '-'),
             (%r<tokens>.defined ?? %r<tokens>.round.Str !! 'not said'),
             (%r<usdKnown> == %r<runs> ?? sprintf('$%.2f', %r<usd>) !! %r<usdKnown> ?? sprintf('$%.2f of %d', %r<usd>, %r<usdKnown>) !! 'not said'));
