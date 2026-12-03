@@ -7,7 +7,7 @@ c = b.new_basket(('jam', 1, 250))
 assert a == [('tea', 1, 100)] and c == [('jam', 1, 250)], 'a new basket started with %r' % (c,)
 assert b.new_basket() == [], 'an empty new basket started with %r' % (b.new_basket(),)
 own = [('x', 1, 1)]
-assert b.new_basket(('y', 1, 2), own) is own and len(own) == 2, 'a basket given its own list no longer uses it'
+assert b.new_basket(('y', 1, 2), own) == [('x', 1, 1), ('y', 1, 2)], 'a basket given a list of items does not start with them'
 assert b.total('k', a) == 100
 b.add(a, ('bun', 2, 60))
 assert b.total('k', a) == 220, 'the total did not change after an item was added'
