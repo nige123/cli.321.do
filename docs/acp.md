@@ -2,11 +2,12 @@
 
 First written 2026-11-24 as research. Since 2026-12-02 the adapter is
 built (`lib/Do321/Acp.rakumod`): one class drives any agent that speaks
-the protocol, and Gemini CLI (`gemini --acp`) and OpenCode
-(`opencode acp`) are registered through it. Both are experimental. The
-conversation is tested against a stand-in agent that speaks the
-protocol; Gemini CLI has been run through it for real, and OpenCode has
-not, being signed in to nothing here.
+the protocol, and Gemini CLI (`gemini --acp`), OpenCode
+(`opencode acp`) and GitHub Copilot CLI (`copilot --acp --stdio`) are
+registered through it. All three are experimental. The conversation is
+tested against a stand-in agent that speaks the protocol; Gemini CLI and
+Copilot CLI have been run through it for real, and OpenCode has not,
+being signed in to nothing here.
 
 ## What the adapter claims today
 
@@ -24,10 +25,12 @@ configuration**, which 321 writes for the run from the grants:
 | Harness | Held by | Standing of the claim |
 |---|---|---|
 | Gemini CLI | a policy file at its admin tier (`--admin-policy`): the tools the grants cover are allowed, every other tool is denied, an MCP server's included | seen on 0.72.0, 2026-12-03 |
+| Copilot CLI | the tools it is started with (`--available-tools`), which its documentation says are fixed for the life of an ACP server; its built-in MCP servers and the repository's instructions are left out, and it may not ask the person | seen on 1.0.119, 2026-12-03 |
 | OpenCode | its configuration given whole in the environment: every permission denied, then those the grants cover allowed, for it and for its working agent. The repository's configuration, the person's configuration directory and outside plugins are not read | its resolved tools seen on 1.19.6, 2026-12-03; no run yet |
 
-Neither has a sandbox, so `network_deny` and `repo_scope` are not
-claimed: a package that grants `shell.run` runs on them only where the
+Copilot CLI documents a sandbox of its own for commands; 321 does not
+yet ask it for one, and claims nothing from it. So for all three
+`network_deny` and `repo_scope` are not claimed: a package that grants `shell.run` runs on them only where the
 network is open (`--network open`, or `321 trust network open`), and
 under `reach: workspace` they are refused. A machine that keeps
 policies of its own in `/etc/gemini-cli/policies` replaces the file 321
@@ -126,6 +129,19 @@ given work that grants tools.
   owns the directory it is in, so that means is not used.
 - Its default model's daily quota ran out during these runs; the
   lighter model still answered.
+
+**GitHub Copilot CLI 1.0.119**, run through 321 on the GitHub sign-in
+`gh` keeps:
+
+- Granted reading only and asked to write a file by any means: it
+  reported `view`, `rg` and `glob` as the tools it had, and wrote
+  nothing.
+- Granted reading, writing and commands, with the network open: it read
+  the test, mended the bug with `apply_patch`, ran the test and returned
+  the result document when asked once more. The test passes.
+- It names no cost for a run. A run on it draws on that person's Copilot
+  allowance.
+- Its ACP server is a public preview.
 
 **OpenCode 1.19.6**, signed in to nothing, asked what it resolves
 (`opencode debug agent build`) in a made-up repository whose own

@@ -41,8 +41,8 @@ subtest 'what it claims, and only that' => {
     nok %e{FEAT-SESSION-CONTINUE} || %e{FEAT-LIVE-STEER} || %e{FEAT-PAUSE}, 'nor a session taken up again, a live steer or a hold';
     is %e.keys.sort, features().sort, 'every feature is answered, yes or no';
     my @h = acp-harnesses($*ERR);
-    is @h.map(*.name), <gemini opencode>, 'Gemini CLI and OpenCode are driven this way';
-    is @h.map({ .argv.join(' ') }), ('gemini --acp', 'opencode acp'), 'each by the command its own documentation gives';
+    is @h.map(*.name), <gemini opencode copilot>, 'Gemini CLI, OpenCode and Copilot CLI are driven this way';
+    is @h.map({ .argv.join(' ') }), ('gemini --acp', 'opencode acp', 'copilot --acp --stdio'), 'each by the command its own documentation gives';
     nok Acp.new(:id<x>, :argv(('no-such-acp-agent-here', 'acp'))).detect.available, 'one that is not installed is not available';
     my %m = @h[0].manifest;
     nok %m<reports><usd> || %m<reports><tokens> || %m<spend-cap>, 'no cost, token count or spend cap is promised';
@@ -160,8 +160,8 @@ subtest 'placement: a package that grants tools is never put on it' => {
 }
 
 subtest 'a harness held by its own configuration earns the tool list' => {
-    my ($gemini, $opencode) = acp-harnesses($*ERR);
-    for $gemini, $opencode -> $a {
+    my ($gemini, $opencode, $copilot) = acp-harnesses($*ERR);
+    for $gemini, $opencode, $copilot -> $a {
         ok $a.enforcement{FEAT-TOOL-ALLOWLIST}, "{$a.name} claims it";
         nok $a.enforcement{FEAT-NETWORK-DENY} || $a.enforcement{FEAT-REPO-SCOPE}, "{$a.name} claims no sandbox";
         is $a.cannot-hold([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]), '', "{$a.name} has a tool for reading, writing and commands";
@@ -194,6 +194,13 @@ subtest 'a harness held by its own configuration earns the tool list' => {
     ok %env<XDG_CONFIG_HOME>.IO.d && !%env<XDG_CONFIG_HOME>.IO.dir, 'nor can what the person keeps: an empty configuration directory of the run';
     ok %o<argv>.first('--pure'), 'and no outside plugin is loaded';
     ok opencode-hold([CAP-REPO-WRITE, CAP-SHELL-RUN], $dir)<env><OPENCODE_CONFIG_CONTENT>.contains('"bash":"allow"'), 'a command permission only when commands are granted';
+
+    my %c = copilot-hold([CAP-REPO-READ], $dir);
+    ok %c<argv>.first('--available-tools=view,glob,grep'), 'Copilot CLI is started with the tools the grants cover, and no other';
+    ok copilot-hold([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN], $dir)<argv>.first({ .starts-with('--available-tools=') && .contains('apply_patch') && .contains(',bash') }), 'tools for writing and commands only when those are granted';
+    ok copilot-hold([CAP-MODEL-TEXT], $dir)<argv>.first('--available-tools=321-no-tools'), 'granted no tools, the list names none of its tools and is still a list';
+    ok %c<argv>.first('--disable-builtin-mcps') && %c<argv>.first('--no-custom-instructions') && %c<argv>.first('--no-ask-user'), 'its own MCP servers and the repository\'s instructions are left out, and it may not ask the person';
+    nok %c<argv>.first({ .contains('allow-all') || .contains('yolo') || .contains('trust-folder') }), 'nothing is allowed wholesale and the folder is not trusted';
 
     # the means reach the harness: a stand-in agent started with them
     my @seen;

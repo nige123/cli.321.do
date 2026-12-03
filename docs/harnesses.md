@@ -11,26 +11,26 @@ which are installed and ready; `321 harness can --json` is the document
 (`321.harness-capabilities.v1`).
 
 <!-- matrix -->
-| | Claude Code | Codex | Pi | Gemini CLI | OpenCode |
-|---|---|---|---|---|---|
-| `--harness` | `claude_code` | `codex` | `pi` | `gemini` | `opencode` |
-| standing | supported | supported | experimental | experimental | experimental |
-| driven through | its own interface | its own interface | its own interface | ACP | ACP |
-| `tool_allowlist` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes |
-| `repo_scope` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no |
-| `network_deny` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no |
-| `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321 | yes, by 321, seen on 0.72.0 | yes, by 321 |
-| `turn_limit` | yes | no | no | no | no |
-| `spend_limit` | yes | no | no | no | no |
-| `timeout` | yes | yes | yes | yes | yes |
-| `event_stream` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes |
-| `live_steer` | no | no | no | no | no |
-| `pause` | no | no | no | no | no |
-| `session_continue` | yes | yes, seen on 0.164.0 | yes | no | no |
-| `graceful_stop` | yes | yes, seen on 0.164.0 | yes | yes | yes |
-| `keeps_no_state` | yes, seen on 2.1.334 | no | no | no | no |
-| reports cost | yes | not promised | yes | not promised | not promised |
-| reports tokens | yes | yes | yes | not promised | not promised |
+| | Claude Code | Codex | Pi | Gemini CLI | OpenCode | Copilot CLI |
+|---|---|---|---|---|---|---|
+| `--harness` | `claude_code` | `codex` | `pi` | `gemini` | `opencode` | `copilot` |
+| standing | supported | supported | experimental | experimental | experimental | experimental |
+| driven through | its own interface | its own interface | its own interface | ACP | ACP | ACP |
+| `tool_allowlist` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes | yes, seen on 1.0.119 |
+| `repo_scope` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no | no |
+| `network_deny` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no | no |
+| `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321 | yes, by 321, seen on 0.72.0 | yes, by 321 | yes, by 321, seen on 1.0.119 |
+| `turn_limit` | yes | no | no | no | no | no |
+| `spend_limit` | yes | no | no | no | no | no |
+| `timeout` | yes | yes | yes | yes | yes | yes |
+| `event_stream` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes | yes, seen on 1.0.119 |
+| `live_steer` | no | no | no | no | no | no |
+| `pause` | no | no | no | no | no | no |
+| `session_continue` | yes | yes, seen on 0.164.0 | yes | no | no | no |
+| `graceful_stop` | yes | yes, seen on 0.164.0 | yes | yes | yes | yes |
+| `keeps_no_state` | yes, seen on 2.1.334 | no | no | no | no | no |
+| reports cost | yes | not promised | yes | not promised | not promised | not promised |
+| reports tokens | yes | yes | yes | not promised | not promised | not promised |
 <!-- /matrix -->
 
 A plain `yes` is the adapter's claim. `seen on VERSION` means the feature
@@ -154,15 +154,16 @@ the events Pi's own documentation describes (0.73.1). No run on the real
 Pi has been made here.
 
 An ACP agent asks permission for the tools it chooses to ask about, so
-the protocol holds nothing to a list. Gemini CLI and OpenCode are each
-held by a configuration of their own that 321 writes for the run, from
-the grants: a policy file at Gemini CLI's admin tier, and OpenCode's
+the protocol holds nothing to a list. Gemini CLI, OpenCode and Copilot
+CLI are each held by a means of their own that 321 sets for the run,
+from the grants: a policy file at Gemini CLI's admin tier, OpenCode's
 permissions with the repository's and the person's configuration left
-unread. Gemini CLI has been seen held that way on the real harness;
-OpenCode has been seen to resolve the tools it should and has not yet
-run here, being signed in to nothing. Neither has a sandbox: a package
-that grants `shell.run` runs on them only where the network is open,
-and neither is held to its workspace. `docs/acp.md` has the detail.
+unread, and the tools Copilot CLI is started with. Gemini CLI and
+Copilot CLI have been seen held that way on the real harness; OpenCode
+has been seen to resolve the tools it should and has not yet run here,
+being signed in to nothing. None is held by a sandbox: a package that
+grants `shell.run` runs on them only where the network is open, and
+none is held to its workspace. `docs/acp.md` has the detail.
 
 ## What 321 knows about driving a harness
 
@@ -235,8 +236,8 @@ providers work may go to, and it is applied before a harness is chosen:
 | Harness | State |
 |---|---|
 | Pi | planned: it has no ACP mode of its own, only a third-party bridge |
-| GitHub Copilot CLI | planned: its ACP server is a public preview |
-| Goose, Cursor | planned: not yet checked against their own documentation |
+| Goose | planned: read against its documentation (1.61.1), not installed here. Its one tool for reading is its shell, so it could not be held to reading alone |
+| Cursor | planned: its command line is now documented as Grok Build (`grok agent stdio`); not installed here |
 
 A harness with a command-line interface can be taught to 321 in one
 short class: `docs/harness-authors.md`.

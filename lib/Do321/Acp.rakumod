@@ -94,6 +94,17 @@ constant OPENCODE-TOOLS is export = %(
     CAP-NET-FETCH,   ['webfetch'],
 );
 
+#| The grants GitHub Copilot CLI has a tool for, as its tools.  Names as
+#| its command reference gives them at 1.0.119.
+constant COPILOT-TOOLS is export = %(
+    CAP-REPO-READ,   ['view', 'glob', 'grep'],
+    CAP-FILES-READ,  ['view', 'glob', 'grep'],
+    CAP-REPO-WRITE,  ['create', 'edit', 'apply_patch'],
+    CAP-FILES-WRITE, ['create', 'edit', 'apply_patch'],
+    CAP-SHELL-RUN,   ['bash', 'list_bash', 'read_bash', 'stop_bash', 'write_bash'],
+    CAP-NET-FETCH,   ['web_fetch'],
+);
+
 my sub toml-str(Str $s --> Str) { '"' ~ $s.subst('\\', '\\\\', :g).subst('"', '\\"', :g) ~ '"' }
 
 #| How Gemini CLI is held to these grants for one run: what to add to its
@@ -139,6 +150,19 @@ sub opencode-hold(@grants, IO::Path $dir --> Hash) is export {
     %( argv => [ '--pure' ],
        env  => %( OPENCODE_CONFIG_CONTENT => '{"share":"disabled","permission":' ~ $permission ~ ',"agent":{"build":{"permission":' ~ $permission ~ '}}}',
                   OPENCODE_DISABLE_PROJECT_CONFIG => '1', OPENCODE_DISABLE_CLAUDE_CODE => '1', XDG_CONFIG_HOME => $config.Str ) );
+}
+
+#| How GitHub Copilot CLI is held to these grants for one run: the tools
+#| that exist for the model are named when it starts (--available-tools),
+#| which its documentation says is fixed for the life of an ACP server.
+#| Its built-in MCP servers and the repository's instructions are left
+#| out, it is not let ask the person, and it does not update itself
+#| mid-run.  Granted no tools it is given a name that is no tool, since
+#| an empty list would not be a list.
+sub copilot-hold(@grants, IO::Path $dir --> Hash) is export {
+    my @tools = tool-names(@grants, COPILOT-TOOLS);
+    %( argv => [ '--no-auto-update', '--available-tools=' ~ (@tools ?? @tools.join(',') !! '321-no-tools'), '--disable-builtin-mcps', '--no-custom-instructions', '--no-ask-user' ],
+       env  => %( COPILOT_AUTO_UPDATE => 'false' ) );
 }
 
 #| Why OpenCode, installed, still cannot run: it is signed in to no
@@ -530,7 +554,8 @@ class Acp does Adapter is export {
 
 #| The harnesses 321 drives through the protocol, each by the command
 #| its own documentation gives for starting it as an ACP agent.
-#| DO_321_GEMINI_BINARY and DO_321_OPENCODE_BINARY name the executables,
+#| DO_321_GEMINI_BINARY, DO_321_OPENCODE_BINARY and DO_321_COPILOT_BINARY
+#| name the executables,
 #| as their fellows do for Claude Code and Codex: an isolated run, or a
 #| test that must not reach the one installed.
 sub acp-harnesses($stderr --> List) is export {
@@ -544,5 +569,13 @@ sub acp-harnesses($stderr --> List) is export {
             :hold(&gemini-hold), :hold-flags(['--admin-policy']), :tools(GEMINI-TOOLS), :lacking(&gemini-lacks)),
         Acp.new(:id<opencode>, :title('OpenCode'), :argv(<opencode acp>), :binary(%*ENV<DO_321_OPENCODE_BINARY> // ''), :$stderr,
             :hold(&opencode-hold), :hold-flags(['--pure']), :ready(&opencode-ready), :tools(OPENCODE-TOOLS)),
+        Acp.new(:id<copilot>, :title('Copilot CLI'), :argv(<copilot --acp --stdio>), :model-flag<--model>, :providers(['github']),
+            :about('GitHub Copilot CLI, through the Agent Client Protocol; held to a list of tools by the flags it is started with, with no sandbox asked of it'),
+            # a run through 321: granted reading only it had no tool to write or run with; granted more it mended a test
+            :seen(%( FEAT-TOOL-ALLOWLIST,    %( version => '1.0.119', on => '2026-12-03' ),
+                     FEAT-STRUCTURED-OUTPUT, %( version => '1.0.119', on => '2026-12-03' ),
+                     FEAT-EVENT-STREAM,      %( version => '1.0.119', on => '2026-12-03' ) )),
+            :binary(%*ENV<DO_321_COPILOT_BINARY> // ''), :$stderr,
+            :hold(&copilot-hold), :hold-flags(<--no-auto-update --available-tools --disable-builtin-mcps --no-custom-instructions --no-ask-user>), :tools(COPILOT-TOOLS)),
     );
 }
