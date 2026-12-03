@@ -70,6 +70,35 @@ sub harness-records(--> List) is export {
     @$records;
 }
 
+#| What a harness has of its own, capability by capability, and how far
+#| each has been taken.  Five things are kept apart, since each is a
+#| different claim:
+#|   advertised   the adapter says the harness has it
+#|   discovered   something of it was found on this machine
+#|   available    it can be used here now (`reason` says why not)
+#|   authorised   never said here: a run may use it only under the grant
+#|                named in `grant`, and a report about a machine grants nothing
+#|   verified     a run through 321 used it on the real harness (version, day)
+sub native-report(Adapter $a, Bool $installed --> Hash) is export {
+    my %n = $a.native;
+    %( %n.keys.sort.map(-> $cap {
+        my %c = %n{$cap};
+        my $why = $installed ?? $a.native-here($cap) !! 'not found: the harness is not installed here';
+        $cap => %( means => (%c<means> // '').Str, how => (%c<how> // '').Str, grant => $cap,
+                   advertised => True, discovered => !$why.starts-with('not found'), available => $why eq '',
+                   |($why ne '' ?? (reason => $why.subst(/^ 'not found: ' /, '')) !! ()),
+                   verified => so %c<seen>,
+                   |(%c<seen> ?? (verifiedVersion => %c<seen><version>, verifiedOn => %c<seen><on>) !! ()) )
+    }) );
+}
+
+#| One line a person reads for a native capability.
+sub native-words(Str $cap, %n --> Str) is export {
+    my $state = %n<available> ?? 'here' !! %n<discovered> ?? "found, not usable: {%n<reason>}" !! "not here: {%n<reason>}";
+    my $proof = %n<verified> ?? "used through 321 on {%n<verifiedVersion>}" !! 'not yet used through 321';
+    "$cap by {%n<means>}: $state; $proof; a run needs the grant $cap";
+}
+
 sub fresh-records(--> List) {
     my $run = runtime-registry();
     my $k = known-registry();
@@ -97,6 +126,7 @@ sub fresh-records(--> List) {
            promoted => (known-good(versions-home(), $a.name)<version> // '').Str,
            providers => [ |(%m<providers> // []) ], reports => %( usd => so %m<reports><usd>, tokens => so %m<reports><tokens> ),
            :%capabilities,
+           native => native-report($a, $d.available),
            |abilities($a) )
     }).List;
 }

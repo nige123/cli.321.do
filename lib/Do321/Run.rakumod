@@ -748,6 +748,15 @@ class Session is export {
         my @missing = @($!agent.manifest<capabilities><required> // []).grep({ !%granted{$_} });
         return ([], 'the package requires capabilities that are not granted', ['missing: ' ~ @missing.join(', ')]) if @missing;
         return ([], 'net.fetch is granted but the network limit is not open', []) if %granted{CAP-NET-FETCH} && effective-network(%!wp) ne NETWORK-OPEN;
+        # A browser reaches the web, keeps what it visits and holds the
+        # person's sign-ins: no harness can hold one to less, so a run
+        # that must be held to less is not given one.
+        if %granted{CAP-BROWSER-LOCAL} {
+            return ([], 'browser.local is granted but the network limit is not open: a browser reaches the web', []) if effective-network(%!wp) ne NETWORK-OPEN;
+            my %ap = ($!opts.policy<adapters> // {}).Hash;
+            return ([], 'browser.local is granted but policy holds runs to their workspace: a browser reaches beyond it', []) if reach-workspace(%ap);
+            return ([], 'browser.local is granted but policy says nothing of the work is kept: a browser keeps what it visits', []) if state-none(%ap);
+        }
         ([ |%granted.keys.sort ], '', []);
     }
 

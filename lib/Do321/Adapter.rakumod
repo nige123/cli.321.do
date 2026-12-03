@@ -126,6 +126,20 @@ role Adapter is export {
     #| which shows that 321 drives it as written, not that the harness
     #| does what it says.
     method seen-on-harness(--> Hash) { %() }
+
+    #| What the harness has of its own that facilitates a capability no
+    #| tool of 321's does: capability => %( means, how, tools, seen? ).
+    #| `means` names the native feature in a person's words, `how` the
+    #| way it is turned on, `tools` what the model is then given, and
+    #| `seen` (version, on) says a run through 321 used it for real.
+    #| Saying it here advertises it and no more: whether it is on this
+    #| machine is native-here's to say, and whether a run may use it is
+    #| the grants'.
+    method native(--> Hash) { %() }
+    #| Why a native capability cannot be used on this machine now, or ''.
+    #| The first word of a reason says how far it got: 'not found' when
+    #| nothing of it is here, anything else when it is here and not usable.
+    method native-here(Str $capability --> Str) { 'not found: this harness has nothing of its own for it' }
     #| What this harness can be asked for, beyond what it enforces: whose
     #| models it reaches and how, whether a model and an effort can be
     #| named for one run, and what it reports of a run's cost.  Claim only
@@ -219,7 +233,7 @@ sub requirements(%m, %wp, @grants --> List) is export {
     }
     add($_, 'the package requires it') for @(%m<harness><requires> // []);
     my sub holds(Str $c) { is-in($c, @grants) }
-    my $toolish = holds(CAP-REPO-READ) || holds(CAP-REPO-WRITE) || holds(CAP-SHELL-RUN) || holds(CAP-NET-FETCH) || holds(CAP-FILES-READ) || holds(CAP-FILES-WRITE);
+    my $toolish = holds(CAP-REPO-READ) || holds(CAP-REPO-WRITE) || holds(CAP-SHELL-RUN) || holds(CAP-NET-FETCH) || holds(CAP-FILES-READ) || holds(CAP-FILES-WRITE) || holds(CAP-BROWSER-LOCAL);
     add(FEAT-TOOL-ALLOWLIST, 'tools are granted, so the harness must confine them to the grant') if $toolish;
     # whichever asked for it, the harness is held to these grants exactly
     with @reqs.first(*.feature eq FEAT-TOOL-ALLOWLIST) -> $r {
@@ -1052,6 +1066,11 @@ sub new-fake($script = Any, :%controls, Bool :$install-fails = False, Str :$name
 
 # ------------------------------------------------------------ claude code
 
+#| The tools of Claude Code's own browser integration that a run granted
+#| browser.local is given, as Claude Code 2.1.335 names them.
+constant CLAUDE-CHROME-TOOLS is export = <tabs_context_mcp tabs_create_mcp tabs_close_mcp navigate read_page get_page_text find computer form_input
+    javascript_tool read_console_messages read_network_requests resize_window>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
+
 #| Neutral grants onto Claude Code tool names.  It is the whole policy:
 #| under dontAsk anything not listed is denied.
 constant CLAUDE-CODE-TOOLS is export = %(
@@ -1061,6 +1080,13 @@ constant CLAUDE-CODE-TOOLS is export = %(
     CAP-FILES-WRITE, ['Edit', 'Write'],
     CAP-SHELL-RUN,   ['Bash'],
     CAP-NET-FETCH,   ['WebFetch', 'WebSearch'],
+    # Claude in Chrome: its tools for one tab group of the person's
+    # browser.  Left out on purpose: the two that send a file from this
+    # machine to a site (file_upload, upload_image), which would carry
+    # files out under a grant that is not about files; browser_batch,
+    # which runs any of the others unlisted; the tools that choose
+    # another browser; and the recorder, which captures the whole screen.
+    CAP-BROWSER-LOCAL, CLAUDE-CHROME-TOOLS,
 );
 
 #| The harness's own account of a run, read off its result object.
@@ -1257,7 +1283,7 @@ class ClaudeCode does Adapter is export {
     }
     method command-name(--> Str) { 'claude' }
     method help-argv(--> List) { ('--help',) }
-    method flags-used(--> List) { <--print --output-format --json-schema --model --effort --max-budget-usd --max-turns --permission-mode --resume --settings --verbose --no-session-persistence --setting-sources --strict-mcp-config> }
+    method flags-used(--> List) { <--chrome --no-chrome --print --output-format --json-schema --model --effort --max-budget-usd --max-turns --permission-mode --resume --settings --verbose --no-session-persistence --setting-sources --strict-mcp-config> }
 
     method detect(--> Detection) {
         my $bin = self!binary;
@@ -1292,6 +1318,42 @@ class ClaudeCode does Adapter is export {
     }
     method lacks(Str $feature --> Str) {
         $feature eq FEAT-REPO-SCOPE | FEAT-NETWORK-DENY ?? self.sandbox-missing !! '';
+    }
+
+    method native(--> Hash) {
+        %( CAP-BROWSER-LOCAL, %( means => 'Claude in Chrome', how => '--chrome', tools => CLAUDE-CHROME-TOOLS,
+                                 # a run through 321 granted this alone opened a page in the person's
+                                 # browser, read it and closed the tab; started without it, no browser tool was there
+                                 seen => %( version => '2.1.335', on => '2026-12-03' ) ) )
+    }
+    #| Claude in Chrome needs the extension's messaging host registered
+    #| with a browser, and a sign-in of the person's own: Claude Code
+    #| keeps it off under an API key, whatever it is started with.
+    #| DO_321_CLAUDE_CHROME=on|off says it outright, for tests.
+    method native-here(Str $capability --> Str) {
+        return 'not found: this harness has nothing of its own for it' unless $capability eq CAP-BROWSER-LOCAL;
+        my %e = %!env ?? %!env !! %*ENV;
+        given (%e<DO_321_CLAUDE_CHROME> // '') {
+            when 'on'  { return '' }
+            when 'off' { return 'not found: the Claude in Chrome extension is not registered with a browser here' }
+        }
+        return 'not supported on Windows Subsystem for Linux' if (%e<WSL_DISTRO_NAME> // '') ne '';
+        my $host = 'com.anthropic.claude_code_browser_extension.json';
+        my @dirs = $*DISTRO.is-win ?? () !! $*KERNEL.name.lc eq 'darwin'
+            ?? ('Google/Chrome', 'Microsoft Edge', 'BraveSoftware/Brave-Browser', 'Chromium').map({ $*HOME.add('Library/Application Support').add($_).add('NativeMessagingHosts') })
+            !! <google-chrome microsoft-edge BraveSoftware/Brave-Browser chromium>.map({ $*HOME.add('.config').add($_).add('NativeMessagingHosts') });
+        return 'not found: the Claude in Chrome extension is not registered with a browser here (run claude, then /chrome)'
+            unless $*DISTRO.is-win || @dirs.first({ .add($host).f });
+        return 'Claude Code keeps its browser off when it runs on an API key (ANTHROPIC_API_KEY is set); it needs the sign-in of /login'
+            if (%e<ANTHROPIC_API_KEY> // '') ne '' || (%e<ANTHROPIC_AUTH_TOKEN> // '') ne '';
+        '';
+    }
+    #| Every grant has a tool here; the browser's are its own, and are
+    #| held to only where they can be used.
+    method cannot-hold(@grants --> Str) {
+        return '' unless is-in(CAP-BROWSER-LOCAL, @grants);
+        my $why = self.native-here(CAP-BROWSER-LOCAL);
+        $why eq '' ?? '' !! "browser.local is granted and its browser cannot be used here: {$why.subst(/^ 'not found: ' /, '')}";
     }
 
     #| The settings that hold one run, or an empty hash when none are
@@ -1378,6 +1440,10 @@ class ClaudeCode does Adapter is export {
         # readable by every user of the machine through the process list.
         my @args = '-p', '--output-format', 'stream-json', '--verbose',
             '--permission-mode', 'dontAsk', '--allowedTools', @tools.join(',');
+        # Its browser is on only for a run granted it.  Off is said
+        # outright: a person may have it on for every session of their
+        # own, and that choice was not made for this run.
+        @args.push(is-in(CAP-BROWSER-LOCAL, $spec.grants) ?? '--chrome' !! '--no-chrome');
         @args.push('--json-schema', $spec.output-schema) if $spec.output-schema ne '';
         @args.push('--max-turns', ($spec.limits<maxTurns> // 0).Str) if ($spec.limits<maxTurns> // 0) > 0;
         @args.push('--max-budget-usd', sprintf('%.2f', $spec.limits<maxUsd>)) if ($spec.limits<maxUsd> // 0) > 0;

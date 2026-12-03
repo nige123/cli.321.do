@@ -3394,6 +3394,17 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
             X::Do321::Usage.new(message => "--skill $id: $why").throw if $id eq any($g.skill);
         }
         @skills = @kept;
+        # A skill is given only to a run that holds what it requires.  It
+        # is never given without it to do what it can: one named for this
+        # run is refused with the reason, and one marked for every run is
+        # left out, since the mark was not made for this agent.
+        @kept = ();
+        for @skills -> $id {
+            my $why = skill-needs-refusal($id, skill-needs(installed-skill($home, $id), skill-text($home, $id)), @(%wp<capabilities><granted> // []), capabilities());
+            if $why eq '' { @kept.push($id); next }
+            X::Do321::Usage.new(message => "--skill $id: $why" ~ ($why.contains('not granted') ?? ' (an agent that lists it as optional takes it with --grant)' !! '')).throw if $id eq any($g.skill);
+        }
+        @skills = @kept;
         # where a confidential skill's words may go, the package says
         for @skills -> $id {
             with skill-providers(installed-skill($home, $id), $cfg.policy // {}) -> $p { @carried = $narrowed ?? @carried.grep({ $_ ∈ @$p }) !! @$p; $narrowed = True }

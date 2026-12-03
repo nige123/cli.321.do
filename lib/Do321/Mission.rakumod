@@ -400,6 +400,7 @@ sub cmd-harnesses(%o --> Int) {
         if %h<available> {
             .say for row-lines('  enforces:', %h<enforces>.join(', '));
             .say for row-lines('  cannot:', %h<cannot>.join(', ') || 'nothing it is asked for');
+            for (%h<native> // {}).sort(*.key) -> $n { .say for row-lines('  its own:', native-words($n.key, $n.value)) }
         }
     }
     say '';
