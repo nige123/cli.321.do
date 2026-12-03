@@ -633,7 +633,7 @@ before. After a pin, `check` reports only what has changed since.
     cannot enforce — `shell.run` granted with `limits.network` `none` or
     `provider_only` (the default) — is denied before the harness is
     spawned, and the receipt says why. The only envelope this adapter can
-    run B1LL in is therefore an explicit `network: open` in a trusted
+    run b1ll in is therefore an explicit `network: open` in a trusted
     environment; nothing widens that silently.
   - **Steer and pause are boundaries.** A `steer`/`clarify` ends the current
     attempt (SIGTERM, graceful) and the next attempt resumes the harness

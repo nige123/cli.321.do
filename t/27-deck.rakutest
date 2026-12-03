@@ -747,7 +747,7 @@ subtest 'an agent is named with a mention, and Tab finishes the name' => {
     is $mm.input, '/start b1ll write hel', 'the request itself is never completed';
     is parse-run-line('/start @b1ll write hello')<agent>, 'b1ll', '/start @b1ll is the agent b1ll';
     is parse-run-line('/start @b1ll write hello')<words>, 'write hello', 'with the request as said';
-    run-line($mm, '@B1LL write hello');
+    run-line($mm, '@b1ll write hello');
     ok $mm.flash.starts-with('not started: trust') && !$mm.flash.contains('@'), 'a line that begins by naming an agent here is work for that agent' or diag $mm.flash;
 }
 

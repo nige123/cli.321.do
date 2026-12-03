@@ -79,12 +79,12 @@ subtest 'colour and character set are separate switches' => {
 
 # ------------------------------------------------- identity against operation
 subtest 'an agent looks the same whatever happened; a state carries all the colour' => {
-    my $base = %( title => 'b1ll: do the thing', byline => B1LL );
+    my $base = %( title => 'b1ll: do the thing', byline => b1ll );
     my @drawn = <done blocked failed>.map(-> $state {
         screen-lines(Screen.new(|$base, blocks => [ Upshot.new(:$state, sentence => 'a sentence') ]),
                      :width(80), :colour, :utf8);
     });
-    is @drawn[0][1], @drawn[1][1], 'B1LL reads the same on a blocked run as on a done one';
+    is @drawn[0][1], @drawn[1][1], 'b1ll reads the same on a blocked run as on a done one';
     is @drawn[1][1], @drawn[2][1], 'and the same again on a failure';
 
     for @drawn -> @l {
@@ -133,7 +133,7 @@ subtest 'where both registers appear in one row, each keeps to its own column' =
 subtest 'an agent\'s own words are attributed, and never in a labelled row' => {
     my ($moment, $screen) = |@fixtures.first({ .key eq 'work-said' }).value;
     my @l = screen-lines($screen, :width(80), :!colour, :utf8);
-    my $i = @l.first({ .contains('⬢ B1LL') && !.starts-with('    ⬢') }, :k);
+    my $i = @l.first({ .contains('⬢ b1ll') && !.starts-with('    ⬢') }, :k);
     ok $i.defined, 'the words are opened by the mark and the name';
     ok @l[$i + 1].starts-with('    '), 'and set in under them';
     for @l.grep({ $_ ~~ / ^ \w+ ':' / }) -> $row {

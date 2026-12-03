@@ -68,7 +68,7 @@ only ever drawn over a real total; where the size is unknown the spinner
 carries the name of the stage instead of a made-up share.
 END
 
-part 'measurable work: the suite B1LL ran, 1652 tests (terminal, UTF-8)';
+part 'measurable work: the suite b1ll ran, 1652 tests (terminal, UTF-8)';
 say '';
 for (0, 420, 980, 1652) Z (Duration.new(0.4), Duration.new(11.8), Duration.new(27.2), Duration.new(51.3)) -> ($done, $t) {
     say bar-line('checking the suite', $done, 1652, $t, :detail($done == 1652 ?? 'all files' !! 't/10-cli.rakutest'), :width(80), :colour, :utf8);

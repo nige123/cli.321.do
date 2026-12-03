@@ -12,8 +12,8 @@ use Do321::Screen;
 #| read (version, host, adapter versions, the agents' own bylines, the
 #| digest refusal) so a reviewer is judging a screen they could meet.
 
-constant B1LL  is export = Byline.new(mark => '⬢', name => 'B1LL',   byline => 'builds, and brings the proof',    id => '321.do/b1ll', version => '0.1.0');
-constant ODA   is export = Byline.new(mark => '⬡', name => '1DA',    byline => 'the deliberate deployer',         id => '321.do/1da',  version => '0.1.2');
+constant b1ll  is export = Byline.new(mark => '⬢', name => 'b1ll',   byline => 'builds, and brings the proof',    id => '321.do/b1ll', version => '0.1.0');
+constant ODA   is export = Byline.new(mark => '⬡', name => '1da',    byline => 'the deliberate deployer',         id => '321.do/1da',  version => '0.1.2');
 constant PROMPT is export = Byline.new(mark => '◍', name => 'Prompt', byline => 'the plain-spoken page reader',    id => 'local/prompt', version => '0.1.0');
 
 #| name => (one line saying what the moment is, the Screen)
@@ -82,7 +82,7 @@ sub fixtures(--> List) is export {
     # -------------------------------------------------------------- working
     'work-starting' => ('an agent beginning work: the live line, before anything is known', Screen.new(
         title => 'b1ll: wrap the status rows at the real terminal width',
-        byline => B1LL,
+        byline => b1ll,
         blocks => [
             Rows.new(rows => [ Row.new(label => 'workspace:', value => '/work/cli.321.do (git); you commit, the agent only edits') ]),
         ],
@@ -90,17 +90,17 @@ sub fixtures(--> List) is export {
 
     'work-said' => ('the agent has said something, and it is marked as its own words', Screen.new(
         title => 'b1ll: wrap the status rows at the real terminal width',
-        byline => B1LL,
+        byline => b1ll,
         blocks => [
             Rows.new(rows => [ Row.new(label => 'workspace:', value => '/work/cli.321.do (git); you commit, the agent only edits') ]),
-            Said.new(mark => '⬢', who => 'B1LL', text => 'The widths are nailed down in three places — 54, 72 and 76. I am taking them from the terminal instead, clamped so a narrow window still reads, and leaving a pipe at 72. Running the suite before I touch anything.'),
+            Said.new(mark => '⬢', who => 'b1ll', text => 'The widths are nailed down in three places — 54, 72 and 76. I am taking them from the terminal instead, clamped so a narrow window still reads, and leaving a pipe at 72. Running the suite before I touch anything.'),
         ],
     )),
 
     # ------------------------------------------------------------ completing
     'done' => ('a successful operation and its evidence', Screen.new(
         title => 'b1ll: wrap the status rows at the real terminal width',
-        byline => B1LL,
+        byline => b1ll,
         blocks => [
             Upshot.new(state => 'done', sentence => 'the rows fold at the terminal width, clamped 40 to 100'),
             Rows.new(rows => [

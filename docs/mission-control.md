@@ -86,7 +86,7 @@ so 1, the first thing offered, stands nearest the prompt.
         3. Stop it            /stop
         2. Hold it            /hold
         1. Watch b1ll alone
-        B1LL KD2 ❯ Say something to b1ll, or / for a word
+        b1ll KD2 ❯ Say something to b1ll, or / for a word
 
 What they are follows the run's state: a run at work can be watched
 alone, held or stopped; a held one carried on; a finished one looked at
@@ -212,9 +212,9 @@ right. The marks are squares, because these are bots; 123 draws a
 person's steps as dots.
 
       CREW             DONE   NOW     NEXT
-      1DA               ■ ▪ │ ·     │
-      B1LL   +3 ■ ■ ■ ⊠ ■ │ ▣❮▣❯◧ │ □ □
-      M1RA                  │ ▣     │
+      1da               ■ ▪ │ ·     │
+      b1ll   +3 ■ ■ ■ ⊠ ■ │ ▣❮▣❯◧ │ □ □
+      m1ra                  │ ▣     │
 
      ▣ b1ll KD2  fix flaky t/19-status
        running a tool · bash · 3:40 · on Claude Code
@@ -256,7 +256,7 @@ in three places, one above the other: the lines, the 3 2 1 and the
 prompt. On the lines, ←→ move along one agent's line, through done, now
 and next, and stop at its ends; ↑↓ go to the next agent, landing on
 what it has in hand. Down from the last line goes to the prompt, which
-names the job and says what it is for (`B1LL 7MY ❯ Say something to
+names the job and says what it is for (`b1ll 7MY ❯ Say something to
 b1ll, or / for a word`). Up from an empty prompt walks the choices and
 then is back on the lines.
 The conversation is the run under the cursor, and every control acts on
