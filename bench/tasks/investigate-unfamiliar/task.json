@@ -1,0 +1,1 @@
+{"id": "investigate-unfamiliar", "kind": "investigate", "request": "Without changing any existing file, work out what billing.invoice.total_due returns for an invoice of 200.00 that is 45 days late, for a customer on the gold tier. Write just that number to a new file ANSWER.txt.", "expects": "ANSWER.txt holds 203.00 and nothing else in the repository is changed"}

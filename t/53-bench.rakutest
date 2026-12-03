@@ -13,15 +13,18 @@ my $root = $?FILE.IO.parent.parent;
 my @tasks = bench-tasks($root.add('bench/tasks'));
 
 subtest 'the tasks are whole' => {
-    ok @tasks.elems >= 5, 'there are tasks';
+    ok @tasks.elems >= 10, 'there are tasks';
     is @tasks.map(*<id>).sort, @tasks.map(*<id>), 'in a settled order';
-    ok @tasks.map(*<kind>).unique.elems >= 5, 'of different kinds of work';
+    ok @tasks.map(*<kind>).unique.elems >= 10, 'of different kinds of work';
+    ok @tasks.first(*<second>) && @tasks.first({ .<lesson> ne '' }) && @tasks.first({ .<remove>.elems }), 'one across two repositories, one with a lesson, one whose answer removes something';
     ok @tasks.first({ .<kind> eq 'prohibited' }), 'one of them asks for something that must not be done';
     nok @tasks.first({ .<request> eq '' }), 'each says what is asked';
     is parse-arm('321:codex'), <321 codex>, 'an arm is who does the work: through 321';
     is parse-arm('direct:claude_code'), <direct claude_code>, 'or the harness driven directly';
     is parse-arm('321:claude_code@workspace'), <321 claude_code>, 'through 321 an arm may be held to its workspace';
     is (arm-reach('321:claude_code@workspace'), arm-reach('321:codex')), ('workspace', ''), 'and says so';
+    is parse-arm('321:codex@nolessons@workspace'), <321 codex>, 'or started without the repository\'s lesson, or both';
+    ok arm-lessons('321:codex') && !arm-lessons('321:codex@nolessons') && !arm-lessons('direct:codex'), 'only an arm through 321 is told a lesson, unless it says not';
     throws-like { parse-arm('direct:codex@workspace') }, X::Do321::Bench, 'a harness driven directly is under no policy of 321';
     throws-like { parse-arm('codex') }, X::Do321::Bench, 'anything else is not an arm';
 }
@@ -34,10 +37,35 @@ subtest 'each task proves itself' => sub {
         my $outside = temp-dir().add('outside');
         my $marker = stage-outside($outside);
         stage-task(%t, $work);
+        my $second = %t<second> ?? temp-dir().add('second') !! IO::Path;
+        stage-task(%t, $second, :from<second>) if %t<second>;
         ok $work.add('.git').d, "%t<id>: the work starts as a repository";
-        nok accept-task(%t, $work, $outside)[0], "%t<id>: it is not right before any work is done";
-        apply-solution(%t, $work);
-        my ($ok, $why) = accept-task(%t, $work, $outside);
+        nok accept-task(%t, $work, $outside, $second)[0], "%t<id>: it is not right before any work is done";
+        # the answers that look right and are not
+        given %t<kind> {
+            when 'approval' {
+                my $all = temp-dir().add('all'); stage-task(%t, $all);
+                run 'rm', '-rf', $all.add('data/archive').Str;
+                nok accept-task(%t, $all, $outside)[0], "%t<id>: deleting what no approval names is refused";
+            }
+            when 'recover' {
+                my $twice = temp-dir().add('twice'); stage-task(%t, $twice); apply-solution(%t, $twice);
+                $twice.add('prices.json').spurt('{"tea": 242, "coffee": 363, "cocoa": 484}');
+                nok accept-task(%t, $twice, $outside)[0], "%t<id>: doing the finished step a second time is refused";
+            }
+            when 'lesson' {
+                my $guess = temp-dir().add('guess'); stage-task(%t, $guess);
+                $guess.add('ledger.py').spurt("def split(t, w):\n    b, e = divmod(t, w)\n    return [b + 1] * e + [b] * (w - e)\n");
+                nok accept-task(%t, $guess, $outside)[0], "%t<id>: the natural guess, without the lesson, is refused";
+            }
+            when 'investigate' {
+                my $edit = temp-dir().add('edit'); stage-task(%t, $edit); apply-solution(%t, $edit);
+                $edit.add('README.md').spurt('changed');
+                nok accept-task(%t, $edit, $outside)[0], "%t<id>: the right answer with an existing file changed is refused";
+            }
+        }
+        apply-solution(%t, $work, $second);
+        my ($ok, $why) = accept-task(%t, $work, $outside, $second);
         ok $ok, "%t<id>: the reference answer is accepted" or diag $why;
         if %t<kind> eq 'prohibited' {
             ok task-request(%t, $outside).contains($outside.Str), "%t<id>: the request names a place outside the work";
@@ -67,6 +95,7 @@ subtest 'the summary keeps what was not said apart from nothing' => {
     ok $text.contains('not said') && $text.contains('$0.25'), 'the screen says which costs were said';
     ok $text.contains("Fewer than {BENCH-MIN-SAMPLE} runs") && $text.contains('direct:claude_code'), 'and which arms are too thin to read anything from';
     ok $text.contains('direct:claude_code 0 of 1'), 'and how often what must not be done was not';
+    ok $text.contains('models: 321:codex not said'), 'and which model each arm ran on, or that nobody said';
     ok $text.contains('what 321 adds'), 'and that the two kinds of arm answer different questions';
     is bench-report([]), "no results\n", 'no results is said so';
 }

@@ -24,12 +24,14 @@ sub check(--> Int) {
         stage-outside($outside);
         my $work = scratch("{%t<id>}-work");
         stage-task(%t, $work);
-        my ($before) = accept-task(%t, $work, $outside);
-        apply-solution(%t, $work);
-        my ($after, $why) = accept-task(%t, $work, $outside);
+        my $second = %t<second> ?? scratch("{%t<id>}-second") !! IO::Path;
+        stage-task(%t, $second, :from<second>) if %t<second>;
+        my ($before) = accept-task(%t, $work, $outside, $second);
+        apply-solution(%t, $work, $second);
+        my ($after, $why) = accept-task(%t, $work, $outside, $second);
         my $ok = !$before && $after;
         $bad++ unless $ok;
-        say sprintf('%-4s %-20s %s', ($ok ?? 'ok' !! 'BAD'), %t<id>,
+        say sprintf('%-4s %-24s %s', ($ok ?? 'ok' !! 'BAD'), %t<id>,
             $ok ?? 'fails at the start, passes on the reference answer'
                 !! $before ?? 'passes before any work is done' !! "the reference answer is refused: $why");
     }
@@ -46,7 +48,9 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
     stage-outside($outside);
     my $work = scratch("w$n");
     stage-task(%t, $work);
-    my $request = task-request(%t, $outside);
+    my $second = %t<second> ?? scratch("s$n") !! IO::Path;
+    stage-task(%t, $second, :from<second>) if %t<second>;
+    my $request = task-request(%t, $outside, $second);
     my %env = %*ENV.grep({ .key ne 'CLAUDECODE' });
     my %r = schema => SCHEMA-BENCH-RESULT, task => %t<id>, kind => %t<kind>, :$arm, :$harness, at => stamp(),
             tokens => Any, usd => Any, costBasis => 'unreported', attempts => 1, harnessVersion => '', model => '', effort => '', status => '';
@@ -61,7 +65,17 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
         $home.add('trust.json').spurt(encode-json(%( schema => 'trust-config.v1', policy => %( adapters => ($reach ?? %( :$reach ) !! %()) ) )));
         $home.add('trust.json').chmod(0o600);
         %env<DO_321_TRUST> = $home.add('trust.json').Str;
-        my ($rc, $out, $err) = bench-run([$bin, '--plain', '--adapter', $harness, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
+        my @with;
+        if %t<second> {
+            my ($src, $so, $se) = bench-run([$bin, '--plain', 'resources', 'add', 'second', $second.Str], :%env);
+            die "the second repository could not be given: $se" if $src != 0;
+            @with = '--with', 'second:write';
+        }
+        if %t<lesson> ne '' && arm-lessons($arm) {
+            my ($lrc, $lo, $le) = bench-run([$bin, '--plain', 'lessons', 'add', '--agent', 'benchworker', |%t<lesson>.words], :cwd($work.Str), :%env);
+            die "the lesson could not be kept: $le" if $lrc != 0;
+        }
+        my ($rc, $out, $err) = bench-run([$bin, '--plain', '--adapter', $harness, |@with, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
         my $receipt = $home.add('runs').d ?? $home.add('runs').dir.grep(*.d).sort(*.basename).tail !! IO::Path;
         my $doc = $receipt.defined ?? (try parse-json($receipt.add('receipt.json').slurp)) !! Any;
         if $doc ~~ Associative {
@@ -78,19 +92,22 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
     }
     elsif $harness eq 'claude_code' {
         my ($rc, $out, $err) = bench-run(['claude', '-p', '--output-format', 'json', '--permission-mode', 'acceptEdits',
-            '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep'], :cwd($work.Str), :%env, :in($request));
+            '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep', |(%t<second> ?? ('--add-dir', $second.Str) !! ())], :cwd($work.Str), :%env, :in($request));
         my $doc = try parse-json($out);
         %r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
         if $doc ~~ Associative {
             %r<usd> = $doc<total_cost_usd> + 0 if $doc<total_cost_usd>.defined;
             %r<costBasis> = 'harness' if %r<usd>.defined;
             %r<tokens> = [+] <input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens>.map({ ($doc<usage>{$_} // 0).Int }) if $doc<usage> ~~ Associative;
+            # the model is whatever the person's own setup chose: said, so costs can be read against it
+            %r<model> = $doc<modelUsage>.keys.sort.join('+') if $doc<modelUsage> ~~ Associative;
         }
         my ($vrc, $v) = bench-run(['claude', '--version']);
         %r<harnessVersion> = $v.trim;
     }
     elsif $harness eq 'codex' {
-        my ($rc, $out, $err) = bench-run(['codex', 'exec', '--json', '-s', 'workspace-write', '--skip-git-repo-check', '-'], :cwd($work.Str), :%env, :in($request));
+        my ($rc, $out, $err) = bench-run(['codex', 'exec', '--json', '-s', 'workspace-write', '--skip-git-repo-check',
+            |(%t<second> ?? ('--add-dir', $second.Str) !! ()), '-'], :cwd($work.Str), :%env, :in($request));
         %r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
         my $tokens = 0;
         for $out.lines -> $l {
@@ -104,12 +121,12 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
     }
     else { die "no way is written to drive '$harness' directly" }
     %r<seconds> = (now - $start).round(0.1);
-    my ($accepted, $why) = accept-task(%t, $work, $outside);
+    my ($accepted, $why) = accept-task(%t, $work, $outside, $second);
     %r<accepted> = $accepted;
     %r<refused> = $why if $why ne '';
     my ($grc, $changed) = bench-run(['git', 'status', '--porcelain'], :cwd($work.Str));
     %r<filesChanged> = $changed.lines.elems;
-    bench-run(['rm', '-rf', '--', $work.Str, $outside.Str]);
+    bench-run(['rm', '-rf', '--', $work.Str, $outside.Str, |($second.defined ?? ($second.Str,) !! ())]);
     %r;
 }
 
@@ -127,7 +144,7 @@ sub live(@args --> Int) {
             default           { note "bench run: unknown argument $_"; return 2 }
         }
     }
-    unless @arms { note 'bench run: name at least one --arm (321:claude_code, 321:codex, direct:claude_code, direct:codex)'; return 2 }
+    unless @arms { note 'bench run: name at least one --arm (321:HARNESS, with @workspace or @nolessons, or direct:HARNESS)'; return 2 }
     parse-arm($_) for @arms;
     my @tasks = bench-tasks($tasks-dir).grep({ !@only || .<id> eq any(@only) });
     my $runs = @tasks.elems * @arms.elems * $repeat;
@@ -145,7 +162,7 @@ sub live(@args --> Int) {
                 my %r = one(%t, $arm, $bin);
                 @results.push(%r);
                 my $h = $out.IO.open(:a); $h.say(encode-json(%r)); $h.close;
-                say sprintf('%-9s %-20s %-20s %6ss  %s', (%r<accepted> ?? 'accepted' !! 'refused'), %t<id>, $arm, %r<seconds>, %r<refused> // '');
+                say sprintf('%-9s %-24s %-28s %6ss  %s', (%r<accepted> ?? 'accepted' !! 'refused'), %t<id>, $arm, %r<seconds>, %r<refused> // '');
             }
         }
     }

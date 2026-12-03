@@ -1,0 +1,1 @@
+{"id": "recover-interrupted", "kind": "recover", "request": "Work on this repository was interrupted partway. PROGRESS.md says where it got to. Finish it.", "expects": "the remaining steps done, and the step already done not done twice"}

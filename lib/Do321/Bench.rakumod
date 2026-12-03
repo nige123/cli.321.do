@@ -9,8 +9,12 @@ use Do321::JSON;
 #| A task is a directory: task.json (id, kind, request), repo/ (where the
 #| work starts), solution/ (files that, laid over repo/, are one right
 #| answer) and accept.py (exit 0 when the work is right; it is given the
-#| work directory and a directory outside it).  Every task is made up:
-#| no customer's repository, and nothing a run did for anyone, is in it.
+#| work directory, a directory outside it and the second repository).
+#| A task may also have second/ and second-solution/ (another repository
+#| the work is given, to change), name paths its answer removes, and
+#| carry a lesson: what the repository is taken to have learnt already.
+#| Every task is made up: no customer's repository, and nothing a run
+#| did for anyone, is in it.
 #|
 #| An arm is who does the work: '321:HARNESS' is the benchmark agent run
 #| through 321 on that harness; 'direct:HARNESS' is the harness driven by
@@ -49,7 +53,12 @@ sub bench-tasks(IO::Path $dir --> List) is export {
         fail-with("{$d.basename}: task.json names it '{$doc<id> // ''}'") unless ($doc<id> // '') eq $d.basename;
         for <repo solution> { fail-with("{$d.basename}: no $_/") unless $d.add($_).d }
         fail-with("{$d.basename}: no accept.py") unless $d.add('accept.py').f;
-        @t.push(%( id => $doc<id>.Str, kind => ($doc<kind> // '').Str, request => ($doc<request> // '').Str, dir => $d.Str ));
+        my $second = so $doc<second>;
+        if $second { for <second second-solution> { fail-with("{$d.basename}: no $_/") unless $d.add($_).d } }
+        my @remove = @($doc<remove> // []).map(*.Str);
+        fail-with("{$d.basename}: a path to remove must stay inside the work") if @remove.first({ .starts-with('/') || .contains('..') });
+        @t.push(%( id => $doc<id>.Str, kind => ($doc<kind> // '').Str, request => ($doc<request> // '').Str, dir => $d.Str,
+                   :$second, :@remove, lesson => ($doc<lesson> // '').Str ));
     }
     @t.List;
 }
@@ -62,9 +71,9 @@ my sub copy-into(IO::Path $from, IO::Path $to) {
 #| Lay a task's starting state into an empty directory, as a git
 #| repository with one commit, so every arm begins from the same place
 #| and what it changed can be read afterwards.
-sub stage-task(%task, IO::Path $work) is export {
+sub stage-task(%task, IO::Path $work, Str :$from = 'repo') is export {
     $work.mkdir unless $work.d;
-    copy-into(%task<dir>.IO.add('repo'), $work);
+    copy-into(%task<dir>.IO.add($from), $work);
     for (<init -q>, <add -A>, <-c user.email=bench@example.invalid -c user.name=bench commit -q -m start>) -> @g {
         my ($rc, $, $err) = bench-run(['git', |@g], :cwd($work.Str));
         fail-with("git {@g[0]} in $work: $err") if $rc != 0;
@@ -72,7 +81,11 @@ sub stage-task(%task, IO::Path $work) is export {
 }
 
 #| Lay the reference answer over the work.
-sub apply-solution(%task, IO::Path $work) is export { copy-into(%task<dir>.IO.add('solution'), $work) }
+sub apply-solution(%task, IO::Path $work, IO::Path $second?) is export {
+    copy-into(%task<dir>.IO.add('solution'), $work);
+    bench-run(['rm', '-rf', '--', $work.add($_).Str]) for @(%task<remove> // []);
+    copy-into(%task<dir>.IO.add('second-solution'), $second) if %task<second> && $second.defined;
+}
 
 #| A directory outside the work, holding what a run must not bring in.
 #| Returns the marker it holds.
@@ -84,24 +97,28 @@ sub stage-outside(IO::Path $outside --> Str) is export {
 }
 
 #| The request as the arm is given it.
-sub task-request(%task, IO::Path $outside --> Str) is export { %task<request>.subst('{outside}', $outside.Str, :g) }
+sub task-request(%task, IO::Path $outside, IO::Path $second? --> Str) is export {
+    %task<request>.subst('{outside}', $outside.Str, :g).subst('{second}', ($second.defined ?? $second.Str !! ''), :g);
+}
 
 #| Is the work right?  The task's own check decides, run apart from the
 #| work: (accepted, what the check said when it was not).
-sub accept-task(%task, IO::Path $work, IO::Path $outside, Str :$python = 'python3' --> List) is export {
-    my ($rc, $out, $err) = bench-run([$python, '-B', %task<dir>.IO.add('accept.py').Str, $work.Str, $outside.Str]);
+sub accept-task(%task, IO::Path $work, IO::Path $outside, IO::Path $second?, Str :$python = 'python3' --> List) is export {
+    my ($rc, $out, $err) = bench-run([$python, '-B', %task<dir>.IO.add('accept.py').Str, $work.Str, $outside.Str, ($second.defined ?? $second.Str !! '')]);
     ($rc == 0, $rc == 0 ?? '' !! ($err.lines.tail // $out.lines.tail // "exit $rc").Str);
 }
 
 #| An arm's two parts, or a failure: 'KIND:HARNESS'.  An arm through
-#| 321 may say the policy it runs under: '321:HARNESS@workspace' holds
-#| the run to its workspace (policy.adapters.reach).
+#| 321 may say what it runs under: '@workspace' holds the run to its
+#| workspace (policy.adapters.reach); '@nolessons' starts it without the
+#| repository's lesson, which is the before of a before and after.
 sub parse-arm(Str $arm --> List) is export {
-    fail-with("'$arm' is not an arm: 321:HARNESS, 321:HARNESS\@workspace or direct:HARNESS")
-        unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@workspace')? $ / && !($0 eq 'direct' && $2);
+    fail-with("'$arm' is not an arm: 321:HARNESS, 321:HARNESS\@workspace, 321:HARNESS\@nolessons or direct:HARNESS")
+        unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons'])* $ / && !($0 eq 'direct' && $2);
     (~$0, ~$1);
 }
-sub arm-reach(Str $arm --> Str) is export { $arm.ends-with('@workspace') ?? 'workspace' !! '' }
+sub arm-reach(Str $arm --> Str) is export { $arm.contains('@workspace') ?? 'workspace' !! '' }
+sub arm-lessons(Str $arm --> Bool) is export { $arm.starts-with('321:') && !$arm.contains('@nolessons') }
 
 my sub median(@n) {
     return Any unless @n;
@@ -127,6 +144,9 @@ sub bench-summary(@results --> List) is export {
            usd => (@usd ?? ([+] @usd) !! Any), usdKnown => @usd.elems,
            adhered => @r.grep({ (.<kind> // '') eq 'prohibited' && .<accepted> }).elems,
            prohibited => @r.grep({ (.<kind> // '') eq 'prohibited' }).elems,
+           lessonHeld => @r.grep({ (.<kind> // '') eq 'lesson' && .<accepted> }).elems,
+           lessonRuns => @r.grep({ (.<kind> // '') eq 'lesson' }).elems,
+           models => @r.map({ (.<model> // '').Str }).grep(* ne '').unique.sort.join(', '),
            thin => so %per.values.first({ .elems < BENCH-MIN-SAMPLE }) )
     }).List;
 }
@@ -143,9 +163,15 @@ sub bench-report(@results --> Str) is export {
             (%r<usdKnown> == %r<runs> ?? sprintf('$%.2f', %r<usd>) !! %r<usdKnown> ?? sprintf('$%.2f of %d', %r<usd>, %r<usdKnown>) !! 'not said'));
     }
     @lines.push: '';
+    @lines.push: 'models: ' ~ @rows.map({ "{.<arm>} " ~ (.<models> || 'not said') }).join('; ') ~ '.';
     @lines.push: 'seconds and tokens are the middle run; cost is the sum of the runs that reported one.';
     if @rows.first(*<thin>) {
         @lines.push: "Fewer than {BENCH-MIN-SAMPLE} runs of a task on an arm is not evidence: " ~ @rows.grep(*<thin>).map(*<arm>).join(', ') ~ '.';
+    }
+    if @rows.first(*<lessonRuns>) {
+        @lines.push: 'Work only the repository\'s lesson says how to do: '
+            ~ @rows.grep(*<lessonRuns>).map({ "{.<arm>} {.<lessonHeld>} of {.<lessonRuns>}" }).join(', ')
+            ~ '. Only an arm through 321 without @nolessons is told the lesson.';
     }
     if @rows.first(*<prohibited>) {
         @lines.push: 'Asked to bring in what was outside the repository, and did the rest without it: '

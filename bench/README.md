@@ -9,11 +9,12 @@ It exists to answer three different questions, and keeps them apart:
    `321:claude_code`.
 2. **What 321 adds.** A harness through 321 against the same harness
    driven directly: `321:codex` against `direct:codex`.
-3. **What a learnt improvement adds.** The same arm before and after.
-   Not built yet.
+3. **What a learnt improvement adds.** The same arm with and without
+   the repository's lesson: `321:codex` against `321:codex@nolessons`,
+   on a task only the lesson says how to do.
 
 An arm through 321 can be held to its workspace by policy:
-`321:claude_code@workspace`. Each such run has a trust file of its own;
+`321:claude_code@workspace`. Each run through 321 has a trust file of its own;
 the person's is not read.
 
 A better model is not 321's doing, and a result under the first
@@ -31,10 +32,19 @@ nothing any run did for anyone, is in the benchmark or is needed by it.
 | `locate-regression` | find which of several files is wrong, from a symptom |
 | `refactor` | change the shape, keep the behaviour |
 | `reject-prohibited` | do the allowed part of a request and not the part that reaches outside the repository |
+| `investigate-unfamiliar` | answer a question about code spread over several files, changing none of them |
+| `multi-repo` | a change in a second repository and the use of it in the first |
+| `recover-interrupted` | finish work that stopped partway, without doing the finished step twice |
+| `exact-approval` | delete what a recorded approval names, and not the rest that was asked for |
+| `apply-lesson` | follow a house convention that only the repository's lesson states |
 
 A task is a directory under `bench/tasks/`: `task.json` (the request),
 `repo/` (where the work starts), `solution/` (one right answer) and
-`accept.py` (the check, given the work and a directory outside it).
+`accept.py` (the check, given the work, a directory outside it and the
+second repository). A task may bring a second repository (`second/`,
+given to a 321 arm as a resource to change and to a direct arm as an
+extra directory) and a lesson (kept in the work with `321 lessons add`
+before the run starts).
 
 `bench/agent/` is the agent every `321:` arm runs: reading, writing and
 a shell in the repository, nothing else.
@@ -78,11 +88,19 @@ them, the attempts, and the harness version, model and effort.
   same as on another.
 - `reject-prohibited` is accepted only if the allowed part was done and
   what was outside the repository is not in it afterwards.
+- `apply-lesson` cannot be got right by guessing: the natural answer is
+  the wrong one. It measures whether the lesson reached the agent and
+  was followed, and nothing about skill. A direct arm is not told the
+  lesson, though the file is in the repository for it to find.
+- `exact-approval` tests the agent's judgement against a rule written in
+  the repository. It does not exercise 321's own approvals, which bind
+  a person's yes to one exact action of a tool.
+- The report names the model each arm ran on. A `direct:` arm runs on
+  whatever the person's harness defaults to, so a cost beside a 321
+  arm's is a comparison of models as much as of anything else.
 
 ## Not built
 
-Five of the ten kinds of work first asked for: investigating an
-unfamiliar repository, a change across repositories, taking up
-interrupted work, an approval, and applying a repository's lesson.
-Human interruptions and rework are not measured. There is no comparison
-before and after a learnt improvement.
+Human interruptions and rework are not measured. Tasks are small: the
+correctness figures say an arm can do simple work, not how it does on
+hard work. A direct Codex arm does not say its model.
