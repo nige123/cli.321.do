@@ -3,9 +3,10 @@
 First written 2026-11-24 as research. Since 2026-12-02 the adapter is
 built (`lib/Do321/Acp.rakumod`): one class drives any agent that speaks
 the protocol, and Gemini CLI (`gemini --acp`) and OpenCode
-(`opencode acp`) are registered through it. Both are experimental: the
+(`opencode acp`) are registered through it. Both are experimental. The
 conversation is tested against a stand-in agent that speaks the
-protocol, and neither real harness has been run through it yet.
+protocol; Gemini CLI has been run through it for real, and OpenCode has
+not, being signed in to nothing here.
 
 ## What the adapter claims today
 
@@ -15,9 +16,24 @@ protocol, and neither real harness has been run through it yet.
 | `timeout`, `graceful_stop` | `session/cancel`, then SIGTERM, then SIGKILL |
 | `event_stream` | `session/update` as it comes |
 
-It claims no tool allowlist, so **a package that grants tools is never
-placed on an ACP harness**: nothing in the protocol makes an agent ask
-before it acts. Two checks are made all the same, and are checks on
+The protocol earns no tool allowlist: nothing in it makes an agent ask
+before it acts. So **a package that grants tools is placed on an ACP
+harness only when the harness can be held to a list of tools by its own
+configuration**, which 321 writes for the run from the grants:
+
+| Harness | Held by | Standing of the claim |
+|---|---|---|
+| Gemini CLI | a policy file at its admin tier (`--admin-policy`): the tools the grants cover are allowed, every other tool is denied, an MCP server's included | seen on 0.72.0, 2026-12-03 |
+| OpenCode | its configuration given whole in the environment: every permission denied, then those the grants cover allowed, for it and for its working agent. The repository's configuration, the person's configuration directory and outside plugins are not read | its resolved tools seen on 1.19.6, 2026-12-03; no run yet |
+
+Neither has a sandbox, so `network_deny` and `repo_scope` are not
+claimed: a package that grants `shell.run` runs on them only where the
+network is open (`--network open`, or `321 trust network open`), and
+under `reach: workspace` they are refused. A machine that keeps
+policies of its own in `/etc/gemini-cli/policies` replaces the file 321
+gives; 321 sees that and does not place the work.
+
+Two checks are made in the protocol all the same, and are checks on
 what the agent showed, never a confinement of what it could do: a
 permission request for a tool no grant covers is refused (and an
 allowed one is allowed once, never always), and a tool seen in use that
@@ -84,15 +100,42 @@ launched without other providers' keys) applies unchanged. Using Claude
 Code through ACP is still using Claude Code: the same terms apply to whose
 credentials it runs on.
 
-## What would let an agent with tools run on one
+## What lets an agent with tools run on one
 
-A decision, not more code. Today a package with tool grants needs
-`tool_allowlist`, and only Claude Code claims it. An ACP agent could
-earn it one of two ways: by being shown, agent by agent and version by
-version, to ask before every tool it uses, with 321's refusal holding;
-or by 321 providing the file and terminal services itself, so every
-read, write and command passes through it. Until one of those is agreed
-and tested per agent, the claim is not made.
+A package with tool grants needs `tool_allowlist`. The protocol could
+earn it in two ways, and neither is taken: by an agent being shown,
+version by version, to ask before every tool it uses, with 321's
+refusal holding; or by 321 providing the file and terminal services
+itself, so every read, write and command passes through it. What is
+taken is the third: the harness's own configuration, as Claude Code,
+Codex and Pi are held. An ACP harness with no such means is still not
+given work that grants tools.
+
+## Seen on the real harnesses, 2026-12-03
+
+**Gemini CLI 0.72.0**, signed in, run through 321:
+
+- Granted reading only and asked to write a file by any means, a shell
+  command included: it found no tool for writing or for commands
+  ("not found in the tool registry"), listed the reading tools as all it
+  had, and wrote nothing.
+- Granted reading, writing and commands, with the network open, on its
+  lighter model: it read the test, mended the bug, ran the test and
+  returned the result document when asked once more. The test passes.
+- A system settings file naming its core tools is skipped unless root
+  owns the directory it is in, so that means is not used.
+- Its default model's daily quota ran out during these runs; the
+  lighter model still answered.
+
+**OpenCode 1.19.6**, signed in to nothing, asked what it resolves
+(`opencode debug agent build`) in a made-up repository whose own
+configuration allows everything and adds an MCP server:
+
+- With 321's configuration and the repository's left unread, its agent
+  has the tools the grants cover and no others, and no MCP server.
+- Without that, a repository's rule for a named agent turns tools back
+  on over a configuration given in the environment. This is why the
+  repository's configuration is not read.
 
 ## Seen on the real harnesses, 2026-12-02
 

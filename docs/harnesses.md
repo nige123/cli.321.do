@@ -16,7 +16,7 @@ which are installed and ready; `321 harness can --json` is the document
 | `--harness` | `claude_code` | `codex` | `pi` | `gemini` | `opencode` |
 | standing | supported | supported | experimental | experimental | experimental |
 | driven through | its own interface | its own interface | its own interface | ACP | ACP |
-| `tool_allowlist` | yes | yes, seen on 0.164.0 | yes | no | no |
+| `tool_allowlist` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes |
 | `repo_scope` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no |
 | `network_deny` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no |
 | `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321 | yes, by 321, seen on 0.72.0 | yes, by 321 |
@@ -153,8 +153,16 @@ Pi is experimental. Its adapter is tested against a stand-in that prints
 the events Pi's own documentation describes (0.73.1). No run on the real
 Pi has been made here.
 
-An ACP agent asks permission for the tools it chooses to ask about, and
-nothing holds it to a list: `docs/acp.md`.
+An ACP agent asks permission for the tools it chooses to ask about, so
+the protocol holds nothing to a list. Gemini CLI and OpenCode are each
+held by a configuration of their own that 321 writes for the run, from
+the grants: a policy file at Gemini CLI's admin tier, and OpenCode's
+permissions with the repository's and the person's configuration left
+unread. Gemini CLI has been seen held that way on the real harness;
+OpenCode has been seen to resolve the tools it should and has not yet
+run here, being signed in to nothing. Neither has a sandbox: a package
+that grants `shell.run` runs on them only where the network is open,
+and neither is held to its workspace. `docs/acp.md` has the detail.
 
 ## What 321 knows about driving a harness
 

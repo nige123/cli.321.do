@@ -36,7 +36,7 @@ sub drive(Str $mode, :@grants, Str :$schema = '', Numeric :$stop-after --> List)
 subtest 'what it claims, and only that' => {
     my %e = Acp.new(:id<x>, :argv(<x acp>)).enforcement;
     ok %e{FEAT-STRUCTURED-OUTPUT} && %e{FEAT-TIMEOUT} && %e{FEAT-EVENT-STREAM} && %e{FEAT-GRACEFUL-STOP}, 'a checked result, a timeout, a stream and a clean stop';
-    nok %e{FEAT-TOOL-ALLOWLIST}, 'no tool allowlist: nothing makes an agent ask before it acts';
+    nok %e{FEAT-TOOL-ALLOWLIST}, 'no tool allowlist from the protocol: nothing makes an agent ask before it acts';
     nok %e{FEAT-NETWORK-DENY} || %e{FEAT-REPO-SCOPE} || %e{FEAT-SPEND-LIMIT} || %e{FEAT-TURN-LIMIT}, 'nor a network, repository, spend or turn limit';
     nok %e{FEAT-SESSION-CONTINUE} || %e{FEAT-LIVE-STEER} || %e{FEAT-PAUSE}, 'nor a session taken up again, a live steer or a hold';
     is %e.keys.sort, features().sort, 'every feature is answered, yes or no';
@@ -159,13 +159,67 @@ subtest 'placement: a package that grants tools is never put on it' => {
     ok !$chosen.defined && @why[0].Str.contains('spend_limit'), 'nor work with a spend limit it cannot hold';
 }
 
+subtest 'a harness held by its own configuration earns the tool list' => {
+    my ($gemini, $opencode) = acp-harnesses($*ERR);
+    for $gemini, $opencode -> $a {
+        ok $a.enforcement{FEAT-TOOL-ALLOWLIST}, "{$a.name} claims it";
+        nok $a.enforcement{FEAT-NETWORK-DENY} || $a.enforcement{FEAT-REPO-SCOPE}, "{$a.name} claims no sandbox";
+        is $a.cannot-hold([CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]), '', "{$a.name} has a tool for reading, writing and commands";
+        ok $a.cannot-hold([CAP-REPO-READ, CAP-DEPLOY-INVOKE]).contains(CAP-DEPLOY-INVOKE), "{$a.name} says which grant it has no tool for";
+    }
+    my $dir = $*TMPDIR.add("321-t49-{$*PID}-{(^1e6).pick}"); $dir.mkdir(0o700);
+    LEAVE { run 'rm', '-rf', '--', $dir.Str }
+
+    my %g = gemini-hold([CAP-REPO-READ], $dir);
+    is %g<argv>[0], '--admin-policy', 'Gemini CLI is given a policy at its admin tier';
+    my $policy = %g<argv>[1].IO.slurp;
+    ok $policy.contains('"read_file"') && $policy.contains('"grep_search"'), 'which allows the tools the grants cover';
+    nok $policy.contains('write_file') || $policy.contains('run_shell_command') || $policy.contains('web_fetch'), 'names no tool they do not';
+    ok $policy ~~ / 'toolName = "*"' \n 'decision = "deny"' /, 'and denies every other';
+    ok ($policy ~~ / 'priority = ' (\d+) .* 'priority = ' (\d+) /) && $0 > $1, 'the allowing rule above the denying one';
+    my $none = gemini-hold([CAP-MODEL-TEXT], $dir)<argv>[1].IO.slurp;
+    nok $none.contains('allow'), 'granted no tools, nothing is allowed';
+    ok gemini-hold([CAP-REPO-READ, CAP-SHELL-RUN], $dir)<argv>[1].IO.slurp.contains('run_shell_command'), 'a command tool only when commands are granted';
+
+    my %o = opencode-hold([CAP-REPO-READ], $dir);
+    my %env = %o<env>;
+    my $conf = parse-json(%env<OPENCODE_CONFIG_CONTENT>);
+    is $conf<permission><*>, 'deny', 'OpenCode is denied every permission first';
+    ok $conf<permission><read> eq 'allow' && $conf<permission><grep> eq 'allow', 'then allowed those the grants cover';
+    nok ($conf<permission><bash>:exists) || ($conf<permission><edit>:exists) || ($conf<permission><webfetch>:exists), 'and no other';
+    ok %env<OPENCODE_CONFIG_CONTENT>.index('"*":"deny"') < %env<OPENCODE_CONFIG_CONTENT>.index('"read":"allow"'), 'in that order, since its last matching rule wins';
+    is-deeply $conf<agent><build><permission>, $conf<permission>, 'its working agent is given the same, so no rule for the agent stands above it';
+    is $conf<permission><external_directory>, 'deny', 'paths outside the place of work are denied';
+    is %env<OPENCODE_DISABLE_PROJECT_CONFIG>, '1', 'the repository cannot loosen it: its configuration is not read';
+    ok %env<XDG_CONFIG_HOME>.IO.d && !%env<XDG_CONFIG_HOME>.IO.dir, 'nor can what the person keeps: an empty configuration directory of the run';
+    ok %o<argv>.first('--pure'), 'and no outside plugin is loaded';
+    ok opencode-hold([CAP-REPO-WRITE, CAP-SHELL-RUN], $dir)<env><OPENCODE_CONFIG_CONTENT>.contains('"bash":"allow"'), 'a command permission only when commands are granted';
+
+    # the means reach the harness: a stand-in agent started with them
+    my @seen;
+    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
+                    :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
+                    :hold(-> @grants, $d { @seen.push($d.Str); %( argv => [], env => %( FAKE_ACP_HELD => @grants.join(',') ) ) }), :tools(GEMINI-TOOLS));
+    ok $a.enforcement{FEAT-TOOL-ALLOWLIST}, 'any ACP harness given such a means claims the tool list';
+    my $work = $dir.add('work'); $work.mkdir;
+    my $out = $a.run(Cancel.new, Spec.new(:prompt('say hello'), :workspace($work.Str), :grants([CAP-REPO-READ])), Control.new(:emit(-> $k, %p { })));
+    is @seen.elems, 1, 'the configuration is written once for the run';
+    nok @seen[0].IO.e, 'in a directory of the run that is gone when it ends';
+    my $broken = Acp.new(:id<fake>, :argv(<fake acp>), :binary($rakupp.Str), :hold(-> @g, $d { die 'no room' }), :tools(GEMINI-TOOLS));
+    my $bad = $broken.run(Cancel.new, Spec.new(:prompt('say hello'), :workspace($work.Str), :grants([CAP-REPO-READ])), Control.new(:emit(-> $k, %p { })));
+    ok $bad.status eq STATUS-FAILED && $bad.errors.join.contains('could not be written'), 'one whose configuration cannot be written is not run unheld';
+}
+
 subtest 'the capability report and the published matrix say what the adapters claim' => {
     use Do321::Harnesses;
     my @h = harness-records();
     my %g = @h.first({ .<name> eq 'gemini' });
     is (%g<standing>, %g<via>), <experimental acp>, 'an ACP harness is experimental, and says how it is driven';
     is %g<capabilities><structured_output>, { status => 'enforced', by => '321', evidence => 'seen_on_harness', seenVersion => '0.72.0', seenOn => '2026-12-02' }, 'what 321 holds itself is said to be 321\'s doing';
-    is %g<capabilities><tool_allowlist>, { status => 'not_enforced' }, 'and what is not held is said so';
+    is %g<capabilities><tool_allowlist><status evidence seenVersion>, <enforced seen_on_harness 0.72.0>, 'what its own configuration holds is said to be seen on it';
+    is %g<capabilities><network_deny>, { status => 'not_enforced' }, 'and what is not held is said so';
+    my %o = @h.first({ .<name> eq 'opencode' });
+    is %o<capabilities><tool_allowlist><status evidence>, <enforced declared>, 'a claim not yet seen in a run is a claim and no more';
     is @h.first({ .<name> eq 'claude_code' })<standing>, 'supported', 'Claude Code is supported';
     is @h.first({ .<name> eq 'claude_code' })<capabilities><tool_allowlist><by>, 'harness', 'and holds its tools itself';
     my $doc = repo-root().add('docs/harnesses.md');

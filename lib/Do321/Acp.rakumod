@@ -24,14 +24,17 @@ unit module Do321::Acp;
 #|                      SIGTERM, then SIGKILL
 #|   event_stream       session/update is read as it comes
 #|   graceful_stop      session/cancel first, so the agent ends its turn
-#| What it does not enforce, and says so: tool_allowlist, repo_scope,
-#| network_deny, turn_limit, spend_limit, session_continue, live_steer,
-#| pause.
+#| What it does not enforce, and says so: repo_scope, network_deny,
+#| turn_limit, spend_limit, session_continue, live_steer, pause.
 #|
 #| The protocol is not a security boundary.  An agent asks permission
-#| for the tools it chooses to ask about; nothing makes it ask.  So a
-#| package that grants tools is never placed here.  What 321 does do is
-#| the two checks it can: a permission request for a tool outside the
+#| for the tools it chooses to ask about; nothing makes it ask.  So the
+#| protocol alone never earns tool_allowlist, and a harness with nothing
+#| else is never given a package that grants tools.  A harness that can
+#| be held to a list of tools by its own configuration says how (`hold`):
+#| 321 writes that configuration for the run, from the grants, and only
+#| then is tool_allowlist claimed.  The two checks 321 makes in the
+#| protocol stay, beside it: a permission request for a tool outside the
 #| grants is refused, and a tool seen in use outside the grants ends the
 #| attempt as failed.  Those are checks on what the agent showed, not a
 #| confinement of what it could do.
@@ -67,6 +70,93 @@ sub acp-kind-grants(Str $kind --> List) is export {
 sub acp-covered(Str $kind, @grants --> Bool) is export {
     return True if $kind eq 'think' | 'switch_mode';
     so acp-kind-grants($kind).first({ is-in($_, @grants) });
+}
+
+#| The grants Gemini CLI has a tool for, as its tools.  Names as its
+#| tools reference gives them at 0.72.0.
+constant GEMINI-TOOLS is export = %(
+    CAP-REPO-READ,   ['read_file', 'read_many_files', 'glob', 'grep_search', 'list_directory'],
+    CAP-FILES-READ,  ['read_file', 'read_many_files', 'glob', 'grep_search', 'list_directory'],
+    CAP-REPO-WRITE,  ['replace', 'write_file'],
+    CAP-FILES-WRITE, ['replace', 'write_file'],
+    CAP-SHELL-RUN,   ['run_shell_command'],
+    CAP-NET-FETCH,   ['web_fetch'],
+);
+
+#| The grants OpenCode has a permission for, as its permissions.  `edit`
+#| is its one permission for edit, write and apply_patch.
+constant OPENCODE-TOOLS is export = %(
+    CAP-REPO-READ,   ['read', 'grep', 'glob', 'list'],
+    CAP-FILES-READ,  ['read', 'grep', 'glob', 'list'],
+    CAP-REPO-WRITE,  ['edit'],
+    CAP-FILES-WRITE, ['edit'],
+    CAP-SHELL-RUN,   ['bash'],
+    CAP-NET-FETCH,   ['webfetch'],
+);
+
+my sub toml-str(Str $s --> Str) { '"' ~ $s.subst('\\', '\\\\', :g).subst('"', '\\"', :g) ~ '"' }
+
+#| How Gemini CLI is held to these grants for one run: what to add to its
+#| command.  A policy file at the admin tier (--admin-policy), which is
+#| above anything the person, an extension or the repository has set:
+#| it allows the list and denies every other tool, an MCP server's
+#| included.  It is written into $dir, which is the run's own.
+#|
+#| Its other means, a system settings file naming tools.core, is not
+#| used: 0.72.0 skips one whose directory root does not own.
+sub gemini-hold(@grants, IO::Path $dir --> Hash) is export {
+    my @tools = tool-names(@grants, GEMINI-TOOLS);
+    my $policy = $dir.add('321.toml');
+    $policy.spurt(
+        (@tools ?? "[[rule]]\ntoolName = [{@tools.map({ toml-str($_) }).join(', ')}]\ndecision = \"allow\"\npriority = 900\n\n" !! '')
+        ~ "[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 100\ndenyMessage = \"321 gave this run no such tool\"\n");
+    %( argv => [ '--admin-policy', $policy.Str ], env => %() );
+}
+
+#| Why Gemini CLI's own means would not hold here, or ''.  Its
+#| documentation says a policy directory of the machine's replaces the
+#| one named on the command line.
+sub gemini-lacks(--> Str) is export {
+    my $d = '/etc/gemini-cli/policies'.IO;
+    ($d.d && (try $d.dir.first({ .extension eq 'toml' })).defined)
+        ?? "$d holds policies of the machine's own, which replace the ones 321 would give a run" !! '';
+}
+
+#| How OpenCode is held to these grants for one run.  Its configuration
+#| is given whole in the environment (OPENCODE_CONFIG_CONTENT): every
+#| permission denied, then those the grants cover allowed.  So that
+#| nothing loosens it: the repository's own configuration, agents and
+#| plugins are not read (OPENCODE_DISABLE_PROJECT_CONFIG, --pure), the
+#| person's configuration directory is replaced by an empty one of the
+#| run's own, and Claude Code's skills are not borrowed.  Where it keeps
+#| its sign-in is left alone.
+sub opencode-hold(@grants, IO::Path $dir --> Hash) is export {
+    my @allow = tool-names(@grants, OPENCODE-TOOLS);
+    my $config = $dir.add('config');
+    $config.mkdir(0o700);
+    # the order is kept and the last rule that matches wins: the denial of everything comes first
+    my $permission = '{' ~ ('"*":"deny"', |@allow.map({ encode-json($_) ~ ':"allow"' }), '"todowrite":"allow"', '"external_directory":"deny"').join(',') ~ '}';
+    %( argv => [ '--pure' ],
+       env  => %( OPENCODE_CONFIG_CONTENT => '{"share":"disabled","permission":' ~ $permission ~ ',"agent":{"build":{"permission":' ~ $permission ~ '}}}',
+                  OPENCODE_DISABLE_PROJECT_CONFIG => '1', OPENCODE_DISABLE_CLAUDE_CODE => '1', XDG_CONFIG_HOME => $config.Str ) );
+}
+
+#| Why OpenCode, installed, still cannot run: it is signed in to no
+#| provider and no provider's key is in the environment.  It is asked
+#| for its credentials by name; what they are is never read.
+sub opencode-ready(Str $path --> Str) is export {
+    return '' if (|%PROVIDER-KEYS.values.map({ |$_ }), 'OPENCODE_API_KEY').first({ (%*ENV{$_} // '') ne '' });
+    my $p = try run $path, 'auth', 'list', :out, :err;
+    return '' without $p;
+    my $said = $p.out.slurp(:close) ~ $p.err.slurp(:close);
+    $said.contains('0 credentials') ?? 'not signed in to any provider (run opencode auth login)' !! '';
+}
+
+#| Why a harness with these tools cannot hold a set of grants, or ''.
+my sub table-cannot-hold(@grants, %table --> Str) {
+    my @known = |%table.keys, CAP-MODEL-TEXT;
+    if @grants.sort.first({ $_ !(elem) @known }) -> $c { return "it has no tool for $c" }
+    '';
 }
 
 #| One ACP conversation, as messages in and messages out.  It holds no
@@ -275,10 +365,15 @@ class Acp does Adapter is export {
     has Numeric $.kill-wait = 15;
     has $.stderr;
     has %.env;                       # replaces the environment when given (tests)
+    has &.hold;                      # how its own configuration holds it to a set of grants: (@grants, IO::Path $dir) --> %( argv, env )
+    has %.tools;                     # the grants it has a tool for, when it can be held
+    has &.ready;                     # why it is installed and still cannot run, or '': ($path) --> Str
+    has @.hold-flags;                # the arguments that means adds, for the check against its --help
+    has &.lacking;                   # why that means would not hold on this machine now, or ''
 
     method name(--> Str) { $!id }
     method label(--> Str) { $!title ne '' ?? $!title !! $!id }
-    method note(--> Str) { $!about ne '' ?? $!about !! 'through the Agent Client Protocol; it shows its tools, and nothing holds it to a list of them' }
+    method note(--> Str) { $!about ne '' ?? $!about !! 'through the Agent Client Protocol; ' ~ (&!hold.defined ?? 'held to a list of tools by its own configuration, with no sandbox' !! 'it shows its tools, and nothing holds it to a list of them') }
 
     method !bin(--> Str) { $!binary ne '' ?? $!binary !! @!argv[0] }
     method executable(--> Str) {
@@ -288,7 +383,7 @@ class Acp does Adapter is export {
     }
     method command-name(--> Str) { @!argv[0] }
     method help-argv(--> List) { ('--help',) }
-    method flags-used(--> List) { (|@!argv[1 .. *].grep(*.starts-with('-')), |($!model-flag ne '' ?? ($!model-flag,) !! ())).List }
+    method flags-used(--> List) { (|@!argv[1 .. *].grep(*.starts-with('-')), |($!model-flag ne '' ?? ($!model-flag,) !! ()), |@!hold-flags).List }
 
     method detect(--> Detection) {
         my $path = self.executable;
@@ -297,13 +392,18 @@ class Acp does Adapter is export {
         my $p = try run $path, '--version', :out, :err;
         return Detection.new(:available, :version<unknown>) if $! || !$p.defined;
         my $out = $p.out.slurp(:close); $p.err.slurp(:close);
-        Detection.new(:available, :version($p.exitcode == 0 && $out.trim ne '' ?? first-line($out.trim, 80) !! 'unknown'));
+        my $version = $p.exitcode == 0 && $out.trim ne '' ?? first-line($out.trim, 80) !! 'unknown';
+        my $why = &!ready.defined ?? &!ready($path) !! '';
+        return Detection.new(:$version, :reason($why)) if $why ne '';
+        Detection.new(:available, :$version);
     }
 
     method enforcement(--> Hash) {
-        my %yes = (FEAT-STRUCTURED-OUTPUT, FEAT-TIMEOUT, FEAT-EVENT-STREAM, FEAT-GRACEFUL-STOP).map({ $_ => True });
+        my %yes = (FEAT-STRUCTURED-OUTPUT, FEAT-TIMEOUT, FEAT-EVENT-STREAM, FEAT-GRACEFUL-STOP, |(&!hold.defined ?? (FEAT-TOOL-ALLOWLIST,) !! ())).map({ $_ => True });
         %( features().map({ $_ => so %yes{$_} }) );
     }
+    method cannot-hold(@grants --> Str) { &!hold.defined ?? table-cannot-hold(@grants, %!tools) !! '' }
+    method lacks(Str $feature --> Str) { $feature eq FEAT-TOOL-ALLOWLIST && &!lacking.defined ?? &!lacking() !! '' }
 
     method via(--> Str) { 'acp' }
     # the result document is read and checked by 321 after it is written
@@ -320,7 +420,23 @@ class Acp does Adapter is export {
         my $start = now;
         my $talk = AcpTalk.new(:$ctl, :cwd($spec.workspace ne '' ?? $spec.workspace !! $*CWD.Str), :prompt($spec.prompt),
                                :schema($spec.output-schema), :grants($spec.grants), :label(self.label));
-        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, [ |@!prefix, |@!argv[1 .. *], |($!model-flag ne '' && $spec.model ne '' ?? ($!model-flag, $spec.model) !! ()) ], %!env, $spec.hook-env,
+        # the harness's own configuration for this run, in a directory of the run's own
+        my $dir = IO::Path;
+        my %held;
+        if &!hold.defined {
+            $dir = $*TMPDIR.add("321-{$!id}-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
+            %held = (try { $dir.mkdir(0o700); &!hold($spec.grants, $dir) }) // %();
+            unless %held {
+                # never run unheld what was placed here because it would be held
+                my $out = Outcome.new;
+                $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
+                $out.errors.push("{self.name}: its configuration for this run could not be written" ~ ($! ?? ": {$!.message}" !! ''));
+                with $dir { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm }
+                return $out;
+            }
+        }
+        LEAVE { with $dir { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm } }
+        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, [ |@!prefix, |@!argv[1 .. *], |@(%held<argv> // []), |($!model-flag ne '' && $spec.model ne '' ?? ($!model-flag, $spec.model) !! ()) ], %!env, %( |$spec.hook-env, |%(%held<env> // {}) ),
             # one that does not say whose models it reaches is left the keys it may need
             unset => (@!providers ?? foreign-keys(@!providers) !! ())));
         my $err = '';
@@ -421,7 +537,12 @@ sub acp-harnesses($stderr --> List) is export {
     (
         Acp.new(:id<gemini>, :title('Gemini CLI'), :argv(<gemini --acp>), :model-flag<--model>, :providers(['google']),
             # a run through 321: the session, the stream, and the result document asked for again and given
-            :seen(%( (FEAT-STRUCTURED-OUTPUT, FEAT-EVENT-STREAM).map({ $_ => %( version => '0.72.0', on => '2026-12-02' ) }) )), :binary(%*ENV<DO_321_GEMINI_BINARY> // ''), :$stderr),
-        Acp.new(:id<opencode>, :title('OpenCode'), :argv(<opencode acp>), :binary(%*ENV<DO_321_OPENCODE_BINARY> // ''), :$stderr),
+            :seen(%( FEAT-STRUCTURED-OUTPUT, %( version => '0.72.0', on => '2026-12-02' ),
+                      FEAT-EVENT-STREAM,      %( version => '0.72.0', on => '2026-12-02' ),
+                      # granted reading only, its tools for writing and for commands were not there to call
+                      FEAT-TOOL-ALLOWLIST,    %( version => '0.72.0', on => '2026-12-03' ) )), :binary(%*ENV<DO_321_GEMINI_BINARY> // ''), :$stderr,
+            :hold(&gemini-hold), :hold-flags(['--admin-policy']), :tools(GEMINI-TOOLS), :lacking(&gemini-lacks)),
+        Acp.new(:id<opencode>, :title('OpenCode'), :argv(<opencode acp>), :binary(%*ENV<DO_321_OPENCODE_BINARY> // ''), :$stderr,
+            :hold(&opencode-hold), :hold-flags(['--pure']), :ready(&opencode-ready), :tools(OPENCODE-TOOLS)),
     );
 }
