@@ -862,6 +862,8 @@ sub evidence-rows(Crew $c --> List) is export {
         my %ab = abilities($a);
         @r.push(['cannot', %ab<cannot>.join(', '), 'wait']) if %ab<cannot>;
     }
+    my $held = held-words($c.rd.receipt);
+    @r.push(['held to', $held ~ ', by policy', '']) if $held ne '';
     @r.push(['ran on', $s.ran-on ~ ($s.profile ne '' ?? " ({$s.profile})" !! ''), '']) if $s.ran-on ne '';
     @r.push(['attempts', $s.attempts.Str, '']);
     @r.push(['tools', many-of($s.tools, 'call'), '']);

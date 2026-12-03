@@ -7,6 +7,7 @@ use Do321::Trust;
 use Do321::Sys;
 use Do321::RunDir;
 use Do321::Host;
+use Do321::Harnesses;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('Mission Control runs on Linux for now');
@@ -186,6 +187,13 @@ subtest 'run again on another harness: a new run, nothing carried over' => {
     ok wait-for({ selected($n) eq 'fake' }), 'and the runtime runs it there';
     my ($rc2, $list) = mc('--brief', 'tui');
     ok $list.lines.first({ .starts-with($n.id) && .contains("\tfake\t") }), 'the records name each run\'s harness' or diag $list;
+}
+
+subtest 'what policy held a run to is said from its receipt' => {
+    is held-words(%()), '', 'a receipt that names nothing: nothing is said';
+    is held-words(%( harness => %( adapter => 'claude_code' ) )), '', 'nor for a run under no such policy';
+    is held-words(%( harness => %( held => %( reach => 'workspace' ) ) )), 'its workspace, and nothing else of this machine', 'held to its workspace';
+    is held-words(%( harness => %( held => %( reach => 'workspace', state => 'none' ) ) )), 'its workspace, and nothing else of this machine; keeping nothing of the work', 'and to keeping nothing';
 }
 
 done-testing;

@@ -40,6 +40,17 @@ sub abilities(Adapter $a --> Hash) is export {
     %( enforces => [ features().grep({ %e{$_} }) ], cannot => [ features().grep({ !%e{$_} }) ] );
 }
 
+#| What policy held a run's harness to, as its receipt says, in words for
+#| a person; '' when the receipt names nothing.
+sub held-words(%receipt --> Str) is export {
+    my $h = (%receipt<harness> // {})<held>;
+    return '' unless $h ~~ Associative;
+    my @w;
+    @w.push('its workspace, and nothing else of this machine') if ($h<reach> // '') eq 'workspace';
+    @w.push('keeping nothing of the work') if ($h<state> // '') eq 'none';
+    @w.join('; ');
+}
+
 #| What a steer does on this harness, in one line for the person who sent it.
 sub steer-note(Str $adapter --> Str) is export {
     my $a = known-registry().get($adapter) // return 'sent; the run takes it when it can';
