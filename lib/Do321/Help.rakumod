@@ -34,7 +34,8 @@ constant %CAP-PLAIN = (
     'deploy.read'   => 'read what is deployed',
     'deploy.plan'   => 'plan a deployment without carrying it out',
     'deploy.invoke' => 'carry out a deployment',
-    'browser.local' => 'act in the browser on your machine, with the sign-ins it holds',
+    'browser.read'  => 'open and read pages in the browser on your machine, with the sign-ins it holds',
+    'browser.act'   => 'click, type and fill in forms on those pages',
 );
 sub capability-plain(Str $cap --> Str) is export { %CAP-PLAIN{$cap} // $cap }
 

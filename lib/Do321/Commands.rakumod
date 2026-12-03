@@ -55,7 +55,7 @@ constant MACHINE   is export = 'For a program';
 
 #| The capabilities a grant can name.  The same list the protocol
 #| enforces; offered at a TAB so nobody has to remember the spelling.
-constant CAPABILITIES is export = <repo.read repo.write shell.run net.fetch files.read files.write model.text deploy.read deploy.plan deploy.invoke browser.local>;
+constant CAPABILITIES is export = <repo.read repo.write shell.run net.fetch files.read files.write model.text deploy.read deploy.plan deploy.invoke browser.read browser.act>;
 constant NETWORKS     is export = <none provider_only open>;
 constant PLACEMENTS   is export = <client server either>;
 constant SHELLS       is export = <bash zsh fish>;

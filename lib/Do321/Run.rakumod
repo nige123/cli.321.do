@@ -126,6 +126,14 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
     my @ev = @(%wp<completion><expectedEvidence> // []);
     $b ~= "Expected evidence: {@ev.join('; ')}\n" if @ev;
     $b ~= "\nYou may use: {@grants.join(', ')}. Nothing else is available to you.\n" if @grants;
+    # A browser grant is a word of 321's and no tool is named for it:
+    # a model that looks for a tool called browser.read finds none.
+    if is-in(CAP-BROWSER-READ, @grants) {
+        $b ~= 'browser.read is opening pages and reading them, with the browser tools you have been given'
+            ~ (is-in(CAP-BROWSER-ACT, @grants)
+                ?? "; browser.act is clicking, typing, filling in forms and running a page's script with them.\n"
+                !! ". Clicking, typing, filling in a form and running a page's script are not yours to do.\n");
+    }
     my %a = %wp<authority>;
     my @may = @(%a<may> // []);
     my @may-not = @(%a<mayNot> // []);
@@ -751,11 +759,14 @@ class Session is export {
         # A browser reaches the web, keeps what it visits and holds the
         # person's sign-ins: no harness can hold one to less, so a run
         # that must be held to less is not given one.
-        if %granted{CAP-BROWSER-LOCAL} {
-            return ([], 'browser.local is granted but the network limit is not open: a browser reaches the web', []) if effective-network(%!wp) ne NETWORK-OPEN;
+        # Acting on a page is granted apart from reading it, and never
+        # without it: a run cannot act on a page it may not open.
+        return ([], 'browser.act is granted without browser.read: a run cannot act on a page it may not open or read', []) if %granted{CAP-BROWSER-ACT} && !%granted{CAP-BROWSER-READ};
+        if %granted{CAP-BROWSER-READ} {
+            return ([], 'browser.read is granted but the network limit is not open: a browser reaches the web', []) if effective-network(%!wp) ne NETWORK-OPEN;
             my %ap = ($!opts.policy<adapters> // {}).Hash;
-            return ([], 'browser.local is granted but policy holds runs to their workspace: a browser reaches beyond it', []) if reach-workspace(%ap);
-            return ([], 'browser.local is granted but policy says nothing of the work is kept: a browser keeps what it visits', []) if state-none(%ap);
+            return ([], 'browser.read is granted but policy holds runs to their workspace: a browser reaches beyond it', []) if reach-workspace(%ap);
+            return ([], 'browser.read is granted but policy says nothing of the work is kept: a browser keeps what it visits', []) if state-none(%ap);
         }
         ([ |%granted.keys.sort ], '', []);
     }

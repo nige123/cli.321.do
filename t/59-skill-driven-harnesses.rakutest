@@ -1,6 +1,7 @@
 # A skill says what it needs, a harness says what it has of its own, and
 # a run is given a native capability only under the grant for it.  The
-# first is a browser: Claude Code's own, under browser.local.  No model
+# first is a browser: Claude Code's own, to read under browser.read and
+# to act under browser.act.  No model
 # and no browser are involved here.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
@@ -21,39 +22,42 @@ use Do321::HarnessNotes;
 my $bg = Cancel.new;
 my $agent = helper();
 my sub claude(Str $chrome, *%more) { ClaudeCode.new(:binary('/bin/true'), :env(%( DO_321_CLAUDE_CHROME => $chrome, DO_321_CLAUDE_SANDBOX => 'off', |%more ))) }
-my sub browser-reqs() { requirements(%(), %( capabilities => %( limits => %( network => NETWORK-OPEN ) ) ), [CAP-BROWSER-LOCAL, CAP-MODEL-TEXT]) }
+my sub browser-reqs() { requirements(%(), %( capabilities => %( limits => %( network => NETWORK-OPEN ) ) ), [CAP-BROWSER-READ, CAP-MODEL-TEXT]) }
 
 subtest 'a skill says what it requires and prefers, in capabilities' => {
-    my $text = "---\nname: check-the-page\ndescription: Open a page.\nmetadata:\n  requires: browser.local\n  prefers: repo.read, net.fetch\n---\nOpen it.\n";
+    my $text = "---\nname: check-the-page\ndescription: Open a page.\nmetadata:\n  requires: browser.read\n  prefers: repo.read, net.fetch\n---\nOpen it.\n";
     my %n = skill-needs(Any, $text);
-    is %n<requires>, ['browser.local'], 'its frontmatter names what it cannot be carried out without';
+    is %n<requires>, ['browser.read'], 'its frontmatter names what it cannot be carried out without';
     is %n<prefers>, <net.fetch repo.read>, 'and what it is carried out better with';
     is skill-needs(%( requires => ['repo.read'] ), $text)<requires>, ['repo.read'], 'its description on a registry is read first';
     is-deeply skill-needs(Any, "---\nname: plain\ndescription: Says nothing.\n---\nWords.\n"), %( requires => (), prefers => () ), 'a skill that says nothing needs nothing';
-    is skill-needs(Any, "---\nname: x\ndescription: y\nrequires: browser.local\n---\n")<requires>, (), 'only what is under metadata is read: the open format allows nothing else';
+    is skill-needs(Any, "---\nname: x\ndescription: y\nrequires: browser.read\n---\n")<requires>, (), 'only what is under metadata is read: the open format allows nothing else';
 
-    is skill-needs-refusal('a/b', %n, [CAP-BROWSER-LOCAL, CAP-MODEL-TEXT], capabilities()), '', 'a run that holds what it requires may be given it';
-    ok skill-needs-refusal('a/b', %n, [CAP-REPO-READ], capabilities()).contains('requires browser.local, which this run is not granted'), 'one that does not is refused, and the capability is named';
-    is skill-needs-refusal('a/b', %( requires => (), prefers => ('browser.local',) ), [CAP-REPO-READ], capabilities()), '', 'nothing is refused for a preference';
+    is skill-needs-refusal('a/b', %n, [CAP-BROWSER-READ, CAP-MODEL-TEXT], capabilities()), '', 'a run that holds what it requires may be given it';
+    ok skill-needs-refusal('a/b', %n, [CAP-REPO-READ], capabilities()).contains('requires browser.read, which this run is not granted'), 'one that does not is refused, and the capability is named';
+    is skill-needs-refusal('a/b', %( requires => (), prefers => ('browser.read',) ), [CAP-REPO-READ], capabilities()), '', 'nothing is refused for a preference';
     ok skill-needs-refusal('a/b', %( requires => ('claude_code',), prefers => () ), [CAP-REPO-READ], capabilities()).contains('not a capability'), 'a harness is not a capability: a need that cannot be read is not met';
     nok capabilities().first({ $_ eq any(<claude_code codex gemini opencode copilot pi>) }), 'no capability is the name of a harness';
 }
 
 subtest 'a harness says what it has of its own, and five claims are kept apart' => {
-    is claude('on').native.keys, [CAP-BROWSER-LOCAL], 'Claude Code advertises a browser of its own';
-    my %here = native-report(claude('on'), True){CAP-BROWSER-LOCAL};
+    is claude('on').native.keys.sort, [CAP-BROWSER-ACT, CAP-BROWSER-READ], 'Claude Code advertises a browser of its own, to read and to act';
+    my %here = native-report(claude('on'), True){CAP-BROWSER-READ};
     ok %here<advertised> && %here<discovered> && %here<available>, 'found and usable here, it is advertised, discovered and available';
-    is %here<grant>, CAP-BROWSER-LOCAL, 'and names the grant a run needs: a report authorises nothing';
+    is %here<grant>, CAP-BROWSER-READ, 'and names the grant a run needs: a report authorises nothing';
     nok %here<authorised>:exists, 'so it never says authorised';
     ok %here<verified> && %here<verifiedVersion> ne '' && %here<verifiedOn> ne '', 'what a real run used carries its version and day';
+    my %act = native-report(claude('on'), True){CAP-BROWSER-ACT};
+    is %act<grant>, CAP-BROWSER-ACT, 'acting on a page names a grant of its own';
+    is so(%act<verified>), so(claude('on').native{CAP-BROWSER-ACT}<seen>), 'and is said to be verified only if a run used it';
 
-    my %absent = native-report(claude('off'), True){CAP-BROWSER-LOCAL};
+    my %absent = native-report(claude('off'), True){CAP-BROWSER-READ};
     ok %absent<advertised> && !%absent<discovered> && !%absent<available>, 'not on this machine, it is advertised and neither discovered nor available';
     ok %absent<reason>.contains('not registered'), 'with the reason';
-    my %key = native-report(ClaudeCode.new(:binary('/bin/true'), :env(%( DO_321_CLAUDE_CHROME => '', WSL_DISTRO_NAME => 'x' ))), True){CAP-BROWSER-LOCAL};
+    my %key = native-report(ClaudeCode.new(:binary('/bin/true'), :env(%( DO_321_CLAUDE_CHROME => '', WSL_DISTRO_NAME => 'x' ))), True){CAP-BROWSER-READ};
     nok %key<available>, 'where the harness cannot use it, it is not available';
-    nok native-report(claude('on'), False){CAP-BROWSER-LOCAL}<discovered>, 'a harness that is not installed has nothing discovered';
-    ok native-words(CAP-BROWSER-LOCAL, %absent).contains('a run needs the grant browser.local'), 'a person is told the grant in the same line';
+    nok native-report(claude('on'), False){CAP-BROWSER-READ}<discovered>, 'a harness that is not installed has nothing discovered';
+    ok native-words(CAP-BROWSER-READ, %absent).contains('a run needs the grant browser.read'), 'a person is told the grant in the same line';
 
     my ($gemini, $opencode, $copilot) = acp-harnesses($*ERR);
     for Codex.new, Pi.new, $gemini, $opencode, $copilot -> $a {
@@ -61,12 +65,17 @@ subtest 'a harness says what it has of its own, and five claims are kept apart' 
     }
 }
 
-subtest 'the browser is on only for a run granted it' => {
-    my @with = claude('on').args(Spec.new(:prompt('x'), :grants([CAP-BROWSER-LOCAL, CAP-MODEL-TEXT])));
-    ok @with.first('--chrome') && !@with.first('--no-chrome'), 'granted browser.local, Claude Code is started with its browser';
-    my $allowed = @with[@with.first('--allowedTools', :k) + 1];
-    ok $allowed.contains('mcp__claude-in-chrome__navigate') && $allowed.contains('mcp__claude-in-chrome__read_page'), 'and allowed its tools for a page';
+subtest 'the browser is on only for a run granted it, and acts only under the grant to act' => {
+    my sub allowed(@grants) { my @a = claude('on').args(Spec.new(:prompt('x'), :grants(@grants))); (@a, @a[@a.first('--allowedTools', :k) + 1]) }
+    my (@with, $allowed) := allowed([CAP-BROWSER-READ, CAP-MODEL-TEXT]);
+    ok @with.first('--chrome') && !@with.first('--no-chrome'), 'granted browser.read, Claude Code is started with its browser';
+    ok $allowed.contains('mcp__claude-in-chrome__navigate') && $allowed.contains('mcp__claude-in-chrome__read_page'), 'and allowed its tools to open a page and read it';
+    nok CLAUDE-CHROME-ACT-TOOLS.first({ $allowed.contains($_) }), 'and none that clicks, types, fills a form or runs the page\'s JavaScript';
     nok $allowed.contains('Read') || $allowed.contains('Bash') || $allowed.contains('WebFetch'), 'and no tool of another grant';
+
+    my (@both, $all) := allowed([CAP-BROWSER-READ, CAP-BROWSER-ACT, CAP-MODEL-TEXT]);
+    ok @both.first('--chrome') && CLAUDE-CHROME-TOOLS.all ∈ $all.split(',').Set, 'granted browser.act as well, it is allowed the tools that act';
+    is (CLAUDE-CHROME-READ-TOOLS ∩ CLAUDE-CHROME-ACT-TOOLS).elems, 0, 'no tool is in both lists';
 
     for [CAP-REPO-READ], [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN, CAP-NET-FETCH], [CAP-MODEL-TEXT] -> @g {
         my @without = claude('on').args(Spec.new(:prompt('x'), :grants(@g)));
@@ -83,12 +92,12 @@ subtest 'what could carry something out is not given' => {
 }
 
 subtest 'a harness that cannot facilitate the capability is passed over, never given the work' => {
-    ok codex-cannot-hold([CAP-BROWSER-LOCAL]) ne '', 'Codex has no means for it';
-    ok pi-cannot-hold([CAP-BROWSER-LOCAL]) ne '', 'nor Pi';
+    ok codex-cannot-hold([CAP-BROWSER-READ]) ne '', 'Codex has no means for it';
+    ok pi-cannot-hold([CAP-BROWSER-READ]) ne '', 'nor Pi';
     my ($gemini, $opencode, $copilot) = acp-harnesses($*ERR);
-    ok $_.cannot-hold([CAP-BROWSER-LOCAL]).contains('no tool for browser.local'), "nor {.name}" for $gemini, $opencode, $copilot;
+    ok $_.cannot-hold([CAP-BROWSER-READ]).contains('no tool for browser.read'), "nor {.name}" for $gemini, $opencode, $copilot;
 
-    ok browser-reqs().first({ .feature eq FEAT-TOOL-ALLOWLIST && is-in(CAP-BROWSER-LOCAL, .grants) }), 'the grant makes holding the run to its tools a requirement';
+    ok browser-reqs().first({ .feature eq FEAT-TOOL-ALLOWLIST && is-in(CAP-BROWSER-READ, .grants) }), 'the grant makes holding the run to its tools a requirement';
     my ($chosen, @why) = Registry.new.register(claude('on')).select(browser-reqs(), %());
     is $chosen.name, 'claude_code', 'where its browser can be used, Claude Code may have the work';
 
@@ -97,14 +106,21 @@ subtest 'a harness that cannot facilitate the capability is passed over, never g
     ok @why.map(*.Str).join.contains('its browser cannot be used here'), 'and the refusal says why';
 
     my $key = ClaudeCode.new(:binary('/bin/true'), :env(%( DO_321_CLAUDE_CHROME => '', WSL_DISTRO_NAME => 'x' )));
-    ok $key.cannot-hold([CAP-BROWSER-LOCAL, CAP-MODEL-TEXT]).contains('browser.local'), 'found and not usable is refused the same';
+    ok $key.cannot-hold([CAP-BROWSER-READ, CAP-MODEL-TEXT]).contains('browser.read'), 'found and not usable is refused the same';
     is claude('off').cannot-hold([CAP-REPO-READ, CAP-SHELL-RUN]), '', 'a run that does not hold the grant is not held up by a browser it would not use';
 }
 
 subtest 'a browser is not given to a run that must be held to less than a browser reaches' => {
+    my $plain-prompt = sub {
+        my %wp = pkg-for($agent, 'anything');
+        %wp<capabilities><granted> = [CAP-REPO-READ];
+        my $s = new-stub(False);
+        runner(stub-registry($s)).run($bg, %wp, $agent, Options.new);
+        $s.attempts[0].prompt;
+    };
     my sub outcome(%limits, %adapters = %()) {
         my %wp = pkg-for($agent, 'anything');
-        %wp<capabilities><granted> = [CAP-REPO-READ, CAP-BROWSER-LOCAL];
+        %wp<capabilities><granted> = [CAP-REPO-READ, CAP-BROWSER-READ];
         %wp<capabilities><limits>{.key} = .value for %limits;
         my $stub = new-stub(False);
         my %r = runner(stub-registry($stub)).run($bg, %wp, $agent, Options.new(:policy(%( adapters => %adapters ))));
@@ -121,14 +137,31 @@ subtest 'a browser is not given to a run that must be held to less than a browse
     ($r, $stub) = outcome(%( network => NETWORK-OPEN ), %( state => 'none' )); %r = %$r;
     ok %r<status> eq STATUS-DENIED && %r<denied><reason>.contains('kept') && $stub.attempts.elems == 0, 'and under one that keeps nothing of the work';
     ($r, $stub) = outcome(%( network => NETWORK-OPEN )); %r = %$r;
-    ok %r<status> eq STATUS-COMPLETED && is-in(CAP-BROWSER-LOCAL, $stub.attempts[0].grants), 'with the network open and no such policy, the run holds the grant';
+    ok %r<status> eq STATUS-COMPLETED && is-in(CAP-BROWSER-READ, $stub.attempts[0].grants), 'with the network open and no such policy, the run holds the grant';
+    nok is-in(CAP-BROWSER-ACT, $stub.attempts[0].grants), 'and reading a page grants no acting on one';
+
+    ok $stub.attempts[0].prompt.contains('browser.read is opening pages and reading them, with the browser tools you have been given') && $stub.attempts[0].prompt.contains('not yours to do'), 'the run is told what its grant means, and that acting is not its to do';
+    my %both = pkg-for($agent, 'anything');
+    %both<capabilities><granted> = [CAP-REPO-READ, CAP-BROWSER-READ, CAP-BROWSER-ACT];
+    %both<capabilities><limits><network> = NETWORK-OPEN;
+    my $two = new-stub(False);
+    runner(stub-registry($two)).run($bg, %both, $agent, Options.new);
+    ok $two.attempts[0].prompt.contains('browser.act is clicking') && !$two.attempts[0].prompt.contains('not yours to do'), 'granted both, it is told it may act';
+    nok $plain-prompt().contains('browser.'), 'a run granted neither is told nothing of a browser';
+
+    my %act = pkg-for($agent, 'anything');
+    %act<capabilities><granted> = [CAP-REPO-READ, CAP-BROWSER-ACT];
+    %act<capabilities><limits><network> = NETWORK-OPEN;
+    my $acts = new-stub(False);
+    my %ra = runner(stub-registry($acts)).run($bg, %act, $agent, Options.new);
+    ok %ra<status> eq STATUS-DENIED && %ra<denied><reason>.contains('without browser.read') && $acts.attempts.elems == 0, 'acting granted without reading is denied, and no harness is started';
 
     my %wp = pkg-for($agent, 'anything');
     %wp<capabilities><granted> = [CAP-REPO-READ];
     %wp<capabilities><limits><network> = NETWORK-OPEN;
     my $plain = new-stub(False);
     runner(stub-registry($plain)).run($bg, %wp, $agent, Options.new);
-    nok is-in(CAP-BROWSER-LOCAL, $plain.attempts[0].grants), 'an open network grants no browser: only the grant does';
+    nok is-in(CAP-BROWSER-READ, $plain.attempts[0].grants), 'an open network grants no browser: only the grant does';
 }
 
 subtest 'what is known about the harness is kept apart from what a run saw' => {

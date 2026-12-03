@@ -39,11 +39,12 @@ constant CAP-DEPLOY-PLAN   is export = 'deploy.plan';
 # Acting in the browser on the person's own machine, with the sign-ins
 # it holds.  No runtime tool of 321's does this: a harness that has a
 # browser of its own facilitates it, and only under this grant.
-constant CAP-BROWSER-LOCAL is export = 'browser.local';
+constant CAP-BROWSER-READ is export = 'browser.read';
+constant CAP-BROWSER-ACT is export = 'browser.act';
 
 sub capabilities(--> List) is export {
     (CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN, CAP-NET-FETCH, CAP-FILES-READ, CAP-FILES-WRITE,
-     CAP-MODEL-TEXT, CAP-DEPLOY-INVOKE, CAP-DEPLOY-READ, CAP-DEPLOY-PLAN, CAP-BROWSER-LOCAL);
+     CAP-MODEL-TEXT, CAP-DEPLOY-INVOKE, CAP-DEPLOY-READ, CAP-DEPLOY-PLAN, CAP-BROWSER-READ, CAP-BROWSER-ACT);
 }
 
 # Enforcement features an adapter may honestly claim.

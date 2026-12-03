@@ -233,7 +233,7 @@ sub requirements(%m, %wp, @grants --> List) is export {
     }
     add($_, 'the package requires it') for @(%m<harness><requires> // []);
     my sub holds(Str $c) { is-in($c, @grants) }
-    my $toolish = holds(CAP-REPO-READ) || holds(CAP-REPO-WRITE) || holds(CAP-SHELL-RUN) || holds(CAP-NET-FETCH) || holds(CAP-FILES-READ) || holds(CAP-FILES-WRITE) || holds(CAP-BROWSER-LOCAL);
+    my $toolish = holds(CAP-REPO-READ) || holds(CAP-REPO-WRITE) || holds(CAP-SHELL-RUN) || holds(CAP-NET-FETCH) || holds(CAP-FILES-READ) || holds(CAP-FILES-WRITE) || holds(CAP-BROWSER-READ) || holds(CAP-BROWSER-ACT);
     add(FEAT-TOOL-ALLOWLIST, 'tools are granted, so the harness must confine them to the grant') if $toolish;
     # whichever asked for it, the harness is held to these grants exactly
     with @reqs.first(*.feature eq FEAT-TOOL-ALLOWLIST) -> $r {
@@ -1066,10 +1066,17 @@ sub new-fake($script = Any, :%controls, Bool :$install-fails = False, Str :$name
 
 # ------------------------------------------------------------ claude code
 
-#| The tools of Claude Code's own browser integration that a run granted
-#| browser.local is given, as Claude Code 2.1.335 names them.
-constant CLAUDE-CHROME-TOOLS is export = <tabs_context_mcp tabs_create_mcp tabs_close_mcp navigate read_page get_page_text find computer form_input
-    javascript_tool read_console_messages read_network_requests resize_window>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
+#| The tools of Claude Code's own browser integration, as Claude Code
+#| 2.1.335 names them, in two lists: what a run granted browser.read is
+#| given, to open a page and read it, and what browser.act adds, to
+#| act on it.  The pointer and keyboard are one tool with the picture
+#| of the page, so a run that only reads has the page's words and no
+#| picture.  The page's JavaScript can do whatever a click can, so it
+#| is among the acts.
+constant CLAUDE-CHROME-READ-TOOLS is export = <tabs_context_mcp tabs_create_mcp tabs_close_mcp navigate read_page get_page_text find
+    read_console_messages read_network_requests resize_window>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
+constant CLAUDE-CHROME-ACT-TOOLS is export = <computer form_input javascript_tool>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
+constant CLAUDE-CHROME-TOOLS is export = (|CLAUDE-CHROME-READ-TOOLS, |CLAUDE-CHROME-ACT-TOOLS).List;
 
 #| Neutral grants onto Claude Code tool names.  It is the whole policy:
 #| under dontAsk anything not listed is denied.
@@ -1086,7 +1093,8 @@ constant CLAUDE-CODE-TOOLS is export = %(
     # files out under a grant that is not about files; browser_batch,
     # which runs any of the others unlisted; the tools that choose
     # another browser; and the recorder, which captures the whole screen.
-    CAP-BROWSER-LOCAL, CLAUDE-CHROME-TOOLS,
+    CAP-BROWSER-READ, CLAUDE-CHROME-READ-TOOLS,
+    CAP-BROWSER-ACT,  CLAUDE-CHROME-ACT-TOOLS,
 );
 
 #| The harness's own account of a run, read off its result object.
@@ -1321,17 +1329,21 @@ class ClaudeCode does Adapter is export {
     }
 
     method native(--> Hash) {
-        %( CAP-BROWSER-LOCAL, %( means => 'Claude in Chrome', how => '--chrome', tools => CLAUDE-CHROME-TOOLS,
-                                 # a run through 321 granted this alone opened a page in the person's
-                                 # browser, read it and closed the tab; started without it, no browser tool was there
-                                 seen => %( version => '2.1.335', on => '2026-12-03' ) ) )
+        # a run through 321 granted browser.read alone opened a page in
+        # the person's browser, read it and closed the tab, and its one
+        # try at a click was refused; a run granted browser.act as well
+        # clicked a link and read the page it reached
+        %( CAP-BROWSER-READ, %( means => 'Claude in Chrome', how => '--chrome', tools => CLAUDE-CHROME-READ-TOOLS,
+                                seen => %( version => '2.1.336', on => '2026-12-03' ) ),
+           CAP-BROWSER-ACT,  %( means => 'Claude in Chrome', how => '--chrome', tools => CLAUDE-CHROME-ACT-TOOLS,
+                                seen => %( version => '2.1.336', on => '2026-12-03' ) ) )
     }
     #| Claude in Chrome needs the extension's messaging host registered
     #| with a browser, and a sign-in of the person's own: Claude Code
     #| keeps it off under an API key, whatever it is started with.
     #| DO_321_CLAUDE_CHROME=on|off says it outright, for tests.
     method native-here(Str $capability --> Str) {
-        return 'not found: this harness has nothing of its own for it' unless $capability eq CAP-BROWSER-LOCAL;
+        return 'not found: this harness has nothing of its own for it' unless $capability eq CAP-BROWSER-READ | CAP-BROWSER-ACT;
         my %e = %!env ?? %!env !! %*ENV;
         given (%e<DO_321_CLAUDE_CHROME> // '') {
             when 'on'  { return '' }
@@ -1351,9 +1363,10 @@ class ClaudeCode does Adapter is export {
     #| Every grant has a tool here; the browser's are its own, and are
     #| held to only where they can be used.
     method cannot-hold(@grants --> Str) {
-        return '' unless is-in(CAP-BROWSER-LOCAL, @grants);
-        my $why = self.native-here(CAP-BROWSER-LOCAL);
-        $why eq '' ?? '' !! "browser.local is granted and its browser cannot be used here: {$why.subst(/^ 'not found: ' /, '')}";
+        my $cap = (CAP-BROWSER-READ, CAP-BROWSER-ACT).first({ is-in($_, @grants) });
+        return '' unless $cap;
+        my $why = self.native-here($cap);
+        $why eq '' ?? '' !! "$cap is granted and its browser cannot be used here: {$why.subst(/^ 'not found: ' /, '')}";
     }
 
     #| The settings that hold one run, or an empty hash when none are
@@ -1443,7 +1456,7 @@ class ClaudeCode does Adapter is export {
         # Its browser is on only for a run granted it.  Off is said
         # outright: a person may have it on for every session of their
         # own, and that choice was not made for this run.
-        @args.push(is-in(CAP-BROWSER-LOCAL, $spec.grants) ?? '--chrome' !! '--no-chrome');
+        @args.push(is-in(CAP-BROWSER-READ, $spec.grants) || is-in(CAP-BROWSER-ACT, $spec.grants) ?? '--chrome' !! '--no-chrome');
         @args.push('--json-schema', $spec.output-schema) if $spec.output-schema ne '';
         @args.push('--max-turns', ($spec.limits<maxTurns> // 0).Str) if ($spec.limits<maxTurns> // 0) > 0;
         @args.push('--max-budget-usd', sprintf('%.2f', $spec.limits<maxUsd>)) if ($spec.limits<maxUsd> // 0) > 0;

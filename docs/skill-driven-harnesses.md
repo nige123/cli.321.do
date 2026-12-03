@@ -8,8 +8,9 @@ chosen.
 321 is not a lowest common denominator over harnesses. Where a harness
 has something of its own that does a job well, 321 turns it on for the
 run that is granted it, and for no other. The first such thing is a
-browser: Claude Code's own Chrome integration, under the grant
-`browser.local`.
+browser: Claude Code's own Chrome integration, under two grants,
+`browser.read` to open and read pages and `browser.act` to act on
+them.
 
 ## The chain
 
@@ -19,7 +20,7 @@ browser: Claude Code's own Chrome integration, under the grant
            exactly its grants, may have the work
           -> 321 turns on the harness's own means for that run
 
-Nothing in the chain names a harness. A skill says `browser.local`; it
+Nothing in the chain names a harness. A skill says `browser.read`; it
 does not say Claude Code. A work system that hands 321 a package says
 what is granted and nothing about how it is carried out.
 
@@ -33,12 +34,12 @@ open skill format allows:
     name: check-the-page
     description: Open a page in the browser and check what a person would see.
     metadata:
-      requires: browser.local
+      requires: browser.read
       prefers: repo.read
     ---
 
 or in its description on a registry (`skill.json`): `"requires":
-["browser.local"]`, `"prefers": [...]`. The names are capabilities, the
+["browser.read"]`, `"prefers": [...]`. The names are capabilities, the
 same words grants are made of.
 
 - A skill is words and adds no permission. Saying what it requires asks
@@ -91,44 +92,68 @@ is never given to one that can do less.
 
 ## The first slice: a local browser, by Claude in Chrome
 
-`browser.local` is acting in the browser on the person's own machine,
-with the sign-ins it holds.
+The browser is the one on the person's own machine, with the sign-ins
+it holds. Two grants cover it, so an agent may be let look without
+being let touch:
+
+| grant | lets a run | Claude in Chrome tools |
+|---|---|---|
+| `browser.read` | open a page and read it | the tab tools (context, create, close), navigate, read page, page text, find, console messages, network requests, window size |
+| `browser.act` | click, type, fill in forms and run the page's JavaScript | the pointer and keyboard, form input, the page's JavaScript |
+
+- `browser.act` is never given without `browser.read`: a run granted
+  the one and not the other is denied before any harness starts.
+- Reading is not acting, and it is not nothing: opening an address
+  sends a request with the person's sign-ins, and a site may change
+  something on that alone.
+- The picture of a page comes from the same tool as the pointer and
+  keyboard, so a run that only reads has the page's words and no
+  picture of it.
 
 What 321 does:
 
 - Starts Claude Code with `--chrome` only for a run granted
-  `browser.local`, and with `--no-chrome` for every other run. Off is
+  `browser.read`, and with `--no-chrome` for every other run. Off is
   said outright: a person may have the browser on for all their own
   sessions, and that choice was not made for a run.
-- Allows the run these tools of the integration and no others: the tab
-  tools (context, create, close), navigate, read page, page text, find,
-  the pointer and keyboard, form input, the page's JavaScript, console
-  messages, network requests and window size.
-- Does not allow: the two tools that send a file from the machine to a
-  site, the batch tool (it runs the others unlisted), the tools that
-  choose another browser, and the screen recorder.
-- Refuses the grant unless the package's network is `open`: a browser
+- Allows the run the tools of its browser grants and no others.
+- Tells the run in its brief what each browser grant means. A grant is
+  a word of 321's and no tool carries its name: a run told only
+  `browser.read, browser.act` looked for tools called that, found none
+  and stopped.
+- Does not allow under either grant: the two tools that send a file
+  from the machine to a site, the batch tool (it runs the others
+  unlisted), the tools that choose another browser, and the screen
+  recorder.
+- Refuses the grants unless the package's network is `open`: a browser
   reaches the web.
-- Refuses it where policy holds runs to their workspace (`reach:
+- Refuses them where policy holds runs to their workspace (`reach:
   workspace`) or keeps nothing of the work (`state: none`): a browser
   reaches beyond the one and keeps what it visits.
 - Refuses the run when the extension is not registered with a browser
   on this machine, when Claude Code would run on an API key (it keeps
   its browser off then), and on Windows Subsystem for Linux.
-- Every other harness has no means for `browser.local` and says so.
+- Every other harness has no means for either and says so.
 
 ### Seen on the real harness, 2026-12-03
 
-Claude Code 2.1.335, signed in, the Claude in Chrome extension
-installed:
+Claude Code 2.1.335 and 2.1.336, signed in, the Claude in Chrome
+extension installed:
 
 - Started with `--chrome` and no terminal, it listed twenty browser
   tools and its browser server answered. Started with `--no-chrome`, it
   listed none. Its documentation does not say whether the browser works
   without a terminal.
-- A run through 321 granted `browser.local` alone opened
+- A run through 321 granted reading alone opened
   `https://example.com`, searched and read the page, and closed its
   tab. The run cost $0.28 as the harness reported it.
+- A run granted reading alone, asked to make one click, had that call
+  refused by Claude Code ("Permission to use
+  mcp__claude-in-chrome__computer has been denied") and went on to
+  close its tab ($0.30).
+- A run granted reading and acting clicked the page's link with the
+  pointer and read the page it reached ($0.01). Form input and the
+  page's JavaScript were not used.
 - The same package was denied with the network not open, denied when
   another harness was asked for, and denied with the browser said to be
   absent. None of those started a harness.
@@ -144,8 +169,10 @@ installed:
 - The extension's own per-site approval when nobody is there to answer.
   The page used in the probe needed none.
 - Any browser but Chrome, and any system but Linux.
-- That a run not granted `browser.local` cannot reach the browser was
-  seen in what Claude Code lists when started, not by a run that tried.
+- That a run granted neither cannot reach the browser was seen in
+  what Claude Code lists when started, not by a run that tried.
+- Filling in a form and running a page's JavaScript under
+  `browser.act`.
 
 ## What is known about a harness, and what is learnt in a place
 
@@ -177,8 +204,6 @@ harness note.
 
 ## Decisions that are a person's
 
-- Whether `browser.local` should be one grant or split (reading pages
-  against acting on them). It is one today.
 - Whether a browser run may ever be allowed under `reach: workspace`.
   It is refused today.
 - Whether evidence of earlier runs should ever choose a harness without
