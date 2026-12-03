@@ -1,0 +1,112 @@
+# Pi, driven in its JSON mode.  The stand-in prints the events Pi's own
+# documentation describes; no model is called.  That the real Pi holds
+# what is claimed here is for a run on the real one to show.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321HarnessContract;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Adapter;
+use Do321::Pi;
+
+my $bin = repo-root().add('testdata/fakepi/pi').Str;
+my $schema = '{"type":"object","required":["status","summary"],"properties":{"status":{"type":"string"},"summary":{"type":"string"}}}';
+sub pi-env(Str $mode --> List) {
+    my $tmp = temp-dir();
+    my %env = PATH => %*ENV<PATH>, FAKE_PI_MODE => $mode, FAKE_PI_LOG => $tmp.add('argv.log').Str, FAKE_PI_PROMPT => $tmp.add('prompt.txt').Str;
+    (Pi.new(:binary($bin), :kill-wait(3), :%env), $tmp.add('argv.log'), $tmp.add('prompt.txt'));
+}
+sub go($pi, Spec $spec, Cancel :$cancel = Cancel.new) {
+    my @events;
+    my $out = $pi.run($cancel, $spec, Control.new(emit => -> $kind, %p { @events.push($kind => %p) }));
+    ($out, |@events);
+}
+
+harness-contract-ok(Pi.new(:binary($bin)));
+
+subtest 'what it claims, and what it does not' => {
+    my $pi = Pi.new(:binary($bin));
+    my %e = $pi.enforcement;
+    ok %e{FEAT-TOOL-ALLOWLIST} && %e{FEAT-STRUCTURED-OUTPUT} && %e{FEAT-SESSION-CONTINUE}, 'a list of tools, a result document, a session taken up again';
+    is $pi.enforced-by{FEAT-STRUCTURED-OUTPUT}, '321', 'the result document is held by 321, not by Pi';
+    nok %e{FEAT-REPO-SCOPE} || %e{FEAT-NETWORK-DENY} || %e{FEAT-NO-STATE} || %e{FEAT-TURN-LIMIT} || %e{FEAT-SPEND-LIMIT}, 'no sandbox, no keeping nothing, no limits: none is claimed';
+    is $pi.standing, 'experimental', 'and it is experimental until a real run on it is accepted';
+    is $pi.cannot-hold([CAP-REPO-READ, CAP-SHELL-RUN]), '', 'reading and a shell it has tools for';
+    ok $pi.cannot-hold([CAP-REPO-READ, CAP-NET-FETCH]).contains('net.fetch'), 'a grant it has no tool for is refused, by name';
+    ok provider-refusal($pi, %( providers => ['anthropic'] )) ne '', 'it does not say whose models it reaches, so a provider policy refuses it';
+    ok reach-refusal($pi, %( reach => 'workspace' )) ne '' && state-refusal($pi, %( state => 'none' )) ne '', 'and so do reach workspace and state none';
+    ok $pi.detect.available && $pi.detect.version.contains('0.73.1'), 'it is found, with its version';
+    {
+        temp %*ENV<FAKE_PI_SIGNED_OUT> = '1';
+        my $d = $pi.detect;
+        ok !$d.available && $d.reason.contains('not signed in'), 'installed and signed in to nothing is not ready, and says what to do' or diag $d.reason;
+    }
+}
+
+subtest 'the grants become its list of tools, and nothing of the person\'s is loaded' => {
+    my $pi = Pi.new(:binary($bin));
+    my @a = $pi.args(Spec.new(:grants([CAP-REPO-READ, CAP-REPO-WRITE])));
+    is @a[@a.first('--tools', :k) + 1], 'read,grep,find,ls,edit,write', 'reading and writing, and no shell';
+    @a = $pi.args(Spec.new(:grants([CAP-REPO-READ, CAP-SHELL-RUN])));
+    is @a[@a.first('--tools', :k) + 1], 'read,grep,find,ls,bash', 'a shell only where it is granted';
+    @a = $pi.args(Spec.new(:grants([CAP-MODEL-TEXT])));
+    ok @a.first('--no-tools') && !@a.first('--tools'), 'no grant for a tool, no tools';
+    ok @a.first($_), "always $_" for <--print --offline --no-extensions --no-skills --no-prompt-templates --no-themes>;
+    @a = $pi.args(Spec.new(:grants([CAP-MODEL-TEXT]), :session-ref('abc'), :model<sonnet>, :effort<high>));
+    ok @a.join(' ').contains('--session abc') && @a.join(' ').contains('--model sonnet') && @a.join(' ').contains('--thinking high'), 'a session, a model and an effort are passed on when named';
+    @a = $pi.args(Spec.new(:grants([CAP-MODEL-TEXT]), :session-ref('abc'), :no-state));
+    ok @a.first('--no-session') && @a.first('--no-context-files') && !@a.first('--session'), 'asked to keep nothing, it saves no session and takes none up';
+    is-deeply $pi.flags-used.grep({ !(run $bin, '--help', :out).out.slurp(:close).contains($_) }).List, (), 'every flag passed is one its help names';
+}
+
+subtest 'a run: the stream is read, and the result is the document' => {
+    my ($pi, $log, $seen) = pi-env('result');
+    my ($out, @ev) = go($pi, Spec.new(:prompt('rename the helper'), :grants([CAP-REPO-READ, CAP-SHELL-RUN]), :output-schema($schema)));
+    is ($out.status, $out.summary), (STATUS-COMPLETED, 'renamed the helper'), 'completed, with the document\'s summary' or diag $out.errors;
+    is $out.session-ref, 'pi-session-1', 'its session is kept for a later attempt';
+    is ($out.cost<tokens>, $out.cost<turns>, $out.cost<basis>), (250, 2, COST-HARNESS), 'tokens and turns as Pi reported them';
+    is-approx $out.cost<usd>, 0.004, 'and the money';
+    ok @ev.first({ .key eq EVENT-TOOL-CALL && .value<tool> eq 'bash' && .value<target> eq 'prove t/' }), 'a tool call is shown, with what it was on';
+    nok $out.final-words.contains('ignored') || $out.final-words.contains('hm'), 'what the person said and what the model thought are not the agent\'s words';
+    is $seen.slurp.split("\n---\n")[0], 'rename the helper', 'the prompt went in on standard input, not the command line';
+    ok $log.slurp.contains('PI_OFFLINE=1 PI_TELEMETRY=0'), 'with startup calls and install telemetry off';
+    is $log.lines.elems, 1, 'and it was started once';
+}
+
+subtest 'a result that is not the document is asked for once more, in the same session' => {
+    my ($pi, $log, $seen) = pi-env('prose-then-result');
+    my ($out, @ev) = go($pi, Spec.new(:prompt('rename the helper'), :grants([CAP-MODEL-TEXT]), :output-schema($schema)));
+    is ($out.status, $out.summary), (STATUS-COMPLETED, 'renamed the helper'), 'the second answer is the result' or diag $out.errors;
+    is $log.lines.elems, 2, 'it was started twice';
+    ok $log.lines[1].contains('--session pi-session-1'), 'the second time in the session of the first';
+    ok $seen.slurp.contains('was not the result document'), 'and told what was wrong';
+    is ($out.cost<tokens>, $out.cost<turns>), (250, 2), 'the cost is of both';
+    ok @ev.first({ .key eq EVENT-PROGRESS && (.value<notice> // '').contains('asking once more') }), 'a person is shown that it was asked again';
+
+    ($pi, $log) = |pi-env('prose')[0, 1];
+    $out = go($pi, Spec.new(:prompt('x'), :grants([CAP-MODEL-TEXT]), :output-schema($schema)))[0];
+    ok $out.status eq STATUS-FAILED && $out.end-reason eq 'no_result' && $out.errors.join.contains('asked for twice'), 'prose twice is no result, and is not passed off as one' or diag $out.status;
+    is $log.lines.elems, 2, 'after exactly one more ask';
+    ($pi, $log) = |pi-env('prose')[0, 1];
+    $out = go($pi, Spec.new(:prompt('x'), :grants([CAP-MODEL-TEXT])))[0];
+    is $out.status, STATUS-COMPLETED, 'with no schema asked for, prose is an answer';
+    is $log.lines.elems, 1, 'and nothing is asked again';
+}
+
+subtest 'failures are failures' => {
+    my $pi = pi-env('error')[0];
+    my $out = go($pi, Spec.new(:prompt('x')))[0];
+    ok $out.status eq STATUS-FAILED && $out.errors.join.contains('401 no key'), 'a failed model call fails the run, in Pi\'s own words' or diag $out.errors;
+    $pi = pi-env('cut')[0];
+    $out = go($pi, Spec.new(:prompt('x')))[0];
+    ok $out.status eq STATUS-FAILED && $out.end-reason eq 'no_result', 'a stream that stops before the agent ends is not a finished run';
+    $pi = pi-env('hang')[0];
+    my $cancel = Cancel.new;
+    start { sleep 0.5; $cancel.cancel }
+    $out = go($pi, Spec.new(:prompt('x')), :$cancel)[0];
+    is $out.status, STATUS-STOPPED, 'and it stops when told to';
+}
+
+done-testing;

@@ -11,26 +11,26 @@ which are installed and ready; `321 harness can --json` is the document
 (`321.harness-capabilities.v1`).
 
 <!-- matrix -->
-| | Claude Code | Codex | Gemini CLI | OpenCode |
-|---|---|---|---|---|
-| `--harness` | `claude_code` | `codex` | `gemini` | `opencode` |
-| standing | supported | supported | experimental | experimental |
-| driven through | its own interface | its own interface | ACP | ACP |
-| `tool_allowlist` | yes | yes, seen on 0.164.0 | no | no |
-| `repo_scope` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no |
-| `network_deny` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no |
-| `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321, seen on 0.72.0 | yes, by 321 |
-| `turn_limit` | yes | no | no | no |
-| `spend_limit` | yes | no | no | no |
-| `timeout` | yes | yes | yes | yes |
-| `event_stream` | yes | yes, seen on 0.164.0 | yes, seen on 0.72.0 | yes |
-| `live_steer` | no | no | no | no |
-| `pause` | no | no | no | no |
-| `session_continue` | yes | yes, seen on 0.164.0 | no | no |
-| `graceful_stop` | yes | yes, seen on 0.164.0 | yes | yes |
-| `keeps_no_state` | yes, seen on 2.1.334 | no | no | no |
-| reports cost | yes | not promised | not promised | not promised |
-| reports tokens | yes | yes | not promised | not promised |
+| | Claude Code | Codex | Pi | Gemini CLI | OpenCode |
+|---|---|---|---|---|---|
+| `--harness` | `claude_code` | `codex` | `pi` | `gemini` | `opencode` |
+| standing | supported | supported | experimental | experimental | experimental |
+| driven through | its own interface | its own interface | its own interface | ACP | ACP |
+| `tool_allowlist` | yes | yes, seen on 0.164.0 | yes | no | no |
+| `repo_scope` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no |
+| `network_deny` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no |
+| `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321 | yes, by 321, seen on 0.72.0 | yes, by 321 |
+| `turn_limit` | yes | no | no | no | no |
+| `spend_limit` | yes | no | no | no | no |
+| `timeout` | yes | yes | yes | yes | yes |
+| `event_stream` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes |
+| `live_steer` | no | no | no | no | no |
+| `pause` | no | no | no | no | no |
+| `session_continue` | yes | yes, seen on 0.164.0 | yes | no | no |
+| `graceful_stop` | yes | yes, seen on 0.164.0 | yes | yes | yes |
+| `keeps_no_state` | yes, seen on 2.1.334 | no | no | no | no |
+| reports cost | yes | not promised | yes | not promised | not promised |
+| reports tokens | yes | yes | yes | not promised | not promised |
 <!-- /matrix -->
 
 A plain `yes` is the adapter's claim. `seen on VERSION` means the feature
@@ -129,6 +129,29 @@ up again, which knew what it had done before; a run interrupted while
 its command was going, which left no process, no file and a signed
 receipt saying stopped. On that evidence Codex is supported, for the
 work it can hold.
+
+**Pi** has a list of tools (`--tools`), and is given the ones the grants
+name: reading, writing, a shell. Its extensions, skills and prompt
+templates are not loaded, so nothing adds a tool the list does not
+name. It has no schema for a result, so 321 reads the last message
+itself and asks once more, in the same session, when it is not the
+document.
+
+What Pi does not do, so work that needs it is not placed there:
+
+- `repo_scope` and `network_deny`. It has no sandbox. An agent granted
+  a shell with the network shut (the default), or any work under
+  `reach: workspace`, is refused.
+- `turn_limit` and `spend_limit`.
+- `keeps_no_state` is not claimed. It has `--no-session` and
+  `--no-context-files`, and 321 passes them when asked; nothing is
+  claimed until that is seen on the real Pi.
+- It does not say whose models it reaches before it runs: under a
+  provider policy it is refused.
+
+Pi is experimental. Its adapter is tested against a stand-in that prints
+the events Pi's own documentation describes (0.73.1). No run on the real
+Pi has been made here.
 
 An ACP agent asks permission for the tools it chooses to ask about, and
 nothing holds it to a list: `docs/acp.md`.

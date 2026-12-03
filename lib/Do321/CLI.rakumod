@@ -19,6 +19,7 @@ use Do321::Trust;
 use Do321::Tool;
 use Do321::Adapter;
 use Do321::Codex;
+use Do321::Pi;
 use Do321::Exercised;
 use Do321::Interactions;
 use Do321::RunWords :parse;     # the parser alone: this module has a run-word of its own
@@ -95,6 +96,9 @@ sub default-registry($stderr --> Registry) is export {
         # Codex is chosen only where its claims cover the package and it
         # can hold the grants exactly: it says which sets it cannot.
         .register(Codex.new(:binary(%*ENV<DO_321_CODEX_BINARY> // ''), :stderr($stderr)))
+        # Pi is held to a list of tools and has no sandbox: it is given
+        # work only where nothing more than the list is needed.
+        .register(Pi.new(:binary(%*ENV<DO_321_PI_BINARY> // ''), :stderr($stderr)))
         # Harnesses driven through the Agent Client Protocol.  Each claims
         # only what the protocol lets 321 hold it to, which is no tool
         # allowlist: a package that grants tools is never placed on one.

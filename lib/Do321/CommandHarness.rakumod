@@ -104,6 +104,15 @@ class CommandHarness does Adapter is export {
     #| True when a clean exit is not enough and the harness must say its
     #| turn finished (`$r.finish`): a stream that can end early and exit 0.
     method needs-finish(--> Bool) { False }
+    #| True when 321 should hold the result document itself: where a
+    #| package gives a schema and the last message is not that document,
+    #| the agent is asked once more, in the same conversation.  Only for a
+    #| harness with no schema of its own that can continue a session; it
+    #| is what lets it claim structured_output, held `by 321`.
+    method asks-again(--> Bool) { False }
+    method enforced-by(--> Hash) { self.asks-again ?? %( FEAT-STRUCTURED-OUTPUT, '321' ) !! %() }
+    #| Extra environment for the harness, by name.
+    method extra-env(Spec $spec --> Hash) { %() }
 
     # ---- helpers for the author ---------------------------------------------
 
@@ -147,10 +156,36 @@ class CommandHarness does Adapter is export {
     }
 
     method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
+        my ($out, $last) = self.run-once($cancel, $spec, $ctl);
+        return $out unless self.asks-again && $spec.output-schema ne '' && $out.end-reason eq 'completed' | 'blocked' | 'no_change';
+        my $problem = result-problem($last, $spec.output-schema);
+        if $problem ne '' && $out.session-ref ne '' && !$spec.no-state && !$cancel.done {
+            $ctl.emit.(EVENT-PROGRESS, %( notice => "the result was not the document asked for ($problem); asking once more" ));
+            my $again = $spec.clone(:session-ref($out.session-ref),
+                :prompt("Your last message was not the result document: $problem. Reply with the JSON document alone, nothing before or after it, in this shape:\n{$spec.output-schema}"));
+            my ($o2, $l2) = self.run-once($cancel, $again, $ctl);
+            my %a = $out.cost;
+            my %b = $o2.cost;
+            my $both = (%a<basis> // '') eq COST-HARNESS && (%b<basis> // '') eq COST-HARNESS;
+            $o2.cost = doc('Cost', usd => ($both ?? (%a<usd> // 0) + (%b<usd> // 0) !! 0), turns => (%a<turns> // 0) + (%b<turns> // 0),
+                tokens => (%a<tokens> // 0) + (%b<tokens> // 0), basis => ($both ?? COST-HARNESS !! COST-UNREPORTED));
+            $o2.final-words = cap-tail($out.final-words ~ "\n\n" ~ $o2.final-words, 32 * 1024);
+            return $o2 unless $o2.end-reason eq 'completed' | 'blocked' | 'no_change';
+            ($out, $problem) = ($o2, result-problem($l2, $spec.output-schema));
+        }
+        if $problem ne '' {
+            $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
+            $out.errors.push("{self.name}: no result document: $problem" ~ ($out.session-ref ne '' && !$spec.no-state ?? ', asked for twice' !! ''));
+        }
+        $out;
+    }
+
+    #| One start of the harness: what came of it, and the last thing said.
+    method run-once(Cancel $cancel, Spec $spec, Control $ctl --> List) {
         my $start = now;
         my @argv = self.args($spec);
         @argv.push($spec.prompt) unless self.prompt-on-stdin;
-        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, @argv, %!env, $spec.hook-env));
+        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, @argv, %!env, %( |$spec.hook-env, |self.extra-env($spec) )));
         my $reading = Reading.new(:$ctl);
         my $err = '';
         my $lock = Lock.new;
@@ -162,7 +197,7 @@ class CommandHarness does Adapter is export {
             my $out = Outcome.new;
             $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
             $out.errors.push("{self.name}: process did not start: {$!.message}");
-            return $out;
+            return ($out, '');
         }
         try { await $proc.write($spec.prompt.encode) if self.prompt-on-stdin; $proc.close-stdin };
         my $done = Promise.new;
@@ -209,6 +244,6 @@ class CommandHarness does Adapter is export {
         else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
         $ctl.emit.(EVENT-COST, %( turns => $turns, tokens => $tokens, durationMs => ((now - $start) * 1000).Int,
                                   |($usd.defined ?? (usd => $usd) !! ()) ));
-        $out;
+        ($out, ($said.tail // '').Str);
     }
 }

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# A stand-in for the Pi coding agent in its JSON mode (pi --print --mode
+# json): it reads a prompt on standard input and prints events, one JSON
+# object a line, as Pi's docs/json.md describes them.  No model.
+#   FAKE_PI_MODE   result (default) | prose | prose-then-result | error | cut | hang
+#   FAKE_PI_LOG    where to write the argv and what was set, one line per call
+#   FAKE_PI_PROMPT where to write what arrived on stdin (appended)
+set -u
+if [ "${1:-}" = "--version" ]; then echo "0.73.1-fake"; exit 0; fi
+for a in "$@"; do if [ "$a" = "--list-models" ]; then
+  [ -n "${FAKE_PI_SIGNED_OUT:-}" ] && { echo "No models available. Use /login to log into a provider via OAuth or API key."; exit 0; }
+  echo "provider   model"; echo "anthropic  m"; exit 0
+fi; done
+if [ "${1:-}" = "--help" ]; then
+  echo "  --print --mode --tools --no-tools --no-extensions --no-skills --no-prompt-templates --no-themes --offline --session --no-session --no-context-files --model --thinking --list-models"; exit 0
+fi
+[ -n "${FAKE_PI_LOG:-}" ] && { printf '%q ' "$@" >> "$FAKE_PI_LOG"; printf 'PI_OFFLINE=%s PI_TELEMETRY=%s\n' "${PI_OFFLINE:-}" "${PI_TELEMETRY:-}" >> "$FAKE_PI_LOG"; }
+prompt=$(cat)
+[ -n "${FAKE_PI_PROMPT:-}" ] && printf '%s\n---\n' "$prompt" >> "$FAKE_PI_PROMPT"
+resumed=0; for a in "$@"; do [ "$a" = "--session" ] && resumed=1; done
+say() { # text, stop reason
+  printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":%s}],"provider":"anthropic","model":"m","usage":{"input":100,"output":20,"cacheRead":5,"cacheWrite":0,"cost":{"total":0.002}},"stopReason":"%s"}}\n' "$1" "${2:-stop}"
+}
+doc='"{\"status\":\"changed\",\"summary\":\"renamed the helper\",\"conditions\":[{\"met\":true,\"proof\":\"the tests pass\"}]}"'
+echo '{"type":"session","version":3,"id":"pi-session-1","cwd":"/x"}'
+echo '{"type":"agent_start"}'
+case "${FAKE_PI_MODE:-result}" in
+  hang) trap 'exit 143' TERM; while :; do sleep 0.05; done ;;
+  cut) say '"Starting."'; exit 0 ;;
+  error) printf '{"type":"message_end","message":{"role":"assistant","content":[],"usage":{"input":0,"output":0},"stopReason":"error","errorMessage":"401 no key for this provider"}}\n' ;;
+  prose) say '"I renamed the helper and the tests pass."' ;;
+  prose-then-result) if [ "$resumed" = 1 ]; then say "$doc"; else say '"I renamed the helper and the tests pass."'; fi ;;
+  *)
+    echo '{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"ignored"}]}}'
+    echo '{"type":"tool_execution_start","toolCallId":"c1","toolName":"bash","args":{"command":"prove t/"}}'
+    say '"Running the tests."' toolUse
+    say "$doc" ;;
+esac
+echo '{"type":"agent_end","messages":[]}'

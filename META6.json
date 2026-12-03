@@ -59,6 +59,7 @@
     "Do321::Mission": "lib/Do321/Mission.rakumod",
     "Do321::Models": "lib/Do321/Models.rakumod",
     "Do321::Palette": "lib/Do321/Palette.rakumod",
+    "Do321::Pi": "lib/Do321/Pi.rakumod",
     "Do321::Plan": "lib/Do321/Plan.rakumod",
     "Do321::Protocol": "lib/Do321/Protocol.rakumod",
     "Do321::Recommend": "lib/Do321/Recommend.rakumod",

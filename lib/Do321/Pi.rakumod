@@ -1,0 +1,106 @@
+unit module Do321::Pi;
+
+#| Pi (pi.dev), the coding agent, driven in its JSON mode: a prompt in,
+#| a stream of events out, one JSON object a line.
+#|
+#| What holds it to a package's grants is its own list of tools
+#| (`--tools`), with its extensions, skills and prompt templates left
+#| unloaded so nothing adds a tool the list does not name.  It has no
+#| sandbox: a shell it is given can read and reach whatever the person
+#| can, so it claims neither repo_scope nor network_deny, and work that
+#| needs either is not placed on it.  It has no schema for a result, so
+#| 321 reads the last message itself and asks once more when it is not
+#| the document (structured_output, by 321).
+#|
+#| It reaches whichever provider the person signed it in to, and does
+#| not say which before it runs: under a provider policy it is refused.
+
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Adapter;
+use Do321::CommandHarness;
+
+#| The grants Pi has a tool for, as its tools.
+constant PI-TOOLS is export = %(
+    CAP-REPO-READ,   ['read', 'grep', 'find', 'ls'],
+    CAP-FILES-READ,  ['read', 'grep', 'find', 'ls'],
+    CAP-REPO-WRITE,  ['edit', 'write'],
+    CAP-FILES-WRITE, ['edit', 'write'],
+    CAP-SHELL-RUN,   ['bash'],
+);
+
+#| Why Pi cannot hold a set of grants to exactly what they allow, or ''.
+sub pi-cannot-hold(@grants --> Str) is export {
+    my @known = |PI-TOOLS.keys, CAP-MODEL-TEXT;
+    if @grants.sort.first({ $_ !(elem) @known }) -> $c { return "it has no tool for $c" }
+    '';
+}
+
+class Pi is CommandHarness is export {
+    method name(--> Str)    { 'pi' }
+    method label(--> Str)   { 'Pi' }
+    method command(--> Str) { 'pi' }
+    method note(--> Str)    { 'the Pi coding agent; held to a list of tools, with no sandbox' }
+    method help-argv(--> List)  { ('--help',) }
+    method flags-used(--> List) { <--print --mode --tools --no-tools --no-extensions --no-skills --no-prompt-templates --no-themes --offline --session --no-session --no-context-files --model --thinking> }
+    #| Pi lists no models until it is signed in to a provider.
+    method ready(Str $path --> Str) {
+        my $p = try run $path, '--offline', '--list-models', :out, :err, :env(%( |%*ENV, PI_OFFLINE => '1', PI_TELEMETRY => '0' ));
+        return '' without $p;
+        my $said = $p.out.slurp(:close) ~ $p.err.slurp(:close);
+        $said.contains('No models available') ?? 'not signed in to any provider (run pi, then /login)' !! '';
+    }
+    method needs-finish(--> Bool) { True }
+    method asks-again(--> Bool)   { True }
+    method cannot-hold(@grants --> Str) { pi-cannot-hold(@grants) }
+
+    method enforcement(--> Hash) {
+        self.claims(FEAT-TOOL-ALLOWLIST, FEAT-STRUCTURED-OUTPUT, FEAT-TIMEOUT, FEAT-EVENT-STREAM, FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP);
+    }
+    method manifest(--> Hash) {
+        %( providers => [], access => 'harness', sets-model => False, efforts => [],
+           reports => %( usd => True, tokens => True ), spend-cap => False )
+    }
+    #| No startup calls home, and no install telemetry.
+    method extra-env(Spec $spec --> Hash) { %( PI_OFFLINE => '1', PI_TELEMETRY => '0' ) }
+
+    method args(Spec $spec --> List) {
+        my @tools = tool-names($spec.grants, PI-TOOLS);
+        my @a = '--print', '--mode', 'json', '--offline',
+            # nothing the person installed adds a tool, a prompt or an instruction to the run
+            '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-themes',
+            |(@tools ?? ('--tools', @tools.join(',')) !! ('--no-tools',));
+        if $spec.no-state { @a.push('--no-session', '--no-context-files') }
+        elsif $spec.session-ref ne '' { @a.push('--session', $spec.session-ref) }
+        @a.append(self.model-args($spec, '--model'));
+        @a.append(self.effort-args($spec, '--thinking'));
+        @a.List;
+    }
+
+    method read(Str $line, Reading $r) {
+        my $e = try parse-json($line);
+        return unless $e ~~ Associative;
+        given ($e<type> // '').Str {
+            when 'session' { $r.session-is(($e<id> // '').Str) }
+            when 'tool_execution_start' {
+                my $args = $e<args> ~~ Associative ?? $e<args> !! {};
+                $r.tool(($e<toolName> // '').Str, (($args<command> // $args<path> // $args<pattern> // '')).Str);
+            }
+            when 'message_end' {
+                my $m = $e<message>;
+                return unless $m ~~ Associative && ($m<role> // '') eq 'assistant';
+                my $text = @($m<content> // []).grep({ $_ ~~ Associative && (.<type> // '') eq 'text' }).map({ (.<text> // '').Str }).join;
+                $r.said-text($text);
+                $r.add-turn;
+                my $u = $m<usage>;
+                if $u ~~ Associative {
+                    $r.add-tokens(([+] <input output cacheRead cacheWrite>.map({ ($u{$_} // 0).Int })));
+                    $r.cost-usd($u<cost><total>) if $u<cost> ~~ Associative && $u<cost><total> ~~ Numeric;
+                }
+                $r.failed(($m<errorMessage> // 'the model call failed').Str) if ($m<stopReason> // '') eq 'error';
+            }
+            when 'auto_retry_end' { $r.failed(($e<finalError> // 'the model call failed').Str) unless $e<success> }
+            when 'agent_end' { $r.finish }
+        }
+    }
+}

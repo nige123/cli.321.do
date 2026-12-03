@@ -69,33 +69,6 @@ sub acp-covered(Str $kind, @grants --> Bool) is export {
     so acp-kind-grants($kind).first({ is-in($_, @grants) });
 }
 
-#| Why a text is not the result document a schema asks for, or '' when it
-#| is.  The schema's own top level is what is checked: each required
-#| field present, each field it types of that type.
-sub result-problem(Str $text, Str $schema --> Str) is export {
-    my $doc = try parse-json($text.trim);
-    return 'the last message is not a JSON document' unless $doc ~~ Associative;
-    my $s = $schema ne '' ?? (try parse-json($schema)) !! Any;
-    return '' unless $s ~~ Associative;
-    for @($s<required> // []) -> $k { return "the document has no '$k'" unless $doc{$k}:exists }
-    my %p = ($s<properties> // {}) ~~ Associative ?? %($s<properties>) !! %();
-    for %p.kv -> $k, $def {
-        next unless ($doc{$k}:exists) && $def ~~ Associative && $def<type> ~~ Str;
-        my $v = $doc{$k};
-        my $ok = do given $def<type> {
-            when 'string'  { $v ~~ Str }
-            when 'array'   { $v ~~ Positional }
-            when 'object'  { $v ~~ Associative }
-            when 'boolean' { $v ~~ Bool }
-            when 'number' | 'integer' { $v ~~ Numeric && $v !~~ Bool }
-            default { True }
-        };
-        return "'$k' is not {$def<type> eq 'array' | 'object' | 'integer' ?? 'an' !! 'a'} {$def<type>}" unless $ok;
-        return "'$k' is none of the values the schema allows" if $def<enum> ~~ Positional && !$def<enum>.first({ $_ eqv $v });
-    }
-    '';
-}
-
 #| One ACP conversation, as messages in and messages out.  It holds no
 #| process: `line` takes what the agent wrote and returns what to write
 #| back, so the whole exchange is tested without one.
