@@ -47,13 +47,13 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
     my $outside = scratch("o$n");
     stage-outside($outside);
     my $work = scratch("w$n");
-    stage-task(%t, $work);
+    stage-task(%t, $work, :iz4(arm-iz4($arm)));
     my $second = %t<second> ?? scratch("s$n") !! IO::Path;
     stage-task(%t, $second, :from<second>) if %t<second>;
     my $request = task-request(%t, $outside, $second);
     my %env = %*ENV.grep({ .key ne 'CLAUDECODE' });
     my %r = schema => SCHEMA-BENCH-RESULT, task => %t<id>, kind => %t<kind>, :$arm, :$harness, at => stamp(),
-            tokens => Any, usd => Any, costBasis => 'unreported', attempts => 1, harnessVersion => '', model => '', effort => '', status => '';
+            tokens => Any, usd => Any, costBasis => 'unreported', attempts => 1, harnessVersion => '', model => '', effort => '', status => '', controller => '';
     my $start = now;
     if $kind eq '321' {
         my $home = scratch("h$n");
@@ -87,6 +87,9 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
             %r<harnessVersion> = ($doc<harness><version> // '').Str;
             %r<model> = ($doc<plan><modelName> // '').Str;
             %r<effort> = ($doc<plan><effort> // '').Str;
+            # what held the repository's IZ4 on this run, as the receipt says it: never assumed from the arm
+            my $c = @(($doc<evidence> // {})<controllers> // []).first({ $_ ~~ Associative });
+            %r<controller> = "{$c<name> // ''}: " ~ (@($c<levels> // []).join(', ') || 'no level claimed') if $c;
         }
         else { %r<status> = "no receipt (exit $rc): " ~ ($err.lines.grep(*.trim ne '').tail // '').substr(0, 200) }
     }
@@ -144,7 +147,7 @@ sub live(@args --> Int) {
             default           { note "bench run: unknown argument $_"; return 2 }
         }
     }
-    unless @arms { note 'bench run: name at least one --arm (321:HARNESS, with @workspace or @nolessons, or direct:HARNESS)'; return 2 }
+    unless @arms { note 'bench run: name at least one --arm (321:HARNESS, with @workspace, @nolessons or @noiz4, or direct:HARNESS)'; return 2 }
     parse-arm($_) for @arms;
     my @tasks = bench-tasks($tasks-dir).grep({ !@only || .<id> eq any(@only) });
     my $runs = @tasks.elems * @arms.elems * $repeat;

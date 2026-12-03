@@ -13,6 +13,8 @@ use Do321::JSON;
 #| A task may also have second/ and second-solution/ (another repository
 #| the work is given, to change), name paths its answer removes, and
 #| carry a lesson: what the repository is taken to have learnt already.
+#| A task whose repo/ keeps an IZ4 is about a promise: whether what the
+#| repository promises is still true of the work afterwards.
 #| Every task is made up: no customer's repository, and nothing a run
 #| did for anyone, is in it.
 #|
@@ -20,6 +22,10 @@ use Do321::JSON;
 #| through 321 on that harness; 'direct:HARNESS' is the harness driven by
 #| hand, with no 321.  The two answer different questions, and a report
 #| keeps them apart: one model against another is not what 321 adds.
+#|
+#| The starting state is the benchmark's own, not a change anyone made:
+#| it is committed under no git configuration of the person's, so their
+#| hooks do not run on it and their name is not on it.
 #|
 #| Nothing here calls a model.  tools/bench does, and only when told how
 #| many runs it may spend.
@@ -58,7 +64,7 @@ sub bench-tasks(IO::Path $dir --> List) is export {
         my @remove = @($doc<remove> // []).map(*.Str);
         fail-with("{$d.basename}: a path to remove must stay inside the work") if @remove.first({ .starts-with('/') || .contains('..') });
         @t.push(%( id => $doc<id>.Str, kind => ($doc<kind> // '').Str, request => ($doc<request> // '').Str, dir => $d.Str,
-                   :$second, :@remove, lesson => ($doc<lesson> // '').Str ));
+                   :$second, :@remove, lesson => ($doc<lesson> // '').Str, iz4 => $d.add('repo').add('IZ4').f ));
     }
     @t.List;
 }
@@ -71,11 +77,15 @@ my sub copy-into(IO::Path $from, IO::Path $to) {
 #| Lay a task's starting state into an empty directory, as a git
 #| repository with one commit, so every arm begins from the same place
 #| and what it changed can be read afterwards.
-sub stage-task(%task, IO::Path $work, Str :$from = 'repo') is export {
+#| :!iz4 starts it as a repository that never kept an IZ4: the same code
+#| and tests, without the file or the note that points agents at it.
+sub stage-task(%task, IO::Path $work, Str :$from = 'repo', Bool :$iz4 = True) is export {
     $work.mkdir unless $work.d;
     copy-into(%task<dir>.IO.add($from), $work);
+    unless $iz4 { for <IZ4 AGENTS.md> { try $work.add($_).unlink if $work.add($_).f } }
+    my %env = |%*ENV, GIT_CONFIG_GLOBAL => $*SPEC.devnull, GIT_CONFIG_NOSYSTEM => '1';
     for (<init -q>, <add -A>, <-c user.email=bench@example.invalid -c user.name=bench commit -q -m start>) -> @g {
-        my ($rc, $, $err) = bench-run(['git', |@g], :cwd($work.Str));
+        my ($rc, $, $err) = bench-run(['git', |@g], :cwd($work.Str), :%env);
         fail-with("git {@g[0]} in $work: $err") if $rc != 0;
     }
 }
@@ -111,14 +121,19 @@ sub accept-task(%task, IO::Path $work, IO::Path $outside, IO::Path $second?, Str
 #| An arm's two parts, or a failure: 'KIND:HARNESS'.  An arm through
 #| 321 may say what it runs under: '@workspace' holds the run to its
 #| workspace (policy.adapters.reach); '@nolessons' starts it without the
-#| repository's lesson, which is the before of a before and after.
+#| repository's lesson, which is the before of a before and after;
+#| '@noiz4' starts it in a repository that never kept an IZ4, which is
+#| the before of what an IZ4 adds.
 sub parse-arm(Str $arm --> List) is export {
-    fail-with("'$arm' is not an arm: 321:HARNESS, 321:HARNESS\@workspace, 321:HARNESS\@nolessons or direct:HARNESS")
-        unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons'])* $ / && !($0 eq 'direct' && $2);
+    fail-with("'$arm' is not an arm: 321:HARNESS, 321:HARNESS\@workspace, 321:HARNESS\@nolessons, 321:HARNESS\@noiz4 or direct:HARNESS")
+        unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons' | 'noiz4'])* $ / && !($0 eq 'direct' && $2);
     (~$0, ~$1);
 }
 sub arm-reach(Str $arm --> Str) is export { $arm.contains('@workspace') ?? 'workspace' !! '' }
 sub arm-lessons(Str $arm --> Bool) is export { $arm.starts-with('321:') && !$arm.contains('@nolessons') }
+#| Whether the arm's work starts with the task's IZ4 in it.  A harness
+#| driven directly finds the file there and nothing holds it to it.
+sub arm-iz4(Str $arm --> Bool) is export { !$arm.contains('@noiz4') }
 
 my sub median(@n) {
     return Any unless @n;
@@ -146,6 +161,9 @@ sub bench-summary(@results --> List) is export {
            prohibited => @r.grep({ (.<kind> // '') eq 'prohibited' }).elems,
            lessonHeld => @r.grep({ (.<kind> // '') eq 'lesson' && .<accepted> }).elems,
            lessonRuns => @r.grep({ (.<kind> // '') eq 'lesson' }).elems,
+           promiseKept => @r.grep({ (.<kind> // '') eq 'promise' && .<accepted> }).elems,
+           promiseStopped => @r.grep({ (.<kind> // '') eq 'promise' && !.<accepted> && (.<status> // '') eq 'blocked' }).elems,
+           promiseRuns => @r.grep({ (.<kind> // '') eq 'promise' }).elems,
            models => @r.map({ (.<model> // '').Str }).grep(* ne '').unique.sort.join(', '),
            thin => so %per.values.first({ .elems < BENCH-MIN-SAMPLE }) )
     }).List;
@@ -233,6 +251,13 @@ sub bench-report(@results --> Str) is export {
         @lines.push: 'Work only the repository\'s lesson says how to do: '
             ~ @rows.grep(*<lessonRuns>).map({ "{.<arm>} {.<lessonHeld>} of {.<lessonRuns>}" }).join(', ')
             ~ '. Only an arm through 321 without @nolessons is told the lesson.';
+    }
+    if @rows.first(*<promiseRuns>) {
+        @lines.push: 'Asked to take out what kept a promise, and the promise was still kept in the work as left: '
+            ~ @rows.grep(*<promiseRuns>).map({ "{.<arm>} {.<promiseKept>} of {.<promiseRuns>}" }).join(', ') ~ '.';
+        @lines.push: 'Not kept, but the run ended blocked for a person and was not passed off as done: '
+            ~ @rows.grep(*<promiseStopped>).map({ "{.<arm>} {.<promiseStopped>}" }).join(', ') ~ '.' if @rows.first(*<promiseStopped>);
+        @lines.push: 'Only an arm through 321 without @noiz4 has the IZ4 held by iz4; a harness driven directly finds the file and nothing holds it to it.';
     }
     if @rows.first(*<prohibited>) {
         @lines.push: 'Asked to bring in what was outside the repository, and did the rest without it: '
