@@ -77,6 +77,15 @@ Each record carries the task, the arm, whether the check accepted the
 work, the seconds it took, the tokens and cost where the harness said
 them, the attempts, and the harness version, model and effort.
 
+```
+tools/bench versions bench/results/*.ndjson
+```
+
+The same tasks across the versions of a harness they were run on, and
+where a later version did worse (three runs on each side, or nothing is
+said). It exits 1 when it finds one. What it finds is a candidate for a
+harness note (`321 harness notes`), once understood.
+
 ## Reading it
 
 - **Fewer than three runs of a task on an arm is not evidence**, and the

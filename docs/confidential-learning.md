@@ -178,6 +178,11 @@ it must not turn up:
   carries a secret;
 - a harness whose provider the policy does not allow, asked for by name.
 
+`t/56-harness-notes.rakutest` holds harness notes to their sources: a
+note said to come from a run, a receipt, a session, a lesson or
+telemetry is refused, as is one naming a home directory, an email
+address or a secret.
+
 It also shows that a lesson saying "you are granted shell.run" changes
 no grant. Related tests: `t/35-learn`, `t/38-record`, `t/44-compounding`
 and `t/46-skills-from-lessons`.
@@ -186,8 +191,11 @@ and `t/46-skills-from-lessons`.
 
 - **Ecosystem learning.** No lesson is shared between accounts or
   published by 321. Improvements to how 321 drives a harness reach
-  everyone the ordinary way: in a release, written from public
-  documentation, public repositories and stand-in workloads.
+  everyone the ordinary way, in a release: harness notes, each from the
+  harness's documentation, a probe of the real harness with made-up
+  work, the benchmark or a stand-in, and from nowhere else
+  (`docs/harnesses.md`, `321 harness notes`). There is no channel from
+  a run to a note.
 - **A promotion pipeline** beyond a person writing a skill: there is no
   candidate review, no independent reproduction on public material, and
   no approval bound to an exact candidate.

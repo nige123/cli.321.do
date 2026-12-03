@@ -156,6 +156,42 @@ Pi has been made here.
 An ACP agent asks permission for the tools it chooses to ask about, and
 nothing holds it to a list: `docs/acp.md`.
 
+## What 321 knows about driving a harness
+
+```
+321 harness notes codex
+```
+
+321 gets better at driving harnesses without learning what people did
+with them. A harness note is knowledge of a harness: how its flags
+behave, what it does when something is missing, what it keeps. Each
+says where it came from, and there are four places it may:
+
+| Source | What it is |
+|---|---|
+| documentation | the harness's own published documentation |
+| probe | the real harness, asked made-up questions in a made-up place |
+| benchmark | a task of the benchmark, all of which are made up |
+| stand-in | a stand-in that behaves as the harness is documented to |
+
+A run of somebody's work is not a source. Something noticed in one
+becomes a note only when it has been made to happen again in one of
+those four ways, and it is that which is written down. A note from
+anywhere else is refused (`t/56-harness-notes`).
+
+The notes are part of the release: `lib/Do321/HarnessNotes.rakumod`,
+reviewed and committed like any other file, compiled into the program.
+Nothing is fetched and nothing is sent. A note grants nothing and
+changes no policy. Most say what 321 already does about them.
+
+A harness updates itself. `tools/bench versions FILE...` sets the same
+benchmark tasks side by side across the versions they were run on, and
+says where a later version did worse, given three runs on each. That is
+where a new note starts; it is a candidate until someone understands it.
+
+What this cannot learn: a quirk that shows only on real work stays
+unknown until it is reproduced on made-up work.
+
 ## Which harness to use
 
 ```

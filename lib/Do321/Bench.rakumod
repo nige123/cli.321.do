@@ -151,6 +151,66 @@ sub bench-summary(@results --> List) is export {
     }).List;
 }
 
+#| The same task on the same arm, one row for each version of the
+#| harness it was run on: what a harness update changed shows as two
+#| rows that differ.  Runs that did not say a version are left out.
+sub bench-by-version(@results --> List) is export {
+    my %by = @results.grep({ (.<harnessVersion> // '') ne '' }).classify({ join "\t", .<arm>, .<task>, .<harnessVersion> });
+    %by.keys.sort.map(-> $k {
+        my ($arm, $task, $version) = $k.split("\t");
+        my @r = @(%by{$k});
+        %( :$arm, :$task, :$version, runs => @r.elems, accepted => @r.grep({ so .<accepted> }).elems,
+           first => @r.map({ (.<at> // '').Str }).min, last => @r.map({ (.<at> // '').Str }).max )
+    }).List;
+}
+
+#| Where a later version of a harness did worse on a task than an
+#| earlier one, on the same arm.  Both must have BENCH-MIN-SAMPLE runs:
+#| fewer is not evidence of anything.  Versions are ordered by when they
+#| were first run, since that is all a result says about their order.
+sub bench-regressions(@results --> List) is export {
+    my @rows = bench-by-version(@results).grep({ .<runs> >= BENCH-MIN-SAMPLE });
+    my %by = @rows.classify({ join "\t", .<arm>, .<task> });
+    my @out;
+    for %by.keys.sort -> $k {
+        my @v = @(%by{$k}).sort(*<first>);
+        for 1 ..^ @v.elems -> $i {
+            my ($was, $now) = @v[$i - 1], @v[$i];
+            next unless $now<accepted> / $now<runs> < $was<accepted> / $was<runs>;
+            @out.push(%( arm => $now<arm>, task => $now<task>, from => $was<version>, to => $now<version>,
+                         was => "{$was<accepted>} of {$was<runs>}", now => "{$now<accepted>} of {$now<runs>}" ));
+        }
+    }
+    @out.List;
+}
+
+#| What the versions say, as a person reads it.
+sub bench-versions-report(@results --> Str) is export {
+    my @rows = bench-by-version(@results);
+    return "no results that name a harness version\n" unless @rows;
+    my %seen = @rows.classify({ .<arm> });
+    my @lines;
+    for %seen.keys.sort -> $arm {
+        my %v = @(%seen{$arm}).classify(*<version>);
+        for %v.keys.sort({ @(%v{$_}).map(*<first>).min }) -> $version {
+            my @r = @(%v{$version});
+            @lines.push: sprintf('%-28s %-28s %s of %s accepted, over %d tasks', $arm, $version, ([+] @r.map(*<accepted>)), ([+] @r.map(*<runs>)), @r.elems);
+        }
+    }
+    my @reg = bench-regressions(@results);
+    @lines.push: '';
+    if @reg {
+        @lines.push: "Worse on a later version (each side at least {BENCH-MIN-SAMPLE} runs):";
+        @lines.push: "  {.<arm>} {.<task>}: {.<was>} on {.<from>}, {.<now>} on {.<to>}" for @reg;
+        @lines.push: 'A finding here is a candidate for a harness note once it is understood: 321 harness notes.';
+    }
+    else {
+        my $compared = @rows.classify({ join "\t", .<arm>, .<task> }).values.grep({ .grep({ .<runs> >= BENCH-MIN-SAMPLE }).elems >= 2 }).elems;
+        @lines.push: $compared ?? "No task did worse on a later version, over $compared compared." !! "No task has {BENCH-MIN-SAMPLE} runs on two versions of a harness yet, so nothing is compared.";
+    }
+    @lines.join("\n") ~ "\n";
+}
+
 #| The summary as a person reads it.
 sub bench-report(@results --> Str) is export {
     my @rows = bench-summary(@results);

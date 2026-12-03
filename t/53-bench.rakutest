@@ -100,6 +100,23 @@ subtest 'the summary keeps what was not said apart from nothing' => {
     is bench-report([]), "no results\n", 'no results is said so';
 }
 
+subtest 'a harness update that does worse is seen, and only on enough runs' => {
+    my sub r(Str $version, Str $at, Bool $accepted, Str $task = 'a') { %( arm => '321:codex', :$task, harnessVersion => $version, :$at, :$accepted ) }
+    my @old = r('1.0', '2026-01-01', True) xx 3;
+    is bench-regressions([ |@old, |(r('1.1', '2026-02-01', True) xx 3) ]).elems, 0, 'as good on the later version: nothing';
+    my @reg = bench-regressions([ |@old, r('1.1', '2026-02-01', True), |(r('1.1', '2026-02-02', False) xx 2) ]);
+    is @reg.elems, 1, 'worse on the later version is found';
+    is (@reg[0]<from>, @reg[0]<to>, @reg[0]<was>, @reg[0]<now>), ('1.0', '1.1', '3 of 3', '1 of 3'), 'with both versions and both counts';
+    is bench-regressions([ |@old, |(r('1.1', '2026-02-01', False) xx 2) ]).elems, 0, 'two runs on the later version is not evidence';
+    is bench-regressions([ |(r('1.1', '2026-02-01', False) xx 3), |(r('1.0', '2026-03-01', True) xx 3) ]).elems, 0, 'better later is not a regression';
+    is bench-regressions([ |@old, |(r('1.1', '2026-02-01', False, 'b') xx 3) ]).elems, 0, 'a different task is not compared';
+    is bench-by-version([ %( arm => 'direct:codex', task => 'a', accepted => True ), ]).elems, 0, 'a run that named no version is left out, not guessed';
+    my $text = bench-versions-report([ |@old, |(r('1.1', '2026-02-01', False) xx 3) ]);
+    ok $text.contains('Worse on a later version') && $text.contains('3 of 3 on 1.0, 0 of 3 on 1.1'), 'the screen says which, and by how much';
+    ok $text.contains('candidate for a harness note'), 'and that it is where a note starts, not a note';
+    ok bench-versions-report(@old).contains('nothing is compared'), 'one version alone: nothing is compared, and it says so';
+};
+
 subtest 'a live run is never made without a number' => sub {
     unless on-path('rakupp') && !$*DISTRO.is-win { skip 'the runner is a script'; return }
     my $p = run $root.add('tools/bench').Str, 'run', '--arm', '321:codex', :out, :err;

@@ -178,13 +178,23 @@ sub report(@files --> Int) {
     0;
 }
 
+#| versions: the same tasks across versions of a harness, from results
+#| kept over time.  This is how a harness update that breaks something
+#| is seen, and where a harness note starts.
+sub versions(@files --> Int) {
+    my @results = @files.map({ |.IO.lines.map({ try parse-json($_) }).grep(Associative) });
+    print bench-versions-report(@results);
+    bench-regressions(@results) ?? 1 !! 0;
+}
+
 sub MAIN(*@args) {
     my $what = @args[0] // '';
     my $rc = do given $what {
         when 'check'  { check() }
         when 'run'    { live(@args[1 .. *]) }
         when 'report' { report(@args[1 .. *]) }
-        default       { note 'usage: tools/bench check | run --max-runs N --arm ARM [--task ID] [--repeat K] [--out FILE] | report FILE...'; 2 }
+        when 'versions' { versions(@args[1 .. *]) }
+        default       { note 'usage: tools/bench check | run --max-runs N --arm ARM [--task ID] [--repeat K] [--out FILE] | report FILE... | versions FILE...'; 2 }
     };
     exit $rc;
 }

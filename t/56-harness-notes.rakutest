@@ -1,0 +1,77 @@
+# What 321 knows about driving each harness: knowledge of a harness and
+# never of anyone's work.  Every note says where it came from, and a
+# note from anywhere but the four public kinds is refused.  The canary
+# is the rule itself: nothing a run did can become a note.
+# Holds confidential-learning.cli.321.do: derived knowledge inherits its
+# source restrictions, so only sources that were never restricted feed it.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::HarnessNotes;
+
+my @harnesses = <claude_code codex pi gemini opencode>;
+my %good = id => 'x-note', harness => 'codex', kind => 'drive', text => 'It wants its schema strict.',
+           source => %( kind => 'probe', ref => 't/52-live-codex.rakutest' ), seen => %( version => '0.164.0', on => '2026-12-02' );
+
+subtest 'every note of this release says where it came from' => {
+    my @notes = harness-notes();
+    ok @notes.elems >= 10, 'there are notes';
+    is @notes.map(*<id>).unique.elems, @notes.elems, 'each with a name of its own';
+    for @notes -> %n {
+        is-deeply note-problems(%n, :@harnesses), (), "{%n<id>} may be kept" or diag note-problems(%n, :@harnesses).join('; ');
+    }
+    ok @notes.map(*<source><kind>).unique.sort.List ⊆ NOTE-SOURCES.sort.List, 'from the four kinds of source and no other';
+    for @notes.grep({ .<source><kind> eq 'probe' && .<source><ref>.starts-with('t/' | 'docs/') }) -> %n {
+        ok repo-root().add(%n<source><ref>).e, "{%n<id>}: what it rests on is in the repository";
+    }
+    for @notes.grep({ .<source><kind> eq 'benchmark' }) -> %n {
+        ok repo-root().add('bench/tasks').add(%n<source><ref>).d, "{%n<id>}: its benchmark task exists";
+    }
+    is-deeply harness-notes('codex').map(*<harness>).unique.List, ('codex',), 'one harness\'s notes are only its own';
+    is harness-notes('nothing').elems, 0, 'and an unknown harness has none';
+}
+
+subtest 'a note from anywhere else is refused' => {
+    is-deeply note-problems(%good, :@harnesses), (), 'a probe with its version and date may be kept';
+    for <run receipt customer session transcript lesson telemetry memory> -> $from {
+        my @why = note-problems(%( |%good, source => %( kind => $from, ref => 'R1' ) ), :@harnesses);
+        ok @why.first(*.contains('from nowhere else')), "one that came from a $from is refused";
+    }
+    ok note-problems(%( |%good, source => %() ), :@harnesses).first(*.contains('where it came from')), 'one that does not say is refused';
+    ok note-problems(%( |%good, source => %( kind => 'probe', ref => '' ) ), :@harnesses).first(*.contains('rests on')), 'so is one that names nothing it rests on';
+    ok note-problems(%( |%good, seen => Any ), :@harnesses).first(*.contains('version')), 'a probe says the version it was seen on';
+    is-deeply note-problems(%( |%good, source => %( kind => 'documentation', ref => 'its manual' ), seen => Any ), :@harnesses), (), 'documentation need not';
+    ok note-problems(%( |%good, harness => 'acme' ), :@harnesses).first(*.contains('not a harness')), 'it is about a harness 321 knows';
+    ok note-problems(%( |%good, kind => 'gossip' ), :@harnesses).first(*.contains('kind')), 'and of a known kind';
+}
+
+subtest 'somebody\'s machine or account does not show through' => {
+    my $canary = 'CANARY-' ~ ('A'..'Z').roll(10).join;
+    ok note-problems(%( |%good, text => "It failed in /home/someone/work/$canary." ), :@harnesses).first(*.contains('home directory')), 'a home directory in the words is refused';
+    ok note-problems(%( |%good, text => 'It failed for person@example.com.' ), :@harnesses).first(*.contains('email')), 'an email address is refused';
+    ok note-problems(%( |%good, text => 'Use sk-ant-abcdefghijklmnop to see it.' ), :@harnesses).first(*.contains('secret')), 'what looks like a secret is refused';
+    ok note-problems(%( |%good, source => %( kind => 'probe', ref => '/Users/someone/notes.md' ) ), :@harnesses).first(*.contains('home directory')), 'in what it rests on too';
+    nok harness-notes().map({ encode-json($_) }).join.contains($canary), 'and no note of the release holds the canary';
+}
+
+subtest 'the command reads the release and sends nothing' => {
+    my ($rc, $out, $err) = x321('harness', 'notes');
+    is $rc, 0, 'it answers' or diag $err;
+    ok $out.contains('Codex:') && $out.contains('Never from a run of anyone\'s work'), 'a row a harness, and where notes come from' or diag $out;
+    ($rc, $out) = x321('harness', 'notes', 'codex');
+    my $flat = $out.subst(/\s+/, ' ', :g);
+    ok $rc == 0 && $flat.contains('from the real harness 0.164.0') && $flat.contains('asked made-up questions'), 'one harness: each note with its source' or diag $out;
+    nok $out.contains('Claude Code'), 'and no other harness\'s';
+    ($rc, $out) = x321('--json', 'harness', 'notes');
+    my $doc = parse-json($out);
+    is ($doc<schema>, $doc<notes>.elems), (SCHEMA-HARNESS-NOTES, harness-notes().elems), 'the same as a document';
+    ok $doc<notes>.map({ .<source><kind> }).all ∈ NOTE-SOURCES, 'every note in it with its source';
+    ($rc, $out) = x321('--brief', 'harness', 'notes', 'pi');
+    ok $rc == 0 && $out.lines.elems == harness-notes('pi').elems && $out.lines[0].starts-with("pi\t"), 'and as records, one a line' or diag $out;
+    ($rc, $out, $err) = x321('harness', 'notes', 'acme');
+    ok $rc != 0 && $err.contains("no harness 'acme'"), 'an unknown harness is said to be unknown' or diag $err;
+}
+
+done-testing;

@@ -46,6 +46,7 @@
     "Do321::Enforcement": "lib/Do321/Enforcement.rakumod",
     "Do321::Exercised": "lib/Do321/Exercised.rakumod",
     "Do321::Fold": "lib/Do321/Fold.rakumod",
+    "Do321::HarnessNotes": "lib/Do321/HarnessNotes.rakumod",
     "Do321::Harnesses": "lib/Do321/Harnesses.rakumod",
     "Do321::Help": "lib/Do321/Help.rakumod",
     "Do321::History": "lib/Do321/History.rakumod",

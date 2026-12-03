@@ -186,6 +186,7 @@ sub commands(--> List) is export {
         subs => (Word.new(name => 'detect', what => 'what is installed, and what this project is wired into'),
                  Word.new(name => 'can', what => 'what each can enforce when it runs an agent'),
                  Word.new(name => 'recommend', what => 'which one your judged runs point to'),
+                 Word.new(name => 'notes', what => 'what this release knows about driving each, and from where'),
                  Word.new(name => 'check', what => 'the installed versions against what 321 asks of them'),
                  Word.new(name => 'pin', what => 'promote a version as known good'),
                  Word.new(name => 'rollback', what => 'go back to the version promoted before'))),

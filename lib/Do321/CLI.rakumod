@@ -39,6 +39,7 @@ use Do321::Screens;
 use Do321::History :read;
 use Do321::Learn;
 use Do321::Recommend;
+use Do321::HarnessNotes;
 use Do321::Registry;
 use Do321::Record;
 use Do321::Complete;
@@ -2454,7 +2455,8 @@ sub cmd-harness(Env $env, Global $g, @args --> Int) {
     return cmd-mission($env, $g, ['harnesses', |@args[1 .. *]]) if @args && @args[0] eq 'can';
     return cmd-harness-versions($env, $g, @args) if @args && @args[0] eq 'check' | 'pin' | 'rollback';
     return cmd-harness-recommend($env, $g, @args[1 .. *]) if @args && @args[0] eq 'recommend';
-    return usage-error($env, 'harness detect', @args ?? "there is no 'harness {@args[0]}'" !! 'say what to do: detect, can, recommend, check, pin or rollback') if !@args || @args[0] ne 'detect';
+    return cmd-harness-notes($env, $g, @args[1 .. *]) if @args && @args[0] eq 'notes';
+    return usage-error($env, 'harness detect', @args ?? "there is no 'harness {@args[0]}'" !! 'say what to do: detect, can, notes, recommend, check, pin or rollback') if !@args || @args[0] ne 'detect';
     my ($workspace, $, $json, $, $verbose) = try parse-harness-options($env, $g, @args[1 .. *], 'harness detect');
     if $! { return usage-error($env, 'harness detect', $!.message) }
     my @records;
@@ -2556,6 +2558,52 @@ sub cmd-models(Env $env, Global $g, @args --> Int) {
     @l.push: '';
     my $first = (try trust-of($env).aliases.keys.sort.head) // 'helper';
     @l.push: next-text('see what an agent would run a request on', "321 choose $first <request...>");
+    learn-say($env, @l);
+    0;
+}
+
+#| `321 harness notes [NAME]`: what this release knows about driving
+#| each harness, each note with where it came from.  Read from the
+#| program itself: nothing is fetched and nothing is sent.
+sub cmd-harness-notes(Env $env, Global $g, @args --> Int) {
+    my @a = @args.grep({ $_ ne '--plain' });
+    my $json = $g.json-out || so @a.first('--json');
+    @a = @a.grep({ $_ ne '--json' });
+    my $name = @a[0] // '';
+    my @known = $env.adapters.all.grep({ !$env.adapters.hidden{.name} }).map(*.name);
+    return usage-error($env, 'harness notes', "there is no harness '$name' ({@known.join(', ')})") if $name ne '' && $name ∉ @known;
+    my @notes = harness-notes($name);
+    if $json { $env.stdout.say(encode-json-pretty(%( schema => SCHEMA-HARNESS-NOTES, release => VERSION, notes => @notes ))); return 0 }
+    if $g.brief {
+        $env.stdout.say(brief-line(.<harness>, .<id>, .<kind>, .<source><kind>, (.<seen> // {})<version> // '', .<text>)) for @notes;
+        return 0;
+    }
+    my @l = header('harness notes' ~ ($name ne '' ?? " $name" !! ''), many-of(@notes.elems, 'note') ~ " in 321 {VERSION}"), '';
+    if $name eq '' {
+        for @known -> $h {
+            my @n = @notes.grep({ .<harness> eq $h });
+            @l.append: row-lines(harness-label($h) ~ ':', @n ?? many-of(@n.elems, 'note') ~ ': ' ~ NOTE-KINDS.map(-> $k { my $c = @n.grep({ .<kind> eq $k }).elems; $c ?? "$c $k" !! Empty }).join(', ') !! 'none yet');
+        }
+        @l.push: '';
+        @l.append: row-lines('from:', 'harness documentation, the real harness asked made-up questions, and the benchmark. Never from a run of anyone\'s work.');
+        @l.push: '';
+        @l.push: next-text('read one harness\'s notes', "321 harness notes {@known.first({ my $h = $_; @notes.first({ .<harness> eq $h }) }) // 'claude_code'}");
+        learn-say($env, @l);
+        return 0;
+    }
+    unless @notes {
+        @l.push: "nothing is noted about {harness-label($name)} in this release", '';
+        @l.push: next-text('see what it can enforce', '321 harness can');
+        learn-say($env, @l);
+        return 0;
+    }
+    for @notes -> %n {
+        @l.append: row-lines(%n<kind> ~ ':', %n<text>);
+        @l.append: row-lines('', 'from ' ~ note-source-words(%n));
+        @l.append: row-lines('', 'so ' ~ %n<acted>) if (%n<acted> // '') ne '';
+        @l.push: '';
+    }
+    @l.push: next-text('see what it can enforce', '321 harness can');
     learn-say($env, @l);
     0;
 }
