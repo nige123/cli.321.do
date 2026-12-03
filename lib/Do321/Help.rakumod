@@ -132,8 +132,8 @@ sub topics(--> List) is export {
       'A finished run is not thereby accepted: until someone says, its outcome is unknown. A person says it here; a work system says it the same way. The receipt is unchanged: the outcome is kept beside it, and the last word stands. A run is named by its id or last three characters. For a run you started in a repository, a correction and each --steer become lessons on trial there; a run a work system issued teaches nothing here.',
       '321 outcome 3by accepted', :shown('outcome <run> WORD')),
     t('lessons', LEARN, 'what agents have learnt in this repository',
-      ['321 lessons [show ID]', '321 lessons add [--agent A] [--skill S] <words...>', '321 lessons keep|revert|remove ID', '321 lessons review'],
-      'Advice learnt doing work in this repository, kept in it under .321/lessons and told only to runs here, on trial from the next one its scope matches. show sets runs given it against those without; review lets judged runs keep or revert. It grants nothing. add also takes --from, --when, --because.',
+      ['321 lessons [show ID]', '321 lessons add [--agent A] [--to STORE] <words...>', '321 lessons keep|revert|remove ID', '321 lessons review'],
+      'Advice learnt doing work here, kept under .321/lessons and told only to runs here. --to keeps it in a knowledge store policy names, for the places its owner listed. Confidential to its owner; grants nothing. show says who may be told and if it helps. add also takes --skill, --expires, --from.',
       '321 lessons add --agent helper run the tests with prove -j4'),
 
     t('resources', 'Agents and trust', 'other repositories and files a run can be given',

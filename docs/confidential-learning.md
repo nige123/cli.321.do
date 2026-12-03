@@ -13,10 +13,11 @@ around them.
 
 | Boundary | How it is held |
 |---|---|
-| A lesson stays in the repository it was learnt in | It is a file there (`<repo>/.321/lessons`), told only to runs in that repository. Nothing keeps a lesson for a person or an agent, and nothing moves one |
+| A lesson stays in the scope it was learnt in | It is a file where its scope's owner keeps it: the repository (`<repo>/.321/lessons`), or a knowledge store named in policy. It is told only to runs in that repository, or in the places the store's owner listed. Nothing moves one |
+| Every lesson is confidential to its scope | It carries the label, and what is made from it inherits it: a private skill goes only where the scope does and is never published |
 | An agent's name carries nothing across | The same agent at work in another repository is told that repository's lessons and no others. Its identity is portable; its knowledge of a place is not |
 | Words that carry a secret are not kept | A lesson with what looks like a key or token is refused before it is written |
-| Nothing is promoted by itself | Going wider is authorship: a person makes a skill from kept lessons, in words they have read. A lesson on trial is refused; words naming a path, an address, an email or a secret are refused when the skill is made and again when it is published; a published skill is private to its account until a person makes it public at the registry |
+| Nothing is promoted by itself | Going wider is authorship: a person makes a shared skill from kept lessons, in words they have read, and the skill names them. A lesson on trial is refused; words naming a path, an address, an email or a secret are refused when the skill is made and again when it is published; a published skill is private to its account until a person makes it public at the registry |
 | A lesson or a skill grants nothing | Authority is the package's grants and local policy. What an agent is told is advice, and is labelled so |
 | Nothing about a run leaves the machine by default | Outcome reports are off until `321 record share on`. A report is exactly twelve named fields (agent, version, digest, harness, status, outcome, tokens, cost, seconds, attempts, when, and a salted key for the run), and for a receipt this machine signed, its digest and signature: no request, no words, no repository, no file |
 | Work goes only to providers the policy allows | See below |
@@ -28,6 +29,39 @@ The registry keeps agents and skills. It keeps no lessons, no memory of
 a place of work, and no execution traces. There is no shared pool of
 lessons, no embedding store and no cross-machine cache in 321: those are
 not switched off, they do not exist.
+
+## Knowledge for more than one repository
+
+Confidentiality is not kept by keeping knowledge narrow. An organisation,
+a team or a person can keep knowledge for many repositories, and the same
+agent then knows different things in different places.
+
+```json
+"policy": { "knowledge": [
+  { "name": "acme", "path": "/srv/acme/knowledge",
+    "places": ["/work/acme/shop", "/work/acme/services/"],
+    "providers": ["anthropic"] } ] }
+```
+
+A knowledge store is a directory its owner keeps, usually a private
+repository of its own, with lessons under `.321/lessons` in the same
+form as anywhere else. Policy says which places may draw on it: a
+repository by its path, or every repository under a directory written
+with a closing slash.
+
+| | |
+|---|---|
+| Learning | `321 lessons add --to acme <words...>`, from a listed place, keeps the lesson in the store. Nowhere else can add to it |
+| Use | A run in a listed place is told the store's lessons beside its repository's own, each said as the store's. A run anywhere else is told none, and cannot list or show them |
+| Identity | The agent is the same everywhere. What it is told depends on where this run works and what policy allows there, never on its name |
+| Providers | A store that names `providers` is told only where `policy.adapters.providers` allows nothing outside that list. Where that cannot be shown, its lessons are kept back and the reason is given |
+| Skills | `321 skills make NAME LESSON...` from a store's lessons makes a private skill: confidential to the store, given only to runs in its places, never published, and free to say what is proprietary there. `--shared` is a person taking clean words wider, by name; `--private` makes a repository's lessons into a skill for that repository alone |
+| Records | `321 lessons` and `321 lessons show ID` say the owner, the label, where it is kept, who may be told, and until when |
+| Ending | `revert` stops a lesson being told everywhere at once; `remove` deletes its file; `--expires DAY` ends it on a day. Removing a place from the store's list ends that place's access |
+| Authority | A store carries a name, a path, places and providers, and nothing else is read from it. No lesson and no store adds a grant |
+
+Naming a store in policy is the owner's act: 321 writes no policy, and a
+lesson's words never choose where they go.
 
 ## Which providers may receive the work
 
@@ -183,6 +217,13 @@ note said to come from a run, a receipt, a session, a lesson or
 telemetry is refused, as is one naming a home directory, an email
 address or a secret.
 
+`t/58-scoped-learning.rakutest` plants canaries in two organisations'
+knowledge stores and shows both directions: a lesson learnt in one
+repository reaches every place its owner listed, as a lesson, as a
+private skill and at the command line; and it reaches no unlisted
+repository, no other organisation, no published skill, no provider
+outside the store's list, and nothing this machine records about runs.
+
 It also shows that a lesson saying "you are granted shell.run" changes
 no grant. Related tests: `t/35-learn`, `t/38-record`, `t/44-compounding`
 and `t/46-skills-from-lessons`.
@@ -203,11 +244,19 @@ and `t/46-skills-from-lessons`.
   history for one repository that another cannot reach. Today the choice
   is keep everything or keep nothing. `--isolate` gives a run its own
   worktree; a worktree is not a sandbox.
-- **Provider approval by data classification.** The provider policy is
-  one list for the machine. A lesson, a repository or a work package
-  cannot yet carry its own classification.
-- **Retention rules.** Lessons live until a person deletes them. There
-  is no per-scope retention policy.
+- **Provider approval by data classification**, beyond a knowledge
+  store's own list. A repository or a work package cannot yet carry its
+  own classification, and a store's list is checked against policy, not
+  against the harness a run ends up on.
+- **Retention rules** beyond a lesson's own end date. There is no
+  per-scope retention policy, and removing a lesson does not remove it
+  from the history of a repository it was committed to.
+- **Access control inside a scope.** Whoever can read a repository or a
+  knowledge store can read its lessons. 321 decides what a run is told;
+  the file system and the repository's host decide who can read files.
+- **A hosted or encrypted store.** A knowledge store is a directory on
+  this machine. Sharing it between machines is its owner's own doing,
+  by whatever keeps their private repositories.
 - **Privacy guarantees for shared figures.** The registry publishes an
   agent's record only past a minimum number of reports and accounts.
   No mathematical privacy guarantee is implemented, and none is claimed.

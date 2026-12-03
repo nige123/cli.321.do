@@ -19,7 +19,9 @@ they are. A person writes a skill. Work teaches a lesson.
 ## The three rules
 
 1. **Everything has one owner for life.** A skill belongs to whoever
-   wrote it. A lesson belongs to the place it was learnt in. Nothing is
+   wrote it. A lesson belongs to the scope it was learnt in, and is kept
+   only where that scope's owner keeps it: the repository, or a knowledge
+   store named in policy for more than one. Nothing is
    moved, shared onward or widened.
 2. **Knowledge goes in with the agent; nothing comes out by itself.** An
    agent at work is told its own skills, the skills it is given, and the

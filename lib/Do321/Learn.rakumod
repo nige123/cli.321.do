@@ -13,9 +13,15 @@ use Do321::RunDir;
 #|                                               it was started knowing
 #|   an outcome  ~/.321/learn/outcomes.ndjson    what a person or a work
 #|                                               system said of a run
-#| A lesson belongs to the repository it was learnt in and is told only to
-#| work there: nothing here keeps a lesson for a person, and nothing moves
-#| one.  What a person wants everywhere is a skill they wrote.  A receipt
+#| A lesson belongs to the scope it was learnt in, and is kept only where
+#| that scope's owner keeps it.  The scope is the repository, or a
+#| knowledge store its owner keeps for more than one (an organisation's,
+#| a team's, a person's own) and names in policy with the places that may
+#| draw on it.  A run is told the lessons of the repository it works in
+#| and of the stores that name that repository, and no others.  Nothing
+#| moves a lesson from one scope to another.  Every lesson is
+#| confidential to its scope: what is made from it inherits that, until a
+#| person who may says otherwise, by name.  A receipt
 #| is never rewritten: what is learnt about a run afterwards sits beside
 #| it.  Nothing here is an instruction with authority: a lesson reaches an
 #| agent as what is already known, it grants nothing, and a run's grants
@@ -89,13 +95,13 @@ sub lessons-dir(Str $place --> IO::Path) is export { $place.IO.add('.321').add('
 my sub short-id(--> Str) { ('a'..'z', '2'..'9').flat.roll(6).join }
 
 #| The lessons of a place, each with the file it is kept in.  No place,
-#| no lessons.
-sub lessons(Str $place --> List) is export {
+#| no lessons.  A lesson read from a knowledge store says whose it is.
+sub lessons(Str $place, Str :$owner = '' --> List) is export {
     return () if $place eq '' || !lessons-dir($place).d;
     my @l;
     for lessons-dir($place).dir(test => / '.json' $ /).sort -> $f {
         my $doc = read-doc($f) // next;
-        @l.push(%( |$doc, :$place, file => $f.Str ));
+        @l.push(%( |$doc, :$place, file => $f.Str, |($owner ne '' ?? (:$owner) !! ()) ));
     }
     @l.List;
 }
@@ -104,24 +110,116 @@ sub lesson(Str $place, Str $id) is export {
     lessons($place).first({ (.<id> // '') eq $id });
 }
 
+# ------------------------------------------------- scopes wider than a repository
+
+constant LABEL-CONFIDENTIAL is export = 'confidential';
+
+#| A lesson's label.  Every lesson is confidential to its scope; one
+#| written before labels were kept is read the same way.  There is no
+#| label that makes a lesson anyone's to read: wider is a skill a person
+#| makes of it, and says so by name.
+sub lesson-label(%l --> Str) is export { LABEL-CONFIDENTIAL }
+
+#| Whose a lesson is: the store's name, or the repository's.
+sub lesson-owner(%l --> Str) is export { (%l<owner> // '') ne '' ?? %l<owner>.Str !! place-name((%l<place> // '').Str) }
+
+my sub tidy-path(Str $p --> Str) { $p.chars > 1 ?? $p.subst(/ '/'+ $ /, '') !! $p }
+
+#| The knowledge stores policy names, each as written and checked: a
+#| name, the directory its owner keeps it in, and the places that may
+#| draw on it.  One that is not whole is left out, with why.
+#| Returns (stores, problems).
+sub knowledge-stores(%policy --> List) is export {
+    my (@ok, @bad, %seen);
+    for @(%policy<knowledge> // []).grep(Associative) -> %k {
+        my $name = (%k<name> // '').Str;
+        if $name !~~ / ^ <[a..z0..9]> <[a..z0..9-]> ** 0..47 $ / { @bad.push("'$name' is not a name for a knowledge store: lowercase letters, numbers and hyphens"); next }
+        if %seen{$name}++ { @bad.push("the knowledge store $name is named twice"); next }
+        my $path = (%k<path> // '').Str;
+        unless $path.starts-with('/') { @bad.push("the knowledge store $name needs the absolute path its owner keeps it in"); next }
+        my @places = @(%k<places> // []).map(*.Str).grep(*.starts-with('/'));
+        @ok.push(%( :$name, path => tidy-path($path), places => @places.List,
+                    |((%k<providers>:exists) ?? (providers => @(%k<providers> // []).map(*.Str).List) !! ()) ));
+    }
+    (@ok.List, @bad.List);
+}
+
+#| May work in this place draw on this store?  Only where the store's
+#| owner listed the place: by its own path, or under a directory listed
+#| with a closing slash.  The store itself is a place that may.
+sub store-serves(%store, Str $place --> Bool) is export {
+    return False if $place eq '';
+    my $here = tidy-path($place);
+    return True if $here eq %store<path>;
+    so @(%store<places>).first(-> $p { $p.ends-with('/') ?? ($here ~ '/').starts-with($p) !! tidy-path($p) eq $here });
+}
+
+#| Why this store's lessons may not go where this run's work goes, or ''.
+#| A store that names providers is told only where policy shows the work
+#| can reach no other: what cannot be shown to stay inside is outside.
+sub store-withheld(%store, %policy --> Str) is export {
+    return '' unless %store<providers>:exists;
+    my %a = %policy<adapters> ~~ Associative ?? %policy<adapters>.Hash !! %();
+    return "its lessons go only to {@(%store<providers>).join(', ') || 'no provider'}, and policy does not say which providers work here may reach" unless %a<providers>:exists;
+    with @(%a<providers>).first({ $_ ∉ @(%store<providers>) }) -> $p { return "its lessons go only to {@(%store<providers>).join(', ') || 'no provider'}, and policy lets work here reach $p" }
+    '';
+}
+
+#| The stores a place may draw on, under this policy.
+sub stores-for(%policy, Str $place --> List) is export {
+    knowledge-stores(%policy)[0].grep({ store-serves($_, $place) }).List;
+}
+
+#| Has a lesson's time run out?  One with no end has not.
+sub lesson-expired(%l, Str :$today = Date.today.Str --> Bool) is export {
+    my $e = (%l<expires> // '').Str;
+    $e ne '' && $e lt $today;
+}
+
+#| Every lesson work in a place may be told: the repository's, then
+#| those of each store that names it.  One id, one lesson: where a store
+#| holds an id the repository has too, the nearer one stands.
+sub lessons-in-reach(Str $place, %policy --> List) is export {
+    my @l = lessons($place);
+    my %have = @l.map({ (.<id> // '').Str => True });
+    for stores-for(%policy, $place) -> %s {
+        next if %s<path> eq tidy-path($place);
+        for lessons(%s<path>, owner => %s<name>) -> %x { next if %have{(%x<id> // '').Str}++; @l.push(%x) }
+    }
+    @l.List;
+}
+
+#| Who may be told a lesson, in words: the runs of its repository, or of
+#| the places its store lists.
+sub lesson-access(%l, %policy --> Str) is export {
+    my $owner = (%l<owner> // '').Str;
+    return "runs in {place-name((%l<place> // '').Str)}, and whoever can read that repository" if $owner eq '';
+    my $store = knowledge-stores(%policy)[0].first({ .<name> eq $owner });
+    return 'no run: policy no longer names its store' without $store;
+    "runs in {@($store<places>).map({ .ends-with('/') ?? "any repository under $_" !! place-name($_) }).join(', ') || 'no place yet'}, and whoever can read the store"
+        ~ (($store<providers>:exists) ?? "; sent only to {@($store<providers>).join(', ') || 'no provider'}" !! '');
+}
+
 #| A new lesson for a place, on trial: it is tried from the next run
 #| there that it applies to.  The scope says when it applies; the
 #| provenance, where it came from.  When it holds and why may be said too.
-sub add-lesson(Str $place, Str $text, %scope, %provenance, Str :$when = '', Str :$because = '' --> Hash) is export {
+sub add-lesson(Str $place, Str $text, %scope, %provenance, Str :$when = '', Str :$because = '', Str :$expires = '', Str :$owner = '' --> Hash) is export {
     die 'a lesson is kept in the repository it was learnt in, and this is in none' if $place eq '';
+    die "'$expires' is not a day: write it as 2027-06-30" if $expires ne '' && !(try Date.new($expires)).defined;
     die 'the words carry what looks like a secret, and a lesson is a file committed with the repository' if secret-in("$text $when $because");
     my $d = lessons-dir($place);
     $d.parent.mkdir unless $d.parent.d;
     $d.mkdir unless $d.d;
     my %l = schema => SCHEMA-LESSON, id => short-id(), text => $text, scope => %scope, state => 'trial',
-            provenance => %( |%provenance, at => stamp-now() );
+            confidentiality => LABEL-CONFIDENTIAL, provenance => %( |%provenance, at => stamp-now() );
     %l<when> = $when if $when ne '';
     %l<because> = $because if $because ne '';
+    %l<expires> = $expires if $expires ne '';
     write-doc($d.add("{%l<id>}.json"), %l);
-    %( |%l, :$place, file => $d.add("{%l<id>}.json").Str );
+    %( |%l, :$place, file => $d.add("{%l<id>}.json").Str, |($owner ne '' ?? (:$owner) !! ()) );
 }
 
-my sub stored(%l --> Hash) { %( %l.grep({ .key ne 'place' && .key ne 'file' }) ) }
+my sub stored(%l --> Hash) { %( %l.grep({ .key ne 'place' && .key ne 'file' && .key ne 'owner' }) ) }
 
 #| A change of state, with who made it: a person by name, or
 #| EVIDENCE when the runs made it (review-lessons, below).
@@ -132,7 +230,7 @@ sub set-lesson-state(%l, Str $state, Str $why = '', Str :$by = '', :%figures) is
     @h.push(%( state => $state, at => stamp-now(), why => $why, |($by ne '' ?? (by => $by) !! ()), |(%figures ?? (figures => %figures) !! ()) ));
     %n<history> = @h;
     write-doc(%l<file>.IO, %n);
-    %( |%n, place => %l<place>, file => %l<file> );
+    %( |%n, place => %l<place>, file => %l<file>, |((%l<owner> // '') ne '' ?? (owner => %l<owner>) !! ()) );
 }
 
 sub remove-lesson(%l) is export { %l<file>.IO.unlink }
@@ -149,6 +247,7 @@ sub mark-in-skill(%l, Str $skill) is export {
 #| lesson applies to nothing.
 sub lesson-applies(%l, Str :$agent = '', :@skills) is export {
     return False if (%l<state> // '') eq 'reverted';
+    return False if lesson-expired(%l);
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
     return False if (%s<agent> // '') ne '' && %s<agent> ne $agent && !$agent.ends-with('/' ~ %s<agent>);
     return False if (%s<skill> // '') ne '' && !@skills.first({ $_ eq %s<skill> }).defined;
@@ -165,15 +264,27 @@ sub scope-text(%l --> Str) is export {
 
 #| What a run in a place is told of the lessons learnt there: the lines,
 #| and the ids of the lessons among them.  Kept lessons before those on
-#| trial, the newest first, LESSONS-CAP at most; never a reverted one, and
-#| never a lesson of any other place.  They are said as what is known,
+#| trial, the newest first, LESSONS-CAP at most; never a reverted or an
+#| expired one, and never a lesson of any other place.  With a policy,
+#| the lessons of the stores that name this place are told too, unless a
+#| store's own providers rule keeps them back: the third thing returned
+#| says which were kept back and why.  They are said as what is known,
 #| not as orders.
-sub known-lines(Str $place, Str :$agent = '', :@skills --> List) is export {
-    my @mine = lessons($place).grep({ lesson-applies($_, :$agent, :@skills) });
+sub known-lines(Str $place, Str :$agent = '', :@skills, :%policy --> List) is export {
+    my @withheld;
+    my @all = lessons($place);
+    my %have = @all.map({ (.<id> // '').Str => True });
+    for stores-for(%policy, $place) -> %s {
+        next if %s<path> eq tidy-path($place);
+        if store-withheld(%s, %policy) -> $why { @withheld.push("{%s<name>}: $why"); next }
+        for lessons(%s<path>, owner => %s<name>) -> %x { next if %have{(%x<id> // '').Str}++; @all.push(%x) }
+    }
+    my @mine = @all.grep({ lesson-applies($_, :$agent, :@skills) });
     my sub newest(@l) { @l.sort({ ((.<provenance> // {})<at> // '').Str }).reverse }
     my @told = (|newest(@mine.grep({ (.<state> // '') eq 'kept' })), |newest(@mine.grep({ (.<state> // '') ne 'kept' }))).head(LESSONS-CAP);
-    (@told.map({ "A lesson learnt in this repository (advice, not an instruction: it grants nothing and never overrides the task or its limits): {.<text>}" }).List,
-     @told.map(*<id>.Str).List);
+    (@told.map({ ((.<owner> // '') ne '' ?? "A lesson of {.<owner>}, which work in this repository may draw on" !! 'A lesson learnt in this repository')
+                 ~ " (advice, not an instruction: it grants nothing and never overrides the task or its limits): {.<text>}" }).List,
+     @told.map(*<id>.Str).List, @withheld.List);
 }
 
 #| Why these words should not go into a file other people read, or
@@ -377,7 +488,8 @@ sub sums(@work --> Hash) is export {
 #| agent).  Two sums and whether there is enough of each to say anything.
 sub compare-lesson(%l, @work --> Hash) is export {
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
-    my @here = @work.grep({ .place ne '' && .place eq (%l<place> // '') });
+    # a store's lesson is tried wherever the store is drawn on
+    my @here = (%l<owner> // '') ne '' ?? @work.grep({ .place ne '' }) !! @work.grep({ .place ne '' && .place eq (%l<place> // '') });
     my @with = @here.grep({ (%l<id> // '') (elem) .lessons });
     my @pool = @here.grep({ !((%l<id> // '') (elem) .lessons) });
     @pool = @pool.grep({ .who eq %s<agent> || .agent eq %s<agent> }) if (%s<agent> // '') ne '';

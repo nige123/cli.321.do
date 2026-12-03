@@ -27,6 +27,19 @@
         "limits": { "type": "object", "additionalProperties": false, "properties": { "maxUsd": { "type": "number" }, "maxTurns": { "type": "integer" }, "timeout": { "type": "string" }, "network": { "enum": ["none", "provider_only", "open"] } } },
         "now": { "type": "integer", "minimum": 1, "description": "The most runs of one agent that work at once here. A run started past it waits its turn, oldest first. Absent: no limit." },
         "adapters": { "type": "object", "additionalProperties": false, "properties": { "preferred": { "type": "array", "items": { "type": "string" } }, "denied": { "type": "array", "items": { "type": "string" } }, "providers": { "type": "array", "items": { "type": "string" } }, "deniedProviders": { "type": "array", "items": { "type": "string" } }, "state": { "enum": ["kept", "none"] }, "reach": { "enum": ["machine", "workspace"] }, "readable": { "type": "array", "items": { "type": "string" } } } },
+        "knowledge": {
+          "description": "Knowledge kept for more than one repository: an organisation's, a team's or a person's own. Each is a directory its owner keeps (a private repository of its own), holding lessons under .321/lessons, and the places whose runs may draw on it. A run anywhere else is told none of it. Naming one here grants nothing.",
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "path", "places"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,47}$" },
+              "path": { "type": "string", "description": "Where its owner keeps it, as an absolute path." },
+              "places": { "type": "array", "items": { "type": "string" }, "description": "The repositories whose runs may draw on it, as absolute paths. One ending in a slash stands for every repository under that directory." },
+              "providers": { "type": "array", "items": { "type": "string" }, "description": "The only model providers its lessons may be sent to. Where given, a run is told its lessons only when policy.adapters.providers allows nothing outside this list." }
+            }
+          }
+        },
         "standingApprovals": {
           "description": "Deployments an unattended `321 <agent> go` may run without a person at the terminal. The administrator who writes this file is the approver; each approval is still bound to the exact fresh plan.",
           "type": "array",

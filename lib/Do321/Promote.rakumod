@@ -134,20 +134,41 @@ my sub keep-own(IO::Path $home, Str $name, Str $text, Str $desc, Str $purpose, %
 
 #| Make (or make the next version of) skill `mine/NAME` from kept lessons
 #| of a place.  Returns (meta, 'installed' | 'updated' | 'unchanged').
-sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$description = '' --> List) is export {
+#|
+#| A skill made of lessons is one of two things, and says which:
+#|   shared   a person's own words for a wider audience: the lessons are
+#|            read for what shows somebody's machine or account, and the
+#|            person who made it is named.  That act is the only way a
+#|            lesson's words leave its scope.
+#|   private  confidential to the scope its lessons belong to, as they
+#|            are: it may say what is proprietary there, it is given only
+#|            to runs that scope allows, and it is never published.
+#| Lessons of a knowledge store make a private skill unless a person says
+#| shared; a repository's make a shared one unless a person says private.
+sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$description = '', :%policy, Str :$sharing = '', Str :$by = '' --> List) is export {
+    fail-with("a skill made of lessons is private or shared, not '$sharing'") unless $sharing eq '' | 'private' | 'shared';
     fail-with("'$name' is not a skill name: 2 to 48 lowercase letters, numbers and single hyphens, not starting or ending with one") unless skill-name-ok($name);
     fail-with('name the lessons that make it: 321 lessons lists them') unless @ids;
     fail-with('this directory is in no repository, so there are no lessons here to make a skill of') if $place eq '';
     my @ls;
     for @ids.unique -> $id {
-        my $l = lesson($place, $id);
+        my $l = lessons-in-reach($place, %policy).first({ (.<id> // '') eq $id });
         fail-with("no lesson here is called '$id'") without $l;
         my $state = ($l<state> // '').Str;
         fail-with("lesson $id is on trial: it goes into a skill once the runs or a person have kept it (321 lessons keep $id)") if $state eq 'trial';
         fail-with("lesson $id was reverted: it is not advice anyone should be given") unless $state eq 'kept';
-        my @why = private-in($l<text>.Str);
-        fail-with("lesson $id cannot go into a skill that may be shared: {@why.join('; ')}") if @why;
         @ls.push($l.Hash);
+    }
+    my @owners = @ls.map({ (.<owner> // '').Str }).unique;
+    my $private = $sharing eq 'private' || ($sharing eq '' && @owners.first(* ne '').defined);
+    if $private {
+        fail-with('a private skill is confidential to one scope, and these lessons belong to more than one: ' ~ @owners.map({ $_ eq '' ?? place-name($place) !! $_ }).join(', ')) if @owners > 1;
+    }
+    else {
+        for @ls -> $l {
+            my @why = private-in($l<text>.Str);
+            fail-with("lesson {$l<id>} cannot go into a skill that may be shared: {@why.join('; ')}. --private keeps the skill to where the lesson belongs") if @why;
+        }
     }
     my @agents = @ls.map({ ((.<scope> // {})<agent> // '').Str }).grep(* ne '').unique;
     # what it is and when to use it, as the format asks of a description
@@ -158,7 +179,10 @@ sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$descri
     my $text = skill-text-from($name, $desc, @ls);
     with skill-problems($text, folder => $name) -> @p { fail-with("the skill made would not meet the open format: {@p.join('; ')}") if @p }
     my ($meta, $what) = keep-own($home, $name, $text, $desc, "Made from {@ls.elems == 1 ?? 'a lesson' !! 'lessons'} kept by the runs.",
-        %( from => 'lessons', lessons => @ls.map(*<id>).Array, agents => @agents.Array ), 'lessons');
+        %( from => 'lessons', lessons => @ls.map(*<id>).Array, agents => @agents.Array, |($by ne '' ?? (madeBy => $by) !! ()),
+           |($private ?? (confidential => True, owner => (@owners[0] ne '' ?? @owners[0] !! place-name($place)),
+                          scope => (@owners[0] ne '' ?? %( store => @owners[0] ) !! %( place => $place )))
+                      !! (sharedFrom => @owners.map({ $_ eq '' ?? place-name($place) !! $_ }).Array)) ), 'lessons');
     mark-in-skill($_, $meta<id>.Str) for @ls;
     ($meta, $what);
 }
@@ -175,6 +199,25 @@ sub skill-from-file(IO::Path $home, Str $name, IO::Path $file --> List) is expor
     my $desc = ($h<description> // '').Str.subst(/\s+/, ' ', :g).trim;
     fail-with('the description is longer than the 300 characters the registry takes') if $desc.chars > 300;
     keep-own($home, $name, $text, $desc, '', %( from => 'person' ), 'person');
+}
+
+#| Why a skill may not be given to work in this place, or ''.  A skill
+#| that is confidential to a scope goes only where that scope does: the
+#| repository its lessons are kept in, or the places its store lists.
+sub skill-scope-refusal($meta, Str $place, %policy --> Str) is export {
+    my %from = ($meta // {})<provenance> ~~ Associative ?? $meta<provenance>.Hash !! %();
+    return '' unless %from<confidential>;
+    my %scope = %from<scope> ~~ Associative ?? %from<scope>.Hash !! %();
+    my $id = ($meta<id> // '').Str;
+    if (%scope<store> // '') ne '' {
+        my $store = knowledge-stores(%policy)[0].first({ .<name> eq %scope<store> });
+        return "$id is confidential to {%scope<store>}, and policy here names no knowledge store of that name" without $store;
+        return "$id is confidential to {%scope<store>}, which does not list this repository among the places that may draw on it" unless store-serves($store, $place);
+        if store-withheld($store, %policy) -> $why { return "$id is confidential to {%scope<store>}: $why" }
+        return '';
+    }
+    return "$id is confidential to {%from<owner> // 'the repository it was made in'}, and this work is somewhere else" unless $place ne '' && $place eq (%scope<place> // '');
+    '';
 }
 
 #| Agents with at least SKILL-SUGGEST-AT kept lessons in a place that are
@@ -220,6 +263,8 @@ sub publish-skill(IO::Path $home, Str $id --> Hash) is export {
     fail-with("$id is not yours to publish: only a skill of your own, {LOCAL-PUBLISHER}/NAME, is published from here") unless $id.starts-with(LOCAL-PUBLISHER ~ '/');
     my $text = skill-text($home, $id);
     fail-with("the copy of $id here no longer matches its digest: make it again") unless text-digest($text) eq ($m<digest> // '');
+    my %from = $m<provenance> ~~ Associative ?? $m<provenance>.Hash !! %();
+    fail-with("$id is confidential to {%from<owner> // 'where it was made'}: it was made private from lessons there, and is not published. A person who may share those lessons makes it again with --shared") if %from<confidential>;
     my @why = private-in($text);
     fail-with("$id cannot be shared: {@why.join('; ')}") if @why;
     fail-with('publishing needs your registry token: 321 registry token') if registry-token($home) eq '';

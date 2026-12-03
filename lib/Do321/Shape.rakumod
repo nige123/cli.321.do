@@ -168,7 +168,8 @@ define 'Key', (keyId => 'str', publicKey => 'str', since => 'str?', note => 'str
 define 'Pin', (path => 'str', version => 'str', digest => 'str', trust => 'str?');
 define 'LocalPin', (path => 'str',);
 define 'Policy', (capabilityCeiling => 'strs?', limits => 'obj:Limits', now => 'int?', adapters => 'obj:AdapterPolicy',
-    standingApprovals => 'list:StandingApproval?');
+    standingApprovals => 'list:StandingApproval?', knowledge => 'list:KnowledgeStore?');
+define 'KnowledgeStore', (name => 'str', path => 'str', places => 'strs', providers => 'strs?');
 define 'StandingApproval', (action => 'str', targets => 'strs', approvedBy => 'str', note => 'str?');
 define 'AdapterPolicy', (preferred => 'strs?', denied => 'strs?', providers => 'strs?', deniedProviders => 'strs?', state => 'str?', reach => 'str?', readable => 'strs?');
 

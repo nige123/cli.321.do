@@ -43,10 +43,14 @@ is in place, including hooks an earlier iz4 wrote.
 321 is the durable layer where the value of agent work compounds. There are
 four things: an agent, a skill (know-how a person wrote), a place (here, a
 repository) and a lesson (what work in one place taught). Each has one owner
-for life: a lesson belongs to the repository it was learnt in and is kept
-only in `<repo>/.321/lessons`, never under `~/.321` and never at a registry,
-which is asked for agents and skills alone. A run is told the lessons of the
-repository it works in and of no other. A person's correction or steer of a
+for life: a lesson belongs to the scope it was learnt in, and is kept only
+where that scope's owner keeps it. The scope is the repository
+(`<repo>/.321/lessons`) or a knowledge store its owner keeps for more than
+one and names in policy with the places that may draw on it; never `~/.321`
+and never a registry, which is asked for agents and skills alone. A run is
+told the lessons of the repository it works in and of the stores that name
+it, and of no other. Every lesson is confidential to its scope, and what is
+made from it stays so unless a person makes a shared skill of it. A person's correction or steer of a
 run this 321 built becomes a lesson on trial there, in their own words; a
 package a work system issued is run as issued and teaches nothing here. The
 judged runs keep or revert only what no person decided; a lesson grants
