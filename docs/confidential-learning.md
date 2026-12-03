@@ -54,7 +54,7 @@ with a closing slash.
 | Learning | `321 lessons add --to acme <words...>`, from a listed place, keeps the lesson in the store. Nowhere else can add to it |
 | Use | A run in a listed place is told the store's lessons beside its repository's own, each said as the store's. A run anywhere else is told none, and cannot list or show them |
 | Identity | The agent is the same everywhere. What it is told depends on where this run works and what policy allows there, never on its name |
-| Providers | A store that names `providers` is told only where `policy.adapters.providers` allows nothing outside that list. Where that cannot be shown, its lessons are kept back and the reason is given |
+| Providers | A store may name the only `providers` its lessons go to. A run told them carries that limit in its package, and is placed only on a harness that reaches no other provider. A harness outside it is refused, with why |
 | Skills | `321 skills make NAME LESSON...` from a store's lessons makes a private skill: confidential to the store, given only to runs in its places, never published, and free to say what is proprietary there. `--shared` is a person taking clean words wider, by name; `--private` makes a repository's lessons into a skill for that repository alone |
 | Records | `321 lessons` and `321 lessons show ID` say the owner, the label, where it is kept, who may be told, and until when |
 | Ending | `revert` stops a lesson being told everywhere at once; `remove` deletes its file; `--expires DAY` ends it on a day. Removing a place from the store's list ends that place's access |
@@ -62,6 +62,26 @@ with a closing slash.
 
 Naming a store in policy is the owner's act: 321 writes no policy, and a
 lesson's words never choose where they go.
+
+### With a work system
+
+321 runs alone, and it runs packages a work system such as 123 issues.
+The rule is the same in both, and each side keeps what is its own:
+
+| | 321 alone | A work system's package |
+|---|---|---|
+| Who builds the package | 321 | the work system |
+| Whose lessons are in it | the repository's, and its knowledge stores' | the work system's own, for its own place of work (in 123, a Track) |
+| Where those are kept | where each scope's owner keeps them, on this machine | in the work system |
+| What 321 adds | everything above | nothing: the package is run as issued, and teaches nothing here |
+| Where its contents may go | `context.providers`, set from the stores drawn on | `context.providers`, set by the work system |
+
+`context.providers` on a work package is the one mechanism both use: the
+only providers what the package carries may be sent to. 321 holds
+placement to it on top of local policy, on the harness actually chosen.
+It can only narrow: a provider policy does not allow is not let in by a
+package naming it. An empty list allows no model, and a procedure, which
+calls none, may still do the work.
 
 ## Which providers may receive the work
 
@@ -244,10 +264,9 @@ and `t/46-skills-from-lessons`.
   history for one repository that another cannot reach. Today the choice
   is keep everything or keep nothing. `--isolate` gives a run its own
   worktree; a worktree is not a sandbox.
-- **Provider approval by data classification**, beyond a knowledge
-  store's own list. A repository or a work package cannot yet carry its
-  own classification, and a store's list is checked against policy, not
-  against the harness a run ends up on.
+- **Data classification** finer than a list of providers. A package
+  says where its contents may go; it does not say why, and one lesson
+  among several cannot be limited differently from the rest.
 - **Retention rules** beyond a lesson's own end date. There is no
   per-scope retention policy, and removing a lesson does not remove it
   from the history of a repository it was committed to.

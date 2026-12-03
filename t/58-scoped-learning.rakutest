@@ -14,6 +14,12 @@ use Do321::JSON;
 use Do321::Learn;
 use Do321::Promote;
 use Do321::Registry;
+use Do321::Protocol;
+use Do321::Shape;
+use Do321::Adapter;
+use Do321::Codex;
+use Do321::Trust;
+use Do321::Sys;
 
 my constant CANARY = 'OSPREY-TUNGSTEN-9K2';
 my constant OTHER  = 'HERON-COBALT-4M8';
@@ -62,14 +68,102 @@ subtest 'and reaches nowhere else' => {
     nok store-serves(%( path => '/k', places => ['/work/acme'] ), '/work/acme/shop'), 'one listed without it is that repository alone';
 }
 
-subtest 'a store that names providers is told only where work can reach no other' => {
+subtest 'a store that names providers: the run that is told its lessons is placed only where they may go' => {
     my %narrow = knowledge => [ %( name => 'acme', path => $acme-store, places => [$acme-a], providers => ['anthropic'] ), ];
-    nok told($acme-a, %narrow).contains(CANARY), 'with no provider policy, it is kept back: what cannot be shown to stay inside is outside';
-    ok known-lines($acme-a, :agent<helper>, policy => %narrow)[2].first(*.contains('acme')), 'and the run\'s builder is told which store, and why';
-    ok told($acme-a, %( |%narrow, adapters => %( providers => ['anthropic'] ) )).contains(CANARY), 'where policy allows only that provider, it is told';
-    nok told($acme-a, %( |%narrow, adapters => %( providers => ['anthropic', 'openai'] ) )).contains(CANARY), 'where policy allows another too, it is kept back';
-    nok told($acme-a, %( knowledge => [ %( name => 'acme', path => $acme-store, places => [$acme-a], providers => [] ), ], adapters => %( providers => ['anthropic'] ) )).contains(CANARY),
-        'a store that allows no provider is told to no model';
+    my ($lines, $ids, $only) = known-lines($acme-a, :agent<helper>, policy => %narrow);
+    ok $lines.join("\n").contains(CANARY), 'the lessons are told: confidentiality does not stop the learning being used';
+    is $only, ('anthropic',), 'and the run carries where they may go';
+    is known-lines($acme-a, :agent<helper>, :%policy)[2], Nil, 'a store that names none adds no limit';
+    is known-lines($stray, :agent<helper>, policy => %narrow)[2], Nil, 'nor does a store a run did not draw on';
+    is stores-providers([ %( providers => ('anthropic', 'openai') ), %( providers => ('openai', 'google') ), %( name => 'open' ) ]), ('openai',), 'drawn from two stores, only what both allow';
+    is stores-providers([ %( providers => () ), ]), (), 'a store that allows no provider allows none, which is not the same as saying nothing';
+
+    my $claude = ClaudeCode.new(:binary('/nonexistent/claude'));
+    my $codex = Codex.new(:binary('/nonexistent/codex'));
+    my $procedure = new-procedure(:tools(%()));
+    my %carries = context => %( providers => ['anthropic'] );
+    is provider-refusal($claude, package-policy(%(), %carries)), '', 'a harness on that provider may have the work';
+    is provider-refusal($codex, package-policy(%(), %carries)), 'it sends the work to openai, which is not among the providers what this work carries allows (anthropic)',
+        'one on another may not, and the refusal says it is the work\'s own limit';
+    is provider-refusal($procedure, package-policy(%(), %carries)), '', 'a procedure calls no model, so it may';
+    ok provider-refusal($claude, package-policy(%(), %( context => %( providers => [] ) ))).contains('none'), 'a package that allows no provider goes to no model';
+    is-deeply package-policy(%( reach => 'workspace' ), %( context => %( lines => ['x'] ) )), %( reach => 'workspace' ), 'a package that says nothing leaves policy as it was';
+    # it only ever narrows
+    ok provider-refusal($codex, package-policy(%( providers => ['anthropic'] ), %( context => %( providers => ['openai', 'anthropic'] ) ))).contains('openai'),
+        'a package naming a provider policy does not allow does not let it in';
+    is provider-refusal($claude, package-policy(%( providers => ['anthropic'] ), %( context => %( providers => ['openai', 'anthropic'] ) ))), '', 'what both allow is allowed';
+    ok provider-refusal($codex, package-policy(%( deniedProviders => ['openai'] ), %( context => %( providers => ['openai'] ) ))).contains('never allows'), 'and a provider policy never allows stays never allowed';
+    my $r = Do321::Adapter::Registry.new.register($claude).register($codex);
+    my ($chosen, @why) = $r.select((), package-policy(%(), %carries), 'codex');
+    nok $chosen.defined, 'asking for the other harness by name does not place the work there';
+    ok @why[0].Str.contains('denied by policy') && @why[0].Str.contains('what this work carries'), 'and says why' or diag @why[0].Str;
+}
+
+subtest 'the same limit holds for a package a work system issued' => {
+    # 123 builds its own packages, with its own place's lessons in them, and
+    # 321 runs them as issued.  What it issued says where its contents may
+    # go, and that is held to exactly as for a package built here.
+    my $helper = fixture('local/helper');
+    my $loaded = load-path($helper);
+    my sub issued(*%context --> Hash) {
+        doc('WorkPackage', schema => SCHEMA-WORK-PACKAGE, packageId => new-ulid(), issuer => { kind => 'work_system', id => '123' }, issuedAt => now-stamp(),
+            agent => { id => $loaded.id, digest => $loaded.digest }, placement => PLACEMENT-CLIENT,
+            workspace => { kind => 'none', ownership => 'caller' }, objective => 'use what you know',
+            context => %( lines => ["A lesson of the Track: the feed is {CANARY}-ISSUED"], |%context ),
+            completion => { conditions => ['done'] }, capabilities => { granted => [] });
+    }
+    is validate-work-package(issued(providers => ['anthropic'])).Str, 'valid', 'a package may say where its contents may go';
+    my $script = temp-dir().add('script.json');
+    $script.spurt(encode-json([ %( kind => 'assert', condition => 1, met => True, proof => 'ok' ), ]));
+    my sub go(%p, *@more) {
+        my $h = temp-dir();
+        $h.chmod(0o700);
+        my $trust = $h.add('trust.json');
+        $trust.spurt(encode-json(%( schema => 'trust-config.v1', policy => %policy )));
+        $trust.chmod(0o600);
+        my @r = x321('run', '--package-dir', $helper.Str, '--package', '-', |@more, :in(to-wire('WorkPackage', %p) ~ "\n"),
+            :env(%(DO_321_HOME => $h.Str, DO_321_TRUST => $trust.Str, DO_321_FAKE_SCRIPT => '@' ~ $script.Str)), cwd => $acme-a.IO);
+        (|@r, $h);
+    }
+    my ($rc, $out, $err, $h) = go(issued(), '--adapter', 'fake');
+    is $rc, 0, 'one that says nothing runs under local policy alone, as before' or diag $err;
+    ($rc, $out, $err, $h) = go(issued(providers => ['anthropic']), '--adapter', 'codex');
+    ok $rc != 0, 'one that names its providers is not placed on a harness of another' or diag $out;
+    ok ($out ~ $err).contains('sends the work to openai') && ($out ~ $err).contains('what this work carries'), 'and the refusal says it is the package\'s own limit' or diag $out ~ $err;
+    nok ($out ~ $err).contains('not installed') || ($out ~ $err).contains('unavailable'), 'before anything about whether that harness is installed';
+    nok ($out ~ $err).contains(CANARY), 'and without the package\'s words';
+    ($rc, $out, $err, $h) = go(issued(providers => ['openai']), '--adapter', 'codex');
+    nok ($out ~ $err).contains('what this work carries'), 'on a harness of the provider it names, that limit refuses nothing' or diag $out ~ $err;
+    ($rc, $out, $err, $h) = go(issued(providers => []), '--adapter', 'codex');
+    ok $rc != 0 && ($out ~ $err).contains('none'), 'one that allows no provider is given to no model' or diag $out ~ $err;
+    ($rc, $out, $err, $h) = go(issued(providers => []), '--adapter', 'fake');
+    is $rc, 0, 'and may still be done by a procedure, which calls none' or diag $out ~ $err;
+}
+
+subtest 'at the command line, a run here carries its knowledge\'s limit' => {
+    my $helper = fixture('local/helper');
+    my $script = temp-dir().add('script.json');
+    $script.spurt(encode-json([ %( kind => 'assert', condition => 1, met => True, proof => 'ok' ), ]));
+    my sub go(%pol, Str $on = 'fake') {
+        my $h = temp-dir();
+        $h.chmod(0o700);
+        my $trust = $h.add('trust.json');
+        $trust.spurt(encode-json(%( schema => 'trust-config.v1', policy => %pol )));
+        $trust.chmod(0o600);
+        my @r = x321('--package-dir', $helper.Str, '--adapter', $on, 'helper', 'say what you know',
+            :env(%(DO_321_HOME => $h.Str, DO_321_TRUST => $trust.Str, DO_321_FAKE_SCRIPT => '@' ~ $script.Str)), cwd => $acme-a.IO);
+        (|@r, $h.add('runs').d ?? $h.add('runs').dir.grep(*.d).map({ .add('work-package.json').slurp }).join !! '');
+    }
+    my ($rc, $out, $err, $kept) = go(%policy);
+    is $rc, 0, 'with a store that names no provider, the run goes ahead' or diag $out ~ $err;
+    ok $kept.contains(CANARY) && $kept.contains('A lesson of acme'), 'told the organisation\'s lessons';
+    nok $kept.contains('"providers"'), 'and its package carries no limit';
+    my %narrow = knowledge => [ %( name => 'acme', path => $acme-store, places => [$acme-a], providers => ['anthropic'] ), ];
+    ($rc, $out, $err, $kept) = go(%narrow);
+    ok $rc == 0 && $kept.contains('"providers"') && $kept.contains('anthropic') && $kept.contains(CANARY), 'with a store that names its providers, the package is told the lessons and carries the limit' or diag $out ~ $err;
+    ($rc, $out, $err, $kept) = go(%narrow, 'codex');
+    ok $rc != 0 && ($out ~ $err).contains('sends the work to openai') && ($out ~ $err).contains('what this work carries'), 'and a harness of another provider is refused it, with why' or diag $out ~ $err;
+    nok ($out ~ $err).contains(CANARY), 'without the lesson\'s words';
 }
 
 subtest 'learning never widens authority, whatever scope it came from' => {

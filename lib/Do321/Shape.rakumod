@@ -68,7 +68,7 @@ define 'Correlation', (refs => 'list:Ref?',);
 define 'Ref', (kind => 'str', id => 'str');
 define 'AgentRef', (id => 'str', version => 'str?', digest => 'str?');
 define 'Workspace', (kind => 'str', path => 'str?', branch => 'str?', ownership => 'str');
-define 'Context', (lines => 'strs?', attachments => 'list:Attachment?');
+define 'Context', (lines => 'strs?', attachments => 'list:Attachment?', providers => 'strs?');
 define 'Attachment', (name => 'str', sha256 => 'str?', uri => 'str?');
 define 'Completion', (conditions => 'strs', expectedEvidence => 'strs?', landing => 'str?');
 define 'Grants', (granted => 'strs', limits => 'obj:Limits');

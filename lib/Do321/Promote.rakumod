@@ -213,11 +213,19 @@ sub skill-scope-refusal($meta, Str $place, %policy --> Str) is export {
         my $store = knowledge-stores(%policy)[0].first({ .<name> eq %scope<store> });
         return "$id is confidential to {%scope<store>}, and policy here names no knowledge store of that name" without $store;
         return "$id is confidential to {%scope<store>}, which does not list this repository among the places that may draw on it" unless store-serves($store, $place);
-        if store-withheld($store, %policy) -> $why { return "$id is confidential to {%scope<store>}: $why" }
         return '';
     }
     return "$id is confidential to {%from<owner> // 'the repository it was made in'}, and this work is somewhere else" unless $place ne '' && $place eq (%scope<place> // '');
     '';
+}
+
+#| The providers a skill's words may go to, when it is confidential to a
+#| store that names any; Nil otherwise.
+sub skill-providers($meta, %policy) is export {
+    my %from = ($meta // {})<provenance> ~~ Associative ?? $meta<provenance>.Hash !! %();
+    my $name = (((%from<scope> // {})<store>) // '').Str;
+    return Nil unless %from<confidential> && $name ne '';
+    stores-providers(knowledge-stores(%policy)[0].grep({ .<name> eq $name }));
 }
 
 #| Agents with at least SKILL-SUGGEST-AT kept lessons in a place that are

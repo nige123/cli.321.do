@@ -11,7 +11,7 @@ use Do321Test;
 use Do321::JSON;
 use Do321::HarnessNotes;
 
-my @harnesses = <claude_code codex pi gemini opencode>;
+my @harnesses = <claude_code codex pi gemini opencode copilot>;
 my %good = id => 'x-note', harness => 'codex', kind => 'drive', text => 'It wants its schema strict.',
            source => %( kind => 'probe', ref => 't/52-live-codex.rakutest' ), seen => %( version => '0.164.0', on => '2026-12-02' );
 

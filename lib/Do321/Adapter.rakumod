@@ -251,6 +251,21 @@ class Rejection is export {
     }
 }
 
+#| The adapter policy a package is placed under: local policy, narrowed
+#| by what the package itself says of where its contents may go
+#| (context.providers).  Whoever built the package set that for the
+#| confidential knowledge in it: this runtime for a knowledge store's
+#| lessons, a work system for its own.  It can only narrow: a provider
+#| policy does not allow is not let in by a package naming it.
+sub package-policy(%policy, %wp --> Hash) is export {
+    my $ctx = %wp<context>;
+    return %policy unless $ctx ~~ Associative && ($ctx<providers>:exists);
+    my @theirs = @($ctx<providers> // []).map(*.Str);
+    my $both = %policy<providers>:exists;
+    my @allowed = $both ?? @theirs.grep({ is-in($_, @(%policy<providers> // [])) }) !! @theirs;
+    %( |%policy, providers => @allowed.Array, providersOf => ($both ?? 'policy and what this work carries allow together' !! 'what this work carries') );
+}
+
 #| Why policy does not let work go to this harness's model provider, or ''
 #| when it may.  A harness sends the work, with everything the agent is
 #| told and reads, to whoever runs its model: `providers` names the only
@@ -261,6 +276,7 @@ class Rejection is export {
 sub provider-refusal($a, %policy --> Str) is export {
     my @allowed = @(%policy<providers> // []);
     my @never = @(%policy<deniedProviders> // []);
+    my $whose = (%policy<providersOf> // '') ne '' ?? %policy<providersOf> !! 'policy';
     return '' unless (%policy<providers>:exists) || @never;
     return '' if $a.sends-nowhere;
     my %m = $a.manifest;
@@ -268,7 +284,7 @@ sub provider-refusal($a, %policy --> Str) is export {
     return 'it does not say whose models it reaches, and policy names where work may go' unless @reaches;
     if @reaches.first({ is-in($_, @never) }) -> $p { return "it sends the work to $p, which policy never allows" }
     if (%policy<providers>:exists) {
-        if @reaches.first({ !is-in($_, @allowed) }) -> $p { return "it sends the work to $p, which is not among the providers policy allows ({@allowed.join(', ') || 'none'})" }
+        if @reaches.first({ !is-in($_, @allowed) }) -> $p { return "it sends the work to $p, which is not among the providers $whose allows ({@allowed.join(', ') || 'none'})" }
     }
     '';
 }

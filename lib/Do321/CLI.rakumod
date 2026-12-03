@@ -1388,7 +1388,7 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
             my @work = read-work($home, :days(365));
             if $json {
                 $w.say(encode-json(%( place => $place, lessons => [ @ls.map({ %( |$_, label => lesson-label($_), owner => lesson-owner($_), access => lesson-access($_, %policy), comparison => compare-lesson($_, @work) ) }) ],
-                    stores => [ @stores.map({ %( name => .<name>, path => .<path>, places => [ |@(.<places>) ], withheld => store-withheld($_, %policy) ) }) ] )));
+                    stores => [ @stores.map({ %( name => .<name>, path => .<path>, places => [ |@(.<places>) ], |((.<providers>:exists) ?? (providers => [ |@(.<providers>) ]) !! ()) ) }) ] )));
                 return 0;
             }
             if $g.brief { $w.say(brief-line(.<id>, .<state>, .<place>, scope-text($_), .<text>, (.<owner> // ''))) for @ls; return 0 }
@@ -1403,9 +1403,8 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
             }
             @l.push: '' if @ls;
             for @stores -> %s {
-                my $why = store-withheld(%s, %policy);
                 @l.append: row-lines("{%s<name>}:", "a knowledge store this repository may draw on, kept in {%s<path>.subst(($*HOME // '').Str, '~')}"
-                    ~ ($why ne '' ?? "; not told to runs here: $why" !! ''));
+                    ~ ((%s<providers>:exists) ?? "; a run told its lessons is placed only on {@(%s<providers>).join(', ') || 'no provider'}" !! ''));
             }
             @l.push: '' if @stores;
             # enough kept lessons for one agent to make a skill worth writing
@@ -2686,7 +2685,7 @@ sub cmd-harness-recommend(Env $env, Global $g, @args --> Int) {
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
     my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted>));
     # what may have the work is settled first, by the grants and by policy
-    my ($ok, $rejections) = $env.adapters.qualifying(@reqs, $cfg.policy<adapters> // {});
+    my ($ok, $rejections) = $env.adapters.qualifying(@reqs, package-policy($cfg.policy<adapters> // {}, %wp));
     my @may = @$ok.grep({ .detect.available }).map(*.name);
     my @work = read-work($home, :days(90)).grep({ .agent eq $agent.id });
     my %r = recommend-harness(@may, @work);
@@ -2743,7 +2742,7 @@ sub cmd-choose(Env $env, Global $g, @args --> Int) {
     my $want = try want-for($home, $agent, %wp, $g.asked);
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
     my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted>));
-    my ($chosen, $plan, $rejections) = pin-plan($env.adapters, @reqs, $cfg.policy<adapters> // {}, $g.adapter, $want, models-here($home));
+    my ($chosen, $plan, $rejections) = pin-plan($env.adapters, @reqs, package-policy($cfg.policy<adapters> // {}, %wp), $g.adapter, $want, models-here($home));
     my $w = $env.stdout;
     without $chosen {
         if $json { $w.say(encode-json-pretty(%( schema => 'choice.v1', agent => $agent.id, plan => Any, rejected => [ @$rejections.map(*.Str) ] ))); return EXIT-FAILED }
@@ -3380,6 +3379,9 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
     # package, checked against the digest it was installed with, and no
     # grant.
     my @skills = (|$g.skill, |always-skills($home)).unique;
+    # the providers what this package carries may go to, once anything in it says
+    my @carried;
+    my $narrowed = False;
     # A skill confidential to a scope goes only where that scope does.
     # One named for this run is refused with the reason; one marked for
     # every run is left out here, since the mark was not made for this place.
@@ -3392,6 +3394,10 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
             X::Do321::Usage.new(message => "--skill $id: $why").throw if $id eq any($g.skill);
         }
         @skills = @kept;
+        # where a confidential skill's words may go, the package says
+        for @skills -> $id {
+            with skill-providers(installed-skill($home, $id), $cfg.policy // {}) -> $p { @carried = $narrowed ?? @carried.grep({ $_ ∈ @$p }) !! @$p; $narrowed = True }
+        }
     }
     if @skills {
         my $text = try skills-instructions($home, @skills);
@@ -3404,11 +3410,13 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
     my $place = place-of($workspace);
     my @lesson-ids;
     if $learn {
-        my ($lines, $ids) = known-lines($place, agent => $agent.id, policy => ($cfg.policy // {}),
+        my ($lines, $ids, $only) = known-lines($place, agent => $agent.id, policy => ($cfg.policy // {}),
             skills => (|@(%m<skills> // []).grep(Str).map({ my @p = .split('/'); @p > 1 ?? @p[*-2] !! @p[0] }), |@skills, |@skills.map(*.split('/').tail)).List);
         %wp<context><lines> = [ |@$lines ] if @$lines;
         @lesson-ids = @$ids;
+        with $only { @carried = $narrowed ?? @carried.grep({ $_ ∈ @$only }) !! @$only; $narrowed = True }
     }
+    %wp<context><providers> = [ |@carried.unique.sort ] if $narrowed;
     my $ps = validate-work-package(%wp);
     X::Do321::Usage.new(message => $ps.Str).throw if $ps;
     if $learn {

@@ -1398,7 +1398,7 @@ class Runner is export {
             # harness must enforce the package first, and then be able to
             # run what was asked: never the other way about.
             my $want = $opts.want // Want.new;
-            my ($chosen, $plan, $rejections) = pin-plan($!adapters, @reqs, $opts.policy<adapters> // {}, $opts.adapter, $want, $opts.models);
+            my ($chosen, $plan, $rejections) = pin-plan($!adapters, @reqs, package-policy($opts.policy<adapters> // {}, %wp), $opts.adapter, $want, $opts.models);
             without $chosen {
                 my @details = @$rejections.map(*.Str);
                 @details.push('required enforcement: ' ~ @reqs.map(*.feature).join(', ')) if @reqs;

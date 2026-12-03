@@ -35,6 +35,7 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "lines": { "type": "array", "items": { "type": "string" } },
+        "providers": { "type": "array", "items": { "type": "string" }, "description": "The only model providers what this package carries may be sent to: set by whoever built it, for the confidential knowledge in it. The runtime places the work only on a harness that reaches no provider outside this list, on top of local policy; an empty list allows none. Absent, local policy alone decides." },
         "attachments": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": { "name": { "type": "string" }, "sha256": { "type": "string" }, "uri": { "type": "string" } } } }
       }
     },
