@@ -738,7 +738,7 @@ Claude Code can refuse a tool call before it runs, so writes, shell commands
 and any other tool call can be intercepted, and a turn's end can be refused.
 It cannot see network use from inside a shell command, and has no commit
 hook of its own (a commit there is a shell command; Git's own pre-commit
-hook is `iz4 gate --install-hook`, outside any harness). At an interactive
+hook is `iz4 gate install`, outside any harness). At an interactive
 session a hook can ask the person to decide; a headless run has nobody to
 ask, and `321 harness detect --json` reports both.
 

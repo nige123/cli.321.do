@@ -90,7 +90,7 @@ nothing is run. Results are written one record a line
 (`321.bench-result.v1`) under `bench/results/`, which is not committed.
 
 Each record carries the task, the arm, whether the check accepted the
-work, the seconds it took, the tokens and cost where the harness said
+work, what its receipt left uncertain, the seconds it took, the tokens and cost where the harness said
 them, the attempts, and the harness version, model and effort.
 
 ```

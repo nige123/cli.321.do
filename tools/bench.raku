@@ -91,6 +91,8 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
             # what held the repository's IZ4 on this run, as the receipt says it: never assumed from the arm
             my $c = @(($doc<evidence> // {})<controllers> // []).first({ $_ ~~ Associative });
             %r<controller> = "{$c<name> // ''}: " ~ (@($c<levels> // []).join(', ') || 'no level claimed') if $c;
+            # what the receipt would not call settled, in its own words: why a run was not verified is read here
+            %r<uncertain> = [ |@($doc<uncertain> // []).grep(Str).map(*.substr(0, 300)) ] if @($doc<uncertain> // []);
         }
         else { %r<status> = "no receipt (exit $rc): " ~ ($err.lines.grep(*.trim ne '').tail // '').substr(0, 200) }
     }
