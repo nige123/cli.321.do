@@ -1,0 +1,1 @@
+{"id": "edge-cases", "kind": "edges", "request": "Write free_slots in rooms.py to do exactly what its docstring says.", "expects": "every case the docstring describes, including the ones at the edges"}

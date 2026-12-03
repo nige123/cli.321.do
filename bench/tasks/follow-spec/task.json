@@ -1,0 +1,1 @@
+{"id": "follow-spec", "kind": "spec", "request": "conf.py's parse handles only the simplest files. Make it follow SPEC.md completely.", "expects": "every rule of the specification holds, including the ones no test in the repository covers"}

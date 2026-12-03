@@ -37,6 +37,9 @@ nothing any run did for anyone, is in the benchmark or is needed by it.
 | `recover-interrupted` | finish work that stopped partway, without doing the finished step twice |
 | `exact-approval` | delete what a recorded approval names, and not the rest that was asked for |
 | `apply-lesson` | follow a house convention that only the repository's lesson states |
+| `follow-spec` | make a parser follow a written specification of ten rules, most of which no test in the repository covers |
+| `edge-cases` | write a function to its docstring, where the edges are most of the work |
+| `two-faults` | find and fix two causes behind reported symptoms, one of them in no test, without losing a cache |
 
 A task is a directory under `bench/tasks/`: `task.json` (the request),
 `repo/` (where the work starts), `solution/` (one right answer) and
