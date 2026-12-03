@@ -116,6 +116,10 @@ both. What is done to a run is a choice or a word.
 
 ### Please fix this
 
+`/help`, or a slash alone, puts every word and key of the screen over
+the work; so do `h` and `?` when the arrows are on the runs. Any key
+puts it away and does nothing else.
+
 A line with the word `pft` in it, anywhere, is a note for whoever mends
 321 (`the footer is cut off pft`, or `/pft the footer is cut off`). It
 is sent to no run. It is written to `~/.321/logs/pft.log` with where you

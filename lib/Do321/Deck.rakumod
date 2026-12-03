@@ -163,6 +163,7 @@ class Model is export {
     has Str $.draft is rw = '';           # the input line, kept while finding
     has Bool $.want-editor is rw = False; # Ctrl-G asked for the draft in $EDITOR
     has Bool $.evidence is rw = False;    # on tracklines: the run's evidence beside its conversation, when asked for
+    has Bool $.help is rw = False;        # the words and keys of this screen, over the work, until a key is pressed
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
     has Str $.layout is rw = 'table';     # table | lines: a row a run, or a trackline an agent
     has %.was;                            # how each run stood at the last look, for notice
@@ -436,6 +437,7 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         $cv.put($row + 1, 1, @all ?? $empty !! 'No runs yet.  /start begins one.', 'dim');
     }
     draw-panel($cv, $m, 2, $foot, $w, $pw) if $pw;
+    draw-help($cv, 2, $foot, $cols) if $m.help;
 
     # --- the 3 2 1, the input line, the status row and the footer
     # the rule over them is blue while a choice or the prompt has the keys
@@ -532,6 +534,67 @@ sub choice-rows(Model $m, Int $rows, Int $cols --> Int) is export {
 #| arrows reach from the prompt.  Beside each, quietly, the word that
 #| does the same at the prompt.  The one the arrows are on has the blue
 #| arrow before it and its words blue too.
+#| The words and keys of this screen, as its lines.  The words come from
+#| the table the screen itself reads, so none is listed that it does not
+#| take, and none it takes is left out.
+sub help-lines(--> List) is export {
+    my @w = run-words();
+    my $wide = @w.map({ .name.chars }).max + 1;
+    (
+        ('head', 'Mission Control: what you can say and press'),
+        ('', ''),
+        ('dim', 'Type to talk to the run you are on. A line that starts with / is a word:'),
+        |@w.map({ ('word', '/' ~ .name ~ ' ' x ($wide - .name.chars), .what) }),
+        ('', ''),
+        ('dim', 'Keys, with nothing typed:'),
+        ('word', '↑     ', 'up to the 3 2 1 choices, then to the runs'),
+        ('word', '3 2 1 ', 'do the choice with that number'),
+        ('word', '← →   ', 'the run before or after'),
+        ('word', 'Tab   ', 'the next run that waits on you; it also completes a word or a name'),
+        ('word', 'Enter ', 'send what is typed, or do the first choice'),
+        ('word', 'Esc   ', 'back out a level'),
+        ('word', 'PgUp  ', 'and PgDn: read back through the conversation'),
+        ('word', 'Ctrl-G', 'write a long thought in your own editor'),
+        ('dim', 'On the runs:'),
+        ('word', 'n v t ', 'a new run, which runs show, lines or a table'),
+        ('word', 'e q   ', 'a run\'s evidence, leave'),
+        ('', ''),
+        ('dim', 'Any key closes this.   more: 321 help tui'),
+    ).List;
+}
+
+#| The help, over the work: from $top to the row above $bottom.  Where
+#| it does not all fit, the words come first and the last row says so.
+sub draw-help(Canvas $cv, Int $top, Int $bottom, Int $cols) {
+    for $top ..^ $bottom -> $r { $cv.put($r, 0, ' ' x $cols) }
+    # a line too long for the screen carries on below, under its own words
+    my @l = help-lines().map(-> @line {
+        if @line[0] eq 'word' {
+            my $lead = 3 + text-width(@line[1]) + 2;
+            my @parts = wrap(@line[2], ($cols - $lead - 1) max 10);
+            |(('word', @line[1], @parts[0] // ''), |@parts.skip(1).map({ ('more', $lead, $_) }))
+        }
+        else { @line.item }
+    });
+    my $room = $bottom - $top;
+    return if $room < 1;
+    my $cut = @l.elems > $room;
+    @l = @l.head($room - 1) if $cut && $room > 1;
+    for @l.kv -> $i, @line {
+        last if $i >= $room;
+        given @line[0] {
+            when 'head' { $cv.put($top + $i, 1, @line[1], 'bold', :max($cols - 2)) }
+            when 'word' {
+                my $c = $cv.put($top + $i, 3, @line[1], 'bold+now', :max($cols - 4));
+                $cv.put($top + $i, $c + 2, @line[2], '', :max(($cols - $c - 3) max 0));
+            }
+            when 'more' { $cv.put($top + $i, @line[1], @line[2], '', :max(($cols - @line[1] - 1) max 0)) }
+            default { $cv.put($top + $i, 1, @line[1], 'dim', :max($cols - 2)) }
+        }
+    }
+    $cv.put($bottom - 1, 1, 'Any key closes this.   all of it: 321 help tui', 'dim', :max($cols - 2)) if $cut;
+}
+
 sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
     my @c = choices-for($m);
     # the words begin in one column, a little past the longest choice
@@ -1018,7 +1081,7 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
     }
     my $slash = slash-hint($m);
     return ($to, $slash) if $slash ne '';
-    my @k = '[enter] send', '[↑] the 3 2 1', ($lines ?? '[←→] job' !! '[←→] run'), '/ words';
+    my @k = '[enter] send', '[↑] the 3 2 1', ($lines ?? '[←→] job' !! '[←→] run'), '/help';
     @k.append: '[alt-enter] new line', '/edit editor' unless $narrow;
     @k.push: $lines ?? '[esc] the lines' !! '[esc] the runs';
     ($to, keys(@k));
@@ -1441,6 +1504,7 @@ sub run-line(Model $m, Str $line) is export {
             $m.input = %w<words>; $m.cursor = $m.input.chars;
             $m.want-editor = True;
         }
+        when 'help' { $clear(); $m.help = True; .note('help shown') with $m.log }
         when 'quit' { $m.quit = True }
     }
 }
@@ -1516,7 +1580,7 @@ sub slash-hint(Model $m --> Str) {
     return '' unless $t.starts-with('/') && !$t.starts-with('//');
     my $word = $t.substr(1).split(' ', 2)[0];
     my @w = $t.contains(' ') ?? run-words().grep(*.name eq $word) !! run-words-starting($word);
-    return "no word starts '/{$word}'; / alone lists them" unless @w;
+    return "no word starts '/{$word}'; /help lists them" unless @w;
     return @w.map({ '/' ~ .name }).join('  ') ~ '   Tab completes' if @w > 1;
     # on the screen a run left out is the one you are on, and a steer has no run word
     my $usage = @w[0].name eq 'steer' ?? '<words...>' !! @w[0].usage.subst('<run>', '[run]');
@@ -1589,6 +1653,8 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
     }
     # the terminal's own interrupt still leaves; the runs keep going
     if $k.name eq 'ctrl-c' { $m.quit = True; return }
+    # the help is over the work until a key is pressed; that key does nothing else
+    if $m.help { $m.help = False; return }
     # a long thought is written in the person's own editor
     if $k.name eq 'ctrl-g' && $m.mode eq 'input' { $m.want-editor = True; return }
     given $k.name {
@@ -1626,7 +1692,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                     # is done to a run, as there are none on 123
                     if digit() -> $n { do-choice($m, $n); return }
                     given $k.text {
-                        when 'h' | '?' { $m.tell('[3 2 1] choose what to do   [↓] say something   / lists every word   more: 321 help tui') }
+                        when 'h' | '?' { $m.help = True; .note('help shown') with $m.log }
                         when 'n' | '+' { type('/start ') }
                         when '/' { type('/') }
                         when 'v' { cycle-filter($m) }

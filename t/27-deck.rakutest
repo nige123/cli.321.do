@@ -81,7 +81,7 @@ subtest 'the deck at 120x36' => {
     is $m.crew.first({ .id eq $c.id }).accent, 'wait', 'an agent without one gets the amber 123 falls back to';
     my $arrow = render($m, 36, 120).grid[36 - 3].first({ .[0] eq '❯' });
     is $arrow[1], 'now', 'and its arrow wears the focus blue, like the cursor after it';
-    ok @l[*-1].contains('[enter] send') && @l[*-1].contains('[esc] the runs') && @l[*-1].contains('/ words'), 'the footer teaches the keys and the words, each key in brackets as 123 writes them' or diag @l[*-1];
+    ok @l[*-1].contains('[enter] send') && @l[*-1].contains('[esc] the runs') && @l[*-1].contains('/help'), 'the footer teaches the keys and the words, each key in brackets as 123 writes them' or diag @l[*-1];
     is @l[*-1].index('[') - 0, (120 - @l[*-1].trim.chars) div 2, 'in the middle of the last row';
     is @l[*-2].trim, '', 'over it a row for what is said back, empty until something is';
     nok $t.contains('Ctrl') || $t.contains('^'), 'and no control key';

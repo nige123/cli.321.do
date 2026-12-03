@@ -34,6 +34,7 @@ sub run-words(--> List) is export {
     RunWord.new(name => 'edit',    usage => '[words...]',       what => 'write what you are saying in your own editor ($EDITOR)', :screen-only),
     RunWord.new(name => 'view',    usage => '[all|active|needs|lines|table|evidence]', what => 'which runs the deck shows, as a line per agent or a table; evidence shows or hides a run\'s', :screen-only),
     RunWord.new(name => 'pft',     usage => '<words...>',       what => 'please fix this: a note for whoever mends 321, with this screen; kept on this machine', :screen-only),
+    RunWord.new(name => 'help',    usage => '',                 what => 'every word and key of this screen', :screen-only),
     RunWord.new(name => 'quit',    usage => '',                 what => 'leave Mission Control; every run keeps going', :screen-only),
     )
 }
@@ -121,6 +122,7 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
             return err('quit takes nothing after it') if @a;
             return %r;
         }
+        when 'help' { return %r }
     }
 
     # stop, hold, resume, restart, attach: one run, and their own options
@@ -155,12 +157,13 @@ sub parse-run-line(Str $line --> Hash) is export {
     return parse-run-words('steer', [$t.substr(1)], :screen) if $t.starts-with('//');
     return parse-run-words('steer', [$t], :screen) unless $t.starts-with('/');
     my @w = $t.substr(1).words;
-    return %( verb => '', error => 'say a word after the slash; / alone lists them' ) unless @w;
+    # a slash alone asks what the words are
+    return parse-run-words('help', [], :screen) unless @w;
     my $verb = @w.shift;
     with run-word($verb) { return parse-run-words($verb, @w, :screen) }
     my @near = run-words-starting($verb);
     return parse-run-words(@near[0].name, @w, :screen) if @near == 1;
     %( verb => $verb, error => @near
         ?? "/$verb could be {@near.map({ '/' ~ .name }).join(' or ')}"
-        !! "/$verb is not a word here; / lists them" );
+        !! "/$verb is not a word here; /help lists them" );
 }

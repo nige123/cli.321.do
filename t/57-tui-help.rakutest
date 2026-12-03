@@ -1,0 +1,82 @@
+# Mission Control's own help: /help, a slash alone, and h or ? on the
+# runs each put every word and key of the screen over the work, and any
+# key puts it away without doing anything else.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Term;
+use Do321::Deck;
+use Do321::RunWords;
+
+if $*KERNEL.name eq 'darwin' {
+    plan :skip-all('Mission Control runs on Linux for now');
+    exit 0;
+}
+
+my $home = temp-dir();
+$home.chmod(0o700);
+private-dir(runs-root($home));
+
+sub screen(--> Model) { Model.new(:$home) }
+sub type(Model $m, Str $line) {
+    handle-key($m, Key.new(:name<char>, :text($_))) for $line.comb;
+    handle-key($m, Key.new(:name<enter>));
+}
+
+subtest '/help shows every word and the keys' => {
+    my $m = screen();
+    type($m, '/help');
+    ok $m.help, '/help opens it';
+    is $m.input, '', 'and the line is cleared';
+    for (47, 74), (36, 120), (50, 200) -> ($rows, $cols) {
+        my $text = render($m, $rows, $cols).text;
+        ok $text.contains('Mission Control: what you can say and press'), "at {$cols}x{$rows} it has its title";
+        for run-words() -> $w {
+            ok $text.contains('/' ~ $w.name), "at {$cols}x{$rows} it lists /{$w.name}";
+        }
+        ok $text.contains('Tab') && $text.contains('Esc') && $text.contains('3 2 1'), "at {$cols}x{$rows} it lists the keys";
+        ok $text.contains('Any key closes this'), "at {$cols}x{$rows} it says how to leave it";
+        ok $text.lines.map(*.chars).max <= $cols, "at {$cols}x{$rows} no line is wider than the screen";
+    }
+    ok render($m, 12, 60).text.contains('Any key closes this'), 'a screen too short for all of it still says how to leave';
+    nok render(screen(), 47, 74).text.contains('what you can say and press'), 'and it is not there unasked';
+}
+
+subtest 'any key puts it away, and does nothing else' => {
+    my $m = screen();
+    type($m, '/help');
+    handle-key($m, Key.new(:name<char>, :text<q>));
+    nok $m.help, 'a key closes it';
+    nok $m.quit, 'and q did not leave the screen';
+    is $m.input, '', 'nor was it typed';
+    nok render($m, 47, 74).text.contains('what you can say and press'), 'the work is back';
+    type($m, '/help');
+    handle-key($m, Key.new(:name<ctrl-c>));
+    ok $m.quit, 'the terminal\'s own interrupt still leaves';
+}
+
+subtest 'the other ways to it' => {
+    my $m = screen();
+    type($m, '/');
+    ok $m.help, 'a slash alone asks what the words are';
+    handle-key($m, Key.new(:name<esc>));
+    $m.mode = 'nav';
+    handle-key($m, Key.new(:name<char>, :text<?>));
+    ok $m.help, '? on the runs opens it';
+    handle-key($m, Key.new(:name<esc>));
+    handle-key($m, Key.new(:name<char>, :text<h>));
+    ok $m.help, 'so does h';
+    handle-key($m, Key.new(:name<esc>));
+    $m.mode = 'input';
+    type($m, '/frobnicate');
+    ok $m.flash.contains('/help lists them'), 'a word it does not know points at /help' or diag $m.flash;
+    nok $m.help, 'without opening it';
+    is parse-run-line('/help')<verb>, 'help', '/help is a word of the screen';
+    is parse-run-line('/he')<verb>, 'help', 'and its beginning will do';
+    ok parse-run-line('/h')<error>.contains('/hold or /help'), '/h could be two words, and says which' or diag parse-run-line('/h')<error>;
+    nok run-words-starting('', :!screen).first({ .name eq 'help' }), 'it is a word of the screen only: 321 help is the command line\'s';
+}
+
+done-testing;
