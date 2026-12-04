@@ -62,7 +62,11 @@ run to them is itself a requirement a harness must enforce.
 to the agent, asked before actions where the harness has a hook, and
 checked against the finished work by the runtime. The receipt records
 the IZ4's digest and how far it was taken: aware, checked, guarded,
-verified, with every gap. If the IZ4 changes during a run the change
+verified, with every gap. It also says how each promise stood when the
+finished work was checked, as `iz4 verify` reported it: `checked` by
+the tests that name it, passed or failed, or left for a person's
+`review` because no test names it. A promise the agent was only told
+of is never said to be checked. If the IZ4 changes during a run the change
 is recorded and it is re-read.
 
 **Learning.** A lesson has an owner (the repository or a named
@@ -113,9 +117,10 @@ harness. `advisory`: the agent is told and nothing is stopped.
   policy language, no verifier and no loader.
 - **`before_compact` is nowhere.** What must survive compaction is
   protected by no rule.
-- **An IZ4 promise is not bound to a runtime rule one by one.** The
-  receipt says how far the whole IZ4 was taken, not which promises a
-  machine enforces and which need review.
+- **No IZ4 promise is bound to a runtime rule of 321's.** The receipt
+  says which promises tests checked and which are left to a person; it
+  cannot yet say a promise was enforced as the run went, because no
+  promise names the rule that would enforce it.
 - **Memory** beyond lessons and a continued session is not a thing an
   agent carries.
 - **Lessons made from a run are not on that run's receipt.** The
@@ -124,8 +129,8 @@ harness. `advisory`: the agent is told and nothing is stopped.
 
 ## Next
 
-Bind each IZ4 promise to a class: enforced by a named runtime rule,
-checked by a linked test, or needing review. The receipt then says
-which promises a machine held and which a person must read. It needs
-no new mechanism in a harness, and it is the base a verified policy
-would be checked against.
+Let a promise name the runtime rule that enforces it (a grant that
+must not be held, a network limit, an approval that must be exact), so
+the receipt can say `enforced` for that promise and by which rule.
+That is a change to what an IZ4 card may say, and so the owner's to
+decide.

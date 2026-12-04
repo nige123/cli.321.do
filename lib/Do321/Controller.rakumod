@@ -300,6 +300,29 @@ sub tree-of(Verdict $v --> Str) is export {
     $tree ~~ Str && $tree ~~ / ^ <[0..9a..f]> ** 40 $ / ?? $tree !! '';
 }
 
+#| How each promise of the project stands after a check of the finished
+#| work, read off iz4's own document and nothing else.  'checked': one
+#| or more tests name it, and they passed or failed.  'review': no test
+#| names it, so nothing a machine did says it held and a person must
+#| read.  Being told to an agent is neither.  The identities are iz4's,
+#| passed on as given.
+constant STANDING-CHECKED is export = 'checked';
+constant STANDING-REVIEW  is export = 'review';
+sub promise-standings($doc --> List) is export {
+    return () unless $doc ~~ Associative;
+    my $gate = ($doc<evidence> // {})<gate>;
+    return () unless $gate ~~ Associative;
+    my @checks = @($gate<checks> // []).grep(Associative);
+    my @ids = ($gate<protection> ~~ Associative ?? $gate<protection>.keys !! ()).map(*.Str);
+    @ids.append: @checks.map({ |@(.<invariants> // []).map(*.Str) });
+    @ids.unique.sort.map(-> $id {
+        my @mine = @checks.grep({ is-in($id, @(.<invariants> // []).map(*.Str)) });
+        @mine ?? %( :$id, standing => STANDING-CHECKED, outcome => (@mine.first({ (.<outcome> // '') ne 'passed' }) ?? 'failed' !! 'passed'),
+                    by => [ |@mine.map({ (.<file> // '').Str }).grep(* ne '').unique ] )
+              !! %( :$id, standing => STANDING-REVIEW )
+    }).List;
+}
+
 #| How iz4 identifies an invariant in one of its documents, as it gave
 #| it: 'id' (a name, since iz4-discover/2 and iz4-check/2), or 'number'
 #| from the documents before that.  An opaque string here.  321 passes it

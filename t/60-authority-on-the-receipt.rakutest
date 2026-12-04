@@ -20,6 +20,7 @@ use Do321::Learn;
 use Do321::Harnesses;
 use Do321::HarnessNotes;
 use Do321::JSON;
+use Do321::Controller;
 
 my $bg = Cancel.new;
 my $agent = helper();
@@ -178,6 +179,30 @@ subtest 'nothing an agent says or carries changes what it is held to' => {
     ok %p<status> eq STATUS-DENIED && %p<denied><reason>.contains('pinned agent digest'), 'an agent package that is not the one pinned, its own IZ4 included, is not run';
     is $s2.attempts.elems, 0, 'and no harness is started';
     is %r<agent><digest>, $agent.digest, 'the receipt binds the run to the digest of the package that ran';
+}
+
+subtest 'each promise is said to be checked by a test or left for a person, never more' => {
+    my %doc = schema => 'iz4-check/2', check => 'verify', result => 'pass', evidence => %( gate => %(
+        protection => %( 'charged-once.shop.example.com' => 'solid', 'refund-paid.shop.example.com' => 'solid', 'stays-small.shop.example.com' => 'solid' ),
+        checks => [ %( file => 't/a.t', invariants => ['charged-once.shop.example.com'], outcome => 'passed' ),
+                    %( file => 't/b.t', invariants => ['charged-once.shop.example.com', 'refund-paid.shop.example.com'], outcome => 'failed' ) ] ) );
+    my @p = promise-standings(%doc);
+    is @p.map(*<id>), <charged-once.shop.example.com refund-paid.shop.example.com stays-small.shop.example.com>, 'every promise the project keeps is named, as iz4 named it';
+    my %once = @p[0];
+    ok %once<standing> eq STANDING-CHECKED && %once<outcome> eq 'failed' && %once<by> eqv ['t/a.t', 't/b.t'], 'one a test names is checked, and failed if any test of it failed';
+    is @p[1]<outcome>, 'failed', 'a failing test is a failed check';
+    ok @p[2]<standing> eq STANDING-REVIEW && !(@p[2]<outcome>:exists), 'one no test names is left for review, with no outcome claimed';
+    nok @p.first({ !is-in(.<standing>, [STANDING-CHECKED, STANDING-REVIEW]) }), 'there is no third word: being told to an agent checks nothing';
+
+    %doc<evidence><gate><checks>[1]<outcome> = 'passed';
+    is promise-standings(%doc)[0]<outcome>, 'passed', 'it is passed only when every test of it passed';
+    is promises-words(promise-standings(%doc)), '; of 3 promises, 2 checked by tests that passed, 1 left for a person to review', 'a person is told the count in a line';
+    is promise-standings(%( schema => 'iz4-check/1', evidence => %() )), (), 'a document that names no promises yields none: nothing is made up';
+    is promise-standings(Any), (), 'nor does no document at all';
+
+    my %e = doc('ControllerEvidence', name => 'iz4', harness => 'stub', subject => 'IZ4', levels => ['aware', 'verified'],
+        promises => [ promise-standings(%doc).map({ doc('PromiseStanding', |$_) }) ]);
+    is %e<promises>.elems, 3, 'the receipt\'s record of what governed the work carries them';
 }
 
 done-testing;

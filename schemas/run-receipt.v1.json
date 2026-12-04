@@ -99,7 +99,10 @@
                 "reason": { "type": "string" }, "invariants": { "type": "array", "items": { "type": "string" } }, "control": { "type": "string" } } } },
               "hooksFired": { "type": "integer" },
               "humanDecision": { "type": "string" },
-              "gaps": { "type": "array", "items": { "type": "string" } }
+              "gaps": { "type": "array", "items": { "type": "string" } },
+              "promises": { "type": "array", "description": "How each promise stood when the finished work was checked, as the controller reported it. checked: tests that name it ran, and passed or failed. review: no test names it, so nothing a machine did says it held and a person must read. A promise the agent was only told of is never checked.",
+                "items": { "type": "object", "additionalProperties": false, "required": ["id", "standing"],
+                  "properties": { "id": { "type": "string" }, "standing": { "enum": ["checked", "review"] }, "outcome": { "enum": ["passed", "failed"] }, "by": { "type": "array", "items": { "type": "string" } } } } }
             }
           }
         },

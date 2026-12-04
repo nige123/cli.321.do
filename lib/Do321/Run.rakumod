@@ -37,6 +37,16 @@ class SinkFunc does Sink is export {
     method emit(%e) { &!f(%e) }
 }
 
+#| A few words on how the promises stood, for the one line a guarantee
+#| has: how many a test checked, and how many are left to a person.
+sub promises-words(@p --> Str) is export {
+    return '' unless @p;
+    my $passed = @p.grep({ .<standing> eq STANDING-CHECKED && (.<outcome> // '') eq 'passed' }).elems;
+    my $failed = @p.grep({ .<standing> eq STANDING-CHECKED && (.<outcome> // '') ne 'passed' }).elems;
+    my $review = @p.grep({ .<standing> eq STANDING-REVIEW }).elems;
+    "; of {@p.elems} promises, $passed checked by tests that passed" ~ ($failed ?? ", $failed by tests that failed" !! '') ~ ", $review left for a person to review";
+}
+
 sub null-sink() { SinkFunc.new(:f(-> % {})) }
 
 #| One run's options.
@@ -591,6 +601,7 @@ class Governing {
     has Int $.fired is rw = 0;         # hooks that reported back with the controller's answer
     has Int $.unanswered is rw = 0;    # hooks that fired and could not get one
     has @.checks;
+    has @.promises;              # how each promise stood when the finished work was checked
     has @.gaps;
     has %.controls;
     has @.registered;            # controls registered with the harness for this run
@@ -1124,6 +1135,7 @@ class Session is export {
                 elsif $v.point eq POINT-CHANGE { $g.checked = True }
                 $g.checks.push($v.record);
                 $g.verified = $v.point eq POINT-VERIFY && $v.result eq RESULT-PASS;
+                if $v.point eq POINT-VERIFY { with promise-standings($v.evidence) -> @p { $g.promises = @p if @p } }
                 self!uncertain($_) for @($v.uncertain);
                 next unless $v.stops && %r<status> ne STATUS-BLOCKED;
                 %r<status> = STATUS-BLOCKED;
@@ -1196,7 +1208,8 @@ class Session is export {
         doc('ControllerEvidence', name => $g.controller.name, harness => $!adapter.name, subject => ($g.found<subject> // '').Str,
             digest => ($g.found<digest> // '').Str, levels => [ |@levels ], controls => %( $g.controls ),
             checks => @checks, hooksFired => $g.fired,
-            humanDecision => ($g.human ne '' ?? $g.human !! 'none was needed'), gaps => [ |$g.gaps.unique ]);
+            humanDecision => ($g.human ne '' ?? $g.human !! 'none was needed'), gaps => [ |$g.gaps.unique ],
+            |($g.promises ?? (promises => [ $g.promises.map({ doc('PromiseStanding', |$_) }) ]) !! ()));
     }
 
     #| Why the attempt that just ended calls for a stronger configuration,
@@ -1338,7 +1351,8 @@ class Session is export {
                 my $guarded = is-in('guarded', @levels);
                 %a<guarantees> = [ |@(%a<guarantees> // []), doc('Guarantee', name => "{%c<name>}:{%c<subject>}",
                     why => 'the project states what must remain true', status => ($guarded ?? GUARANTEE-ENFORCED !! GUARANTEE-ADVISORY),
-                    by => %c<name>.Str, evidence => 'observed', detail => @levels.join(', ') ~ ((%c<digest> // '') ne '' ?? " at {%c<digest>}" !! '')) ];
+                    by => %c<name>.Str, evidence => 'observed', detail => @levels.join(', ') ~ ((%c<digest> // '') ne '' ?? " at {%c<digest>}" !! '')
+                        ~ promises-words(@(%c<promises> // []))) ];
             }
         }
         %r<cost> = %!spent;

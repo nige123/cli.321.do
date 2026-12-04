@@ -152,7 +152,11 @@ define 'ResourceEvidence', (name => 'str', kind => 'str', access => 'str', path 
 # What governed the work besides the runtime's own grants: one record per
 # controller (IZ4, say) that applied, with what really operated.
 define 'ControllerEvidence', (name => 'str', harness => 'str', subject => 'str', digest => 'str?', levels => 'strs',
-    controls => 'map:str?', checks => 'list:ControllerCheck?', hooksFired => 'int?', humanDecision => 'str?', gaps => 'strs?');
+    controls => 'map:str?', checks => 'list:ControllerCheck?', hooksFired => 'int?', humanDecision => 'str?', gaps => 'strs?',
+    promises => 'list:PromiseStanding?');
+# How one promise stood when the finished work was checked: checked by
+# tests that name it (passed or failed), or left for a person's review.
+define 'PromiseStanding', (id => 'str', standing => 'str', outcome => 'str?', by => 'strs?');
 define 'ControllerCheck', (point => 'str', result => 'str', reason => 'str?', invariants => 'strs?', control => 'str?');
 define 'ToolCall', (
     tool => 'str', op => 'str', capability => 'str', params => 'map:str?', argv => 'strs?', ok => 'bool',
