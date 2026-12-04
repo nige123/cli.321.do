@@ -154,7 +154,7 @@ sub bundle-file-problems(@files, Str :$name = '' --> List) is export {
 }
 
 #| The manifest of a release, from its files as (path, bytes, executable).
-sub build-manifest(Str :$id!, Str :$version!, :@files!, :%provenance, :%needs, Str :$invocation = INVOCATION-BOTH, Str :$legacy-digest = '' --> Hash) is export {
+sub build-manifest(Str :$id!, Str :$version!, :@files!, :%provenance, :%needs, Str :$invocation = INVOCATION-BOTH --> Hash) is export {
     fail-with("a skill may be started as explicit, model or both, not '$invocation'") unless $invocation eq any(INVOCATIONS);
     my @f = by-bytes(@files).map(-> $f {
         %( path => $f<path>.Str, role => file-role($f<path>.Str), digest => blob-digest($f<bytes>), size => $f<bytes>.elems,
@@ -165,7 +165,6 @@ sub build-manifest(Str :$id!, Str :$version!, :@files!, :%provenance, :%needs, S
         provenance => %( %provenance.grep({ .value.defined && !(.value ~~ Str && .value eq '') }) ),
         needs => %( requires => [ |names(%needs<requires>) ], prefers => [ |names(%needs<prefers>) ] ),
         invocation => %( default => $invocation, explicitOnly => $invocation eq INVOCATION-EXPLICIT );
-    %m<legacyDigest> = $legacy-digest if $legacy-digest ne '';
     %m<bundleDigest> = bundle-digest(%m);
     %m;
 }
@@ -210,7 +209,6 @@ sub read-bundle-folder(IO::Path $dir --> List) is export {
             if $e.l { @e.push("'$rel' is a link: a bundle holds files, not links"); next }
             if $e.d { next if $e.basename eq '.git'; walk($e, $rel); next }
             unless $e.f { @e.push("'$rel' is not a regular file"); next }
-            next if $rel eq '.321-skill';
             if @files >= BUNDLE-MAX-FILES { @e.push("a bundle holds at most {BUNDLE-MAX-FILES} files") if @files == BUNDLE-MAX-FILES; @files.push(%( path => $rel, bytes => Blob.new )); next }
             my $size = $e.s;
             if $size > BUNDLE-MAX-FILE-BYTES || $total + $size > BUNDLE-MAX-BYTES {

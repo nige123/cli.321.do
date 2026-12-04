@@ -22,7 +22,6 @@ One release of a skill is described by a manifest
       "version": "3",
       "bundleDigest": "sha256:...",
       "skillMdDigest": "sha256:...",
-      "legacyDigest": "sha256:...",
       "files": [
         { "path": "SKILL.md", "role": "instructions", "digest": "sha256:...",
           "size": 122, "mediaType": "text/markdown", "executable": false },
@@ -42,8 +41,6 @@ One release of a skill is described by a manifest
   they grant nothing.
 - `invocation` is `explicit` (only when a person or a package names it),
   `model` (the agent may take it up when the work matches) or `both`.
-- `legacyDigest` is the digest a skill had before folders were kept: the
-  sha256 of its instructions alone. It keeps its meaning and its name.
 - `role` and `mediaType` are read off the path. They are not in the
   digest, since the path is.
 
@@ -88,7 +85,7 @@ more than 8 deep, and a folder with no `SKILL.md`.
 |---|---|---|
 | make | `321 skills make NAME --from FOLDER` keeps a folder a person wrote as `mine/NAME`; `--from FILE` and a skill made of lessons are one-file folders | `Do321::Promote` |
 | check | `321 skills check` keeps three findings apart: `format` (the open format's rules), `bundle` (paths, links, sizes, or whether a kept copy is still the release) and `warnings` (a script, a fetch piped to a shell, something that reads like a secret). A warning is a thing to read and no proof | `Do321::Promote` |
-| publish | a one-file skill is sent as its words, as it always was; one with files beside `SKILL.md` is sent whole to `POST /api/skills/bundle` | `Do321::Promote` |
+| publish | the folder is sent whole to `POST /api/skills/bundle`, one file or many | `Do321::Promote` |
 | install | the manifest first, then what is said of the release (a withdrawn one is refused), then every file, each checked against the manifest before anything is written; the copy is built beside its place and moved in whole | `Do321::Registry`, `Do321::SkillBundle` |
 | keep | `~/.321/skills/<publisher>/<name>/bundles/<version>/` holds `manifest.json` and a folder named for the skill. Every version installed stays, so going back fetches nothing | `Do321::SkillBundle` |
 | export | `321 skills export` writes the folder as published, script marks included, with nothing of 321's added | `Do321::SkillBundle` |
@@ -162,21 +159,16 @@ Not seen on a real harness: a script named in a command, a run that
 does not take a skill up, a skill beside a sandboxed shell, and any
 harness but Claude Code.
 
-## Older skills
+## One form
 
-- A skill installed before folders were kept has no bundle. It is given
-  to a run as before, its words in the package's `instructions`.
-- The registry serves every older, instructions-only version as a
-  one-file bundle, generated the same way every time, with its old
-  digest as `legacyDigest`. Installing one again fetches that folder.
-- `skill-description.v1` answers are unchanged but for one added field,
-  `bundle`, with where the manifest, the files and the release's state
-  are.
-- A receipt with no `skills` is a run that had none pinned.
+A skill is a folder and nothing else. 321 installs, keeps, publishes and
+pins releases; it has no path for a skill that is only its words. A
+skill written on the registry's own form is served as a one-file folder,
+its `SKILL.md` made from the form the same way every time.
 
-`321 skills always` marks a skill for every run a person starts. Where
-the skill has a bundle and the harness is `managed`, that now puts its
-name and description in the brief, not its whole text.
+`321 skills always` marks a skill for every run a person starts. On a
+`managed` harness that puts its name and description in the brief, not
+its text.
 
 ## Not built
 
@@ -206,8 +198,9 @@ name and description in the brief, not its whole text.
 ## Decisions that are a person's
 
 - Whether the schema for `skill-bundle.v1` is owned by the registry.
-  It is kept here, in `schemas/`, because the registry's own IZ4 says
-  it consumes schemas pinned from this repository and edits none.
+  It is kept here, in `schemas/`, because the registry's own
+  [IZ4](https://iz4.you) says it consumes schemas pinned from this
+  repository and edits none (`decisions/0002-skills-are-whole-folders.md`).
 - Whether a release withdrawn after install should stop a run, and
   what a person does to go on regardless.
 - Which publishers are trusted, and what a first install from a new

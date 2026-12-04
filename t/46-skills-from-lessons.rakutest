@@ -1,6 +1,7 @@
 use Test;
 use lib 't/lib';
 use Do321Test;
+use Do321SkillTest;
 use Do321::JSON;
 use Do321::Shape;
 use Do321::Protocol;
@@ -118,6 +119,11 @@ subtest 'enough kept lessons are suggested as a skill' => {
     nok flat(cli('lessons', :cwd($elsewhere))[1]).contains('make them a skill'), 'in a repository with none of them, nothing is suggested';
 }
 
+#| What a publish sent as files: 'PATH TEXT' for each, in order.
+sub sent-files(%sent --> Str) {
+    @(%sent<files>).map({ "{.<path>} " ~ base64-decode(.<content>).decode('utf-8') }).join("\n");
+}
+
 subtest 'publishing sends it to the registry, which keeps it private' => {
     my ($rc, $out, $err) = cli('skills', 'publish', 'mine/label-printing');
     ok $rc != 0 && $err.contains('needs your registry token') && calls() == 0, 'without a token nothing is sent' or diag $err;
@@ -126,10 +132,10 @@ subtest 'publishing sends it to the registry, which keeps it private' => {
     ($rc, $out, $err) = cli('skills', 'publish', 'mine/label-printing', :token<t0ken>);
     ok $rc == 0 && flat($out).contains('acme/label-printing version 1, new') && flat($out).contains('your account only'), 'published, and it says who sees it' or diag "$out$err";
     my %sent = parse-json($seen.add('body').slurp);
-    is (%sent<name>, %sent<instructions>), ('label-printing', skill-text($home, 'mine/label-printing')), 'the name and the words as they are here';
+    is (%sent<name>, sent-files(%sent)), ('label-printing', 'SKILL.md ' ~ skill-text($home, 'mine/label-printing')), 'the name and the folder as it is here';
     nok %sent<visibility>:exists, 'and nothing asks for it to be public';
     my $cfg = $seen.add('config').slurp;
-    ok $cfg.contains('url = "https://registry.example.test/api/skills"') && $cfg.contains('Authorization: Bearer t0ken'), 'posted to /api/skills with the token';
+    ok $cfg.contains('url = "https://registry.example.test/api/skills/bundle"') && $cfg.contains('Authorization: Bearer t0ken'), 'posted to /api/skills/bundle with the token';
     is installed-skill($home, 'mine/label-printing')<published><id>, 'acme/label-printing', 'what the registry answered is kept on the skill';
     answer(422, { error => 'invalid_skill', message => 'The skill was not stored. Fix the named fields.' });
     ($rc, $out, $err) = cli('skills', 'publish', 'mine/label-printing', :token<t0ken>);
@@ -166,11 +172,10 @@ subtest 'a skill a person wrote by hand is theirs to keep and to publish' => {
     ($rc, $out, $err) = cli('skills', 'publish', 'mine/plain-english', :token<t0ken>);
     ok $rc == 0 && flat($out).contains('acme/plain-english version 1, new'), 'a skill made of no lesson is published like any other of the person\'s own' or diag "$out$err";
     my %sent = parse-json($seen.add('body').slurp);
-    is (%sent<name>, %sent<instructions>), ('plain-english', skill-text($home, 'mine/plain-english')), 'the name and the words as they are here';
+    is (%sent<name>, sent-files(%sent)), ('plain-english', 'SKILL.md ' ~ skill-text($home, 'mine/plain-english')), 'the name and the folder as it is here';
     nok (%sent<note> // '').contains('lesson'), 'and nothing says it came from lessons';
     my $theirs = "Read the diff twice.\n";
-    install-skill-doc($home, %( id => 'acme/theirs', name => 'theirs', publisher => 'acme', version => 1, digest => text-digest($theirs),
-        instructions => $theirs, description => 'someone else wrote this', harnesses => [], requires => [] ), source => 'registry');
+    keep-skill($home, 'acme/theirs', $theirs, description => 'someone else wrote this');
     my $n = calls();
     ($rc, $out, $err) = cli('skills', 'publish', 'acme/theirs', :token<t0ken>);
     ok $rc != 0 && $err.contains('is not yours to publish') && calls() == $n, 'a skill that is not the person\'s own is not published from here' or diag $err;
@@ -205,7 +210,7 @@ subtest 'a skill marked always goes with every run its person starts, and with n
     is last-skills(), ('mine/plain-english',), 'it is recorded with the run\'s skills';
     cli('--skill', 'acme/theirs', '--skill', 'mine/plain-english', 'helper', 'with another skill named too', :cwd($elsewhere));
     %wp = last-package();
-    ok %wp<instructions>.contains('Read the diff twice.') && @(%wp<skills>).map(*<id>).join(',') eq 'mine/plain-english', 'in any repository, beside the skills named for the run, and never twice' or diag %wp.raku;
+    ok !(%wp<instructions>:exists) && @(%wp<skills>).map({ "{.<id>}:{.<why>}" }).join(',') eq 'acme/theirs:named,mine/plain-english:named', 'in any repository, beside the skills named for the run, and never twice' or diag @(%wp<skills>).map({ "{.<id>}:{.<why>}" }).join(",") ~ " " ~ (%wp<instructions> // "-");
     is last-skills(), ('acme/theirs', 'mine/plain-english'), 'each recorded once';
     cli('helper', 'in no repository', :cwd($home));
     ok @(last-package()<skills>).map(*<id>).join(',') eq 'mine/plain-english' && last-skills() eqv ('mine/plain-english',), 'and outside any repository too';
@@ -270,7 +275,7 @@ subtest 'a skill is written out as an open-format folder any harness can load' =
     my $f = $to.add('label-printing').add('SKILL.md');
     ok $rc == 0 && $f.e, 'written to FOLDER/NAME/SKILL.md, the folder named as the skill' or diag "$out$err";
     is $f.slurp, skill-text($home, 'mine/label-printing'), 'a skill made here goes as it is: it already has its frontmatter';
-    is frontmatter-name($f.slurp), 'label-printing', 'and its frontmatter names the folder';
+    ok $f.slurp.contains("\nname: label-printing\n"), 'and its frontmatter names the folder';
     if $has-yaml { is yaml-ok($f), 'label-printing|' ~ installed-skill($home, 'mine/label-printing')<description>, 'a YAML parser reads the same name and description'; } else { skip 'no YAML parser on this machine', 1 }
     ok cli('skills', 'export', 'mine/label-printing', $to.Str)[0] == 0, 'writing it again over itself is fine';
     my ($crc, $cout) = cli('skills', 'check', $to.add('label-printing').Str);
@@ -280,34 +285,8 @@ subtest 'a skill is written out as an open-format folder any harness can load' =
     if $validator { ok validates($to.add('label-printing')), 'the format\'s own validator accepts it' }
     else { skip 'skills-ref is not installed', 1 }
 
-    # a skill from the registry with no frontmatter of its own
-    my $plain = "Read the diff twice.\n";
-    install-skill-doc($home, %( id => 'acme/review', name => 'review', publisher => 'acme', version => 1, digest => text-digest($plain),
-        instructions => $plain, description => 'Read a change before it lands. Use when reviewing a "diff".', harnesses => [], requires => [] ), source => 'registry');
-    ($rc, $out, $err) = cli('skills', 'export', 'acme/review', $to.Str);
-    my $r = $to.add('review').add('SKILL.md').slurp;
-    ok $rc == 0 && $r.starts-with("---\nname: review\ndescription: \"Read a change before it lands. Use when reviewing a \\\"diff\\\".\"\n---\n"), 'one without frontmatter is given it from its name and description' or diag "$r$err";
-    ok $r.ends-with($plain), 'and its words follow unchanged';
-    if $has-yaml { is yaml-ok($to.add('review').add('SKILL.md')), 'review|Read a change before it lands. Use when reviewing a "diff".', 'quotes in a description survive a YAML parser'; } else { skip 'no YAML parser on this machine', 1 }
-    if $validator { ok validates($to.add('review')), 'and the validator accepts the frontmatter given to it' }
-    else { skip 'skills-ref is not installed', 1 }
-
-    $to.add('review').add('.321-skill').unlink;
-    $to.add('review').add('SKILL.md').spurt("---\nname: review\ndescription: someone else's\n---\nother\n");
-    ($rc, $out, $err) = cli('skills', 'export', 'acme/review', $to.Str);
-    ok $rc != 0 && $err.contains('is another skill'), 'another skill of that name in the folder is not overwritten' or diag $err;
-
-    my $odd = "---\nname: something-else\ndescription: x\n---\nbody\n";
-    install-skill-doc($home, %( id => 'acme/odd', name => 'odd', publisher => 'acme', version => 1, digest => text-digest($odd),
-        instructions => $odd, description => 'x', harnesses => [], requires => [] ), source => 'registry');
-    ($rc, $out, $err) = cli('skills', 'export', 'acme/odd', $to.Str);
-    ok $rc != 0 && $err.contains("names it 'something-else'"), 'frontmatter naming it otherwise is refused: a harness matches name to folder' or diag $err;
     my $bad = "---\nname: bad\ndescription: d\nversion: 2\n---\nbody\n";
-    install-skill-doc($home, %( id => 'acme/bad', name => 'bad', publisher => 'acme', version => 1, digest => text-digest($bad),
-        instructions => $bad, description => 'd', harnesses => [], requires => [] ), source => 'registry');
-    ($rc, $out, $err) = cli('skills', 'export', 'acme/bad', $to.Str);
-    ok $rc != 0 && $err.contains('would not load in another harness') && $err.contains('Unexpected fields in frontmatter: version'), 'one the format refuses is not exported, saying why' or diag $err;
-    nok $to.add('bad').e, 'and nothing was written';
+    keep-skill($home, 'acme/bad', $bad, description => 'd');
     ($rc, $out, $err) = cli('skills', 'check', 'acme/bad');
     ok $rc == 1 && flat($out).contains('does not meet the open skill format') && flat($out).contains('version'), 'check says so too, and exits 1' or diag "$out$err";
 }

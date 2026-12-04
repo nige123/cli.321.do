@@ -12,7 +12,6 @@
     "version": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
     "bundleDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
     "skillMdDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The digest of SKILL.md's bytes, as in files." },
-    "legacyDigest": { "type": "string", "description": "The digest the skill had before folders were kept: sha256 of its instructions text alone. Not part of bundleDigest." },
     "files": {
       "description": "Every file of the release, sorted by the bytes of path. Limits: at most 256 files, 1048576 bytes a file, 8388608 bytes in all, a path of at most 255 bytes and 8 segments, each segment of letters, digits, dot, underscore and hyphen. A link, a device, an absolute path, a path that climbs, and two paths that differ only by case are refused. SKILL.md is required.",
       "type": "array", "minItems": 1, "maxItems": 256,

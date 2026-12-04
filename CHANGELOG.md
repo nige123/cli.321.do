@@ -1,0 +1,51 @@
+# Changelog
+
+What changed in 321, newest first. Each entry says what a person or a
+calling program will notice. Why a choice was made is in
+[`docs/decisions/`](docs/decisions/).
+
+## Unreleased
+
+### Changed
+
+- **A skill is a whole folder, and that is its only form.** 321 installs,
+  keeps, publishes, exports and pins releases described by
+  `skill-bundle.v1` ([`docs/skill-bundles.md`](docs/skill-bundles.md)).
+  The earlier form, a skill that was only its words, is gone:
+  - `321 skills install` needs a registry that serves the folder, and
+    checks a skill's description before it fetches or keeps any file.
+  - `321 skills publish` always sends the folder to
+    `POST /api/skills/bundle`.
+  - `321 skills export` writes the folder as it was released and adds
+    nothing of 321's (no `.321-skill` marker).
+  - A work package lists its skills under `skills` (id, version, bundle
+    digest, why) and never carries a skill's words in `instructions`.
+  - A manifest has no `legacyDigest`.
+
+### Added
+
+- `321 skills make NAME --from FOLDER` keeps a folder a person wrote.
+- `321 skills check` keeps format problems, bundle problems and warnings
+  apart, on the screen and in `--json`.
+- Progressive disclosure on Claude Code: a run that may read files is
+  told a skill's name and description and reads the folder on demand.
+  The receipt's `skills` list says how each skill was given (`mode`) and
+  what was seen (`activation`, files read by path and digest).
+- Run events `skill_available`, `skill_activated`, `skill_resource_read`,
+  `skill_script_invoked`, `skill_activation_refused` and
+  `skill_integrity_failed`.
+- A run is refused when a pinned release is not kept here, is kept under
+  another digest, or was altered since it was installed.
+- `schemas/skill-bundle.v1.json`.
+
+### For programs that read 321
+
+- `work-package.v1`: optional `skills`.
+- `run-receipt.v1`: optional `skills`.
+- `run-event.v1`: the six event kinds above.
+- `321 --json skills check`: adds `format`, `bundle` and `warnings`.
+
+## 0.11.0 and earlier
+
+Not recorded here. See the commit history and the release notes of each
+tag.

@@ -1278,39 +1278,54 @@ class Session is export {
         my @say;
         $!mu.protect({
             for @!skills.keys -> $i {
-                my %sk = @!skills[$i];
-                next unless (%sk<mode> // '') eq SKILL-MODE-MANAGED;
-                my $dir = %sk<dir>.Str;
-                my $at = $input<file_path>;
-                if $at ~~ Str && is-in($tool, @(%sk<reads> // [])) && $at.starts-with("$dir/") {
-                    my $rel = $at.substr($dir.chars + 1);
-                    next if $rel.split('/').first({ $_ eq '..' | '.' | '' }).defined;
-                    my $digest = %sk<files>{$rel};
-                    next without $digest;
-                    if $rel eq 'SKILL.md' {
-                        @!skills[$i]<activations> = (%sk<activations> // 0) + 1;
-                        @say.push((EVENT-SKILL-ACTIVATED, %( skill => %sk<id>, version => %sk<version>, bundleDigest => %sk<bundleDigest>, seen => "a $tool call" )));
-                    }
-                    else {
-                        my %read = %sk<read> // %();
-                        %read{$rel} = (%read{$rel} // 0) + 1;
-                        @!skills[$i]<read> = %read;
-                        @say.push((EVENT-SKILL-RESOURCE-READ, %( skill => %sk<id>, version => %sk<version>, path => $rel, digest => $digest )));
-                    }
-                }
-                my $cmd = $input<command>;
-                if $cmd ~~ Str && is-in($tool, @(%sk<runs> // [])) && $cmd.contains("$dir/") {
-                    for @(%sk<scripts> // []) -> $rel {
-                        next unless $cmd.contains("$dir/$rel");
-                        my %ran = @!skills[$i]<ran> // %();
-                        %ran{$rel} = (%ran{$rel} // 0) + 1;
-                        @!skills[$i]<ran> = %ran;
-                        @say.push((EVENT-SKILL-SCRIPT-INVOKED, %( skill => %sk<id>, version => %sk<version>, path => $rel, digest => %sk<files>{$rel}, seen => "a $tool command naming it" )));
-                    }
-                }
+                next unless (@!skills[$i]<mode> // '') eq SKILL-MODE-MANAGED;
+                @say.append(self!skill-read($i, $tool, $input<file_path>));
+                @say.append(self!skill-ran($i, $tool, $input<command>));
             }
         });
         self.emit(.[0], .[1]) for @say;
+    }
+
+    #| The path of a file inside a skill's folder, or '' when $at is not
+    #| one: outside the folder, or a path that climbs.
+    my sub inside(Str $dir, $at --> Str) {
+        return '' unless $at ~~ Str && $at.starts-with("$dir/");
+        my $rel = $at.substr($dir.chars + 1);
+        return '' if $rel.split('/').first({ $_ eq '..' | '.' | '' }).defined;
+        $rel;
+    }
+
+    #| The event for one read of a skill's file, counted on the skill;
+    #| nothing when the call reads no file of the release.  Called under
+    #| the session's lock.
+    method !skill-read(Int $i, Str $tool, $at --> List) {
+        my %sk = @!skills[$i];
+        return () unless is-in($tool, @(%sk<reads> // []));
+        my $rel = inside(%sk<dir>.Str, $at);
+        my $digest = %sk<files>{$rel};
+        return () without $digest;
+        given $rel {
+            when 'SKILL.md' {
+                @!skills[$i]<activations> = (%sk<activations> // 0) + 1;
+                return ((EVENT-SKILL-ACTIVATED, %( skill => %sk<id>, version => %sk<version>, bundleDigest => %sk<bundleDigest>, seen => "a $tool call" )),);
+            }
+            default {
+                @!skills[$i]<read> = %( |(%sk<read> // %()), $rel => ((%sk<read> // %()){$rel} // 0) + 1 );
+                return ((EVENT-SKILL-RESOURCE-READ, %( skill => %sk<id>, version => %sk<version>, path => $rel, :$digest )),);
+            }
+        }
+    }
+
+    #| The events for each script of a skill a command names, counted on
+    #| the skill.  Called under the session's lock.
+    method !skill-ran(Int $i, Str $tool, $cmd --> List) {
+        my %sk = @!skills[$i];
+        return () unless $cmd ~~ Str && is-in($tool, @(%sk<runs> // []));
+        my $dir = %sk<dir>.Str;
+        @(%sk<scripts> // []).grep({ $cmd.contains("$dir/$_") }).map(-> $rel {
+            @!skills[$i]<ran> = %( |(@!skills[$i]<ran> // %()), $rel => ((@!skills[$i]<ran> // %()){$rel} // 0) + 1 );
+            (EVENT-SKILL-SCRIPT-INVOKED, %( skill => %sk<id>, version => %sk<version>, path => $rel, digest => %sk<files>{$rel}, seen => "a $tool command naming it" ));
+        }).List;
     }
 
     #| The receipt's account of each skill: what was put before the run,

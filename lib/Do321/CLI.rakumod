@@ -1841,8 +1841,8 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
             my $on = @a == 1;
             if $on {
                 # it must be usable before every run is made to carry it
-                try skills-instructions($home, [@a[0]]);
-                return fail-line($!.message, 'see the skills here', '321 skills') if $!;
+                my $why = skill-unusable($home, @a[0]);
+                return fail-line($why, 'see the skills here', '321 skills') if $why;
             }
             my $n = try set-skill-always($home, @a[0], $on);
             return fail-line($!.message, 'see the skills here', '321 skills') if $!;
@@ -3416,27 +3416,15 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         }
     }
     if @skills {
-        # A skill kept here as a whole folder is pinned in the package:
-        # which release, exactly.  The run is handed it a part at a time
-        # where its harness can be, and whole where it cannot; the receipt
-        # says which.  One kept only as its words, from before folders
-        # were, goes in whole as it always did.
-        my (@pinned, @whole);
-        for @skills -> $id {
+        # Each skill is pinned in the package: which release, exactly.  The
+        # run is handed it a part at a time where its harness can be, and
+        # whole where it cannot; the receipt says which.
+        %wp<skills> = @skills.map(-> $id {
+            my $why = skill-unusable($home, $id);
+            X::Do321::Usage.new(message => $why).throw if $why;
             my $m = installed-skill($home, $id);
-            if $m ~~ Associative && ($m<bundleDigest> // '') ne '' {
-                my @p = installed-bundle-problems($home, $id, $m<version>.Str);
-                X::Do321::Usage.new(message => "the copy of the skill $id here is no longer what was installed ({@p.join('; ')}): install or make it again").throw if @p;
-                @pinned.push(doc('PackageSkill', :$id, version => $m<version>.Str, bundleDigest => $m<bundleDigest>.Str, why => ($id eq any($g.skill) ?? 'named' !! 'always')));
-            }
-            else { @whole.push($id) }
-        }
-        if @whole {
-            my $text = try skills-instructions($home, @whole);
-            X::Do321::Usage.new(message => $!.message).throw if $!;
-            %wp<instructions> = $text;
-        }
-        %wp<skills> = @pinned if @pinned;
+            doc('PackageSkill', :$id, version => $m<version>.Str, bundleDigest => $m<bundleDigest>.Str, why => ($id eq any($g.skill) ?? 'named' !! 'always'));
+        }).List;
     }
     # What is already known: the lessons of the repository this run works
     # in, and of no other place.  They go in as known things, beside the

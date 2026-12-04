@@ -238,19 +238,28 @@ my sub keep(IO::Path $dir, %meta, Str $text) {
     write-atomic($dir.add('skill.json'), encode-json(%meta) ~ "\n");
 }
 
+#| Why a skill's description cannot be installed, or '' when it can: it
+#| must name the skill, give its text, and give the digest that text has.
+sub skill-doc-problem(%doc --> Str) is export {
+    my $id = (%doc<id> // '').Str;
+    return "'$id' is not a skill id: it is publisher/name" unless skill-id-ok($id);
+    my $text = %doc<instructions>;
+    return "the registry did not give the text of $id: you may see that it exists, not what it says" unless $text ~~ Str && $text ne '';
+    my $want = (%doc<digest> // '').Str;
+    return "the registry gave no digest for $id, so its text cannot be checked" if $want eq '';
+    my $got = text-digest($text);
+    return "the text of $id does not match its digest (wanted $want, got $got): not installed" unless $got eq $want;
+    '';
+}
+
 #| Put a skill description and its text on this machine.  The text must
 #| match the digest given for it.  The version there was is kept under
 #| versions/, so nothing is lost by installing.  Returns (meta, what
 #| happened: 'installed' | 'updated' | 'unchanged').
-sub install-skill-doc(IO::Path $home, %doc, Str :$source = '', Str :$bundle-digest = '' --> List) is export {
-    my $id = (%doc<id> // '').Str;
-    fail-with("'$id' is not a skill id: it is publisher/name") unless skill-id-ok($id);
-    my $text = %doc<instructions>;
-    fail-with("the registry did not give the text of $id: you may see that it exists, not what it says") unless $text ~~ Str && $text ne '';
-    my $want = (%doc<digest> // '').Str;
-    fail-with("the registry gave no digest for $id, so its text cannot be checked") if $want eq '';
-    my $got = text-digest($text);
-    fail-with("the text of $id does not match its digest (wanted $want, got $got): not installed") unless $got eq $want;
+sub install-skill-doc(IO::Path $home, %doc, Str :$bundle-digest!, Str :$source = '' --> List) is export {
+    my $why = skill-doc-problem(%doc);
+    fail-with($why) if $why;
+    my ($id, $text, $want) = %doc<id>.Str, %doc<instructions>.Str, %doc<digest>.Str;
     private-dir($home);
     private-dir(skills-dir($home));
     my $dir = skill-dir($home, $id);
@@ -270,8 +279,8 @@ sub install-skill-doc(IO::Path $home, %doc, Str :$source = '', Str :$bundle-dige
         harnesses => [ |@(%doc<harnesses> // []) ], requires => [ |@(%doc<requires> // []) ], sharing => (%doc<sharing> // '').Str,
         provenance => (%doc<provenance> ~~ Associative ?? %doc<provenance> !! {}),
         source => $source, installedAt => stamp-now(), previous => @previous;
-    # the whole folder of this version, when one is kept (Do321::SkillBundle)
-    %meta<bundleDigest> = $bundle-digest if $bundle-digest ne '';
+    # the whole folder of this version (Do321::SkillBundle)
+    %meta<bundleDigest> = $bundle-digest;
     %meta<release> = %doc<release> if %doc<release> ~~ Associative;
     # a mark a person put on the skill is theirs, and outlives its versions
     %meta<always> = True if ($was // {})<always>;
@@ -280,8 +289,7 @@ sub install-skill-doc(IO::Path $home, %doc, Str :$source = '', Str :$bundle-dige
 }
 
 #| Fetch one skill by name, and a version when one is named, and install it.
-#| Where the registry keeps the skill as a whole folder, the folder is
-#| fetched too: its manifest first, then what is said of the release (one
+#| A skill is fetched as its whole folder: its manifest first, then what is said of the release (one
 #| its publisher withdrew is refused), then every file, each checked
 #| against the manifest before anything is written.  A file that does not
 #| match installs nothing.
@@ -289,8 +297,11 @@ sub install-skill(IO::Path $home, Str $id, Str :$version = '' --> List) is expor
     fail-with("'$id' is not a skill id: it is publisher/name") unless skill-id-ok($id);
     my $doc = registry-get($home, "/api/skills/$id" ~ ($version ne '' ?? "?version=$version" !! ''));
     my %doc = $doc.Hash;
+    # nothing is fetched or kept for a description that cannot be installed
+    my $why = skill-doc-problem(%doc);
+    fail-with($why) if $why;
     my %links = %doc<bundle> ~~ Associative ?? %doc<bundle>.Hash !! %();
-    return install-skill-doc($home, %doc, source => registry-url($home)) unless (%links<manifest> // '') ne '';
+    fail-with("the registry did not say where the files of $id are: not installed") unless (%links<manifest> // '') ne '' && (%links<archive> // '') ne '';
     # a registry that is a directory has files, not queries
     my sub at(Str $link) { registry-url($home).starts-with('file:') ?? $link.subst(/ '?' .* $/, '') !! $link }
     if (%links<state> // '') ne '' {
@@ -365,7 +376,16 @@ sub skill-news(IO::Path $home, %installed --> Str) is export {
     ($r<version> // '').Str ne (%installed<version> // '').Str ?? "the registry has version {$r<version>}" !! '';
 }
 
-#| What a run is told of the skills selected for it: the words to put in
+#| Why a skill kept here cannot be given to a run, or '' when it can.
+sub skill-unusable(IO::Path $home, Str $id --> Str) is export {
+    my $m = installed-skill($home, $id);
+    return "the skill $id is not installed here: 321 skills install $id" without $m;
+    return "the installed copy of $id no longer matches its digest: install it again" unless text-digest(skill-text($home, $id)) eq ($m<digest> // '');
+    my @p = installed-bundle-problems($home, $id, ($m<version> // '').Str);
+    return "the copy of the skill $id here is no longer what was installed ({@p.join('; ')}): install or make it again" if @p;
+    '';
+}
+
 #| its work package.  Each says what it is and that it adds no permission.
 sub skills-instructions(IO::Path $home, @ids --> Str) is export {
     my @parts;

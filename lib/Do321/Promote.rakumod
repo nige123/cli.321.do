@@ -44,14 +44,6 @@ sub skill-frontmatter(Str $name, Str $description --> Str) is export {
     ('---', "name: $name", 'description: "' ~ $d.subst('\\', '\\\\', :g).subst('"', '\\"', :g) ~ '"', '---').join("\n") ~ "\n";
 }
 
-#| The name a SKILL.md's frontmatter gives, or '' when it has none: read
-#| by the format's grammar (Do321::SkillFormat), never by pattern-matching.
-sub frontmatter-name(Str $text --> Str) is export {
-    return '' unless $text.starts-with('---');
-    my ($h) = parse-frontmatter($text);
-    $h ~~ Associative && $h<name> ~~ Str ?? $h<name>.trim !! '';
-}
-
 #| What is wrong with a skill against the open format, as Do321::SkillFormat
 #| finds it: an installed skill by its id, or a folder.  Empty when valid.
 sub check-skill(IO::Path $home, Str $what --> List) is export {
@@ -103,46 +95,15 @@ sub check-skill-layers(IO::Path $home, Str $what --> Hash) is export {
     %( format => @format.List, bundle => @bundle.List, warnings => @warn.unique.List );
 }
 
-#| Write a skill out as an Agent Skills folder, DIR/NAME/SKILL.md, for any
-#| harness that reads the open format.  A skill with no frontmatter (as
-#| ones made at the registry before this may be) is given it from its
-#| name and description; one whose frontmatter names it otherwise is
-#| refused, since a harness matches the name to the folder.  An existing
-#| SKILL.md is replaced only when it is the same skill.
+#| Write a skill out as the Agent Skills folder that was released,
+#| DIR/NAME/..., for any harness that reads the open format.  Returns its
+#| SKILL.md.
 sub export-skill(IO::Path $home, Str $id, IO::Path $to --> IO::Path) is export {
     my $m = installed-skill($home, $id);
     fail-with("$id is not a skill on this machine: 321 skills lists them") without $m;
-    # the whole folder, exactly as it was released, when it is kept here
-    if ($m<bundleDigest> // '') ne '' {
-        my $dir = try export-bundle($home, $id, $m<version>.Str, $to);
-        fail-with($!.message) if $!;
-        return $dir.add('SKILL.md');
-    }
-    my $name = ($m<name> // $id.split('/')[1]).Str;
-    fail-with("'$name' does not meet the open skill format's name rule (lowercase letters, digits and single hyphens, not at either end), so other harnesses would not load it") unless skill-name-ok($name);
-    my $text = skill-text($home, $id);
-    fail-with("the copy of $id here no longer matches its digest: install or make it again") unless text-digest($text) eq ($m<digest> // '');
-    my $desc = ($m<description> // '').Str.subst(/\s+/, ' ', :g).trim;
-    my $have = frontmatter-name($text);
-    if $have eq '' {
-        fail-with("$id has no description, which the open format requires") if $desc eq '';
-        fail-with("{$id}'s description is longer than the 1024 characters the open format allows") if $desc.chars > 1024;
-        $text = skill-frontmatter($name, $desc) ~ "\n" ~ $text;
-    }
-    elsif $have ne $name { fail-with("{$id}'s own frontmatter names it '$have', not '$name'") }
-    with skill-problems($text, folder => $name) -> @p {
-        fail-with("$id would not load in another harness: {@p.join('; ')}") if @p;
-    }
-    fail-with("there is no folder at $to") unless $to.d;
-    my $dir = $to.add($name);
-    my $file = $dir.add('SKILL.md');
-    if $file.e && $file.slurp ne $text {
-        fail-with("$file is another skill: a harness would see two of that name") unless frontmatter-name($file.slurp) eq $name && $dir.add('.321-skill').e && $dir.add('.321-skill').slurp.trim eq $id;
-    }
-    $dir.mkdir;
-    $file.spurt($text);
-    $dir.add('.321-skill').spurt("$id\n");
-    $file;
+    my $dir = try export-bundle($home, $id, $m<version>.Str, $to);
+    fail-with($!.message) if $!;
+    $dir.add('SKILL.md');
 }
 
 #| The text of a skill made of lessons, in the standard skill format: a
@@ -181,14 +142,6 @@ my sub keep-own(IO::Path $home, Str $name, Str $text, Str $desc, Str $purpose, %
         my $v = ($was<version> // '').Str;
         my $have = installed-manifest($home, $id, $v);
         return ($was.Hash, 'unchanged') if $have && lines($have) eq lines(manifest($v)) && !installed-bundle-problems($home, $id, $v);
-        # one made before folders were kept: its folder is the one file it always was
-        if !$have && @f == 1 {
-            my %m = manifest($v);
-            install-bundle($home, %m, %( 'SKILL.md' => @f[0]<bytes> ));
-            my %n = |$was.Hash, bundleDigest => %m<bundleDigest>;
-            write-atomic(skill-dir($home, $id).add('skill.json'), encode-json(%n) ~ "\n");
-            return (%n, 'unchanged');
-        }
     }
     my $version = ($was ~~ Associative ?? (($was<version> // '0').Int + 1) !! 1).Str;
     my %m = manifest($version);
@@ -344,6 +297,13 @@ sub skill-draft(Str $place, Str $agent --> Hash) is export {
     %( |%d, ready => True, description => $desc, instructions => $text, lessons => @ls.map(*<id>.Str).Array, digest => text-digest($text) );
 }
 
+#| What in a file's bytes may not be shared; nothing for a file that is not text.
+my sub private-in-bytes(Blob $bytes --> List) {
+    my $t = try $bytes.decode('utf-8');
+    return () if $! || !$t.defined;
+    private-in($t).List;
+}
+
 #| Send a skill of this person's own to the registry, under the account
 #| the token speaks for: any `mine/` skill, made from lessons or written
 #| by hand.  The registry keeps it private and makes a new version only
@@ -359,34 +319,23 @@ sub publish-skill(IO::Path $home, Str $id --> Hash) is export {
     my @why = private-in($text);
     fail-with("$id cannot be shared: {@why.join('; ')}") if @why;
     fail-with('publishing needs your registry token: 321 registry token') if registry-token($home) eq '';
-    my %body = name => $m<name>.Str, description => $m<description>.Str, purpose => ($m<purpose> // '').Str, instructions => $text,
+    my %body = name => $m<name>.Str, description => $m<description>.Str, purpose => ($m<purpose> // '').Str,
         harnesses => [ |@($m<harnesses> // []) ], requires => [ |@($m<requires> // []) ], note => "version {$m<version>}, published from 321";
-    my $doc;
-    # A skill that is one file is sent as its words, as it always was, so a
-    # registry that knows nothing of folders still takes it.  One with
-    # files beside SKILL.md is sent whole.
-    my $whole = ($m<bundleDigest> // '') ne '' && @((installed-manifest($home, $id, $m<version>.Str) // {})<files> // []) > 1;
-    if $whole {
-        # every file is sent as it is kept, and the registry computes its
-        # own manifest of them
-        my $v = $m<version>.Str;
-        with installed-bundle-problems($home, $id, $v) -> @p { fail-with("the copy of $id here is not what was made: {@p.join('; ')}. Make it again") if @p }
-        my $man = installed-manifest($home, $id, $v);
-        my %contents = @($man<files>).map({ .<path>.Str => bundle-file($home, $id, $v, .<path>.Str) });
-        for %contents.sort(*.key) -> $kv {
-            my $t = try $kv.value.decode('utf-8');
-            next if $! || !$t.defined;
-            my @w = private-in($t);
-            fail-with("$id cannot be shared: {$kv.key}: {@w.join('; ')}") if @w;
-        }
-        %body<instructions>:delete;
-        %body<requires> = [ |@($man<needs><requires> // []) ];
-        %body<prefers> = [ |@($man<needs><prefers> // []) ];
-        %body<invocation> = ($man<invocation><default> // INVOCATION-BOTH).Str;
-        %body<files> = write-archive($man.Hash, %contents)<files>;
-        $doc = registry-get($home, '/api/skills/bundle', send => encode-json(%body));
+    # every file is sent as it is kept, and the registry computes its own
+    # manifest of them
+    my $v = $m<version>.Str;
+    with installed-bundle-problems($home, $id, $v) -> @p { fail-with("the copy of $id here is not what was made: {@p.join('; ')}. Make it again") if @p }
+    my $man = installed-manifest($home, $id, $v);
+    my %contents = @($man<files>).map({ .<path>.Str => bundle-file($home, $id, $v, .<path>.Str) });
+    for %contents.sort(*.key) -> $kv {
+        my @w = private-in-bytes($kv.value);
+        fail-with("$id cannot be shared: {$kv.key}: {@w.join('; ')}") if @w;
     }
-    else { $doc = registry-get($home, '/api/skills', send => encode-json(%body)) }
+    %body<requires> = [ |@($man<needs><requires> // []) ];
+    %body<prefers> = [ |@($man<needs><prefers> // []) ];
+    %body<invocation> = ($man<invocation><default> // INVOCATION-BOTH).Str;
+    %body<files> = write-archive($man.Hash, %contents)<files>;
+    my $doc = registry-get($home, '/api/skills/bundle', send => encode-json(%body));
     my %pub = id => ($doc<id> // '').Str, version => ($doc<version> // '').Str, sharing => ($doc<sharing> // '').Str,
         url => ($doc<url> // '').Str, created => so($doc<created>), changed => so($doc<changed>), at => stamp-now(), fromVersion => $m<version>.Str;
     my %n = |$m.Hash, published => %pub;

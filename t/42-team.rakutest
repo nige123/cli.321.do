@@ -5,6 +5,7 @@
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
+use Do321SkillTest;
 use Do321::JSON;
 use Do321::Shape;
 use Do321::Protocol;
@@ -30,7 +31,7 @@ sub person(Str $pkg-dir = $dir.Str) {
 }
 sub as(%who, *@args) { x321('--trust', %who<trust>.Str, |@args, env => %who<env>, cwd => $repo) }
 sub skill(%who, Str $text, Str $version) {
-    install-skill-doc(%who<home>, %( id => 'acme/review', version => $version, instructions => $text, digest => text-digest($text), description => 'how to review' ));
+    keep-skill(%who<home>, 'acme/review', $text, :$version, description => 'how to review');
 }
 
 my %ann = person();
