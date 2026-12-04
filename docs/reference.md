@@ -9,7 +9,7 @@ is [Mission Control](mission-control.md).
 
 The runtime is written in Raku and ships as one standalone file per
 system, built with Raku++ (`rakupp`, github.com/ash/rakupp), the same way
-`iz4` is. It links no third-party library and needs nothing installed on
+[`iz4`](https://iz4.you) is. It links no third-party library and needs nothing installed on
 the machine that runs it.
 
 ```
@@ -669,7 +669,7 @@ before. After a pin, `check` reports only what has changed since.
 
 ## Harnesses, controllers and what protects the work
 
-**321 knows how the harness works. IZ4 knows what must remain true.**
+**321 knows how the harness works. [IZ4](https://iz4.you) knows what must remain true.**
 
 - **IZ4 owns intent.** 321 never decides what an invariant means, and holds
   none of IZ4's policy.
@@ -690,7 +690,7 @@ source code, not a dependency between running programs.
 A harness is an agent environment: Claude Code today, others as their
 adapters are written. Each one keeps configuration somewhere different,
 exposes different lifecycle events, and changes them when it likes. 321 is
-where that knowledge lives, for two purposes: a work system such as 123.do
+where that knowledge lives, for two purposes: a work system such as [123.do](https://123.do)
 uses it to *run* an agent, and a controller such as IZ4 uses it to *govern*
 the environment around that agent.
 
