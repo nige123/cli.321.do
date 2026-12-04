@@ -54,6 +54,13 @@ same words grants are made of.
 - `prefers` is read and kept; nothing is refused for it. It does not
   yet change which harness is chosen (see "Not built").
 
+A whole example is `examples/check-the-page/SKILL.md`: it requires
+`browser.read` and nothing more, so it reads a page and may not act on
+it. Named for a run granted `browser.read` with the network open, it
+goes to a harness that has a browser. Named for a run without the
+grant, it is refused. On a machine where no harness has a browser, the
+run is denied and the receipt says which guarantee could not be had.
+
 ## What a harness has of its own
 
 Each adapter says what its harness has that no tool of 321's does

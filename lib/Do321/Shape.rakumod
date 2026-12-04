@@ -97,7 +97,20 @@ define 'RunReceipt', (
     events => 'obj:EventSummary', startedAt => 'str', endedAt => 'str', status => 'str', summary => 'str?',
     blockedOn => 'str?', blockedEvidence => 'str?', conditions => 'list:ConditionProof', evidence => 'obj:Evidence', cost => 'obj:Cost',
     stop => 'ptr:StopInfo?', denied => 'ptr:DenialInfo?', uncertain => 'strs?', plan => 'ptr:ExecutionPlan?',
+    authority => 'ptr:RunAuthority?',
     receiptDigest => 'str', signature => 'ptr:Signature?');
+# What the run was allowed and what held it to that.  Five things are
+# kept apart: what a harness can do is its report and is not here; what
+# this run was asked to be granted and was granted is; so is each thing
+# that had to be held, and whether it was enforced (by the harness or by
+# 321), only advised, or could not be had.  A guarantee is never said
+# to be enforced because an agent was told of it.
+define 'RunAuthority', (requested => 'strs', granted => 'strs', withheld => 'strs?', policyDigest => 'str?',
+    guarantees => 'list:Guarantee?', selection => 'ptr:Selection?');
+define 'Guarantee', (name => 'str', why => 'str?', status => 'str', by => 'str?', evidence => 'str?', detail => 'str?');
+# Why this harness had the work: who or what put it first, and each one
+# passed over with its reason.
+define 'Selection', (harness => 'str', because => 'strs', passedOver => 'list:PlanRejected?');
 # What the run was pinned to before it began: who chose what, and why.
 # The agent's curation asks; the runtime checks, pins and records.
 define 'ExecutionPlan', (schema => 'str', task => 'str?', taskFrom => 'str?', profile => 'str?', harness => 'str',

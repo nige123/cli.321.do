@@ -1327,6 +1327,20 @@ class Session is export {
     method finish(--> Hash) {
         my %r := %!receipt;
         $!dir.summarise(%r);
+        # What governed the work is a guarantee too, and only as far as
+        # this run saw it: enforced where actions were put to it before
+        # they happened, advisory where the agent was only told.
+        with %r<authority> -> %a {
+            for @(%r<evidence><controllers> // []) -> %c {
+                my @levels = @(%c<levels> // []);
+                next unless @levels;
+                next if @(%a<guarantees> // []).first({ .<name> eq "{%c<name>}:{%c<subject>}" });
+                my $guarded = is-in('guarded', @levels);
+                %a<guarantees> = [ |@(%a<guarantees> // []), doc('Guarantee', name => "{%c<name>}:{%c<subject>}",
+                    why => 'the project states what must remain true', status => ($guarded ?? GUARANTEE-ENFORCED !! GUARANTEE-ADVISORY),
+                    by => %c<name>.Str, evidence => 'observed', detail => @levels.join(', ') ~ ((%c<digest> // '') ne '' ?? " at {%c<digest>}" !! '')) ];
+            }
+        }
         %r<cost> = %!spent;
         # a run that ended before any attempt used no model, and says so:
         # a zero without a basis would be unknown, not free
@@ -1383,6 +1397,13 @@ class Runner is export {
         my ($reason, $details) = $s.check;
         return $s.deny($reason, @$details) if $reason ne '';
         my ($grants, $reason2, $details2) = $s.effective-grants;
+        # What was asked for and what was granted are both kept, so the
+        # receipt shows the difference: a harness able to do more gave
+        # the run nothing more.
+        my @asked = @(%wp<capabilities><granted> // []).map(*.Str).sort;
+        $s.receipt<authority> = doc('RunAuthority', requested => [ |@asked ], granted => [ |@$grants ]);
+        with @asked.grep({ !is-in($_, @$grants) }) -> @w { $s.receipt<authority><withheld> = [ |@w ] if @w && $reason2 eq '' }
+        $s.receipt<authority><policyDigest> = digest-of($opts.policy) if $opts.policy;
         return $s.deny($reason2, @$details2) if $reason2 ne '';
         $s.grants = @$grants;
         # A package says which resources; this machine says where they
@@ -1421,6 +1442,11 @@ class Runner is export {
             my ($chosen, $plan, $rejections) = pin-plan($!adapters, @reqs, package-policy($opts.policy<adapters> // {}, %wp), $opts.adapter, $want, $opts.models);
             without $chosen {
                 my @details = @$rejections.map(*.Str);
+                # what could not be had, by name: each thing that had to
+                # be held and that a harness here said it could not hold
+                my @lacking = @reqs.grep(-> $r { @$rejections.first({ .missing.first(*.starts-with($r.feature ~ ' ')) }) });
+                $s.receipt<authority><guarantees> = [ @lacking.map(-> $r { doc('Guarantee', name => $r.feature, why => $r.reason, status => GUARANTEE-UNAVAILABLE,
+                    detail => @$rejections.grep({ .missing.first(*.starts-with($r.feature ~ ' ')) }).map(*.adapter).join(', ') ~ ' could not hold it') }) ] if @lacking;
                 @details.push('required enforcement: ' ~ @reqs.map(*.feature).join(', ')) if @reqs;
                 # the one step that most often puts it right: a shell with
                 # the network shut needs a harness none installed is
@@ -1430,6 +1456,22 @@ class Runner is export {
             }
             $ad = $chosen;
             $s.plan = %$plan;
+            # Each thing that had to be held, and who holds it.  A harness
+            # that could not was passed over above, so every row here is
+            # enforced; how far that claim has been taken is said beside it.
+            my %by = $ad.enforced-by;
+            my %seen = $ad.seen-on-harness;
+            $s.receipt<authority><guarantees> = [ @reqs.map(-> $r { doc('Guarantee', name => $r.feature, why => $r.reason, status => GUARANTEE-ENFORCED,
+                by => (%by{$r.feature} // 'harness').Str, evidence => (%seen{$r.feature} ?? 'seen_on_harness' !! 'declared'),
+                |($r.grants ?? (detail => 'held to ' ~ $r.grants.join(', ')) !! ())) }) ];
+            my %pol = package-policy($opts.policy<adapters> // {}, %wp);
+            my @because = $opts.adapter ne '' ?? ('it was asked for by name',)
+                !! is-in($ad.name, @(%pol<preferred> // [])) ?? ('it is the first in the order policy prefers that can hold this run to what it is granted',)
+                !! ('it is the first in the order harnesses are tried here that can hold this run to what it is granted',);
+            @because.push('nothing about how earlier runs went chose it: that is advice a person reads');
+            my @over = @($plan<considered> // []);
+            $s.receipt<authority><selection> = doc('Selection', harness => $ad.name, because => [ |@because ],
+                |(@over ?? (passedOver => [ |@over ]) !! ()));
             $s.emit(EVENT-ADAPTER-SELECTED, %( adapter => $ad.name, version => $plan<harnessVersion>,
                 |(($plan<modelName> // '') ne '' ?? (model => $plan<modelName>) !! ()),
                 |(($plan<effort> // '') ne '' ?? (effort => $plan<effort>) !! ()),

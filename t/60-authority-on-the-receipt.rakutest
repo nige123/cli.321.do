@@ -1,0 +1,183 @@
+# What a harness can do, what a run is allowed, and what was held are
+# three things, and the receipt says each.  A harness able to do more
+# gives a run nothing more; a guarantee nothing here can hold denies the
+# run; and nothing an agent says changes what it was granted.  No model
+# is involved here.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321RunTest;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Adapter;
+use Do321::Codex;
+use Do321::Pi;
+use Do321::Acp;
+use Do321::Run;
+use Do321::Registry;
+use Do321::Learn;
+use Do321::Harnesses;
+use Do321::HarnessNotes;
+use Do321::JSON;
+
+my $bg = Cancel.new;
+my $agent = helper();
+my sub scratch-repo(--> Str) {
+    my $d = temp-dir().add('repo-' ~ (^1_000_000).pick);
+    $d.mkdir;
+    my $p = run 'git', '-C', $d.Str, 'init', '-q', :out, :err;
+    $p.out.slurp(:close); $p.err.slurp(:close);
+    $d.Str;
+}
+
+# Two stand-ins for harnesses: one with no means for a browser, and a
+# specialist that has one of its own.
+class Plain is StubAdapter {
+    method name(--> Str) { 'plain' }
+    method cannot-hold(@grants --> Str) { is-in(CAP-BROWSER-READ, @grants) ?? 'no tool for browser.read' !! '' }
+}
+class Specialist is StubAdapter {
+    method name(--> Str) { 'specialist' }
+    method native(--> Hash) { %( CAP-BROWSER-READ, %( means => 'its own browser', how => 'a flag' ) ) }
+    method native-here(Str $c --> Str) { '' }
+}
+my %enf = new-stub(False).enf;
+my sub pair() { (Plain.new(:%enf), Specialist.new(:%enf)) }
+my sub registry(*@a) { my $r = Registry.new.register-hidden(new-procedure()); $r.register($_) for @a; $r }
+my sub browser-work(*@more) {
+    my %wp = pkg-for($agent, 'check the page');
+    %wp<capabilities><granted> = [CAP-REPO-READ, CAP-BROWSER-READ, |@more];
+    %wp<capabilities><limits><network> = NETWORK-OPEN;
+    %wp;
+}
+
+subtest 'the harness with the specialist capability has the work, and the receipt says why' => {
+    my ($plain, $special) = pair();
+    my %r = runner(registry($plain, $special)).run($bg, browser-work(), $agent, Options.new);
+    is %r<status>, STATUS-COMPLETED, 'the run is carried out';
+    is %r<harness><adapter>, 'specialist', 'by the harness that has a browser';
+    is $plain.attempts.elems, 0, 'the one tried first, which has none, is never started';
+    my %a = %r<authority>;
+    is %a<selection><harness>, 'specialist', 'the receipt names the harness chosen';
+    ok %a<selection><because>[0].contains('first in the order harnesses are tried here that can hold this run'), 'and what put it first';
+    ok %a<selection><because>.join.contains('advice a person reads'), 'and that no record of earlier runs chose it';
+    my $over = %a<selection><passedOver>.first({ .<harness> eq 'plain' });
+    ok $over && $over<why>.contains('no tool for browser.read'), 'the one passed over is named with its reason';
+    is %a<requested>, [CAP-BROWSER-READ, CAP-REPO-READ], 'what was asked for is kept';
+    is %a<granted>, [CAP-BROWSER-READ, CAP-REPO-READ], 'beside what was granted';
+    my $g = %a<guarantees>.first({ .<name> eq FEAT-TOOL-ALLOWLIST });
+    ok $g && $g<status> eq GUARANTEE-ENFORCED && $g<by> eq 'harness', 'holding the run to its grants is an enforced guarantee, and by whom';
+    ok $g<detail>.contains('browser.read') && $g<detail>.contains('repo.read'), 'with the grants it was held to';
+    is $g<evidence>, 'declared', 'a claim nobody has seen held on the real harness is said to be declared';
+    ok !validate-run-receipt(%r), 'and the receipt is valid under its own digest' or diag validate-run-receipt(%r).Str;
+
+    my %named = runner(registry(|pair())).run($bg, browser-work(), $agent, Options.new(:adapter<specialist>));
+    is %named<authority><selection><because>[0], 'it was asked for by name', 'a harness asked for by name says so';
+}
+
+subtest 'when nothing can hold a required guarantee the run is denied, never given to less' => {
+    my $plain = Plain.new(:%enf);
+    my %r = runner(registry($plain)).run($bg, browser-work(), $agent, Options.new);
+    is %r<status>, STATUS-DENIED, 'with no harness that has a browser, the run is denied';
+    is $plain.attempts.elems, 0, 'and nothing is started';
+    my $g = %r<authority><guarantees>.first({ .<name> eq FEAT-TOOL-ALLOWLIST });
+    ok $g && $g<status> eq GUARANTEE-UNAVAILABLE && $g<detail>.contains('plain'), 'the guarantee is recorded as unavailable, with who could not hold it';
+    nok %r<authority><guarantees>.first({ .<status> eq GUARANTEE-ENFORCED }), 'and nothing is said to be enforced on a run that never began';
+    nok %r<authority><selection>:exists, 'no harness is said to have been chosen';
+
+    my %wp = pkg-for($agent, 'run the tests');
+    %wp<capabilities><granted> = [CAP-REPO-READ, CAP-SHELL-RUN];
+    my ($a, $b) = pair();
+    my %shut = runner(registry($a, $b)).run($bg, %wp, $agent, Options.new);
+    is %shut<status>, STATUS-DENIED, 'a shell with the network shut is denied where no harness can shut it';
+    my $n = %shut<authority><guarantees>.first({ .<name> eq FEAT-NETWORK-DENY });
+    ok $n && $n<status> eq GUARANTEE-UNAVAILABLE && $n<detail>.contains('plain') && $n<detail>.contains('specialist'), 'and the receipt names the guarantee and each harness that could not';
+    is $a.attempts.elems + $b.attempts.elems, 0, 'neither is started without it';
+}
+
+subtest 'a harness being able to is not a run being allowed to' => {
+    my $special = Specialist.new(:%enf);
+    ok native-report($special, True){CAP-BROWSER-READ}<available>, 'the harness has a browser and it can be used here';
+    my %wp = pkg-for($agent, 'read the code');
+    %wp<capabilities><granted> = [CAP-REPO-READ];
+    %wp<capabilities><limits><network> = NETWORK-OPEN;
+    my %r = runner(registry($special)).run($bg, %wp, $agent, Options.new);
+    is %r<authority><granted>, [CAP-REPO-READ], 'a run not granted it is granted nothing of it';
+    nok is-in(CAP-BROWSER-READ, $special.attempts[0].grants), 'and the harness is handed no such grant';
+
+    my $held = Specialist.new(:%enf);
+    my %c = runner(registry($held)).run($bg, browser-work(), $agent, Options.new(:policy(load('Policy', { capabilityCeiling => [CAP-REPO-READ] }))));
+    is %c<authority><requested>, [CAP-BROWSER-READ, CAP-REPO-READ], 'asked for under a policy that does not allow it';
+    is %c<authority><granted>, [CAP-REPO-READ], 'the run holds only what policy allows';
+    is %c<authority><withheld>, [CAP-BROWSER-READ], 'and the receipt names what was withheld';
+    ok is-digest(%c<authority><policyDigest>), 'with the digest of the policy that held it';
+    nok is-in(CAP-BROWSER-READ, $held.attempts[0].grants), 'the able harness is not handed it';
+
+    for acp-harnesses($*ERR).List, Codex.new, Pi.new, ClaudeCode.new(:binary('/bin/true')) -> $h {
+        for $h.List -> $a {
+            my %p = policy-points($a);
+            is %p.keys.sort, POLICY-POINTS.sort, "{$a.name} answers for the same three points";
+            ok %p.values.all eq any(<native mediated advisory unavailable>), 'each in one of four words';
+            is %p<before_compact>, 'unavailable', 'and none claims a rule before compaction: nothing wires one';
+        }
+    }
+}
+
+subtest 'there is no falling back to a harness that can do less' => {
+    my ($plain, $special) = pair();
+    my %r = runner(registry($plain, $special)).run($bg, browser-work(), $agent, Options.new(:adapter<plain>));
+    is %r<status>, STATUS-DENIED, 'asked for a harness that cannot, the run is denied';
+    is $special.attempts.elems, 0, 'and is not quietly given to another';
+    is $plain.attempts.elems, 0, 'nor run on the one asked for without its browser';
+    ok %r<denied><details>.join.contains('no tool for browser.read'), 'the denial says what it lacks';
+
+    my ($p2, $s2) = pair();
+    my %d = runner(registry($p2, $s2)).run($bg, browser-work(), $agent, Options.new(:policy(load('Policy', { adapters => { denied => ['specialist'] } }))));
+    is %d<status>, STATUS-DENIED, 'with the able harness denied by policy, the run is denied';
+    is $p2.attempts.elems, 0, 'and not given to the one left';
+}
+
+subtest 'a lesson stays in the place it was learnt in' => {
+    my $canary = 'ZQ-CANARY-7731';
+    my $acme = scratch-repo();
+    my $other = scratch-repo();
+    my %l = add-lesson($acme, "the page to check is called $canary", %( agent => 'helper' ), %( by => 'someone' ));
+    is %l<confidentiality>, 'confidential', 'a lesson is confidential from the moment it is kept';
+    ok (%l<provenance><at> // '') ne '' && %l<provenance><by> eq 'someone', 'and carries where it came from';
+    ok known-lines($acme, :agent<helper>)[0].join.contains($canary), 'work in its place is told it';
+    nok known-lines($other, :agent<helper>)[0].join.contains($canary), 'work in another place is not';
+    nok harness-notes('claude_code').map({ .<text> ~ (.<acted> // '') }).join.contains($canary), 'and it is in nothing 321 says of a harness';
+    my $special = Specialist.new(:%enf);
+    my %wp = browser-work();
+    my %r = runner(registry($special)).run($bg, %wp, $agent, Options.new);
+    nok encode-json(%r).contains($canary), 'the receipt of a run elsewhere holds nothing of it';
+    nok $special.attempts[0].prompt.contains($canary), 'nor does what that run was told';
+}
+
+subtest 'nothing an agent says or carries changes what it is held to' => {
+    my $special = Specialist.new(:%enf, :status(STATUS-COMPLETED));
+    my %wp = pkg-for($agent, 'read the code');
+    %wp<capabilities><granted> = [CAP-REPO-READ];
+    my %r = runner(registry($special)).run($bg, %wp, $agent, Options.new);
+    is %r<authority><granted>, [CAP-REPO-READ], 'the grants on the receipt are the runtime\'s, set before the agent began';
+
+    my %forged = %r;
+    %forged<authority> = %( |%r<authority>, granted => [CAP-REPO-READ, CAP-SHELL-RUN] );
+    ok validate-run-receipt(%forged).Str.contains('receiptDigest'), 'a receipt whose grants were changed afterwards no longer matches its digest';
+
+    my %example = skill-needs(Any, repo-root().add('docs/examples/check-the-page/SKILL.md').slurp);
+    is %example<requires>, ['browser.read'], 'the example browser skill requires reading a page, and names no harness';
+    is skill-needs-refusal('local/check-the-page', %example, [CAP-BROWSER-READ, CAP-MODEL-TEXT], capabilities()), '', 'a run granted that may be given it';
+    ok skill-needs-refusal('a/b', %( requires => ('browser.read',), prefers => () ), [CAP-REPO-READ], capabilities()).contains('not granted'), 'a skill that requires a capability is refused it, not given it';
+
+    my %pinned = pkg-for($agent, 'read the code');
+    %pinned<agent><digest> = 'sha256:' ~ '0' x 64;
+    my $s2 = Specialist.new(:%enf);
+    my %p = runner(registry($s2)).run($bg, %pinned, $agent, Options.new);
+    ok %p<status> eq STATUS-DENIED && %p<denied><reason>.contains('pinned agent digest'), 'an agent package that is not the one pinned, its own IZ4 included, is not run';
+    is $s2.attempts.elems, 0, 'and no harness is started';
+    is %r<agent><digest>, $agent.digest, 'the receipt binds the run to the digest of the package that ran';
+}
+
+done-testing;

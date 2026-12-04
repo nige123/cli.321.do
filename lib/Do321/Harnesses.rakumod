@@ -92,6 +92,30 @@ sub native-report(Adapter $a, Bool $installed --> Hash) is export {
     }) );
 }
 
+#| The points in a run where a rule can be put before something happens,
+#| and how far each harness lets 321 hold one there.  They are the same
+#| three whatever the harness: before an effect outside the run, before
+#| the harness compacts what the agent has in mind, and before the run
+#| is counted finished.  native: the harness has a hook of its own and
+#| 321 is asked there before the thing happens.  mediated: 321 does it
+#| itself, outside the harness.  advisory: the agent is told and nothing
+#| is stopped.  unavailable: there is no such point here.
+constant POLICY-POINTS is export = <before_external_effect before_compact before_finish>;
+sub policy-points(Adapter $a --> Hash) is export {
+    my %c = $a.headless-controls;
+    my sub of(*@controls) {
+        my @s = @controls.map({ (%c{$_} // STRENGTH-NONE).Str });
+        @s.first(STRENGTH-ENFORCES) ?? 'native' !! @s.first(STRENGTH-ADVISES) ?? 'advisory' !! 'unavailable';
+    }
+    # 321 checks the finished work itself whatever the harness: its own
+    # step after the harness ends, which no agent can skip or edit
+    my $finish = of(CTRL-POST-RUN);
+    %( before_external_effect => of(CTRL-PRE-ACTION, CTRL-PRE-TOOL),
+       # no adapter wires a rule to compaction yet, whatever its harness offers
+       before_compact => 'unavailable',
+       before_finish => ($finish eq 'native' ?? 'native' !! 'mediated') );
+}
+
 #| One line a person reads for a native capability.
 sub native-words(Str $cap, %n --> Str) is export {
     my $state = %n<available> ?? 'here' !! %n<discovered> ?? "found, not usable: {%n<reason>}" !! "not here: {%n<reason>}";
@@ -127,6 +151,7 @@ sub fresh-records(--> List) {
            providers => [ |(%m<providers> // []) ], reports => %( usd => so %m<reports><usd>, tokens => so %m<reports><tokens> ),
            :%capabilities,
            native => native-report($a, $d.available),
+           policyPoints => policy-points($a),
            |abilities($a) )
     }).List;
 }

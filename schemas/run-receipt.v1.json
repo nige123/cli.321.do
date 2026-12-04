@@ -24,6 +24,24 @@
       "properties": { "adapter": { "type": "string" }, "version": { "type": "string" }, "procedure": { "type": "string" }, "sessionRefs": { "type": "array", "items": { "type": "string" } },
         "held": { "type": "object", "additionalProperties": false, "description": "What policy held the harness to for this run beyond the grants; only what was in force is named.", "properties": { "state": { "enum": ["none"] }, "reach": { "enum": ["workspace"] } } } }
     },
+    "authority": {
+      "type": "object", "additionalProperties": false, "required": ["requested", "granted"],
+      "description": "What the run was allowed and what held it to that. requested is what the package asked to be granted; granted is what the run held after local policy and the agent package's own limits; withheld is the difference. A guarantee is one thing that had to be held: enforced (by the harness or by 321), advisory (the agent was told, and nothing stopped it), or unavailable (nothing here could hold it, and the run was denied). Absent on receipts made before this was recorded.",
+      "properties": {
+        "requested": { "type": "array", "items": { "type": "string" } },
+        "granted": { "type": "array", "items": { "type": "string" } },
+        "withheld": { "type": "array", "items": { "type": "string" } },
+        "policyDigest": { "type": "string", "description": "The digest of the local policy document the run was held under." },
+        "guarantees": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name", "status"],
+          "properties": { "name": { "type": "string" }, "why": { "type": "string" }, "status": { "enum": ["enforced", "advisory", "unavailable"] },
+            "by": { "type": "string", "description": "harness, 321, or the controller that was asked." },
+            "evidence": { "enum": ["declared", "seen_on_harness", "observed"], "description": "declared: the adapter says so. seen_on_harness: seen held on the real harness, at a version. observed: this run saw it happen." },
+            "detail": { "type": "string" } } } },
+        "selection": { "type": "object", "additionalProperties": false, "required": ["harness", "because"],
+          "properties": { "harness": { "type": "string" }, "because": { "type": "array", "items": { "type": "string" } },
+            "passedOver": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["harness", "why"], "properties": { "harness": { "type": "string" }, "why": { "type": "string" } } } } } }
+      }
+    },
     "attempts": {
       "type": "array",
       "items": { "type": "object", "additionalProperties": false, "required": ["n", "adapter", "startedAt", "endedAt", "endReason", "cost"],

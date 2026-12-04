@@ -112,6 +112,12 @@ sub control-label(Str $c --> Str) is export {
     %l{$c} // $c;
 }
 
+#| How far one guarantee of a run was taken.  Enforced: something
+#| stopped what was not allowed.  Advisory: the agent was told, and
+#| nothing stopped it.  Unavailable: nothing here could hold it.
+constant GUARANTEE-ENFORCED    is export = 'enforced';
+constant GUARANTEE-ADVISORY    is export = 'advisory';
+constant GUARANTEE-UNAVAILABLE is export = 'unavailable';
 constant STRENGTH-ENFORCES is export = 'enforces';
 constant STRENGTH-ADVISES  is export = 'advises';
 constant STRENGTH-NONE     is export = 'none';
