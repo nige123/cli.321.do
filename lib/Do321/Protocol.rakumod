@@ -159,6 +159,30 @@ constant EVENT-ATTEMPT-STARTED     is export = 'attempt_started';
 constant EVENT-ATTEMPT-ENDED       is export = 'attempt_ended';
 constant EVENT-TOOL-CALL           is export = 'tool_call';
 constant EVENT-TOOL-RESULT         is export = 'tool_result';
+# What is known of a skill pinned for a run.  Each is said only when it
+# was seen: a skill is never called activated because the answer reads
+# as though it had been.
+constant EVENT-SKILL-AVAILABLE     is export = 'skill_available';
+constant EVENT-SKILL-ACTIVATED     is export = 'skill_activated';
+constant EVENT-SKILL-RESOURCE-READ is export = 'skill_resource_read';
+constant EVENT-SKILL-SCRIPT-INVOKED is export = 'skill_script_invoked';
+constant EVENT-SKILL-ACTIVATION-REFUSED is export = 'skill_activation_refused';
+constant EVENT-SKILL-INTEGRITY-FAILED is export = 'skill_integrity_failed';
+# How a harness is given a skill.  managed: 321 lays the pinned folder
+# out, the brief carries its name and description alone, and each read of
+# it is seen in the harness's own event stream.  native-observed and
+# native-unobserved: the harness's own skill loading, with and without an
+# event that shows a skill was taken up.  eager-legacy: the skill's words
+# are given whole at the start, as they always were.
+constant SKILL-MODE-MANAGED           is export = 'managed';
+constant SKILL-MODE-NATIVE-OBSERVED   is export = 'native-observed';
+constant SKILL-MODE-NATIVE-UNOBSERVED is export = 'native-unobserved';
+constant SKILL-MODE-EAGER             is export = 'eager-legacy';
+# What was seen of a skill being taken up.
+constant SKILL-SEEN-OBSERVED       is export = 'observed';        # a read of its SKILL.md was seen
+constant SKILL-SEEN-NOT-OBSERVED   is export = 'not_observed';    # it could have been seen and was not
+constant SKILL-SEEN-NOT-OBSERVABLE is export = 'not_observable';  # this harness shows nothing either way
+constant SKILL-SEEN-GIVEN-WHOLE    is export = 'given_whole';     # its words were in the brief from the start
 constant EVENT-PROGRESS            is export = 'progress';
 constant EVENT-DIRECTIVE-RECEIVED  is export = 'directive_received';
 constant EVENT-DIRECTIVE-APPLIED   is export = 'directive_applied';

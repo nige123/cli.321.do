@@ -199,15 +199,16 @@ subtest 'a skill marked always goes with every run its person starts, and with n
     ($rc, $out, $err) = cli('helper', 'tidy the README');
     is $rc, 0, 'a run started with no --skill completes' or diag "$out$err";
     my %wp = last-package();
-    ok %wp<instructions>.contains('Short sentences. Say the thing.') && %wp<instructions>.contains('mine/plain-english, version 2'), 'and its package carries the skill, as --skill would';
-    ok %wp<instructions>.contains('adds no permission'), 'said as words that add no permission';
+    my %kept = installed-skill($home, 'mine/plain-english');
+    is @(%wp<skills>).map({ (.<id>, .<version>, .<bundleDigest>, .<why>).join(' ') }), ("mine/plain-english 2 {%kept<bundleDigest>} always",), 'and its package pins the skill: which release, exactly, and why it is there';
+    nok (%wp<instructions> // '').contains('Short sentences.'), 'its words are not copied into the package: the run is handed the release it pins';
     is last-skills(), ('mine/plain-english',), 'it is recorded with the run\'s skills';
     cli('--skill', 'acme/theirs', '--skill', 'mine/plain-english', 'helper', 'with another skill named too', :cwd($elsewhere));
     %wp = last-package();
-    ok %wp<instructions>.contains('Read the diff twice.') && %wp<instructions>.comb('mine/plain-english, version').elems == 1, 'in any repository, beside the skills named for the run, and never twice';
+    ok %wp<instructions>.contains('Read the diff twice.') && @(%wp<skills>).map(*<id>).join(',') eq 'mine/plain-english', 'in any repository, beside the skills named for the run, and never twice' or diag %wp.raku;
     is last-skills(), ('acme/theirs', 'mine/plain-english'), 'each recorded once';
     cli('helper', 'in no repository', :cwd($home));
-    ok last-package()<instructions>.contains('Short sentences.') && last-skills() eqv ('mine/plain-english',), 'and outside any repository too';
+    ok @(last-package()<skills>).map(*<id>).join(',') eq 'mine/plain-english' && last-skills() eqv ('mine/plain-english',), 'and outside any repository too';
 
     # a package a work system issued is run as it was issued
     my $local = fixture('local/helper');

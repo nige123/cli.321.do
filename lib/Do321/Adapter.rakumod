@@ -55,6 +55,7 @@ class Spec is export {
     has Bool $.no-state = False; # policy says the harness keeps nothing of this work and loads nothing global
     has Bool $.confined = False; # policy says the run reads and writes its workspace and resources, and no further
     has @.readable;              # paths policy lets a confined run read besides (a toolchain kept under a home directory)
+    has @.skills;                # the skills pinned for the run: id, name, version, description, dir, mode, why, and words when given whole
 }
 
 #| What the adapter can say and hear while it runs.
@@ -63,6 +64,7 @@ class Control is export {
     has Mailbox $.directives;             # live directives, for adapters that enforce live_steer or pause
     has &.applied = -> $ {};
     has &.rejected = -> $, $ {};
+    has &.saw-tool = -> $, $ {};          # saw-tool(tool, input): a tool call as the harness reported it, whole, for what 321 watches for
     has &.approval;                       # approval(action, target, params) -> (ApprovalCheck, error or Str)
 }
 
@@ -115,6 +117,14 @@ role Adapter is export {
     #| means fit some sets and not others (a sandbox with no network to
     #| grant, say) names what it cannot hold, and is not given that work.
     method cannot-hold(@grants --> Str) { '' }
+    #| How this harness is given a skill under these grants: `mode`, why,
+    #| and for a managed one the tools whose calls show a file being read
+    #| (`reads`) and a command being run (`runs`).  A harness with no
+    #| means to be handed a skill a part at a time, and watched, is given
+    #| it whole and says so.
+    method skill-mode(@grants --> Hash) {
+        %( mode => SKILL-MODE-EAGER, why => 'this harness is given a skill whole at the start: 321 has no means yet to hand it one a part at a time and see what it reads' );
+    }
     #| Why a feature this adapter claims cannot be held on this machine
     #| now, or '' when it can: a harness whose means need something that
     #| is not installed says so here, and is not given work that needs it.
@@ -576,6 +586,10 @@ class ProcedureAdapter does Adapter is export {
     has %.fake-controls;        # fake mode: the controls a stand-in harness claims
     has Bool $.fake-install-fails = False;
     has %.fake-manifest;        # fake mode: what a stand-in harness says it can be asked for
+    has %.fake-skill-mode;      # fake mode: how a stand-in harness says it is given skills
+    method skill-mode(@grants --> Hash) {
+        %!fake-skill-mode ?? %!fake-skill-mode !! %( mode => SKILL-MODE-EAGER, why => 'this harness is given a skill whole at the start: 321 has no means yet to hand it one a part at a time and see what it reads' );
+    }
 
     method name(--> Str) { $!adapter-name }
     method label(--> Str) { $!adapter-name eq 'fake' ?? 'a stand-in harness' !! $!adapter-name eq 'procedure' ?? 'a procedure' !! $!adapter-name }
@@ -668,6 +682,16 @@ class ProcedureAdapter does Adapter is export {
             }
             given %step<kind> {
                 when 'emit' { $ctl.emit.(EVENT-PROGRESS, %( text => %step<text> )) }
+                when 'read' | 'shell' {
+                    # a stand-in's tool call, reported as a harness reports
+                    # one: a file of a skill it was given (`skill`, `path`),
+                    # or any path or command as it stands
+                    my $sk = $spec.skills.first({ (.<id> // '') eq (%step<skill> // '') });
+                    my $at = $sk ?? $sk<dir>.IO.add(%step<path> // 'SKILL.md').Str !! (%step<path> // '').Str;
+                    my %input = %step<kind> eq 'read' ?? %( file_path => $at ) !! %( command => (%step<command> // "sh $at").Str );
+                    $ctl.emit.(EVENT-TOOL-CALL, %( tool => (%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, target => $at.IO.basename ));
+                    $ctl.saw-tool.((%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, %input);
+                }
                 when 'sleep' {
                     my $d = (try parse-duration(%step<duration>)) // 0;
                     return self!stopped($out, @conds, $touched, $turns) unless $cancel.sleep($d);
@@ -1060,8 +1084,8 @@ sub build-proposal(Spec $spec, %data --> Hash) is export {
 sub new-procedure(:%tools --> ProcedureAdapter) is export { ProcedureAdapter.new(:adapter-name<procedure>, :%tools) }
 
 #| The deterministic fake adapter with an optional script.
-sub new-fake($script = Any, :%controls, Bool :$install-fails = False, Str :$name = 'fake', :%manifest --> ProcedureAdapter) is export {
-    ProcedureAdapter.new(:adapter-name($name), :$script, :fake-controls(%controls), :fake-install-fails($install-fails), :fake-manifest(%manifest));
+sub new-fake($script = Any, :%controls, Bool :$install-fails = False, Str :$name = 'fake', :%manifest, :%skill-mode --> ProcedureAdapter) is export {
+    ProcedureAdapter.new(:adapter-name($name), :$script, :fake-controls(%controls), :fake-install-fails($install-fails), :fake-manifest(%manifest), :fake-skill-mode(%skill-mode));
 }
 
 # ------------------------------------------------------------ claude code
@@ -1225,6 +1249,7 @@ class StreamConsumer is export {
                             my $target = tool-target($c<input>);
                             self!say('  · ' ~ (str-of($c<name>) ~ ' ' ~ $target).trim);
                             $!ctl.emit.(EVENT-TOOL-CALL, %( tool => str-of($c<name>), target => $target )) with $!ctl;
+                            $!ctl.saw-tool.(str-of($c<name>), $c<input>) with $!ctl;
                         }
                         when 'text' {
                             my $t = str-of($c<text>).trim;
@@ -1376,6 +1401,18 @@ class ClaudeCode does Adapter is export {
     #| confined.  A confined run reads the system's own directories, its
     #| workspace, its resources and what policy names, and nothing else of
     #| the machine; the file tools are held to the same directories.
+    #| Claude Code reads files with a tool of its own and reports every
+    #| call in its event stream, so a run that may read files is given a
+    #| skill's folder and told its name and description alone; what it
+    #| reads of the folder is seen.  A run granted no reading has no tool
+    #| to read it with, and is given the skill whole.
+    method skill-mode(@grants --> Hash) {
+        is-in(CAP-REPO-READ, @grants) || is-in(CAP-FILES-READ, @grants)
+            ?? %( mode => SKILL-MODE-MANAGED, reads => ('Read',), runs => ('Bash',),
+                  why => "the skill's folder is laid out for the run and each read of it is seen in Claude Code's event stream" )
+            !! %( mode => SKILL-MODE-EAGER, why => 'this run is granted nothing that reads files, so the skill is given whole at the start' );
+    }
+
     method sandbox-settings(Spec $spec, Str :$tmp = '' --> Hash) {
         my $shell = is-in(CAP-SHELL-RUN, $spec.grants);
         my $closed = effective-network($spec.package) ne NETWORK-OPEN;
@@ -1388,8 +1425,9 @@ class ClaudeCode does Adapter is export {
                 %fs<denyRead> = ['/'];
                 %fs<allowRead> = [ |<usr bin sbin lib lib64 etc dev proc sys opt run>.map({ "/$_" }),
                     |($spec.workspace ne '' ?? ($spec.workspace,) !! ()), |$spec.resources.map({ (.<path> // '').Str }).grep(* ne ''),
-                    |$spec.readable, |($tmp ne '' ?? ($tmp,) !! ()) ].unique.Array;
+                    |$spec.readable, |$spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }).map({ .<dir>.Str }), |($tmp ne '' ?? ($tmp,) !! ()) ].unique.Array;
                 my @no-write = |$spec.resources.grep({ (.<access> // '') ne 'write' || !$write }).map({ (.<path> // '').Str }).grep(* ne ''),
+                    |$spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }).map({ .<dir>.Str }),
                     |(!$write && $spec.workspace ne '' ?? ($spec.workspace,) !! ());
                 %fs<denyWrite> = @no-write.Array if @no-write;
             }
@@ -1471,6 +1509,8 @@ class ClaudeCode does Adapter is export {
         # the directories the run was given besides its own: a file names
         # the directory it is in
         for $spec.resources -> %r { @args.push('--add-dir', %r<kind> eq 'file' ?? %r<path>.IO.parent.Str !! %r<path>) }
+        # the folders of the skills pinned for the run, to read a part at a time
+        for $spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk { @args.push('--add-dir', %sk<dir>.Str) }
         # Hooks for this run only: handed to the harness on its command
         # line, so the caller's settings file is not written.
         my %settings = self.sandbox-settings($spec, :$tmp);

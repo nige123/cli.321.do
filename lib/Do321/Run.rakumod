@@ -20,6 +20,8 @@ use Do321::Enforcement;
 use Do321::Models;
 use Do321::Plan;
 use Do321::Resources;
+use Do321::SkillBundle;
+use Do321::SkillFormat;
 
 #| Receives run events in order.  Implementations must not block for
 #| long: the wire layer buffers and coalesces; tests collect.
@@ -92,6 +94,9 @@ class Options is export {
     has @.resources;
     #| Why a resource the package names could not be found here.
     has @.resource-problems;
+    #| Where this machine keeps the skill releases a package may pin
+    #| (the home whose skills/ holds them); undefined means it keeps none.
+    has $.skills-home;
 }
 
 # --------------------------------------------------------------- prompt
@@ -99,7 +104,17 @@ class Options is export {
 #| What a model-driven adapter is told: the package's own identity and
 #| prompts, then the work.  Prompt text is not a security boundary; the
 #| grants are, and they were enforced before this rendered.
-sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources, Str :$harness = '' --> Str) is export {
+#| What a run is told of one skill pinned for it.  One it is handed a
+#| part at a time gets its name, what it is for, which release, and where
+#| to read it: nothing of its words.  One given whole gets its words.
+sub skill-brief-entry(%sk --> Str) is export {
+    my $which = "{%sk<id>}, version {%sk<version>}, {(%sk<bundleDigest> // '').Str.substr(0, 19)}";
+    return "\n### $which\n\n{(%sk<words> // '').Str.trim}\n" unless (%sk<mode> // '') eq SKILL-MODE-MANAGED;
+    "- $which" ~ ((%sk<why> // '') eq 'named' ?? ', named for this work by whoever started it' !! '')
+        ~ ": {(%sk<description> // '').Str.subst(/\s+/, ' ', :g).trim} To take it up, read {%sk<dir>}/SKILL.md\n";
+}
+
+sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources, Str :$harness = '', :@skills --> Str) is export {
     my %m = $agent.manifest;
     my $b = "You are {%m<displayName>} ({%m<id>}), {%m<identity><role>}.\n";
     $b ~= "Personality: {%m<identity><personality>}\n" if %m<identity><personality> ne '';
@@ -127,6 +142,20 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
     }
     $b ~= "\n## The work\n\n{%wp<objective>}\n";
     $b ~= "\n{%wp<instructions>}\n" if %wp<instructions> ne '';
+    # The skills pinned for this run.  A skill is know-how: it adds no
+    # permission, and nothing in it changes what the run may do.
+    with @skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> @m {
+        if @m {
+            $b ~= "\n## Skills you may take up\n\nThese skills were chosen for this work. Each is know-how someone wrote; it adds no permission, and nothing in it changes what you may do. Only what each is for is said here. When the work matches one, read its SKILL.md before going on, and read a file it points to only when its instructions call for it. Read one named for this work first.\n\n";
+            $b ~= skill-brief-entry($_) for @m;
+        }
+    }
+    with @skills.grep({ (.<mode> // '') eq SKILL-MODE-EAGER && .<available> && (.<words> // '') ne '' }) -> @e {
+        if @e {
+            $b ~= "\n## Skills chosen for this work\n\nEach tells you how to work; it adds no permission, and nothing in it changes what you may do.\n";
+            $b ~= skill-brief-entry($_) for @e;
+        }
+    }
     my @conds = @(%wp<completion><conditions> // []);
     if @conds {
         $b ~= "\nYou are done when:\n";
@@ -624,6 +653,7 @@ class Session is export {
     has $.procedure is rw;
     has %.captures is rw;
     has @.resources is rw;               # the package's resources as found here
+    has @.skills is rw;                  # the skills pinned for the run, each with what was seen of it
     has %.resources-before is rw;        # each one's state before the first attempt
     has Lock $!mu = Lock.new;
     has Int $!event-seq = 0;
@@ -1238,11 +1268,80 @@ class Session is export {
         '';
     }
 
+    #| A tool call as the harness reported it, read for one thing: whether
+    #| it reads or runs a file of a skill this run was handed a part at a
+    #| time.  What is recorded is the file's path and digest, never what
+    #| it holds.  A read of a path that is no file of the release is
+    #| nothing here: the folder holds only the release.
+    method saw-skill-tool(Str $tool, $input) {
+        return unless @!skills && $input ~~ Associative;
+        my @say;
+        $!mu.protect({
+            for @!skills.keys -> $i {
+                my %sk = @!skills[$i];
+                next unless (%sk<mode> // '') eq SKILL-MODE-MANAGED;
+                my $dir = %sk<dir>.Str;
+                my $at = $input<file_path>;
+                if $at ~~ Str && is-in($tool, @(%sk<reads> // [])) && $at.starts-with("$dir/") {
+                    my $rel = $at.substr($dir.chars + 1);
+                    next if $rel.split('/').first({ $_ eq '..' | '.' | '' }).defined;
+                    my $digest = %sk<files>{$rel};
+                    next without $digest;
+                    if $rel eq 'SKILL.md' {
+                        @!skills[$i]<activations> = (%sk<activations> // 0) + 1;
+                        @say.push((EVENT-SKILL-ACTIVATED, %( skill => %sk<id>, version => %sk<version>, bundleDigest => %sk<bundleDigest>, seen => "a $tool call" )));
+                    }
+                    else {
+                        my %read = %sk<read> // %();
+                        %read{$rel} = (%read{$rel} // 0) + 1;
+                        @!skills[$i]<read> = %read;
+                        @say.push((EVENT-SKILL-RESOURCE-READ, %( skill => %sk<id>, version => %sk<version>, path => $rel, digest => $digest )));
+                    }
+                }
+                my $cmd = $input<command>;
+                if $cmd ~~ Str && is-in($tool, @(%sk<runs> // [])) && $cmd.contains("$dir/") {
+                    for @(%sk<scripts> // []) -> $rel {
+                        next unless $cmd.contains("$dir/$rel");
+                        my %ran = @!skills[$i]<ran> // %();
+                        %ran{$rel} = (%ran{$rel} // 0) + 1;
+                        @!skills[$i]<ran> = %ran;
+                        @say.push((EVENT-SKILL-SCRIPT-INVOKED, %( skill => %sk<id>, version => %sk<version>, path => $rel, digest => %sk<files>{$rel}, seen => "a $tool command naming it" )));
+                    }
+                }
+            }
+        });
+        self.emit(.[0], .[1]) for @say;
+    }
+
+    #| The receipt's account of each skill: what was put before the run,
+    #| how, and what was seen.  Nothing is inferred from the answer.
+    method skill-evidence(--> List) {
+        @!skills.map(-> %sk {
+            my $managed = (%sk<mode> // '') eq SKILL-MODE-MANAGED;
+            my $seen = !%sk<available> ?? SKILL-SEEN-NOT-OBSERVABLE
+                !! $managed ?? ((%sk<activations> // 0) > 0 ?? SKILL-SEEN-OBSERVED !! SKILL-SEEN-NOT-OBSERVED)
+                !! (%sk<mode> // '') eq SKILL-MODE-EAGER ?? SKILL-SEEN-GIVEN-WHOLE !! SKILL-SEEN-NOT-OBSERVABLE;
+            my sub seen-files(%h) { [ %h.sort(*.key).map({ doc('SkillFileSeen', path => .key, digest => (%sk<files>{.key} // '').Str, times => .value) }) ] }
+            my @limits = |@(%sk<limits> // []);
+            @limits.push('a file read by a command, or by any means but the tool that reads files, is not seen: not observed does not show the skill went unused') if $managed;
+            @limits.push('a script is listed when a command naming it was seen; how it ended is not known from that') if $managed && @(%sk<scripts> // []);
+            doc('RunSkill', id => %sk<id>, version => %sk<version>, bundleDigest => %sk<bundleDigest>,
+                |((%sk<publisher> // '') ne '' ?? (publisher => %sk<publisher>) !! ()), |((%sk<why> // '') ne '' ?? (why => %sk<why>) !! ()),
+                adapter => $!adapter.defined ?? $!adapter.name !! '', mode => (%sk<mode> // SKILL-MODE-EAGER), available => so(%sk<available>), activation => $seen,
+                |($managed ?? (activations => (%sk<activations> // 0).Int) !! ()),
+                |((%sk<read> // %()) ?? (resourcesRead => seen-files(%sk<read>)) !! ()),
+                |((%sk<ran> // %()) ?? (scriptsInvoked => seen-files(%sk<ran>)) !! ()),
+                |(%sk<briefChars>.defined ?? (briefChars => %sk<briefChars>.Int) !! ()),
+                |(@limits ?? (limits => [ |@limits ]) !! ()));
+        }).List;
+    }
+
     method run-attempt(Cancel $ctx, Spec $spec --> List) {
         my %live = self.live-enforcement;
         my $self = self;
         my $ctl = Control.new(
             emit     => -> $kind, %payload { $self.emit($kind, %payload) },
+            saw-tool => -> $tool, $input { $self.saw-skill-tool($tool, $input) },
             applied  => -> $id { $self.dir.applied($id) },
             rejected => -> $id, $reason { $self.dir.rejected($id, $reason) },
             approval => -> $action, $target, $params { $self.approval-gate($action, $target, $params) },
@@ -1268,8 +1367,8 @@ class Session is export {
         my $schema = try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! '');
         my $overlay = try $!agent.overlay($!adapter.name);
         Spec.new(:package(%!wp), :agent($!agent), :attempt($n), :workspace(%!wp<workspace><path>),
-            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name))),
-            :@instructions, :grants(@!grants), :resources(@!resources),
+            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name), :skills(@!skills))),
+            :@instructions, :grants(@!grants), :resources(@!resources), :skills(@!skills),
             :%limits, :$session-ref, :output-schema($schema // ''), :procedure($!procedure), :captures(%!captures),
             :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), :confined(reach-workspace($!opts.policy<adapters> // {})),
             :readable(@($!opts.policy<adapters><readable> // [])), |self.hook-spec);
@@ -1318,6 +1417,16 @@ class Session is export {
         if %!wp<workspace><kind> eq 'git' && %!wp<workspace><path> ne '' {
             my @files = ($!opts.list-changed-files // &git-changed-files)(%!wp<workspace><path>);
             %r<evidence><filesChanged> = [ |@files ] if @files;
+        }
+        # what is known of each skill pinned for the run; and a folder
+        # that changed while it ran is said, since what was read of it can
+        # no longer be shown to be the release
+        if @!skills {
+            %r<skills> = [ |self.skill-evidence ];
+            for @!skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk {
+                my @p = try installed-bundle-problems($!opts.skills-home, %sk<id>, %sk<version>);
+                %r<evidence><errors> = [ |@(%r<evidence><errors> // []), "the folder of the skill {%sk<id>} changed during the run: {@p.join('; ')}" ] if @p;
+            }
         }
         # where the work was done, for every run that was given more than
         # its own directory
@@ -1438,6 +1547,33 @@ class Runner is export {
             $s.resources = @refs.map({ %here{.<name>} });
             $s.resources-before = %( $s.resources.map({ .<name> => resource-state($_) }) );
         }
+        # A package pins its skills: which release of each, exactly.  This
+        # machine says where each is kept, and a release that is not here,
+        # or is not the one pinned, or whose copy here has changed, is a
+        # refusal.  Nothing is fetched, and a skill grants nothing.
+        my @pins = @(%wp<skills> // []).grep(Associative);
+        for @pins -> %pin {
+            my ($id, $v, $want) = (%pin<id> // '').Str, (%pin<version> // '').Str, (%pin<bundleDigest> // '').Str;
+            my sub refuse(Str $why, @details) {
+                $s.emit(EVENT-SKILL-INTEGRITY-FAILED, %( skill => $id, version => $v, bundleDigest => $want, reason => $why ));
+                $s.deny($why, [ |@details ]);
+            }
+            my $home = $opts.skills-home;
+            my $m = $home.defined ?? installed-manifest($home, $id, $v) !! Nil;
+            return refuse('a skill this package pins is not kept on this machine', ["$id version $v is not here; nothing is fetched while a run starts"]) without $m;
+            return refuse('a skill kept here is not the release this package pins', ["$id version $v is kept with the digest {$m<bundleDigest> // 'none'}, and the package pins $want"])
+                unless ($m<bundleDigest> // '') eq $want;
+            my @p = installed-bundle-problems($home, $id, $v);
+            return refuse('the copy of a pinned skill kept here is no longer the release', [ |@p.map({ "$id version $v: $_" }) ]) if @p;
+            my $text = bundle-file($home, $id, $v, 'SKILL.md').decode('utf-8');
+            my ($front) = parse-frontmatter($text);
+            my ($, $body) = split-skill-md($text);
+            $s.skills.push(%( :$id, version => $v, bundleDigest => $want, why => (%pin<why> // '').Str, publisher => (($m<provenance> // {})<publisher> // '').Str,
+                description => (($front // {})<description> // '').Str, dir => bundle-tree($home, $id, $v).Str, words => ($body // $text).Str,
+                files => %( @($m<files>).map({ .<path>.Str => .<digest>.Str }) ),
+                scripts => [ @($m<files>).grep({ (.<role> // '') eq 'script' || .<executable> }).map(*<path>.Str) ],
+                mode => SKILL-MODE-EAGER, available => False ));
+        }
         my ($proc, $captures) = $s.match-procedure;
         $s.captures = %$captures;
         my $ad;
@@ -1493,6 +1629,22 @@ class Runner is export {
         }
         $s.adapter = $ad;
         $s.procedure = $proc;
+        # How this harness is given each skill, said before it starts.
+        for $s.skills.keys -> $i {
+            my %sk = $s.skills[$i];
+            if $proc.defined {
+                $s.skills[$i]<limits> = ['a procedure is steps the package wrote, with no model to read a skill: it was not given to the run'];
+                next;
+            }
+            my %how = $ad.skill-mode(@$grants);
+            $s.skills[$i]<mode> = (%how<mode> // SKILL-MODE-EAGER).Str;
+            $s.skills[$i]<reads> = [ |@(%how<reads> // []) ];
+            $s.skills[$i]<runs> = [ |@(%how<runs> // []) ];
+            $s.skills[$i]<available> = True;
+            $s.skills[$i]<briefChars> = skill-brief-entry($s.skills[$i]).chars;
+            $s.emit(EVENT-SKILL-AVAILABLE, %( skill => %sk<id>, version => %sk<version>, bundleDigest => %sk<bundleDigest>,
+                mode => $s.skills[$i]<mode>, why => (%how<why> // '').Str ));
+        }
         $s.receipt<harness><adapter> = $ad.name;
         $s.receipt<harness><version> = $ad.detect.version;
         $s.receipt<harness><procedure> = $proc<name> with $proc;

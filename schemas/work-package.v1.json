@@ -86,6 +86,15 @@
       }
     },
     "outputSchema": { "type": "string", "description": "A file inside the agent package; defaults to the package's outputSchemas.default." },
+    "skills": {
+      "description": "The skills pinned for this run: each an exact release of a skill, named by its id, version and bundle digest (skill-bundle.v1). The runtime that executes the package finds the release among those kept on its own machine and refuses the run when it is not there or is not exactly that release; it never fetches one, and a run is never given a skill that is not listed. A skill is know-how and grants nothing: what it needs must already be granted. why says how it came to be listed: named (a person or the issuer named it) or always (the person marks it for every run they start).",
+      "type": "array",
+      "items": { "type": "object", "additionalProperties": false, "required": ["id", "version", "bundleDigest"], "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,63}$" },
+        "version": { "type": "string" },
+        "bundleDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "why": { "enum": ["named", "always"] } } }
+    },
     "resources": {
       "description": "What the run is given besides its workspace: other repositories, a directory, a file. Each is named by what it is, never by where it is: the runtime that executes the package finds it on its own machine, by name and then by url, and refuses the run when it cannot. A resource not listed is not given. access is read unless it says write, and write needs a grant that changes files.",
       "type": "array",

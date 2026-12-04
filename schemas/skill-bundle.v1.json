@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skill-bundle.v1.json",
+  "title": "SkillBundle",
+  "description": "One release of a skill as a whole folder in the open Agent Skills format: SKILL.md and the files beside it. A release never changes. What changes about one (whether its publisher withdrew it, who used it) is kept in other records. bundleDigest is sha256 over a canonical text of the id, version, files, needs, invocation and provenance (docs/skill-bundles.md gives the text line by line); a registry computes it from the files it was sent and believes no digest a client sends, and a runtime computes it again from the files it received. A digest shows a copy is the release. It is not a signature and says nothing about whether to trust what the release holds. Nothing in a bundle is run by publishing, installing, checking or exporting it, and nothing in it grants a run anything.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "version", "bundleDigest", "skillMdDigest", "files", "provenance", "needs", "invocation"],
+  "properties": {
+    "schema": { "const": "skill-bundle.v1" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,63}$", "description": "publisher/name. The name is the skill's own name in SKILL.md and the name of its folder." },
+    "version": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+    "bundleDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "skillMdDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The digest of SKILL.md's bytes, as in files." },
+    "legacyDigest": { "type": "string", "description": "The digest the skill had before folders were kept: sha256 of its instructions text alone. Not part of bundleDigest." },
+    "files": {
+      "description": "Every file of the release, sorted by the bytes of path. Limits: at most 256 files, 1048576 bytes a file, 8388608 bytes in all, a path of at most 255 bytes and 8 segments, each segment of letters, digits, dot, underscore and hyphen. A link, a device, an absolute path, a path that climbs, and two paths that differ only by case are refused. SKILL.md is required.",
+      "type": "array", "minItems": 1, "maxItems": 256,
+      "items": { "type": "object", "additionalProperties": false, "required": ["path", "role", "digest", "size", "mediaType", "executable"], "properties": {
+        "path": { "type": "string", "maxLength": 255 },
+        "role": { "enum": ["instructions", "script", "reference", "asset", "eval", "other"], "description": "Read off the path: SKILL.md, scripts/, references/, assets/, evals/, anything else." },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "size": { "type": "integer", "minimum": 0, "maximum": 1048576 },
+        "mediaType": { "type": "string", "description": "Read off the file's extension." },
+        "executable": { "type": "boolean", "description": "Whether the file was marked to run where it was published from. A copy a runtime keeps is not marked to run." } } }
+    },
+    "provenance": {
+      "description": "Where the release says it came from. publisher is the account that published it and is set by the registry; the rest is as the publisher stated it.",
+      "type": "object", "additionalProperties": false, "required": ["publisher"], "properties": {
+        "publisher": { "type": "string" }, "sourceUrl": { "type": "string" }, "sourceCommit": { "type": "string" }, "sourcePath": { "type": "string" },
+        "license": { "type": "string" }, "modifiedFromSource": { "type": "boolean" }, "importedBy": { "type": "string" }, "importedAt": { "type": "string" } }
+    },
+    "needs": {
+      "description": "Capabilities, the words grants are made of. requires: the skill cannot be carried out without them, and a run that does not hold them is refused it. prefers: it is carried out better with them. Never the name of a harness, and never a grant.",
+      "type": "object", "additionalProperties": false, "required": ["requires", "prefers"], "properties": {
+        "requires": { "type": "array", "items": { "type": "string" } },
+        "prefers": { "type": "array", "items": { "type": "string" } } }
+    },
+    "invocation": {
+      "description": "How the skill may be started: explicit (only when a person or a work package names it), model (the agent may take it up when the work matches), or both.",
+      "type": "object", "additionalProperties": false, "required": ["default"], "properties": {
+        "default": { "enum": ["explicit", "model", "both"] },
+        "explicitOnly": { "type": "boolean" } }
+    }
+  }
+}

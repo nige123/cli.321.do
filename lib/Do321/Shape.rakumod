@@ -60,7 +60,10 @@ define 'WorkPackage', (
     agent => 'obj:AgentRef', placement => 'str', workspace => 'obj:Workspace',
     objective => 'str', instructions => 'str?', context => 'obj:Context', completion => 'obj:Completion',
     capabilities => 'obj:Grants', authority => 'obj:Authority', approval => 'ptr:Approval?', outputSchema => 'str?',
-    resources => 'list:ResourceRef?');
+    resources => 'list:ResourceRef?', skills => 'list:PackageSkill?');
+# A skill pinned for the run: which release, exactly.  It names a skill
+# and grants nothing; where its folder is, the executing machine knows.
+define 'PackageSkill', (id => 'str', version => 'str', bundleDigest => 'str', why => 'str?');
 # A resource is named by what it is, never by where it is on a machine.
 define 'ResourceRef', (name => 'str', url => 'str?', access => 'str?');
 define 'Issuer', (kind => 'str', id => 'str', url => 'str?');
@@ -89,6 +92,11 @@ define 'RunEvent', (
     at => 'str', kind => 'str', payload => 'any?');
 define 'ProtocolError', (schema => 'str', code => 'str', message => 'str', line => 'int?');
 
+# What is known of one skill pinned for a run, and how it is known.
+define 'RunSkill', (id => 'str', version => 'str', bundleDigest => 'str', publisher => 'str?', why => 'str?',
+    adapter => 'str?', mode => 'str', available => 'bool', activation => 'str', activations => 'int?',
+    resourcesRead => 'list:SkillFileSeen?', scriptsInvoked => 'list:SkillFileSeen?', briefChars => 'int?', limits => 'strs?');
+define 'SkillFileSeen', (path => 'str', digest => 'str', times => 'int?');
 define 'RunReceipt', (
     schema => 'str', receiptId => 'str', packageId => 'str', supersedesPackageId => 'str?', runId => 'str',
     issuer => 'obj:Issuer', correlation => 'obj:Correlation', packageDigest => 'str', conditionsDigest => 'str',
@@ -97,7 +105,7 @@ define 'RunReceipt', (
     events => 'obj:EventSummary', startedAt => 'str', endedAt => 'str', status => 'str', summary => 'str?',
     blockedOn => 'str?', blockedEvidence => 'str?', conditions => 'list:ConditionProof', evidence => 'obj:Evidence', cost => 'obj:Cost',
     stop => 'ptr:StopInfo?', denied => 'ptr:DenialInfo?', uncertain => 'strs?', plan => 'ptr:ExecutionPlan?',
-    authority => 'ptr:RunAuthority?',
+    authority => 'ptr:RunAuthority?', skills => 'list:RunSkill?',
     receiptDigest => 'str', signature => 'ptr:Signature?');
 # What the run was allowed and what held it to that.  Five things are
 # kept apart: what a harness can do is its report and is not here; what

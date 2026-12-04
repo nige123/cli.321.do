@@ -14,7 +14,7 @@
     "attempt": { "type": "integer", "minimum": 1 },
     "seq": { "type": "integer", "minimum": 1 },
     "at": { "type": "string", "format": "date-time" },
-    "kind": { "enum": ["started", "adapter_selected", "procedure_selected", "attempt_started", "attempt_ended", "tool_call", "tool_result", "progress", "directive_received", "directive_applied", "directive_rejected", "directive_duplicate", "paused", "resumed", "stopping", "cost", "denied"] },
+    "kind": { "enum": ["started", "adapter_selected", "procedure_selected", "attempt_started", "attempt_ended", "tool_call", "tool_result", "skill_available", "skill_activated", "skill_resource_read", "skill_script_invoked", "skill_activation_refused", "skill_integrity_failed", "progress", "directive_received", "directive_applied", "directive_rejected", "directive_duplicate", "paused", "resumed", "stopping", "cost", "denied"] },
     "payload": { "type": "object" }
   }
 }

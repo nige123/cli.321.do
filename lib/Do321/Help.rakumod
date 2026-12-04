@@ -144,8 +144,8 @@ sub topics(--> List) is export {
       '321 --with api:write --with docs b1ll rename the field in both'),
 
     t('skills', LEARN, 'skills here, and those the registry offers',
-      ['321 skills [available] | install|show|rollback|remove PUBLISHER/NAME', '321 skills make NAME LESSON... | make NAME --from FILE | always ID [off]', '321 skills publish mine/NAME | draft AGENT | export ID DIR | check ID|DIR', '321 --skill PUBLISHER/NAME <agent> <request...>'],
-      'Know-how a person wrote, in the open skill format. make keeps yours as mine/NAME, from a SKILL.md or this repository\'s kept lessons; always gives one to every run you start; publish sends it to the registry. It grants nothing.',
+      ['321 skills [available] | install|show|rollback|remove PUBLISHER/NAME', '321 skills make NAME LESSON... | make NAME --from PATH | always ID [off]', '321 skills publish mine/NAME | draft AGENT | export ID DIR | check ID|DIR', '321 --skill PUBLISHER/NAME <agent> <request...>'],
+      'Know-how a person wrote, in the open skill format. make keeps yours as mine/NAME, from a SKILL.md, a skill folder or this repository\'s kept lessons; always gives one to every run you start; publish sends it to the registry. It grants nothing.',
       '321 skills install acme/review'),
     t('registry', LEARN, 'the agent registry and your copy of it',
       ['321 registry [sync]', '321 registry token   (the token from standard input)', '321 registry use URL'],

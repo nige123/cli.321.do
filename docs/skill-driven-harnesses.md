@@ -61,6 +61,10 @@ goes to a harness that has a browser. Named for a run without the
 grant, it is refused. On a machine where no harness has a browser, the
 run is denied and the receipt says which guarantee could not be had.
 
+A skill is a whole folder, kept and sent byte for byte, and a run is
+handed it a part at a time where its harness can be watched reading:
+`skill-bundles.md`.
+
 ## What a harness has of its own
 
 Each adapter says what its harness has that no tool of 321's does

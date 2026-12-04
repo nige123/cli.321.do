@@ -318,6 +318,8 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
         my ($found, $absent) = resolve-resources($opts.home.IO, @(($wp<resources> // [])), at => read-run-resources($opts.history-dir));
         %run-opts<resources> = @$found;
         %run-opts<resource-problems> = @$absent;
+        # and where the skill releases a package may pin are kept
+        %run-opts<skills-home> = $opts.home.IO;
         try record-place($opts.home.IO, ($opts.run-id ne '' ?? $opts.run-id !! ($wp<packageId> // '').Str), agent => (($wp<agent> // {})<id> // '').Str,
             workspace => (($wp<workspace> // {})<path> // '').Str);
     }

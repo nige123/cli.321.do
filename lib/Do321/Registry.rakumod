@@ -3,6 +3,7 @@ unit module Do321::Registry;
 use Data::Native;
 use Do321::JSON;
 use Do321::RunDir;
+use Do321::SkillBundle;
 
 #| 321 and the agent registry (agents.321.do, or another that speaks the
 #| same documents).  The registry describes agents and holds skills; 321
@@ -241,7 +242,7 @@ my sub keep(IO::Path $dir, %meta, Str $text) {
 #| match the digest given for it.  The version there was is kept under
 #| versions/, so nothing is lost by installing.  Returns (meta, what
 #| happened: 'installed' | 'updated' | 'unchanged').
-sub install-skill-doc(IO::Path $home, %doc, Str :$source = '' --> List) is export {
+sub install-skill-doc(IO::Path $home, %doc, Str :$source = '', Str :$bundle-digest = '' --> List) is export {
     my $id = (%doc<id> // '').Str;
     fail-with("'$id' is not a skill id: it is publisher/name") unless skill-id-ok($id);
     my $text = %doc<instructions>;
@@ -255,7 +256,8 @@ sub install-skill-doc(IO::Path $home, %doc, Str :$source = '' --> List) is expor
     my $dir = skill-dir($home, $id);
     $dir.parent.mkdir unless $dir.parent.d;
     my $was = read-doc($dir.add('skill.json'));
-    return ($was.Hash, 'unchanged') if $was ~~ Associative && ($was<digest> // '') eq $want && ($was<version> // '').Str eq (%doc<version> // '').Str;
+    return ($was.Hash, 'unchanged') if $was ~~ Associative && ($was<digest> // '') eq $want && ($was<version> // '').Str eq (%doc<version> // '').Str
+        && ($was<bundleDigest> // '') eq $bundle-digest;
     my @previous = @(($was // {})<previous> // []);
     with $was {
         # the version being replaced is kept whole
@@ -268,6 +270,9 @@ sub install-skill-doc(IO::Path $home, %doc, Str :$source = '' --> List) is expor
         harnesses => [ |@(%doc<harnesses> // []) ], requires => [ |@(%doc<requires> // []) ], sharing => (%doc<sharing> // '').Str,
         provenance => (%doc<provenance> ~~ Associative ?? %doc<provenance> !! {}),
         source => $source, installedAt => stamp-now(), previous => @previous;
+    # the whole folder of this version, when one is kept (Do321::SkillBundle)
+    %meta<bundleDigest> = $bundle-digest if $bundle-digest ne '';
+    %meta<release> = %doc<release> if %doc<release> ~~ Associative;
     # a mark a person put on the skill is theirs, and outlives its versions
     %meta<always> = True if ($was // {})<always>;
     keep($dir, %meta, $text);
@@ -275,10 +280,36 @@ sub install-skill-doc(IO::Path $home, %doc, Str :$source = '' --> List) is expor
 }
 
 #| Fetch one skill by name, and a version when one is named, and install it.
+#| Where the registry keeps the skill as a whole folder, the folder is
+#| fetched too: its manifest first, then what is said of the release (one
+#| its publisher withdrew is refused), then every file, each checked
+#| against the manifest before anything is written.  A file that does not
+#| match installs nothing.
 sub install-skill(IO::Path $home, Str $id, Str :$version = '' --> List) is export {
     fail-with("'$id' is not a skill id: it is publisher/name") unless skill-id-ok($id);
     my $doc = registry-get($home, "/api/skills/$id" ~ ($version ne '' ?? "?version=$version" !! ''));
-    install-skill-doc($home, $doc.Hash, source => registry-url($home));
+    my %doc = $doc.Hash;
+    my %links = %doc<bundle> ~~ Associative ?? %doc<bundle>.Hash !! %();
+    return install-skill-doc($home, %doc, source => registry-url($home)) unless (%links<manifest> // '') ne '';
+    # a registry that is a directory has files, not queries
+    my sub at(Str $link) { registry-url($home).starts-with('file:') ?? $link.subst(/ '?' .* $/, '') !! $link }
+    if (%links<state> // '') ne '' {
+        my $state = registry-get($home, at(%links<state>.Str));
+        my $word = ($state<state> // '').Str;
+        fail-with("$id version {%doc<version> // ''} was withdrawn by its publisher" ~ (($state<reason> // '') ne '' ?? " ({$state<reason>})" !! '') ~ ': not installed. An earlier version kept here is still here: 321 skills show ' ~ $id)
+            if $word eq 'revoked';
+        fail-with("the registry did not say whether $id version {%doc<version> // ''} still stands: not installed") unless $word eq 'active' | 'deprecated';
+        %doc<release> = %( state => $word, reason => ($state<reason> // '').Str, checkedAt => stamp-now() );
+    }
+    my $manifest = registry-get($home, at(%links<manifest>.Str));
+    with manifest-problems($manifest) -> @p { fail-with("the registry's manifest for $id is not sound: {@p.join('; ')}") if @p }
+    fail-with("the registry's manifest is for {$manifest<id>} version {$manifest<version>}, not $id version {%doc<version> // ''}: not installed")
+        unless ($manifest<id> // '') eq $id && ($manifest<version> // '').Str eq (%doc<version> // '').Str;
+    my ($sent, $contents) = read-archive(registry-get($home, at((%links<archive> // '').Str)));
+    fail-with("the files the registry sent for $id are of another release than its manifest: not installed") unless ($sent<bundleDigest> // '') eq $manifest<bundleDigest>;
+    my $kept = try install-bundle($home, $manifest.Hash, $contents.Hash);
+    fail-with($!.message) if $!;
+    install-skill-doc($home, %doc, source => registry-url($home), bundle-digest => $manifest<bundleDigest>.Str);
 }
 
 #| Put back the version that was there before the last install or

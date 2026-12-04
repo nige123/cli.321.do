@@ -24,6 +24,21 @@
       "properties": { "adapter": { "type": "string" }, "version": { "type": "string" }, "procedure": { "type": "string" }, "sessionRefs": { "type": "array", "items": { "type": "string" } },
         "held": { "type": "object", "additionalProperties": false, "description": "What policy held the harness to for this run beyond the grants; only what was in force is named.", "properties": { "state": { "enum": ["none"] }, "reach": { "enum": ["workspace"] } } } }
     },
+    "skills": {
+      "description": "What is known of each skill pinned for the run, and how it is known. mode is how the harness was given it: managed (321 laid the pinned folder out, the brief carried its name and description alone, and reads of it were seen in the harness's own event stream), native-observed, native-unobserved, or eager-legacy (its words were in the brief from the start). available says it was put before the run. activation is observed only when a read of its SKILL.md was seen; not_observed when one could have been seen and was not, which does not show the skill went unused, since a run may read a file by a means that is not seen; not_observable when the harness shows nothing either way; given_whole when its words were in the brief. Nothing here is inferred from what the agent said. resourcesRead and scriptsInvoked name files by path and digest, never by content; a script is listed when a command naming it was seen, which is not its result.",
+      "type": "array",
+      "items": { "type": "object", "additionalProperties": false, "required": ["id", "version", "bundleDigest", "mode", "available", "activation"], "properties": {
+        "id": { "type": "string" }, "version": { "type": "string" }, "bundleDigest": { "type": "string" },
+        "publisher": { "type": "string" }, "why": { "type": "string" }, "adapter": { "type": "string" },
+        "mode": { "enum": ["managed", "native-observed", "native-unobserved", "eager-legacy"] },
+        "available": { "type": "boolean" },
+        "activation": { "enum": ["observed", "not_observed", "not_observable", "given_whole"] },
+        "activations": { "type": "integer" },
+        "resourcesRead": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["path", "digest"], "properties": { "path": { "type": "string" }, "digest": { "type": "string" }, "times": { "type": "integer" } } } },
+        "scriptsInvoked": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["path", "digest"], "properties": { "path": { "type": "string" }, "digest": { "type": "string" }, "times": { "type": "integer" } } } },
+        "briefChars": { "type": "integer", "description": "How many characters of the brief this skill took at the start." },
+        "limits": { "type": "array", "items": { "type": "string" }, "description": "What could not be seen of this skill on this harness, in words." } } }
+    },
     "authority": {
       "type": "object", "additionalProperties": false, "required": ["requested", "granted"],
       "description": "What the run was allowed and what held it to that. requested is what the package asked to be granted; granted is what the run held after local policy and the agent package's own limits; withheld is the difference. A guarantee is one thing that had to be held: enforced (by the harness or by 321), advisory (the agent was told, and nothing stopped it), or unavailable (nothing here could hold it, and the run was denied). Absent on receipts made before this was recorded.",

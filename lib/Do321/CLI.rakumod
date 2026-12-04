@@ -50,6 +50,7 @@ use Do321::Choose;
 use Do321::Versions;
 use Do321::Resources;
 use Do321::Promote;
+use Do321::SkillBundle;
 use Do321::SkillFormat;
 use Do321::Upgrade;
 use Do321::Acp;
@@ -1870,9 +1871,12 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
         when 'check' {
             # the open Agent Skills format, checked here by a grammar: no other program
             return usage-error($env, 'skills', 'say which skill or folder: 321 skills check PUBLISHER/NAME|FOLDER') unless @a;
-            my @p = try check-skill($home, @a[0]);
+            my $layers = try check-skill-layers($home, @a[0]);
             return fail-line($!.message, 'see the skills here', '321 skills') if $!;
-            if $json { $w.say(encode-json(%( skill => @a[0], valid => !@p, problems => [ |@p ] ))); return @p ?? 1 !! 0 }
+            my @p = (|@($layers<format>), |@($layers<bundle>));
+            my @warnings = @($layers<warnings>);
+            # format problems, bundle problems and warnings are different claims and stay apart
+            if $json { $w.say(encode-json(%( skill => @a[0], valid => !@p, problems => [ |@p ], format => [ |@($layers<format>) ], bundle => [ |@($layers<bundle>) ], warnings => [ |@warnings ] ))); return @p ?? 1 !! 0 }
             if $g.brief { $w.say(brief-line(@a[0], (@p ?? 'invalid' !! 'valid'), |@p)); return @p ?? 1 !! 0 }
             if @p {
                 learn-say($env, [header('skills check', "{@a[0]} does not meet the open skill format"), '',
@@ -1880,7 +1884,8 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
                 return 1;
             }
             learn-say($env, [header('skills check', "{@a[0]} meets the open skill format"), '',
-                |row-lines('✓', 'frontmatter, name, description and fields as agentskills.io/specification asks'), '',
+                |row-lines('✓', 'frontmatter, name, description and fields as agentskills.io/specification asks'),
+                |(@warnings ?? ('', |@warnings.map({ |row-lines('look at:', $_) }), |row-lines('', 'these are things to read, found by pattern; none found would not show a skill is safe')) !! ()), '',
                 next-text('put it where other harnesses load skills', skill-id-ok(@a[0]) ?? "321 skills export {@a[0]} ~/.claude/skills" !! 'copy the folder into a harness\'s skills folder')]);
             return 0;
         }
@@ -3411,9 +3416,27 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         }
     }
     if @skills {
-        my $text = try skills-instructions($home, @skills);
-        X::Do321::Usage.new(message => $!.message).throw if $!;
-        %wp<instructions> = $text;
+        # A skill kept here as a whole folder is pinned in the package:
+        # which release, exactly.  The run is handed it a part at a time
+        # where its harness can be, and whole where it cannot; the receipt
+        # says which.  One kept only as its words, from before folders
+        # were, goes in whole as it always did.
+        my (@pinned, @whole);
+        for @skills -> $id {
+            my $m = installed-skill($home, $id);
+            if $m ~~ Associative && ($m<bundleDigest> // '') ne '' {
+                my @p = installed-bundle-problems($home, $id, $m<version>.Str);
+                X::Do321::Usage.new(message => "the copy of the skill $id here is no longer what was installed ({@p.join('; ')}): install or make it again").throw if @p;
+                @pinned.push(doc('PackageSkill', :$id, version => $m<version>.Str, bundleDigest => $m<bundleDigest>.Str, why => ($id eq any($g.skill) ?? 'named' !! 'always')));
+            }
+            else { @whole.push($id) }
+        }
+        if @whole {
+            my $text = try skills-instructions($home, @whole);
+            X::Do321::Usage.new(message => $!.message).throw if $!;
+            %wp<instructions> = $text;
+        }
+        %wp<skills> = @pinned if @pinned;
     }
     # What is already known: the lessons of the repository this run works
     # in, and of no other place.  They go in as known things, beside the
@@ -3733,7 +3756,7 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
                     !! SinkFunc.new(:f(-> % {}));
     my ($found, $absent) = resolve-resources(home-of($env), @(%wp<resources> // []));
     my %receipt = runner-of($env).run($ctx, %wp, $agent, Options.new(:$directives, :$signals, :$sink, :history-dir($run-dir.Str),
-        :resources(@$found), :resource-problems(@$absent),
+        :resources(@$found), :resource-problems(@$absent), :skills-home(home-of($env)),
         :policy($cfg.policy), :adapter($g.adapter), :package-raw($raw-package.encode('utf-8')),
         :$want, :models(models-here(home-of($env)))));
     $ctx.cancel;
