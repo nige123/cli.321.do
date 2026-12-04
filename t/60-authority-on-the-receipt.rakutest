@@ -3,6 +3,14 @@
 # gives a run nothing more; a guarantee nothing here can hold denies the
 # run; and nothing an agent says changes what it was granted.  No model
 # is involved here.
+#
+# Holds authority-is-intersection.cli.321.do: a harness able to do more
+# gives a run nothing more, and policy withholds what it does not allow.
+# Holds unenforceable-means-denied.cli.321.do: a guarantee nothing here
+# can hold denies the run, with no falling back to a harness that can do
+# less.
+# Holds shell-never-implies-network.cli.321.do: a shell with the network
+# shut is denied where no harness can shut it.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;

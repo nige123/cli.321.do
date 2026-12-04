@@ -2,6 +2,13 @@
 # its stream reader, its SIGTERM handling and its --resume continuation -
 # against a controllable stand-in for the `claude` executable
 # (testdata/fakeclaude/claude).  No model is involved.
+#
+# Holds shell-never-implies-network.cli.321.do: a shell granted with the
+# network not open must be held off the network, or the run is denied.
+# Holds unenforceable-means-denied.cli.321.do: where the sandbox cannot
+# start the run is denied, naming the requirement.
+# Holds cost-carries-its-basis.cli.321.do: a cost the harness reported
+# says so.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;

@@ -1,6 +1,18 @@
 # The runner: procedures, denials, approvals, ordered directives with a
 # live adapter, boundaries with a print-mode adapter, budgets, timeouts,
 # continuation and receipt digests.
+#
+# Holds authority-is-intersection.cli.321.do: a run holds only what the
+# package grants and local policy allows.
+# Holds budgets-span-attempts.cli.321.do: what is left of a budget is
+# what the next attempt gets, and cost is cumulative across attempts and
+# a continued run.
+# Holds receipt-binds-to-package.cli.321.do: each receipt carries the
+# package digest and the conditions digest.
+# Holds work-references-stay-opaque.cli.321.do: the correlation
+# reference comes back on the receipt verbatim.
+# Holds work-package-immutable.cli.321.do: directives are recorded as
+# received, applied and rejected, and the package is not rewritten.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;

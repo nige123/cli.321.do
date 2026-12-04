@@ -1,4 +1,7 @@
 # Package digests and ed25519 signatures.
+#
+# Holds loading-executes-nothing.cli.321.do: a package holding a symlink
+# is refused when its digest is taken, not followed.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;

@@ -1,6 +1,19 @@
 # The dp tool binding through the runner, with the unbranded operator
 # fixture and the recording fake engine.  Nothing here needs a model, a
 # network, or a real engine.
+#
+# Holds acts-match-approved-proposal.cli.321.do: an execution is checked
+# against the approved operation and its parameters before it is
+# performed.
+# Holds approval-carries-proposal.cli.321.do: execution is preceded by a
+# fresh plan and refused when the deployed state moved since approval.
+# Holds no-deploy-until-enabled.cli.321.do: an execute call with the
+# boundary not enabled is recorded as not performed and the run ends
+# blocked.
+# Holds work-package-immutable.cli.321.do: a replacement package names
+# its predecessor, whose receipt and proposal are untouched.
+# Holds cost-carries-its-basis.cli.321.do: a run no model drove says its
+# cost is none.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;

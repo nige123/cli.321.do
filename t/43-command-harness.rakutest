@@ -1,6 +1,9 @@
 # A command-line agent taught to 321 in a few lines.  The two classes
 # here are the worked examples of docs/harness-authors.md: keep them the
 # same as the guide.
+#
+# Holds cost-carries-its-basis.cli.321.do: money a harness did not
+# report is unreported, never nothing.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;

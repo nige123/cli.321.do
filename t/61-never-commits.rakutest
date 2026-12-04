@@ -1,0 +1,60 @@
+# Holds never-commits-or-lands.cli.321.do: a run changes files in the
+# caller's workspace and the runtime commits nothing, moves no branch and
+# stages nothing.  The receipt says what the work left changed, as it
+# was when the run ended.  No model is involved here.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321RunTest;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Adapter;
+use Do321::Run;
+
+my $bg = Cancel.new;
+my $agent = helper();
+
+my sub git(Str $dir, *@args --> Str) {
+    my $p = run 'git', '-C', $dir, '-c', 'user.name=t', '-c', 'user.email=t@example.test', |@args, :out, :err;
+    my $out = $p.out.slurp(:close); $p.err.slurp(:close);
+    $out.trim;
+}
+
+# A stand-in for a harness whose agent edits one file and adds another.
+class Editing is StubAdapter {
+    has Str $.dir;
+    method name(--> Str) { 'editing' }
+    method run(Cancel $ctx, Spec $spec, Control $ctl --> Outcome) {
+        $!dir.IO.add('kept.txt').spurt("changed by the work\n");
+        $!dir.IO.add('new.txt').spurt("added by the work\n");
+        callsame;
+    }
+}
+
+my $ws = temp-dir().add('caller');
+$ws.mkdir;
+git($ws.Str, 'init', '-q', '-b', 'main');
+$ws.add('kept.txt').spurt("as the caller left it\n");
+git($ws.Str, 'add', '.');
+git($ws.Str, 'commit', '-q', '-m', 'the caller\'s own commit');
+my $head = git($ws.Str, 'rev-parse', 'HEAD');
+my $count = git($ws.Str, 'rev-list', '--count', '--all');
+
+my %wp = pkg-for($agent, 'change the file', 'done');
+%wp<workspace> = load('Workspace', { kind => 'git', path => $ws.Str, ownership => 'caller' });
+%wp<capabilities><granted> = [CAP-REPO-READ, CAP-REPO-WRITE];
+my $editing = Editing.new(:enf(new-stub(False).enf), :dir($ws.Str));
+my %r = runner(Registry.new.register-hidden(new-procedure()).register($editing)).run($bg, %wp, $agent, Options.new);
+
+is %r<status>, STATUS-COMPLETED, 'the run changed the caller\'s workspace and ended' or diag %r<summary>;
+is $ws.add('kept.txt').slurp, "changed by the work\n", 'the work is there, in the files';
+is git($ws.Str, 'rev-parse', 'HEAD'), $head, 'the branch is where the caller left it: nothing was committed';
+is git($ws.Str, 'rev-list', '--count', '--all'), $count, 'no commit was made on any branch';
+is git($ws.Str, 'branch', '--show-current'), 'main', 'no other branch was moved to';
+is git($ws.Str, 'diff', '--cached', '--name-only'), '', 'and nothing was staged for one';
+is git($ws.Str, 'remote'), '', 'no remote was added to push to';
+ok is-in('kept.txt', @(%r<evidence><filesChanged> // [])) && is-in('new.txt', @(%r<evidence><filesChanged> // [])), 'the receipt says what the work left changed' or diag %r<evidence>.raku;
+ok is-digest(%r<receiptDigest>), 'under a digest a later commit of the caller\'s can name';
+
+done-testing;

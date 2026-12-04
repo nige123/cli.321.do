@@ -1,5 +1,9 @@
 # The protocol layer: fixtures shared with the Perl consumer in
 # api.123.do, digests, identities, ULIDs and the validators.
+#
+# Holds receipt-binds-to-package.cli.321.do: a receipt names the package
+# it answers, over the bytes as received, and the digest of its ordered
+# conditions.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321::JSON;

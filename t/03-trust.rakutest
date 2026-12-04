@@ -1,5 +1,14 @@
 # Trust: configuration, alias resolution and package loading under the
 # three trust levels.
+#
+# Holds identity-outlives-the-model.cli.321.do: an agent is its
+# publisher and name; a domain a manifest claims is refused unless trust
+# configuration pins it.
+# Holds official-agents-not-special.cli.321.do: a short name resolves
+# only as an alias written in trust configuration, and a reserved one is
+# refused.
+# Holds loading-executes-nothing.cli.321.do: nothing is read from
+# outside the package root, by dotdot or by symlink.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
