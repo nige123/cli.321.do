@@ -16,14 +16,14 @@ which are installed and ready; `321 harness can --json` is the document
 | `--harness` | `claude_code` | `codex` | `pi` | `gemini` | `opencode` | `copilot` |
 | standing | supported | supported | experimental | experimental | experimental | experimental |
 | driven through | its own interface | its own interface | its own interface | ACP | ACP | ACP |
-| `tool_allowlist` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes | yes, seen on 1.0.119 |
+| `tool_allowlist` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes, seen on 1.19.6 | yes, seen on 1.0.119 |
 | `repo_scope` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no | no |
 | `network_deny` | yes, seen on 2.1.334 | yes, seen on 0.164.0 | no | no | no | no |
-| `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321 | yes, by 321, seen on 0.72.0 | yes, by 321 | yes, by 321, seen on 1.0.119 |
+| `structured_output` | yes | yes, seen on 0.164.0 | yes, by 321 | yes, by 321, seen on 0.72.0 | yes, by 321, seen on 1.19.6 | yes, by 321, seen on 1.0.119 |
 | `turn_limit` | yes | no | no | no | no | no |
 | `spend_limit` | yes | no | no | no | no | no |
 | `timeout` | yes | yes | yes | yes | yes | yes |
-| `event_stream` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes | yes, seen on 1.0.119 |
+| `event_stream` | yes | yes, seen on 0.164.0 | yes | yes, seen on 0.72.0 | yes, seen on 1.19.6 | yes, seen on 1.0.119 |
 | `live_steer` | no | no | no | no | no | no |
 | `pause` | no | no | no | no | no | no |
 | `session_continue` | yes | yes, seen on 0.164.0 | yes | no | no | no |
@@ -158,10 +158,8 @@ the protocol holds nothing to a list. Gemini CLI, OpenCode and Copilot
 CLI are each held by a means of their own that 321 sets for the run,
 from the grants: a policy file at Gemini CLI's admin tier, OpenCode's
 permissions with the repository's and the person's configuration left
-unread, and the tools Copilot CLI is started with. Gemini CLI and
-Copilot CLI have been seen held that way on the real harness; OpenCode
-has been seen to resolve the tools it should and has not yet run here,
-being signed in to nothing. None is held by a sandbox: a package that
+unread, and the tools Copilot CLI is started with. All three have been
+seen held that way on the real harness. None is held by a sandbox: a package that
 grants `shell.run` runs on them only where the network is open, and
 none is held to its workspace. `docs/acp.md` has the detail.
 

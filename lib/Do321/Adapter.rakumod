@@ -47,6 +47,7 @@ class Spec is export {
     has %.captures;
     has Str $.overlay;           # adapter-specific tuning, or Str
     has Str $.model = '';        # the model this attempt is pinned to, as the harness names it; '' is its own default
+    has Str $.model-provider = ''; # whose model that is, for a harness that reaches more than one provider
     has Str $.effort = '';       # the effort setting pinned for this attempt; '' is the harness's own
     has %.hook-controls;         # controller name => the controls to register for this run
     has Str $.hook-self = '';    # the 321 command the harness should call back

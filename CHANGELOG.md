@@ -4,6 +4,26 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.12.2, 2026-12-06
+
+### Fixed
+
+- **OpenCode can run.** No run on it could start: the providers it
+  reaches were not passed to the configuration 321 gives it, so it had
+  no model and refused every prompt. It has now been seen held to its
+  grants on the real harness ([`docs/acp.md`](docs/acp.md)).
+- OpenCode signed in to its own hosted models (`opencode auth login`)
+  is counted as signed in. Before, only their key in the environment
+  counted.
+
+### Added
+
+- A model can be named for a run on OpenCode (`--model`, or the size
+  class an agent asks for). `321 models` lists a short built-in list for
+  OpenCode's own hosted models; add the ones you use in `~/.321/models/`.
+- The small model OpenCode titles a session with is the model of the
+  run, so no model nobody named is billed beside it.
+
 ## 0.12.1, 2026-12-06
 
 The first release of the 0.12 line: 0.12.0 was tagged and never

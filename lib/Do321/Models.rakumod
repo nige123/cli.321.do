@@ -80,6 +80,21 @@ my constant BUILT-IN = (
       ]
     }
     JSON
+    q:to/JSON/,
+    {
+      "schema": "model-connector.v1",
+      "provider": "opencode",
+      "access": "harness",
+      "auth": { "kind": "harness_login", "reference": "the harness signs in itself; 321 holds no key" },
+      "pricing": { "asOf": "2026-12-06", "source": "what OpenCode lists for its own hosted models (opencode models --verbose)", "unit": "usd per million tokens" },
+      "models": [
+        { "id": "", "alias": "default", "tier": "medium", "contextTokens": 0,
+          "efforts": [], "price": null },
+        { "id": "gpt-5-nano", "alias": "nano", "tier": "small", "contextTokens": 400000,
+          "efforts": [], "price": { "input": 0.05, "output": 0.40 } }
+      ]
+    }
+    JSON
 );
 
 class X::Do321::Models is Exception is export {

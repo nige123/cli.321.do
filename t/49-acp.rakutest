@@ -206,10 +206,24 @@ subtest 'a harness held by its own configuration earns the tool list' => {
     $bare.spurt("#!/bin/sh\necho opencode/some-free\n");
     $bare.chmod(0o700);
     ok opencode-ready($bare.Str).contains('not signed in'), 'offering only its own hosted models, it is not: nobody chose those';
+    my $own = $dir.add('opencode-own');
+    $own.spurt("#!/bin/sh\n[ \"\$1\" = models ] && echo opencode/some-free && exit 0\nprintf '\\033[0m\\n●  OpenCode \\033[90mapi\\n'\n");
+    $own.chmod(0o700);
+    is opencode-reaches($own.Str), ('opencode',), 'its own hosted models count once its list of sign-ins names them';
+    is opencode-ready($own.Str), '', 'and then it is ready';
     my $signed = Acp.new(:id<opencode>, :argv(<opencode acp>), :binary($oc.Str), :reaches(&opencode-reaches), :hold(&opencode-hold));
     is $signed.manifest<providers>, <github openrouter>, 'and says so where a provider limit is read';
     is parse-json(opencode-hold([CAP-REPO-READ], $dir, :providers(<github openrouter>))<env><OPENCODE_CONFIG_CONTENT>)<enabled_providers>, <github-copilot openrouter>, 'a run enables those providers and no other, by the names OpenCode uses';
     is parse-json(opencode-hold([CAP-REPO-READ], $dir)<env><OPENCODE_CONFIG_CONTENT>)<enabled_providers>, ['321-no-provider'], 'and none at all when it reaches none';
+
+    nok opencode-hold([CAP-REPO-READ], $dir)<env><OPENCODE_CONFIG_CONTENT>.contains('"model"'), 'no model is named for a run that asked for none';
+    is parse-json(opencode-hold([CAP-REPO-READ], $dir, :model<opencode/gpt-5-nano>)<env><OPENCODE_CONFIG_CONTENT>)<model>, 'opencode/gpt-5-nano', 'a model named for a run is named in its configuration';
+    is parse-json(opencode-hold([CAP-REPO-READ], $dir, :model<opencode/gpt-5-nano>)<env><OPENCODE_CONFIG_CONTENT>)<small_model>, 'opencode/gpt-5-nano', 'and so is the small model that titles the session, so no model nobody named is billed';
+    is held-model(Spec.new(:model<gpt-5-nano>, :model-provider<opencode>)), 'opencode/gpt-5-nano', 'by its provider and its name';
+    is held-model(Spec.new(:model<d>, :model-provider<github>)), 'github-copilot/d', 'the provider by the name OpenCode has for it';
+    is held-model(Spec.new(:model<a/b>, :model-provider<openrouter>)), 'a/b', 'a name already written that way is left alone';
+    is held-model(Spec.new), '', 'and no model is no model';
+    ok acp-harnesses($*ERR)[1].manifest<sets-model>, 'so OpenCode can be given a model for one run';
 
     my %c = copilot-hold([CAP-REPO-READ], $dir);
     ok %c<argv>.first('--available-tools=view,glob,grep'), 'Copilot CLI is started with the tools the grants cover, and no other';
@@ -219,16 +233,18 @@ subtest 'a harness held by its own configuration earns the tool list' => {
     nok %c<argv>.first({ .contains('allow-all') || .contains('yolo') || .contains('trust-folder') }), 'nothing is allowed wholesale and the folder is not trusted';
 
     # the means reach the harness: a stand-in agent started with them
-    my @seen;
-    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
+    my (@seen, %given);
+    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :providers(['acme']),
                     :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
-                    :hold(-> @grants, $d { @seen.push($d.Str); %( argv => [], env => %( FAKE_ACP_HELD => @grants.join(',') ) ) }), :tools(GEMINI-TOOLS));
+                    :hold(-> @grants, $d, *%o { @seen.push($d.Str); %given = %o; %( argv => [], env => %( FAKE_ACP_HELD => @grants.join(',') ) ) }), :tools(GEMINI-TOOLS));
     ok $a.enforcement{FEAT-TOOL-ALLOWLIST}, 'any ACP harness given such a means claims the tool list';
     my $work = $dir.add('work'); $work.mkdir;
-    my $out = $a.run(Cancel.new, Spec.new(:prompt('say hello'), :workspace($work.Str), :grants([CAP-REPO-READ])), Control.new(:emit(-> $k, %p { })));
+    my $out = $a.run(Cancel.new, Spec.new(:prompt('say hello'), :workspace($work.Str), :grants([CAP-REPO-READ]), :model<m1>, :model-provider<acme>), Control.new(:emit(-> $k, %p { })));
     is @seen.elems, 1, 'the configuration is written once for the run';
+    is %given<providers>, ('acme',), 'and is told whose models the harness reaches';
+    is %given<model>, 'acme/m1', 'and the model the run was planned on';
     nok @seen[0].IO.e, 'in a directory of the run that is gone when it ends';
-    my $broken = Acp.new(:id<fake>, :argv(<fake acp>), :binary($rakupp.Str), :hold(-> @g, $d { die 'no room' }), :tools(GEMINI-TOOLS));
+    my $broken = Acp.new(:id<fake>, :argv(<fake acp>), :binary($rakupp.Str), :hold(-> @g, $d, *% { die 'no room' }), :tools(GEMINI-TOOLS));
     my $bad = $broken.run(Cancel.new, Spec.new(:prompt('say hello'), :workspace($work.Str), :grants([CAP-REPO-READ])), Control.new(:emit(-> $k, %p { })));
     ok $bad.status eq STATUS-FAILED && $bad.errors.join.contains('could not be written'), 'one whose configuration cannot be written is not run unheld';
 }
@@ -241,7 +257,7 @@ subtest 'the capability report and the published matrix say what the adapters cl
     is %g<capabilities><structured_output>, { status => 'enforced', by => '321', evidence => 'seen_on_harness', seenVersion => '0.72.0', seenOn => '2026-12-02' }, 'what 321 holds itself is said to be 321\'s doing';
     is %g<capabilities><tool_allowlist><status evidence seenVersion>, <enforced seen_on_harness 0.72.0>, 'what its own configuration holds is said to be seen on it';
     is %g<capabilities><network_deny>, { status => 'not_enforced' }, 'and what is not held is said so';
-    my %o = @h.first({ .<name> eq 'opencode' });
+    my %o = @h.first({ .<name> eq 'pi' });
     is %o<capabilities><tool_allowlist><status evidence>, <enforced declared>, 'a claim not yet seen in a run is a claim and no more';
     is @h.first({ .<name> eq 'claude_code' })<standing>, 'supported', 'Claude Code is supported';
     is @h.first({ .<name> eq 'claude_code' })<capabilities><tool_allowlist><by>, 'harness', 'and holds its tools itself';

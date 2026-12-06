@@ -115,7 +115,7 @@ my sub toml-str(Str $s --> Str) { '"' ~ $s.subst('\\', '\\\\', :g).subst('"', '\
 #|
 #| Its other means, a system settings file naming tools.core, is not
 #| used: 0.72.0 skips one whose directory root does not own.
-sub gemini-hold(@grants, IO::Path $dir --> Hash) is export {
+sub gemini-hold(@grants, IO::Path $dir, *% --> Hash) is export {
     my @tools = tool-names(@grants, GEMINI-TOOLS);
     my $policy = $dir.add('321.toml');
     $policy.spurt(
@@ -141,7 +141,7 @@ sub gemini-lacks(--> Str) is export {
 #| person's configuration directory is replaced by an empty one of the
 #| run's own, and Claude Code's skills are not borrowed.  Where it keeps
 #| its sign-in is left alone.
-sub opencode-hold(@grants, IO::Path $dir, :@providers = (@*ACP-REACHED // ()) --> Hash) is export {
+sub opencode-hold(@grants, IO::Path $dir, :@providers, Str :$model = '', *% --> Hash) is export {
     my @allow = tool-names(@grants, OPENCODE-TOOLS);
     my $config = $dir.add('config');
     $config.mkdir(0o700);
@@ -151,8 +151,26 @@ sub opencode-hold(@grants, IO::Path $dir, :@providers = (@*ACP-REACHED // ()) --
     my @enabled = @providers.map({ %OPENCODE-PROVIDER-ID{$_} // $_ });
     my $enabled = '[' ~ (@enabled || ('321-no-provider',)).map({ encode-json($_) }).join(',') ~ ']';
     %( argv => [ '--pure' ],
-       env  => %( OPENCODE_CONFIG_CONTENT => '{"share":"disabled","enabled_providers":' ~ $enabled ~ ',"permission":' ~ $permission ~ ',"agent":{"build":{"permission":' ~ $permission ~ '}}}',
+       env  => %( OPENCODE_CONFIG_CONTENT => '{"share":"disabled",' ~ opencode-model($model) ~ '"enabled_providers":' ~ $enabled ~ ',"permission":' ~ $permission ~ ',"agent":{"build":{"permission":' ~ $permission ~ '}}}',
                   OPENCODE_DISABLE_PROJECT_CONFIG => '1', OPENCODE_DISABLE_CLAUDE_CODE => '1', XDG_CONFIG_HOME => $config.Str ) );
+}
+
+#| The model of one run, as OpenCode's configuration names it; nothing
+#| when none was named, and it takes its own.  Its small model, which
+#| titles a session, is named the same: left alone it is another model
+#| of OpenCode's choosing, billed beside the one asked for.
+sub opencode-model(Str $model --> Str) {
+    return '' if $model eq '';
+    '"model":' ~ encode-json($model) ~ ',"small_model":' ~ encode-json($model) ~ ',';
+}
+
+#| A run's model as a harness reaching several providers names it:
+#| `provider/model`, by the name the harness has for the provider.  A
+#| name already written so is left as it is.
+sub held-model($spec --> Str) is export {
+    my $model = $spec.model;
+    return $model if $model eq '' || $model.contains('/') || $spec.model-provider eq '';
+    (%OPENCODE-PROVIDER-ID{$spec.model-provider} // $spec.model-provider) ~ '/' ~ $model;
 }
 
 #| How GitHub Copilot CLI is held to these grants for one run: the tools
@@ -162,7 +180,7 @@ sub opencode-hold(@grants, IO::Path $dir, :@providers = (@*ACP-REACHED // ()) --
 #| out, it is not let ask the person, and it does not update itself
 #| mid-run.  Granted no tools it is given a name that is no tool, since
 #| an empty list would not be a list.
-sub copilot-hold(@grants, IO::Path $dir --> Hash) is export {
+sub copilot-hold(@grants, IO::Path $dir, *% --> Hash) is export {
     my @tools = tool-names(@grants, COPILOT-TOOLS);
     %( argv => [ '--no-auto-update', '--available-tools=' ~ (@tools ?? @tools.join(',') !! '321-no-tools'), '--disable-builtin-mcps', '--no-custom-instructions', '--no-ask-user' ],
        env  => %( COPILOT_AUTO_UPDATE => 'false' ) );
@@ -175,16 +193,33 @@ constant %OPENCODE-PROVIDER-ID = %( github => 'github-copilot' );
 #| lists models for, which are those it holds a credential or a key for.
 #| It is asked for model names alone; no credential is read.  Its own
 #| hosted models are listed whether or not anyone signed in to them, so
-#| they count only when their key is in the environment.
+#| they count only when their key is in the environment or its own list
+#| of sign-ins names them.
 sub opencode-reaches(Str $path --> List) is export {
-    my $p = try run $path, 'models', :out, :err;
-    return () without $p;
-    my $said = $p.out.slurp(:close); $p.err.slurp(:close);
-    return () unless $p.exitcode == 0;
+    my $said = said-by($path, 'models');
+    return () without $said;
     my %name = %OPENCODE-PROVIDER-ID.antipairs;
-    $said.lines.map(*.trim).grep(/^ <[a..z0..9_.-]>+ '/' \S/).map({ .split('/')[0] }).unique
-        .grep({ $_ ne 'opencode' || (%*ENV<OPENCODE_API_KEY> // '') ne '' })
-        .map({ %name{$_} // $_ }).sort.List;
+    my @listed = $said.lines.map(*.trim).grep(/^ <[a..z0..9_.-]>+ '/' \S/).map({ .split('/')[0] }).unique;
+    return () unless @listed;
+    my $own = @listed.first('opencode') && opencode-own-signed-in($path);
+    @listed.grep({ $_ ne 'opencode' || $own }).map({ %name{$_} // $_ }).sort.List;
+}
+
+#| Whether anyone signed in to OpenCode's own hosted models: their key
+#| is in the environment, or `opencode auth list` names the sign-in.
+#| That list gives names and kinds and never a credential.
+sub opencode-own-signed-in(Str $path --> Bool) {
+    return True if (%*ENV<OPENCODE_API_KEY> // '') ne '';
+    my $said = said-by($path, 'auth', 'list') // '';
+    so $said.subst(/ \e '[' <[0..9;]>* 'm' /, '', :g).lines.first(/^ \s* '●' \s+ 'OpenCode' >> /);
+}
+
+#| What a command printed, or nothing when it could not be run or failed.
+sub said-by(Str $path, *@args --> Str) {
+    my $p = try run $path, |@args, :out, :err;
+    return Str without $p;
+    my $said = $p.out.slurp(:close); $p.err.slurp(:close);
+    $p.exitcode == 0 ?? $said !! Str;
 }
 
 #| Why OpenCode, installed, still cannot run: it reaches no provider
@@ -398,6 +433,7 @@ class Acp does Adapter is export {
     has Str $.about = '';            # a few words on what it is
     has @.argv is required;          # the command that starts it as an ACP agent, then its arguments
     has Str $.model-flag = '';       # the argument that names a model for one run, '' when it has none
+    has Bool $.model-held = False;   # its model for one run is named in what holds it, not by an argument
     has %.seen;                      # features seen to hold on the harness itself: feature => %( version, on )
     method seen-on-harness(--> Hash) { %!seen }
     has @.providers;                 # whose models it reaches, when that is one provider
@@ -406,7 +442,7 @@ class Acp does Adapter is export {
     has Numeric $.kill-wait = 15;
     has $.stderr;
     has %.env;                       # replaces the environment when given (tests)
-    has &.hold;                      # how its own configuration holds it to a set of grants: (@grants, IO::Path $dir) --> %( argv, env )
+    has &.hold;                      # how its own configuration holds it to a set of grants: (@grants, IO::Path $dir, :@providers, :$model) --> %( argv, env )
     has %.tools;                     # the grants it has a tool for, when it can be held
     has &.ready;                     # why it is installed and still cannot run, or '': ($path) --> Str
     has @.hold-flags;                # the arguments that means adds, for the check against its --help
@@ -462,7 +498,7 @@ class Acp does Adapter is export {
     method manifest(--> Hash) {
         # The protocol carries a session's cost when the agent chooses to
         # say it, and no count of tokens spent: neither is promised.
-        %( providers => [ |self.reached ], access => 'harness', sets-model => $!model-flag ne '', efforts => [],
+        %( providers => [ |self.reached ], access => 'harness', sets-model => ($!model-flag ne '' || $!model-held), efforts => [],
            reports => %( usd => False, tokens => False ), spend-cap => False )
     }
 
@@ -475,7 +511,7 @@ class Acp does Adapter is export {
         my %held;
         if &!hold.defined {
             $dir = $*TMPDIR.add("321-{$!id}-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
-            %held = (try { $dir.mkdir(0o700); my @*ACP-REACHED = self.reached; &!hold($spec.grants, $dir) }) // %();
+            %held = (try { $dir.mkdir(0o700); &!hold($spec.grants, $dir, :providers(self.reached), :model(held-model($spec))) }) // %();
             unless %held {
                 # never run unheld what was placed here because it would be held
                 my $out = Outcome.new;
@@ -594,7 +630,11 @@ sub acp-harnesses($stderr --> List) is export {
                       FEAT-TOOL-ALLOWLIST,    %( version => '0.72.0', on => '2026-12-03' ) )), :binary(%*ENV<DO_321_GEMINI_BINARY> // ''), :$stderr,
             :hold(&gemini-hold), :hold-flags(['--admin-policy']), :tools(GEMINI-TOOLS), :lacking(&gemini-lacks)),
         Acp.new(:id<opencode>, :title('OpenCode'), :argv(<opencode acp>), :binary(%*ENV<DO_321_OPENCODE_BINARY> // ''), :$stderr,
-            :hold(&opencode-hold), :hold-flags(['--pure']), :ready(&opencode-ready), :reaches(&opencode-reaches), :tools(OPENCODE-TOOLS)),
+            # a run through 321: granted reading only it had no tool to write or run with; granted more it mended a test
+            :seen(%( FEAT-TOOL-ALLOWLIST,    %( version => '1.19.6', on => '2026-12-06' ),
+                     FEAT-STRUCTURED-OUTPUT, %( version => '1.19.6', on => '2026-12-06' ),
+                     FEAT-EVENT-STREAM,      %( version => '1.19.6', on => '2026-12-06' ) )),
+            :hold(&opencode-hold), :hold-flags(['--pure']), :model-held, :ready(&opencode-ready), :reaches(&opencode-reaches), :tools(OPENCODE-TOOLS)),
         Acp.new(:id<copilot>, :title('Copilot CLI'), :argv(<copilot --acp --stdio>), :model-flag<--model>, :providers(['github']),
             :about('GitHub Copilot CLI, through the Agent Client Protocol; held to a list of tools by the flags it is started with, with no sandbox asked of it'),
             # a run through 321: granted reading only it had no tool to write or run with; granted more it mended a test

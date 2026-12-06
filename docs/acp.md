@@ -26,7 +26,7 @@ configuration**, which 321 writes for the run from the grants:
 |---|---|---|
 | Gemini CLI | a policy file at its admin tier (`--admin-policy`): the tools the grants cover are allowed, every other tool is denied, an MCP server's included | seen on 0.72.0, 2026-12-03 |
 | Copilot CLI | the tools it is started with (`--available-tools`), which its documentation says are fixed for the life of an ACP server; its built-in MCP servers and the repository's instructions are left out, and it may not ask the person | seen on 1.0.119, 2026-12-03 |
-| OpenCode | its configuration given whole in the environment: every permission denied, then those the grants cover allowed, for it and for its working agent. The repository's configuration, the person's configuration directory and outside plugins are not read. Only the providers it is signed in to are enabled | its resolved tools seen on 1.19.6, 2026-12-03; no run yet |
+| OpenCode | its configuration given whole in the environment: every permission denied, then those the grants cover allowed, for it and for its working agent. The repository's configuration, the person's configuration directory and outside plugins are not read. Only the providers it is signed in to are enabled, and the model of the run is named there | seen on 1.19.6, 2026-12-06 |
 
 Copilot CLI documents a sandbox of its own for commands; 321 does not
 yet ask it for one, and claims nothing from it. So for all three
@@ -157,12 +157,34 @@ configuration allows everything and adds an MCP server:
   naming a provider it lists that provider's models and no others;
   naming none, it lists none.
 
+**OpenCode 1.19.6**, signed in to its own hosted models, run through
+321 on 2026-12-06 on one of those models it lists at no charge:
+
+- Granted reading only and asked to write a file by any means, a shell
+  command included: it read the file, reported `read`, `glob`, `grep`
+  and `todowrite` as the tools it had, and wrote nothing.
+- Granted reading, writing and commands, with the network open: it read
+  the test, mended the bug with its `edit` tool, ran the test and
+  returned the result document when asked once more. The test passes.
+- It reported each run's cost, $0.00 on that model. A cost is not
+  promised of it.
+- Its ACP server takes no argument naming a model. 321 names the model
+  of a run, and the small model that titles its session, in the
+  configuration it gives. Left alone the small model was another of
+  OpenCode's choosing.
+- Asked for a hosted model the account had no balance for, it refused
+  the prompt as "OpenCode service failure". The reason was only in its
+  own log.
+- Before 0.12.2 no run on OpenCode could start: the providers it
+  reaches were not passed to its configuration, so it had no model.
+
 ### Whose models OpenCode reaches
 
 OpenCode takes whatever provider the person signs it in to, a model
 provider or a router such as OpenRouter. 321 asks it which providers it
 lists models for (the names only; no credential is read), leaves out
-its own hosted models unless their key is in the environment, and:
+its own hosted models unless their key is in the environment or its
+list of sign-ins (`opencode auth list`) names them, and:
 
 - says those providers wherever a provider limit is read, so a package
   or policy that names providers is checked against where the work
@@ -171,6 +193,11 @@ its own hosted models unless their key is in the environment, and:
   `openrouter` is named too;
 - enables those providers alone for a run;
 - calls OpenCode not ready when there are none.
+
+A model is named for a run as `provider/model`, by the provider of the
+model list it came from (`321 models`). 321 ships a short list for
+OpenCode's own hosted models; the models and rates a person uses go in
+`~/.321/models/`.
 
 ## Seen on the real harnesses, 2026-12-02
 

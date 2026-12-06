@@ -1385,7 +1385,7 @@ class Session is export {
             :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name), :skills(@!skills))),
             :@instructions, :grants(@!grants), :resources(@!resources), :skills(@!skills),
             :%limits, :$session-ref, :output-schema($schema // ''), :procedure($!procedure), :captures(%!captures),
-            :overlay($overlay // Str), :model((%!plan<model> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), :confined(reach-workspace($!opts.policy<adapters> // {})),
+            :overlay($overlay // Str), :model((%!plan<model> // '').Str), :model-provider((%!plan<provider> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), :confined(reach-workspace($!opts.policy<adapters> // {})),
             :readable(@($!opts.policy<adapters><readable> // [])), |self.hook-spec);
     }
 

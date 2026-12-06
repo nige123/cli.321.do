@@ -88,6 +88,8 @@ subtest 'an outcome report carries its named fields and nothing of the work' => 
 subtest 'work is not sent to a provider the policy does not allow, whatever harness is asked for' => {
     my $claude = ClaudeCode.new(:binary('/nonexistent/claude'));
     my $codex = Codex.new(:binary('/nonexistent/codex'));
+    # an OpenCode that is not there: what the one on this machine is signed in to is not this test's business
+    %*ENV<DO_321_OPENCODE_BINARY> = '/nonexistent/opencode';
     my ($gemini, $opencode) = acp-harnesses($*ERR);
     my $procedure = new-procedure(:tools(%()));
     is provider-refusal($claude, %()), '', 'with no provider policy, nothing is refused on that account';
