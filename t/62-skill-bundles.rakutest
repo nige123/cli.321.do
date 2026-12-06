@@ -340,4 +340,16 @@ subtest 'a skill grants nothing, whatever it names' => {
     nok $mark.e, 'and through every test in this file, no script of any skill was run';
 }
 
+subtest 'a pinned skill that requires what the run is not granted is a refusal, by this route too' => {
+    my $h = home();
+    my $d = folder();
+    $d.add('SKILL.md').spurt("---\nname: check-the-page\ndescription: Open a page and check what a person would see.\nmetadata:\n  requires: net.fetch\n---\n\nFetch the page and read it.\n");
+    skill-from-file($h, 'check-the-page', $d);
+    my $never = Reader.new(:%enf);
+    my %r = Runner.new(:adapters(reg-of($never))).run($bg, pinned($h), $agent, Options.new(:skills-home($h)));
+    is %r<status>, STATUS-DENIED, 'requires net.fetch, not granted: denied';
+    ok %r<denied><details>.join.contains('requires net.fetch'), 'and it names what is lacking';
+    nok $never.attempts.elems, 'and no harness was started';
+}
+
 done-testing;

@@ -1583,6 +1583,15 @@ class Runner is export {
             my $text = bundle-file($home, $id, $v, 'SKILL.md').decode('utf-8');
             my ($front) = parse-frontmatter($text);
             my ($, $body) = split-skill-md($text);
+            # A skill says what it requires in its own frontmatter.  A run
+            # that is not granted it is refused here, whichever route the
+            # package came by: a skill is words and adds no permission, and
+            # it is never carried into a run to do what it can without it.
+            my $req = (($front // {})<metadata> // {})<requires> // '';
+            my @needs = ($req ~~ Positional ?? $req.map(*.Str) !! $req.Str.split(/ <[\s,]>+ /)).map(*.trim).grep(* ne '');
+            my @lacking = @needs.grep({ !is-in($_, @$grants) });
+            return $s.deny('a skill this package pins requires what the package is not granted',
+                ["$id requires {@lacking.join(', ')}, which this run is not granted; a skill adds no permission"]) if @lacking;
             $s.skills.push(%( :$id, version => $v, bundleDigest => $want, why => (%pin<why> // '').Str, publisher => (($m<provenance> // {})<publisher> // '').Str,
                 description => (($front // {})<description> // '').Str, dir => bundle-tree($home, $id, $v).Str, words => ($body // $text).Str,
                 files => %( @($m<files>).map({ .<path>.Str => .<digest>.Str }) ),
