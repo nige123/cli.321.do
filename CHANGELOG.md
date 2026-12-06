@@ -4,7 +4,7 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## Unreleased
+## 0.12.0, 2026-12-06
 
 ### Changed
 
