@@ -4,7 +4,19 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## 0.12.0, 2026-12-06
+## 0.12.1, 2026-12-06
+
+The first release of the 0.12 line: 0.12.0 was tagged and never
+published, because its macOS build failed its tests.
+
+### Fixed
+
+- A knowledge store's places are matched as the system names them, links
+  followed. On macOS a repository under a temporary directory (`/var`,
+  kept under `/private/var`) was not recognised as a listed place, so
+  its lessons were not kept in the store or told to its runs.
+
+## 0.12.0, 2026-12-06 (tagged, not published)
 
 ### Changed
 

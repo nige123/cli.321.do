@@ -21,7 +21,9 @@ use Do321::HarnessNotes;
 
 my $bg = Cancel.new;
 my $agent = helper();
-my sub claude(Str $chrome, *%more) { ClaudeCode.new(:binary('/bin/true'), :env(%( DO_321_CLAUDE_CHROME => $chrome, DO_321_CLAUDE_SANDBOX => 'off', |%more ))) }
+# a program that is there and does nothing: /bin/true on Linux, /usr/bin/true on macOS
+my constant TRUE-BIN = ('/bin/true', '/usr/bin/true').first(*.IO.x) // '/bin/true';
+my sub claude(Str $chrome, *%more) { ClaudeCode.new(:binary(TRUE-BIN), :env(%( DO_321_CLAUDE_CHROME => $chrome, DO_321_CLAUDE_SANDBOX => 'off', |%more ))) }
 my sub browser-reqs() { requirements(%(), %( capabilities => %( limits => %( network => NETWORK-OPEN ) ) ), [CAP-BROWSER-READ, CAP-MODEL-TEXT]) }
 
 subtest 'a skill says what it requires and prefers, in capabilities' => {
@@ -54,7 +56,7 @@ subtest 'a harness says what it has of its own, and five claims are kept apart' 
     my %absent = native-report(claude('off'), True){CAP-BROWSER-READ};
     ok %absent<advertised> && !%absent<discovered> && !%absent<available>, 'not on this machine, it is advertised and neither discovered nor available';
     ok %absent<reason>.contains('not registered'), 'with the reason';
-    my %key = native-report(ClaudeCode.new(:binary('/bin/true'), :env(%( DO_321_CLAUDE_CHROME => '', WSL_DISTRO_NAME => 'x' ))), True){CAP-BROWSER-READ};
+    my %key = native-report(ClaudeCode.new(:binary(TRUE-BIN), :env(%( DO_321_CLAUDE_CHROME => '', WSL_DISTRO_NAME => 'x' ))), True){CAP-BROWSER-READ};
     nok %key<available>, 'where the harness cannot use it, it is not available';
     nok native-report(claude('on'), False){CAP-BROWSER-READ}<discovered>, 'a harness that is not installed has nothing discovered';
     ok native-words(CAP-BROWSER-READ, %absent).contains('a run needs the grant browser.read'), 'a person is told the grant in the same line';
@@ -105,7 +107,7 @@ subtest 'a harness that cannot facilitate the capability is passed over, never g
     nok $chosen.defined, 'where it cannot, the run is not given to it';
     ok @why.map(*.Str).join.contains('its browser cannot be used here'), 'and the refusal says why';
 
-    my $key = ClaudeCode.new(:binary('/bin/true'), :env(%( DO_321_CLAUDE_CHROME => '', WSL_DISTRO_NAME => 'x' )));
+    my $key = ClaudeCode.new(:binary(TRUE-BIN), :env(%( DO_321_CLAUDE_CHROME => '', WSL_DISTRO_NAME => 'x' )));
     ok $key.cannot-hold([CAP-BROWSER-READ, CAP-MODEL-TEXT]).contains('browser.read'), 'found and not usable is refused the same';
     is claude('off').cannot-hold([CAP-REPO-READ, CAP-SHELL-RUN]), '', 'a run that does not hold the grant is not held up by a browser it would not use';
 }

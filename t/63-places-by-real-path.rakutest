@@ -1,0 +1,30 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::Learn;
+
+# A store's places are matched as the system names them, links followed:
+# one directory reached by two spellings is one place.  macOS keeps its
+# temporary directories under /private/var and names them /var.
+
+my $root = temp-dir().resolve;
+my $shop = $root.add('shop');
+my $apps = $root.add('apps');
+$_.mkdir for $shop, $apps, $apps.add('billing'), $root.add('store');
+my $link = $root.add('shop-by-link');
+my $apps-link = $root.add('apps-by-link');
+$shop.symlink($link);
+$apps.symlink($apps-link);
+
+sub store(*@places) { %( name => 'acme', path => $root.add('store').Str, places => @places.List ) }
+
+ok store-serves(store($shop.Str), $shop.Str), 'a place listed by its path is served';
+ok store-serves(store($link.Str), $shop.Str), 'listed by a link to it, it is the same place';
+ok store-serves(store($shop.Str), $link.Str), 'and so is work reached through the link';
+ok store-serves(store($apps-link.Str ~ '/'), $apps.add('billing').Str), 'a directory listed with a closing slash, by a link, serves what is under it';
+nok store-serves(store($apps.Str ~ '/'), $shop.Str), 'a place under no listed directory is not served';
+nok store-serves(store($root.add('shop2').Str), $shop.Str), 'nor one that only begins with a listed name';
+ok store-serves(store(), $root.add('store').Str), 'the store itself is a place that may';
+nok store-serves(store($shop.Str), ''), 'and nowhere is no place';
+
+done-testing;

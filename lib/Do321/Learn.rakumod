@@ -125,6 +125,14 @@ sub lesson-owner(%l --> Str) is export { (%l<owner> // '') ne '' ?? %l<owner>.St
 
 my sub tidy-path(Str $p --> Str) { $p.chars > 1 ?? $p.subst(/ '/'+ $ /, '') !! $p }
 
+#| A path as the system itself names it, links followed, so two spellings
+#| of one directory compare equal (macOS keeps /var under /private/var).
+#| One that is not there is only tidied.
+my sub real-path(Str $p --> Str) {
+    my $t = tidy-path($p);
+    $t.IO.e ?? $t.IO.resolve.Str !! $t;
+}
+
 #| The knowledge stores policy names, each as written and checked: a
 #| name, the directory its owner keeps it in, and the places that may
 #| draw on it.  One that is not whole is left out, with why.
@@ -149,9 +157,9 @@ sub knowledge-stores(%policy --> List) is export {
 #| with a closing slash.  The store itself is a place that may.
 sub store-serves(%store, Str $place --> Bool) is export {
     return False if $place eq '';
-    my $here = tidy-path($place);
-    return True if $here eq %store<path>;
-    so @(%store<places>).first(-> $p { $p.ends-with('/') ?? ($here ~ '/').starts-with($p) !! tidy-path($p) eq $here });
+    my $here = real-path($place);
+    return True if $here eq real-path(%store<path>.Str);
+    so @(%store<places>).first(-> $p { $p.ends-with('/') ?? ($here ~ '/').starts-with(real-path($p) ~ '/') !! real-path($p) eq $here });
 }
 
 #| The providers knowledge may go to when it is drawn from these stores:
