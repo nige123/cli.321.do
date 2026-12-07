@@ -56,7 +56,7 @@ use Do321::Upgrade;
 use Do321::Acp;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.12.2';
+constant VERSION is export = '0.12.3';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -784,6 +784,38 @@ sub cmd-whois(Env $env, Global $g, @args --> Int) {
     cmd-agent-profile($env, $g, @args[0]);
 }
 
+#| What the harnesses on this machine would let an agent do by a means of
+#| their own, a browser being the first: of the capabilities its package
+#| asks for or accepts, each that some harness has such a means for, and
+#| whether a harness that can hold the agent has it usable here now.
+#| This reports a machine and grants nothing: a run still needs the
+#| capability granted, and is placed by its grants and policy.
+sub means-here(%manifest, @adapters --> List) is export {
+    my @may = (|@(%manifest<capabilities><required> // []), |@(%manifest<capabilities><optional> // [])).unique;
+    my @needs = @(%manifest<harness><requires> // []);
+    @may.map(-> $cap { means-for($cap, @needs, @adapters) }).grep(*.elems).List;
+}
+
+sub means-for(Str $cap, @needs, @adapters --> Hash) {
+    my @with = @adapters.grep({ .native{$cap}:exists });
+    return %() unless @with;
+    my @why = @with.map(-> $a { $a => why-not-here($a, $cap, @needs) });
+    my $ok = @why.first({ .value eq '' });
+    my $a = ($ok // @why.head).key;
+    %( capability => $cap, harness => $a.name, means => ($a.native{$cap}<means> // '').Str,
+       here => $ok.defined, reason => ($ok.defined ?? '' !! @why.head.value) );
+}
+
+#| Why one harness cannot lend an agent its own means for a capability
+#| here; '' when it can.
+sub why-not-here(Adapter $a, Str $cap, @needs --> Str) {
+    return "{harness-display($a.name)} is not installed here" unless $a.detect.available;
+    my %e = $a.enforcement;
+    my @lack = @needs.grep({ !%e{$_} });
+    return "{harness-display($a.name)} cannot enforce {@lack.join(', ')}, which the agent requires" if @lack;
+    $a.native-here($cap).subst(/^ 'not found: ' /, '');
+}
+
 sub cmd-agent-profile(Env $env, Global $g, Str $name --> Int) {
     my $cfg = try trust-of($env);
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-INTERNAL }
@@ -797,8 +829,10 @@ sub cmd-agent-profile(Env $env, Global $g, Str $name --> Int) {
     }
     my %m = $agent.manifest;
     my $w = $env.stdout;
+    my @means = means-here(%m, default-registry($env.stderr).all);
     if $g.brief {
-        $w.say(brief-line(%m<id>, %m<version>, $agent.level, agent-byline(%m), %m<identity><role>));
+        $w.say(brief-line(%m<id>, %m<version>, $agent.level, agent-byline(%m), %m<identity><role>,
+                          @means.grep(*<here>).map(*<capability>).join(',')));
         return 0;
     }
     my sub row(Str $k, Str $v) { $w.say($_) for flat row-lines($k, $v) }
@@ -837,12 +871,23 @@ sub cmd-agent-profile(Env $env, Global $g, Str $name --> Int) {
     $w.say("  {glyph('unknown')} {capability-plain($_)}, if you grant it") for @opt;
     $w.say("  {glyph('no')} {capability-plain($_)}") for @no;
     $w.say("  a run gets that, your grants and this machine's policy, intersected");
+    if @means {
+        $w.say('');
+        row('here:', 'what a harness on this machine has of its own for it');
+        $w.say('  ' ~ means-line($_)) for @means;
+    }
     $w.say('');
     row('trust:', $agent.label);
     row('note:', $_) for $agent.warnings;
     $w.say('');
     $w.say(next-text('ask it; nothing is committed, so you read the change and commit it', "321 $name <request...>"));
     0;
+}
+
+#| One line for a means of a harness's own: there to be used, or why not.
+sub means-line(%m --> Str) {
+    my $by = "{%m<capability>} by {%m<means>} on {harness-display(%m<harness>)}";
+    %m<here> ?? "{glyph('yes')} $by; a run needs the grant" !! "{glyph('no')} $by: not here: {%m<reason>}";
 }
 
 sub cmd-agents(Env $env, Global $g, @args --> Int) {

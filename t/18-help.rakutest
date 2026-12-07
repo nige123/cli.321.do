@@ -201,7 +201,7 @@ subtest 'an agent profile reads as a person weighing one agent, not a field dump
         'and the last thing is the command to type' or diag $out;
     # for a pipe: one record
     ($rc, $out, $err) = cli(helper-trust(), '--brief', 'whois', 'helper');
-    is $out, "example.test/helper\t1.2.0\tdevelopment\thandy with the housekeeping\ta small general helper used in tests\n", 'whois --brief: id, version, level, byline, role' or diag $out;
+    is $out, "example.test/helper\t1.2.0\tdevelopment\thandy with the housekeeping\ta small general helper used in tests\t\n", 'whois --brief: id, version, level, byline, role, and what a harness here lends it (nothing, for an agent that accepts no browser)' or diag $out;
     ($rc, $out, $err) = cli(helper-trust(), 'whois');
     ok $rc == EXIT-USAGE && $err.contains('321 agents'), 'whois with no name points at the list' or diag $err;
     # a name nobody configured says so and points at the list

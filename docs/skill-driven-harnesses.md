@@ -84,6 +84,29 @@ different claim:
 A harness advertising a capability authorises nothing. A report about
 a machine is not a grant.
 
+## Whether an agent can use it here
+
+`321 agents <name>` says, for each capability the agent's package asks
+for or accepts that some harness has a means of its own for, whether a
+harness on this machine has it usable now and can hold what the agent
+requires:
+
+    here:         what a harness on this machine has of its own for it
+      ✓ browser.read by Claude in Chrome on Claude Code; a run needs the grant
+      ✗ browser.act by Claude in Chrome on Claude Code: not here: <why>
+
+`321 --brief agents <name>` carries the same as its last field: the
+capabilities that are usable here, joined by commas, and nothing when
+there are none. A program that offers work to an agent reads that
+field: "can this agent drive a browser here" is `browser.act` being in
+it.
+
+- An agent whose package neither asks for nor accepts a capability is
+  said nothing of it. It could not be granted it.
+- This reports a machine. It grants nothing, and a run is still placed
+  by its grants and policy: the network must be open, and policy may
+  refuse a browser where runs are held to their workspace.
+
 ## How a harness is chosen
 
 Selection is what it was, with one more thing to hold:
@@ -212,6 +235,12 @@ harness note.
 - A run does not record which native capability it used beyond the tool
   calls already in its events.
 - Sending a file to a site through the browser.
+- Holding one act on a page to a person's exact approval. `browser.act`
+  lets a run click whatever is on the page, a Send button included;
+  nothing tells preparing a draft from sending it.
+- Saying what was observed of a site apart from what the agent reported.
+  A receipt has the browser calls a run made, and no statement such as
+  "seen as sent" that 321 established itself.
 
 ## Decisions that are a person's
 
@@ -219,5 +248,10 @@ harness note.
   It is refused today.
 - Whether evidence of earlier runs should ever choose a harness without
   a person. It does not today.
+- Which agent may be granted a browser. Neither published agent's
+  package accepts `browser.read` or `browser.act`, so none can be given
+  browser work today.
+- What sending means under approval: whether a run may ever press Send,
+  and what a person approves when it may.
 - Which sites a browser run may visit, if that is to be held: it would
   need a means outside Claude Code.

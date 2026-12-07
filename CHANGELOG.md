@@ -4,6 +4,17 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.12.3, 2026-12-07
+
+### Added
+
+- `321 agents <name>` says what a harness on this machine has of its own
+  for the agent, a browser being the first: usable here, or not and why.
+- `321 --brief agents <name>` gains a sixth field at the end: the
+  capabilities usable here by such a means, joined by commas, empty when
+  there are none. The first five fields are unchanged
+  ([`docs/skill-driven-harnesses.md`](docs/skill-driven-harnesses.md)).
+
 ## 0.12.2, 2026-12-06
 
 ### Fixed

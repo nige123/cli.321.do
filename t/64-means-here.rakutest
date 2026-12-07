@@ -1,0 +1,73 @@
+# What a harness on this machine would let an agent do by a means of its
+# own, a browser being the first: said per agent, on its introduction and
+# in the record another program reads.  It reports a machine and grants
+# nothing.  No model and no browser are involved here.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Adapter;
+use Do321::Codex;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Wire;
+use Do321::CLI;
+
+# a program that is there and does nothing: /bin/true on Linux, /usr/bin/true on macOS
+my constant TRUE-BIN = ('/bin/true', '/usr/bin/true').first(*.IO.x) // '/bin/true';
+my sub claude(Str $chrome, Str $binary = TRUE-BIN) { ClaudeCode.new(:$binary, :env(%( DO_321_CLAUDE_CHROME => $chrome, DO_321_CLAUDE_SANDBOX => 'off' ))) }
+my sub agent(:@required = (CAP-REPO-READ,), :@optional = (), :@requires = ()) {
+    %( capabilities => %( :@required, :@optional ), harness => %( :@requires ) )
+}
+
+subtest 'only what the agent may hold, and only what a harness has a means of its own for' => {
+    my @here = claude('on'), Codex.new(:binary(TRUE-BIN));
+    is means-here(agent(), @here), (), 'an agent that asks for no browser is said nothing of one';
+    my @m = means-here(agent(:optional(CAP-BROWSER-READ, CAP-BROWSER-ACT)), @here);
+    is @m.map(*<capability>), (CAP-BROWSER-READ, CAP-BROWSER-ACT), 'one that accepts a browser is told of it, capability by capability';
+    is @m.map(*<harness>).unique, ('claude_code',), 'by the harness that has it';
+    is @m[0]<means>, 'Claude in Chrome', 'and by what means';
+    ok @m.map(*<here>).all.so, 'usable here when the harness says so';
+    is means-here(agent(:required(CAP-REPO-READ, CAP-BROWSER-READ)), @here).elems, 1, 'a capability it requires counts as one it accepts';
+}
+
+subtest 'not here is said with its reason, and never as here' => {
+    my %want = agent(:optional(CAP-BROWSER-READ,));
+    my %off = means-here(%want, [claude('off')])[0];
+    nok %off<here>, 'a browser not registered on this machine is not here';
+    ok %off<reason>.contains('not registered'), 'and the reason is the harness\'s own';
+    my %gone = means-here(%want, [claude('on', '/nonexistent/claude')])[0];
+    ok !%gone<here> && %gone<reason>.contains('not installed here'), 'a harness that is not installed lends nothing';
+    my %weak = means-here(agent(:optional(CAP-BROWSER-READ,), :requires('no_such_feature',)), [claude('on')])[0];
+    ok !%weak<here> && %weak<reason>.contains('cannot enforce no_such_feature'), 'nor does one that cannot hold what the agent requires';
+    is means-here(%want, [Codex.new(:binary(TRUE-BIN))]), (), 'a harness with no such means is not mentioned';
+}
+
+subtest 'the introduction and the record say it' => {
+    my $dir = copy-fixture('example.test/helper');
+    my %a = parse-json($dir.add('agent.json').slurp);
+    %a<capabilities><optional> = [ |(%a<capabilities><optional> // []), CAP-BROWSER-READ, CAP-BROWSER-ACT ];
+    $dir.add('agent.json').spurt(encode-json(%a));
+    $dir.add('DIGEST').spurt(compute($dir)[0] ~ "\n");
+    my $trust = temp-dir().add('trust.json');
+    $trust.spurt(to-wire('TrustConfig', load('TrustConfig', { schema => SCHEMA-TRUST-CONFIG,
+        publishers => { 'example.test' => { packages => { helper => { path => $dir.Str, version => %a<version>, digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } },
+        aliases => { helper => 'example.test/helper' } })));
+    my sub ask(Str $chrome, *@args) {
+        x321('--trust', $trust.Str, |@args, :env(%( DO_321_HOME => temp-dir().Str, DO_321_CLAUDE_BINARY => TRUE-BIN, DO_321_CLAUDE_CHROME => $chrome, LANG => 'C.UTF-8' )));
+    }
+    my ($rc, $out, $err) = ask('on', '--brief', 'agents', 'helper');
+    is $rc, 0, 'the record is given' or diag $err;
+    my @f = $out.chomp.split("\t");
+    is @f.elems, 6, 'five fields as before, and one more at the end';
+    is @f[5], 'browser.read,browser.act', 'the last names what a harness here lends it';
+    is ask('off', '--brief', 'agents', 'helper')[1].chomp.split("\t")[5], '', 'and is empty when none does';
+    ($rc, $out) = ask('on', '--plain', 'agents', 'helper');
+    ok $out ~~ / ^^ 'here:' \h+ \N+ \n \h+ \S+ ' browser.read by Claude in Chrome on Claude Code; a run needs the grant' /, 'the introduction says it is here, and that a grant is still needed' or diag $out;
+    ($rc, $out) = ask('off', '--plain', 'agents', 'helper');
+    ok $out ~~ / 'browser.read by Claude in Chrome on Claude Code: not here: ' /, 'or that it is not, and why' or diag $out;
+}
+
+done-testing;
