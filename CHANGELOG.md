@@ -4,6 +4,15 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.12.5, 2026-12-08
+
+### Changed
+
+- `321 start @b1ll ...` still names the agent `b1ll`: a mention is a
+  label. An `@` in front of an id (`@321.do/b1ll`) is no longer taken
+  off and the id is refused as typed, so an `@` is never silently
+  dropped from an address.
+
 ## 0.12.4, 2026-12-08
 
 ### Added

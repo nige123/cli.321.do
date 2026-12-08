@@ -1,0 +1,25 @@
+use Test;
+use lib 't/lib';
+use Do321::RunWords;
+use Do321::Protocol;
+
+# '@b1ll' in front of work is a mention: a label for the agent a bare
+# name would reach.  It is never part of an id, so an '@' before an id
+# is not taken off: the id is refused as it was typed.
+
+subtest 'a mention names an agent as its bare name does' => {
+    is parse-run-words('start', <@b1ll fix it>)<agent>, 'b1ll', 'the label is the name';
+    is parse-run-words('start', <b1ll fix it>)<agent>, 'b1ll', 'as the bare name is';
+    is parse-run-words('start', <@ fix it>)<agent>, '@', 'an @ alone names nobody';
+}
+
+subtest 'an id is never a mention' => {
+    is parse-run-words('start', <321.do/b1ll fix it>)<agent>, '321.do/b1ll', 'an id is taken as typed';
+    for <@321.do/b1ll @local/prompt @sam/reviewer> -> $typed {
+        my %w = parse-run-words('start', [$typed, 'fix', 'it']);
+        is %w<agent>, $typed, "$typed keeps its @";
+        dies-ok { parse-agent-id(%w<agent>) }, "and $typed is no agent id";
+    }
+}
+
+done-testing;

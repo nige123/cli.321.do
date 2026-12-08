@@ -92,8 +92,11 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
             return err('--continue goes with --package') if %r<continue> ne '';
             return err('say which agent and what it should do') if @a < 2;
             %r<run> = '';
-            # '@b1ll' is the agent b1ll: a mention names it as well as its name does
-            %r<agent> = @a.shift.subst(/^ '@' <?before .>/, '');
+            # '@b1ll' is the agent b1ll: a mention is a label, and names it as
+            # well as its bare name does.  An id is never a mention: '@' before
+            # one is left as typed, and refused with the rest of it.
+            %r<agent> = @a.shift;
+            %r<agent> .= substr(1) if %r<agent> ~~ /^ '@' <-[/]>+ $/;
             %r<words> = @a.join(' ');
             return %r;
         }
