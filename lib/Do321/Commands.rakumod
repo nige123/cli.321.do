@@ -116,6 +116,7 @@ sub commands(--> List) is export {
                  Word.new(name => 'rejected', what => 'it was not'),
                  Word.new(name => 'corrected', what => 'it was, after a person put it right: the words you add become a lesson on trial where the run worked')),
         flags => (Flag.new(name => '--steer', :takes, what => 'what a person had to tell it while it ran; each becomes a lesson on trial'),
+                  Flag.new(name => '--steered', :takes, what => 'how many times a person steered it, when the words stay elsewhere'),
                   Flag.new(name => '--answered', :takes, what => 'how many of its questions a person answered'))),
     Cmd.new(name => 'lessons', group => LEARN, what => 'what agents have learnt in this repository: see, add, compare, keep or revert',
         subs => (Word.new(name => 'add', what => 'a lesson, tried from the next run here that it applies to'),

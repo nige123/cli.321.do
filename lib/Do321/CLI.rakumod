@@ -56,7 +56,7 @@ use Do321::Upgrade;
 use Do321::Acp;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.12.3';
+constant VERSION is export = '0.12.4';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -1243,9 +1243,11 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
     # what a person had to do while it ran: --steer WORDS (each one value,
-    # as often as they steered) and --answered N (questions they answered)
+    # as often as they steered), --steered N (steers whose words stay with
+    # whoever reports them) and --answered N (questions they answered)
     my @steers;
     my $answered;
+    my $steered;
     my @pos;
     my $i = 0;
     while $i < @a {
@@ -1253,6 +1255,11 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
             when '--steer' {
                 return usage-error($env, 'outcome', '--steer takes what the person told the run, as one value') if $i + 1 >= @a;
                 @steers.push(@a[$i + 1]); $i += 2;
+            }
+            when '--steered' {
+                return usage-error($env, 'outcome', '--steered takes how many times a person steered it, a whole number')
+                    unless $i + 1 < @a && @a[$i + 1] ~~ /^ \d+ $/;
+                $steered = @a[$i + 1].Int; $i += 2;
             }
             when '--answered' {
                 return usage-error($env, 'outcome', '--answered takes how many questions a person answered, a whole number')
@@ -1275,7 +1282,7 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
     }
     my $by = (%*ENV<DO_321_OUTCOME_BY> // '').Str;
     $by = who-am-i() if $by eq '';
-    my %o = (try record-outcome($home, @m[0], $word, note => @a[2 .. *].join(' '), :$by, :@steers, :$answered)) // %();
+    my %o = (try record-outcome($home, @m[0], $word, note => @a[2 .. *].join(' '), :$by, :@steers, :$answered, :$steered)) // %();
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
     # A run built on this machine teaches the repository it worked in:
     # what was said may be a lesson there, every time a person had to
@@ -1308,7 +1315,7 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
         |(%lesson ?? row-lines('lesson:', %lesson<existing>
             ?? "already learnt from this run as {%lesson<id>} ({%lesson<state>})"
             !! "{%lesson<id>}, on trial in {place-name($place)}: {scope-text(%lesson)} is given what you said as advice from its next run there, on any model or harness") !! ()),
-        |((%o<answered>:exists) ?? row-lines('stepped in:', "{many-of(@(%o<steers> // []).elems, 'steer')} and {many-of(%o<answered>, 'answer')} from a person while it ran") !! ()),
+        |((%o<answered>:exists) ?? row-lines('stepped in:', "{many-of(steers-of(%o), 'steer')} and {many-of(%o<answered>, 'answer')} from a person while it ran") !! ()),
         |@taught.map({ |row-lines('steer:', .<existing> ?? "already a lesson as {.<id>} ({.<state>}): {.<text>}" !! "{.<id>}, on trial, so it need not be said again: {.<text>}") }),
         |@refused.map({ |row-lines('not kept:', "{.<refused>}: {.<text>}") }),
         |@moved.map({ |row-lines('evidence:', "{.<id>} {.<was>} -> {.<state>}: {.<history>[*-1]<why>}") }), '',

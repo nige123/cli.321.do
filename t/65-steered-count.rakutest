@@ -1,0 +1,60 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Learn;
+
+# A work system that keeps a person's steers itself says how many there
+# were and gives none of the words: they are counted with the times a
+# person stepped in, and no lesson is made of them.  Receipts are
+# written by hand: no model is asked anywhere.
+
+my $home = temp-dir();
+$home.chmod(0o700);
+
+sub git(IO::Path $dir, *@a) { my $p = run 'git', '-C', $dir.Str, |@a, :out, :err; $p.out.slurp(:close); $p.err.slurp(:close); $p.exitcode }
+sub repo(--> List) {
+    my $d = temp-dir();
+    git($d, |$_) for (<init -q>, <config user.email t@example.test>, <config user.name t>);
+    ($d, place-of($d.Str));
+}
+sub receipt(Str $id, Str :$issuer = 'local', Str :$place!) {
+    my $d = $home.add('runs').add($id);
+    $d.mkdir;
+    my $start = DateTime.now.utc.earlier(minutes => 30);
+    $d.add('receipt.json').spurt(encode-json({ runId => $id, issuer => { kind => $issuer, id => 'x' }, agent => { id => '321.do/b1ll', version => '1.2.0' }, harness => { adapter => 'claude_code' },
+        status => 'completed', startedAt => $start.Str, endedAt => $start.later(seconds => 90).Str, attempts => [{}],
+        plan => { modelName => 'sonnet' }, cost => { usd => 0.10, turns => 1, tokens => 1000, basis => 'harness' } }));
+    record-applied($home, $id, :agent('321.do/b1ll'), :$place, :harness<claude_code>, :lessons(()));
+}
+my sub cli(*@a) { x321(|@a, env => %( DO_321_HOME => $home.Str, DO_321_OUTCOME_BY => '123.do:nige' ), :cwd($home)) }
+my ($dir, $place) = repo();
+
+subtest 'the record: a count of steers, and none of their words' => {
+    receipt('S1', :$place);
+    my %o = record-outcome($home, 'S1', 'accepted', steered => 3);
+    is (%o<steered>, %o<steers>.elems, %o<answered>), (3, 0, 0), 'the count is kept, with no words and no answers';
+    is (steers-of(%o), driven-of(%o)), (3, 3), 'each counts as a time a person stepped in';
+    nok propose-from-steers($home, $place, %o), 'and no lesson is made of a count';
+    my %both = record-outcome($home, 'S1', 'accepted', steers => ['keep labels at 62mm'], steered => 2, answered => 1);
+    is (steers-of(%both), driven-of(%both)), (3, 4), 'steers in words and steers counted add up';
+    nok (record-outcome($home, 'S1', 'accepted')<steered>:exists), 'an outcome that said nothing of it says nothing';
+}
+
+subtest 'the command: --steered N' => {
+    receipt('01KAAAAAAAAAAAAAAAAACOUNT1', :issuer<123.do>, :$place);
+    my ($code, $out, $err) = cli('outcome', 'COUNT1', 'accepted', '--steered', '2', '--answered', '1', '--json');
+    is $code, 0, 'the outcome is recorded' or diag $err;
+    my $doc = parse-json($out);
+    is ($doc<steered>, $doc<steers>.elems, $doc<answered>), (2, 0, 1), 'with the count, and no words';
+    nok ($doc<steerLessons>:exists), 'and nothing is taught from it';
+    ($code, $out, $err) = cli('outcome', 'COUNT1', 'accepted', '--steered', '2', '--answered', '1');
+    ok $out.subst(/\s+/, ' ', :g).contains('2 steers and 1 answer'), 'a person is told how often someone stepped in' or diag $out ~ $err;
+    is lessons($place).elems, 0, 'the repository has no lesson from it';
+    ($code, $out, $err) = cli('outcome', 'COUNT1', 'accepted', '--steered', 'twice');
+    isnt $code, 0, 'a count that is not a whole number is a usage error';
+    ($code, $out, $err) = cli('outcome', 'COUNT1', 'accepted', '--steered');
+    isnt $code, 0, 'and so is a count left out';
+}
+
+done-testing;

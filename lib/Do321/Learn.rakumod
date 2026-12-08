@@ -367,14 +367,17 @@ sub run-issuer-kind(IO::Path $home, Str $run-id --> Str) is export {
 #| `steers` and `answered` say what a person had to do while the run went
 #| on (a work system that saw it says so): the words they steered it with,
 #| and how many of its questions they answered.  Absent, it is unknown,
-#| which is not the same as none.
-sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '', :@steers, :$answered --> Hash) is export {
+#| which is not the same as none.  `steered` is a count of steers whose
+#| words stay with whoever reports them: counted, and never a lesson.
+sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '', :@steers, :$answered, :$steered --> Hash) is export {
     private-dir($home);
     private-dir($home.add('learn'));
     my %o = schema => SCHEMA-OUTCOME, runId => $run-id, outcome => $outcome, note => $note, by => $by, at => stamp-now();
     my @s = @steers.map(*.Str.trim.subst(/\s+/, ' ', :g)).grep(* ne '');
-    %o<steers> = @s.Array if @steers || $answered.defined;
-    %o<answered> = ($answered // 0).Int if @steers || $answered.defined;
+    my $said = so(@steers || $answered.defined || $steered.defined);
+    %o<steers> = @s.Array if $said;
+    %o<answered> = ($answered // 0).Int if $said;
+    %o<steered> = $steered.Int if $steered.defined;
     append-line(outcomes-file($home), %o);
     %o;
 }
@@ -456,8 +459,12 @@ sub read-work(IO::Path $home, Int :$days = 30, Int :$cap = 2000, DateTime :$now 
 #| each steer and each answer.  Undefined when the outcome said nothing of it.
 sub driven-of(%o) is export {
     return Any unless (%o<steers>:exists) || (%o<answered>:exists);
-    @(%o<steers> // []).elems + (%o<answered> // 0).Int;
+    steers-of(%o) + (%o<answered> // 0).Int;
 }
+
+#| How many times a person steered a run: the steers given in words and
+#| those reported as a count.
+sub steers-of(%o --> Int) is export { @(%o<steers> // []).elems + (%o<steered> // 0).Int }
 
 my sub median(@n) {
     return Any unless @n;

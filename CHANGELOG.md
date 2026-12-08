@@ -4,6 +4,15 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.12.4, 2026-12-08
+
+### Added
+
+- `321 outcome <run> WORD --steered N` says how many times a person
+  steered a run without giving the words, for a work system that keeps
+  them itself. They are counted with the times a person stepped in, and
+  no lesson is made of them. The JSON gains `steered`.
+
 ## 0.12.3, 2026-12-07
 
 ### Added

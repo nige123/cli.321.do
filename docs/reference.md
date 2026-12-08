@@ -1196,7 +1196,9 @@ becomes one lesson on trial for the run's agent, in the repository the
 run worked in, on any harness or model and whatever the verdict, since
 an accepted run that needed steering still needed it; the same words
 already on trial or kept for that agent there are that lesson, not a
-second one. `321 value` counts the
+second one. `--steered N` is for a work system that keeps the words
+itself: N steers are counted and none is given here, so no lesson is
+made of them. `321 value` counts the
 times a person stepped in, over the runs whose outcome said; an outcome
 that said nothing of it is unknown, not none.
 

@@ -130,7 +130,7 @@ sub topics(--> List) is export {
       'Money and tokens as each harness reported them, time, retries, and what people said of the results. A run that reported no cost is unknown, never free. Savings are an estimate against your own baseline: they count only accepted work, set everything spent against it, and are withheld until there is enough of it. --here counts this repository\'s runs. --json is all of it.',
       '321 value --days 30'),
     t('outcome', LEARN, 'say what came of a run',
-      ['321 outcome <run> accepted|rejected|corrected [why...]', '  [--steer WORDS]... [--answered N]'],
+      ['321 outcome <run> accepted|rejected|corrected [why...]', '  [--steer WORDS]... [--steered N] [--answered N]'],
       'A finished run is not thereby accepted: until someone says, its outcome is unknown. A person says it here; a work system says it the same way. The receipt is unchanged: the outcome is kept beside it, and the last word stands. A run is named by its id or last three characters. For a run you started in a repository, a correction and each --steer become lessons on trial there; a run a work system issued teaches nothing here.',
       '321 outcome 3by accepted', :shown('outcome <run> WORD')),
     t('lessons', LEARN, 'what agents have learnt in this repository',
