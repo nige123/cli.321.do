@@ -2,15 +2,15 @@ unit module Do321::Welcome;
 
 #| The welcome: shown the first time Mission Control opens on a machine,
 #| and again with '321 tui welcome'.  It tells 321's story with few
-#| words: orchestration (agents side by side, each in its own colour,
-#| each a column of its runs, rising and falling like an equalizer as
-#| runs start, work, wait on the person and finish, several at once),
-#| command (the columns settle and the person's blue brackets close
-#| about the whole of them), the brand (the mark grown large, 321.do, its
-#| strapline, the person by name), and arrival (the mark goes small again
-#| onto Mission Control, where it is the lens on the run the keys are
-#| on).  123's welcome is possibilities converging on one NOW; 321's is
-#| many agents doing many things at once, under the person's command.
+#| words, what 321 does: work comes in; an agent takes it on, often
+#| several pieces at once; the agent sends each to a harness that can do
+#| it, where the runs rise and fall like an equalizer; the results come
+#| back to the person, whose lens takes them in.  Then that lens comes to
+#| the middle and grows into the brand (the mark large, 321.do, its
+#| strapline, the person by name), beats twice, and goes small again
+#| onto Mission Control, where it is the lens on the run the keys are on.
+#| 123's welcome is possibilities converging on one NOW; 321's is work
+#| flowing through agents and harnesses and back to the person.
 #|
 #| It keeps the rules 123's welcome keeps.  A frame is a pure function of
 #| the time since it began, so a slow terminal drops frames and never
@@ -27,21 +27,19 @@ use Do321::Palette;
 
 #| When each part of the story begins, in milliseconds.  Unhurried, as
 #| 123's is: each part has time to be seen before the next begins.
-constant SCATTER is export = 0;       # the agents come in, each with a run or two
-constant FORM is export = 900;        # all of them at work, their runs rising and falling
-constant FORMED is export = 2400;     # ...as busy as they get
-constant COMMAND is export = 2900;    # the columns settle, and the brackets close about them all
-constant HERO is export = 3900;       # the mark grows into the brand
-constant GROWN is export = 4500;      # ...and is grown
-constant WORDS is export = 4400;      # its name
-constant PROMISE is export = 4750;    # its strapline
-constant NAMED is export = 5100;      # the person, by name
+constant STREAM is export = 0;        # work begins to come in
+constant LAST-IN is export = 2105;    # the last of it comes in
+constant HOME is export = 5100;       # every result is back with the person
+constant HERO is export = 5500;       # the person's lens, come to the middle, grows into the brand
+constant GROWN is export = HERO + 600;      # ...and is grown
+constant WORDS is export = HERO + 500;      # its name
+constant PROMISE is export = HERO + 850;    # its strapline
+constant NAMED is export = HERO + 1200;     # the person, by name
 constant BEAT is export = 2200;       # the heartbeat of the grown mark: one slow cycle of light
 constant SHRINK is export = GROWN + 2 * BEAT;   # two beats, then the brand goes small again
 constant ARRIVE is export = SHRINK + 400;       # from here Mission Control is drawn, and the mark goes to its place on it
 constant WELCOME-END is export = ARRIVE + 700;
 constant STILL-END is export = 2500;  # with motion turned down: the brand alone, this long
-my constant FADE = 300;               # a square coming in, from faint to its colour
 
 #| The strapline under the name: the one the site and the help have.
 my constant TAGLINE = 'Ready. Set. Do.';
@@ -63,7 +61,7 @@ my sub ease(Num() $p --> Num) { my $q = ($p max 0e0) min 1e0; $q < 0.5e0 ?? 2e0 
 my sub lerp(Num() $a, Num() $b, Num() $p --> Int) { ($a + ($b - $a) * $p).round.Int }
 my sub part(Int $ms, Int $from, Int $to --> Num) { ((($ms - $from) / ($to - $from)).Num max 0e0) min 1e0 }
 
-my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ',
+my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ', '▪' => '*', '◧' => '?', '×' => 'x',
     '█' => '#', '▀' => '"', '▄' => '_', '▌' => '#', '▐' => '#', '▛' => '#', '▜' => '#', '▙' => '#', '▟' => '#',
     '▚' => '#', '▞' => '#', '▘' => "'", '▝' => "'", '▖' => '.', '▗' => '.';
 my sub glyphs(Str $s, Bool $ascii --> Str) { $ascii ?? $s.comb.map({ %ASCII{$_} // $_ }).join !! $s }
@@ -189,60 +187,106 @@ sub hero-place(Int $rows, Int $cols --> List) is export {
     ($top, $h, $top + ($h || 1) + 1);
 }
 
-#| The orchestra: agents side by side, each a column of its runs over a
-#| bar in its own colour.  A column rises as runs start and falls as they
-#| finish, each at a pace of its own, so several agents are seen doing
-#| several things at once.  A run's mark says its state, as on Mission
-#| Control, so colour is never the only sign: ▣ at work, in its agent's
-#| colour; □ just started, faint; ◧ waits on the person, amber; ■ just
-#| finished, green, for a moment as its column falls.  Under command the
-#| columns settle where they stand and the brackets close about all of
-#| them: the person holds the whole, not one.
-my sub orchestra(Int $t, Int $rows, Int $cols, &put, &centre) {
-    my $n = ((($cols - 12) div 5) min 9) max 3;
-    my $tall = ((($rows div 2) - 2) min 8) max 3;
-    my $gap = 5;
-    my $left = ($cols - ($n - 1) * $gap) div 2;
-    my $base = ($rows + $tall) div 2;          # the row of the agents' bars
-    my $command = ease(part($t, COMMAND, HERO - 300));
-    # how many runs a column holds at a moment: a slow swell and a faster
-    # flutter of its own; each comes in small, then finds its stride
-    my sub height(Int $i, Int $at --> Num) {
-        my $p1 = 900 + ($i * 397) % 700;
-        my $p2 = 330 + ($i * 211) % 260;
-        my $v = 0.55e0 + 0.3e0 * sin(2e0 * pi * $at / $p1 + $i * 1.7e0) + 0.15e0 * sin(2e0 * pi * $at / $p2 + $i);
-        my $rise = ease(part($at, SCATTER + $i * 90, FORM + $i * 60));
-        1e0 + ($tall - 1) * ($v max 0e0) * (0.35e0 + 0.65e0 * $rise);
+#| The harnesses the work goes to: backends 321 has adapters for.
+my constant @HARNESSES = 'Claude Code', 'Codex', 'Gemini', 'OpenCode';
+
+#| One piece of work: when it comes in, the agent that takes it on, the
+#| harness that agent sends it to, how long it is at work there, and
+#| whether it waits on the person a while.  The same every time.
+constant WORK-N is export(:TEST) = 24;
+my constant IN-TAKES = 450;      # from the left edge to the agent
+my constant SENT-TAKES = 350;    # from the agent to the harness
+my constant BACK-TAKES = 550;    # from the harness to the person
+sub work(Int $k --> Hash) is export(:TEST) {
+    my $in = 150 + $k * 85;
+    my $waits = $k % 6 == 4;
+    my $long = 700 + ($k * 263) % 600 + ($waits ?? 300 !! 0);
+    my $at = $in + IN-TAKES + SENT-TAKES;
+    %( :$in, agent => ($k * 3) % 5, harness => ($k * 3 + $k div 4) % 4, :$long, :$waits,
+       :$at, done => $at + $long, home => $at + $long + BACK-TAKES );
+}
+
+#| The flow: work coming in from the left to the agents, each in its own
+#| colour; from them to the harnesses, where what is at work stands in a
+#| row after each harness's name and rises and falls like an equalizer;
+#| and back, as results, to the person's lens at the right.  A mark says
+#| its state as on Mission Control, so colour is never the only sign: ▪
+#| work coming in, ▣ at work in its agent's colour, ◧ waits on the
+#| person, ■ a result.  An agent with more than one piece in hand says
+#| how many.  After the last result is home the lens goes to the middle.
+my sub flow(Int $t, Int $rows, Int $cols, &put, &centre) {
+    # a screen too small for the flow has the person's lens alone, waiting
+    if $cols < 60 || $rows < 16 {
+        my ($y, $x) = ($rows div 2, $cols div 2);
+        if $t >= 300 { put($y, $x - 1, '❮', 'now+bold'); put($y, $x, '▣', 'now'); put($y, $x + 1, '❯', 'now+bold') }
+        return;
     }
-    for ^$n -> $i {
-        my $in = SCATTER + $i * 90;
-        next if $t < $in;
-        my $x = $left + $i * $gap;
-        my $hue = @HUES[$i % @HUES];
-        # the agent: a bar in its own colour, faint as it comes in
-        put($base, $x - 1, '━━━', $t < $in + FADE ?? 'dim' !! $hue);
-        my $now = $t min COMMAND;              # under command, they hold where they stand
-        my $h = height($i, $now).round.Int max 1;
-        # what just changed is marked only while they move: settled, each run is as it stands
-        my $was = $t < COMMAND && $now >= $in + 160 ?? (height($i, $now - 160).round.Int max 1) !! $h;
-        for ^($h max $was) -> $j {
-            my $y = $base - 1 - $j;
-            last if $y < 1;
-            my ($mark, $st) = do if $j >= $h { ('■', 'ok') }
-                elsif $j == $h - 1 && $h > $was { ('□', 'dim') }
-                elsif ($i * 3 + $j) % 7 == 4 { ('◧', 'wait') }
-                else { ('▣', $hue) };
-            put($y, $x, $mark, $st);
+    my $na = 5;
+    my $mid = $rows div 2;
+    my ($y0, $y1) = ($mid - 5, $mid + 4);
+    my @ay = (^$na).map({ lerp($y0, $y1, $_ / ($na - 1)) });
+    my @hy = (^@HARNESSES).map({ lerp($y0 + 1, $y1 - 1, $_ / (@HARNESSES - 1)) });
+    my $ax = ($cols * 0.2).Int;
+    my $hx = ($cols * 0.4).Int;
+    my $bx = $hx + 13;                       # where the runs at a harness begin
+    my $lx = ($cols * 0.88).Int;
+    my @w = (^WORK-N).map(&work);
+    my $gone = ease(part($t, HOME, HERO - 100));      # after the results are home, the rest goes
+
+    unless $gone >= 1e0 {
+        my $fade = $gone > 0e0;
+        put($y0 - 2, $ax - 2, 'agents', 'dim');
+        put($y0 - 2, $hx, 'harnesses', 'dim');
+        for @HARNESSES.kv -> $h, $name {
+            put(@hy[$h], $hx, $name, $fade ?? 'dim' !! '');
+            # the equalizer: what is at work at this harness now
+            my @at = @w.grep({ .<harness> == $h && $t >= .<at> && $t < .<done> });
+            for @at.kv -> $s, %p {
+                my $waiting = %p<waits> && $t < %p<at> + 500;
+                put(@hy[$h], $bx + $s * 2, $waiting ?? '◧' !! '▣', $waiting ?? 'wait' !! @HUES[%p<agent> % @HUES]);
+            }
+        }
+        for @w -> %p {
+            my $hue = @HUES[%p<agent> % @HUES];
+            if $t >= %p<in> && $t < %p<in> + IN-TAKES {
+                put(@ay[%p<agent>], lerp(1, $ax - 2, ease(part($t, %p<in>, %p<in> + IN-TAKES))), '▪', 'bold');
+            }
+            elsif $t >= %p<in> + IN-TAKES && $t < %p<at> {
+                my $q = ease(part($t, %p<in> + IN-TAKES, %p<at>));
+                put(lerp(@ay[%p<agent>], @hy[%p<harness>], $q), lerp($ax + 2, $hx - 2, $q), '▣', $hue);
+            }
+            elsif $t >= %p<done> && $t < %p<home> {
+                my $q = ease(part($t, %p<done>, %p<home>));
+                put(lerp(@hy[%p<harness>], $mid, $q), lerp($bx + 12, $lx - 2, $q), '■', 'ok');
+            }
+        }
+        # the agents last, so what moves passes under them
+        for ^$na -> $a {
+            my $hue = @HUES[$a % @HUES];
+            my $held = @w.grep({ .<agent> == $a && $t >= .<in> + IN-TAKES && $t < .<home> }).elems;
+            put(@ay[$a], $ax, '■', $fade ?? 'dim' !! "bold+$hue");
+            put(@ay[$a], $ax + 2, "×$held", 'dim') if $held > 1 && !$fade;
         }
     }
-    centre($base + 2, 'Many agents. Many runs. At once.', 'dim') if $t >= 400 && $t < COMMAND;
-    if $command > 0e0 {
-        # command: the person's brackets close about the whole of them
-        my $mid = $base - 1 - ($tall div 2);
-        put($mid, lerp(0, $left - 4, $command), '❮', 'now+bold');
-        put($mid, lerp($cols - 1, $left + ($n - 1) * $gap + 4, $command), '❯', 'now+bold');
-        centre($base + 2, 'Under your command.', 'now') if $command >= 0.6e0;
+    # the person: the lens at the right, taking the results in, then
+    # going to the middle, where it grows into the brand
+    my $back = @w.grep({ $t >= .<home> }).elems;
+    my $lit = @w.first({ $t >= .<home> && $t < .<home> + 200 }).defined;
+    my $go = ease(part($t, HOME, HERO));
+    my ($y, $x) = (lerp($mid, $mid, $go), lerp($lx, $cols div 2, $go));
+    if $t >= 300 {
+        put($y, $x - 1, '❮', 'now+bold');
+        put($y, $x, '▣', $lit || $go > 0e0 ?? 'now+bold' !! 'now');
+        put($y, $x + 1, '❯', 'now+bold');
+        if $go == 0e0 {
+            put($y + 1, $x - 1, 'you', 'dim');
+            put($y + 2, $x - 2, "■ $back", 'ok') if $back;
+        }
     }
+    my $say = $t < 1700 ?? 'Work comes in.'
+        !! $t < 3500 ?? 'Agents take it on, on the harness that can do it.'
+        !! $t < HOME ?? 'The results come back to you.' !! '';
+    centre($y1 + 3, $say, 'dim') if $say ne '' && $t >= 300;
 }
 
 #| The frame of the welcome at $ms.  $still draws the brand alone.
@@ -256,7 +300,7 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', Bool :$still =
     my $t = $still ?? ARRIVE - 1 !! $ms;
 
     if $t < HERO {
-        orchestra($t, $rows, $cols, &put, &centre);
+        flow($t, $rows, $cols, &put, &centre);
         return $cv;
     }
 

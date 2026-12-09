@@ -4,6 +4,16 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.14.1, 2026-12-09
+
+### Changed
+
+- The welcome tells what 321 does: work comes in, agents take it on
+  (several pieces at once), each sends its work to a harness that can
+  do it, where the runs rise and fall like an equalizer, and the
+  results come back to your lens. Then your lens comes to the middle
+  and grows into the mark. A screen too small for it has the lens alone.
+
 ## 0.14.0, 2026-12-09
 
 ### Changed

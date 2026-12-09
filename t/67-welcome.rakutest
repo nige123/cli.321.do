@@ -3,6 +3,7 @@ use lib 't/lib';
 use Do321Test;
 use Do321::Term;
 use Do321::Welcome;
+use Do321::Welcome :TEST;
 
 # The welcome: capability brought under command, then the mark, then
 # Mission Control.  A frame is a pure function of the moment asked for,
@@ -10,23 +11,25 @@ use Do321::Welcome;
 
 %*ENV<LANG> = 'en_GB.UTF-8';
 
-subtest 'orchestration, then command' => {
-    my $busy = welcome-frame(FORMED - 200, 24, 80);
-    my @cols = (^80).grep({ my $x = $_; (^24).grep({ $busy.line($_).comb[$x] eq '▣' }).elems >= 2 });
-    ok @cols >= 5, 'several agents, each with more than one run at once' or diag $busy.text;
-    is (^24).grep({ $busy.line($_).contains('━━━') }).elems, 1, 'each over a bar of its own, side by side';
-    ok $busy.text.contains('◧'), 'some wait on the person, marked so, not by colour alone';
-    my @moved = (FORM, FORM + 150, FORM + 300, FORM + 450).map({ welcome-frame($_, 24, 80).text });
-    ok @moved.unique.elems > 1, 'the columns rise and fall as runs start and finish';
-    ok @moved.first({ .contains('■') }).defined && @moved.first({ .contains('□') }).defined, 'one just finished, one just started';
-    ok $busy.text.contains('Many agents. Many runs. At once.'), 'and a word for it';
-    nok $busy.text.contains('❮'), 'no brackets yet';
-    my $command = welcome-frame(HERO - 50, 24, 80);
-    my $row = (^24).first({ $command.line($_).contains('❮') });
-    my $line = $command.line($row // 0);
-    ok $row.defined && $line.contains('❯') && $line.index('❮') < $line.index('▣') && $line.rindex('▣') < $line.index('❯'), 'the brackets closed about all of them, not one' or diag $command.text;
-    ok $command.text.contains('Under your command.'), 'and said';
-    nok $command.text.contains('□') || $command.text.contains('■'), 'settled: nothing just started or just finished';
+subtest 'work in, through agents and harnesses, results back to the person' => {
+    my $in = welcome-frame(1200, 24, 80);
+    ok $in.text.contains('▪') && $in.text.contains('Work comes in.'), 'work comes in' or diag $in.text;
+    ok $in.text.contains('agents') && $in.text.contains('harnesses'), 'to the agents, and on to the harnesses';
+    ok <Claude Codex Gemini OpenCode>.map({ $in.text.contains($_) }).all, 'more than one harness';
+    my $busy = welcome-frame(2400, 24, 80);
+    ok $busy.text ~~ / '×' <[2..9]> /, 'an agent with more than one piece of work at once says how many' or diag $busy.text;
+    ok (^24).first({ $busy.line($_).comb('▣') >= 3 }).defined, 'the runs at a harness stand in a row, like an equalizer';
+    my @t = (1500, 1600 ... 4500).map({ welcome-frame($_, 24, 80).text });
+    ok @t.first({ .contains('◧') }).defined, 'some wait on the person a while, marked so, not by colour alone';
+    my @eq = (2000, 2300, 2600, 2900).map({ my $f = welcome-frame($_, 24, 80); (^24).map({ $f.line($_).comb('▣').elems }).join(',') });
+    ok @eq.unique.elems > 1, 'and rise and fall as work comes and goes';
+    my $back = welcome-frame(4000, 24, 80);
+    ok $back.text ~~ / '■ ' \d+ / && $back.text.contains('❮▣❯') && $back.text.contains('you'), 'results come back to the person\'s lens, counted' or diag $back.text;
+    is welcome-frame(HOME, 24, 80).text.match(/'■ ' (\d+)/)[0], WORK-N, 'every piece of work is back before the lens moves';
+    nok welcome-frame(200, 24, 80).text.contains('❮'), 'no lens before the work begins';
+    nok welcome-frame(2400, 10, 30).text.contains('Codex'), 'a screen too small for it has the lens alone';
+    my $mid = welcome-frame(HERO - 20, 24, 80);
+    ok $mid.line(12).contains('❮▣❯') && !$mid.text.contains('Codex'), 'then the person\'s lens comes to the middle, and the rest goes' or diag $mid.text;
 }
 
 subtest 'the brand, and the person by name' => {

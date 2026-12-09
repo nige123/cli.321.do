@@ -145,11 +145,12 @@ here work at the shell. Only words the shell takes get one;
 still: the words carry the state by themselves.
 
 The first time Mission Control opens on a machine, a welcome plays
-before it: agents side by side, each a column of its runs over a bar in
-its own colour, rising and falling like an equalizer as runs start
-(`□`), work (`▣`), wait on you (`◧`) and finish (`■`), several at once;
-then the columns settle and the person's blue brackets close about all
-of them, not one; the mark grows large, `321.do`
+before it, what 321 does: work comes in (`▪`); agents, each in its own
+colour, take it on, several pieces at once (`×4`); each sends its work
+to a harness that can do it (Claude Code, Codex, Gemini, OpenCode),
+where the runs at work (`▣`, `◧` waiting on you) stand in a row that
+rises and falls like an equalizer; and the results (`■`) come back to
+your lens, counted. Then your lens comes to the middle and the mark grows large, `321.do`
 and `Ready. Set. Do.` under it, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
 least in the brackets, the shape never moving; then the mark goes small
