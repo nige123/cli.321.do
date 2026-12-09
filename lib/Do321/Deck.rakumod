@@ -400,9 +400,10 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
             my $on = $i == $m.sel;
             $c = $cv.put(0, $c, $label, ($on ?? 'bold+' !! '') ~ $cr.accent);
             # the lens about the run's own mark, its cells kept either way
-            $c = $cv.put(0, $c, $on ?? '❮' !! ' ', 'bold+now');
+            my $br = $m.mode eq 'nav' ?? 'bold+now' !! 'dim';
+            $c = $cv.put(0, $c, $on ?? '❮' !! ' ', $br);
             $c = $cv.put(0, $c, $mark, $on ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
-            $c = $cv.put(0, $c, $on ?? '❯' !! ' ', 'bold+now');
+            $c = $cv.put(0, $c, $on ?? '❯' !! ' ', $br);
             $c = $cv.put(0, $c, ' ');
         }
         $cv.put(1, 0, '─' x $cols, 'rule');
@@ -501,13 +502,22 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     # the arrow before the cursor is where the person is: blue while the
     # prompt has the keys, quiet while they are elsewhere
     my $here = $m.mode eq 'input' | 'find' | 'confirm';
-    my $pc = $prompt.ends-with('❯')
-        ?? $cv.put($in + 1, $cv.put($in + 1, $base, $prompt.chop, $here ?? 'bold' !! 'dim'), '❯', $here ?? 'now' !! 'dim')
-        !! $cv.put($in + 1, $base, $prompt, 'bold');
+    if $prompt eq FIELD {
+        # the lens round DO: lit blue while the field has the keys, dim
+        # while they are elsewhere, and always drawn, so nothing moves
+        my $fc = field-col($rows, $cols);
+        $cv.put($in + 1, $fc, '❮', $here ?? 'bold+now' !! 'dim');
+        $cv.put($in + 1, $fc + 1, 'DO', $here ?? 'bold' !! 'dim');
+        $cv.put($in + 1, $fc + 3, '❯', $here ?? 'bold+now' !! 'dim');
+    }
+    elsif $prompt.ends-with('❯') {
+        $cv.put($in + 1, $cv.put($in + 1, $base, $prompt.chop, $here ?? 'bold' !! 'dim'), '❯', $here ?? 'now' !! 'dim');
+    }
+    else { $cv.put($in + 1, $base, $prompt, 'bold') }
     for %area<lines>.kv -> $i, $line { $cv.put($in + 1 + $i, %area<left>, $line) }
     # an empty prompt says what it is for
     if $sc.defined && $m.input eq '' && $m.mode eq 'input' | 'nav' | 'choice' && !$strip {
-        $cv.put($in + 1, %area<left>, "Say something to {$sc.display}, or / for a word", 'dim', :max($cols - %area<left> - 1));
+        $cv.put($in + 1, %area<left>, "what {$sc.display} {$sc.short} should do, or / for a word", 'dim', :max($cols - %area<left> - 1));
     }
     # rows scrolled out of the area are counted, never silently hidden
     $cv.put($in, $cols - 14, " +{%area<above>} above ", 'dim') if %area<above> && $cols > 30;
@@ -746,9 +756,10 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
         my ($mark, $tone) = track-mark($c, $m.tick, :answered(%zone{$c.id} eq 'done'));
         my $on = $sc.defined && $c.id eq $sc.id;
         $cv.put($row, $col, $mark, $on ?? 'bold+' ~ (lens-light($c, $m.clock) || $tone) !! $tone);
-        # bold while the arrows are on the lines; plain while the person
-        # is at the prompt, where it still says who the words go to
-        my $br = $m.mode eq 'nav' ?? 'bold+now' !! 'now';
+        # lit while the arrows are on the lines; dim while the keys have
+        # gone into the field, where it still says who the words go to
+        # (one lens lit at a time, as 123 has it)
+        my $br = $m.mode eq 'nav' ?? 'bold+now' !! 'dim';
         if $on { $cv.put($row, $col - 1, '❮', $br); $cv.put($row, $col + 1, '❯', $br) }
     }
     # as many as fit, around the cursor's own, which is always on the line
@@ -905,7 +916,7 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
         # the lens: 321's brackets about the run's own mark, in the cells
         # either side of it, kept whether it is there or not
         my $sc = $cv.put($row, $c, $mark ~ ' ', $sel ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
-        if $sel { $cv.put($row, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'now'); $cv.put($row, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'now') }
+        if $sel { $cv.put($row, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'dim'); $cv.put($row, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'dim') }
         $cv.put($row, $sc, fit($word, @w[4] - 3), $tone eq 'ok' | 'now' ?? '' !! $tone);
         $c += @w[4];
         $c = $cv.put($row, $c, pad(met($cr), @w[5]), 'dim');
@@ -946,7 +957,7 @@ sub draw-rail(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $w, Str $e
         $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
         my $c = $cv.put($r, 2, "{$cr.short} ", $sel ?? 'bold' !! '');
         $c = $cv.put($r, $c, pad($cr.name, 7) ~ ' ', ($sel ?? 'bold+' !! '') ~ $cr.accent);
-        if $sel { $cv.put($r, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'now'); $cv.put($r, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'now') }
+        if $sel { $cv.put($r, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'dim'); $cv.put($r, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'dim') }
         $c = $cv.put($r, $c, $mark, $sel ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
         $c = $cv.put($r, $c, '  ');
         $cv.put($r, $c, fit($word, $w - $c - 1), $tone eq 'ok' | 'now' ?? 'dim' !! $tone);
@@ -1089,7 +1100,7 @@ sub input-layout(Str $text, Int $cursor, Int $w, Int $max --> Hash) is export {
 #| The input area for this frame: its width, its rows and the cursor.
 sub input-area(Model $m, Int $rows, Int $cols --> Hash) is export {
     my ($prompt) = prompt-and-hint($m, $cols);
-    my $pc = prompt-col($rows, $cols) + text-width($prompt) + 1;
+    my $pc = ($prompt eq FIELD ?? field-col($rows, $cols) !! prompt-col($rows, $cols)) + text-width($prompt) + 1;
     my $t = $m.mode eq 'input' | 'find' ?? $m.input !! '';
     my %l = input-layout($t, $m.cursor, $cols - $pc - 1, $m.mode eq 'input' ?? input-max($rows) !! 1);
     %( |%l, left => $pc, height => %l<lines>.elems );
@@ -1102,6 +1113,12 @@ sub cursor-at(Model $m, Int $rows, Int $cols --> List) is export {
     ($rows - 1 - (is-strip($rows, $cols) ?? 0 !! 1) - %a<height> + %a<row>, (%a<left> + %a<col>) min ($cols - 1));
 }
 
+#| The field's word in its lens.
+constant FIELD is export = '❮DO❯';
+
+#| The column the field's lens begins in: the lit choice's '❮' stands there too.
+sub field-col(Int $rows, Int $cols --> Int) { (prompt-col($rows, $cols) - 1) max 0 }
+
 sub prompt-and-hint(Model $m, Int $cols --> List) {
     my $sc = $m.selected;
     my $narrow = $cols < 100;
@@ -1113,7 +1130,9 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
         when 'confirm' { return ($m.confirm[0], '[y] yes   any other key cancels') }
         when 'find' { return ('find ❯', "words in {$sc.defined ?? $sc.name ~ ' ' ~ $sc.short !! 'this run'}'s conversation   [enter] older match   [esc] back") }
     }
-    my $to = $sc.defined ?? "{$sc.name} {$sc.short} ❯" !! '321 ❯';
+    # the field, as 123 draws it: its word in the lens, in the column of
+    # the 3 2 1's numbers; who the words go to is the run the lens is on
+    my $to = FIELD;
     given $m.mode {
         when 'nav' {
             my @k = '[3 2 1] choose', '[↓] say';
@@ -1805,7 +1824,10 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                     if $m.input eq '' { along($k.name eq 'left' ?? -1 !! 1) } else { edit() }
                 }
                 when 'enter' {
-                    return if $m.input.trim eq '';
+                    # an Enter with nothing typed is never a dead end: it says what it waits for
+                    if $m.input.trim eq '' {
+                        return $m.tell($c.defined ?? "type what {$c.display} {$c.short} should do, then [enter]" !! 'type /start <agent> <request...>, then [enter]');
+                    }
                     run-line($m, $m.input);
                 }
                 # on an empty prompt a digit chooses; once typed on, it is a character

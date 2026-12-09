@@ -4,6 +4,16 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.13.3, 2026-12-09
+
+### Changed
+
+- Mission Control's field is `❮DO❯`, as 123 draws it: its lens in the
+  column of the 3 2 1's numbers, lit blue while the field has the
+  keys. Empty, it says whose run the words go to. Only one lens is lit
+  at a time: the run's goes dim while the keys are in the field.
+- Enter with nothing typed says what it waits for, rather than nothing.
+
 ## 0.13.2, 2026-12-09
 
 ### Changed

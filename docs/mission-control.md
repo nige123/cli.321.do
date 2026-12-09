@@ -268,7 +268,9 @@ as it finishes, then steady. One thing moves on the screen at most.
 
 The lens, `❮ ❯` in the family blue about the thing's own mark, is the
 one selection on every layout: the track lines, the table, the rail,
-the strip and the 3 2 1 (`❮1.❯`). Nothing is painted behind a row.
+the strip, the 3 2 1 (`❮1.❯`) and the field (`❮DO❯`, in the same
+column). One is lit at a time: where the keys have gone in, the place
+they came from keeps its brackets dim. Nothing is painted behind a row.
 
 NOW is everything in hand: at work, held, and a run that ended waiting
 on you, which is your move. It stays there until a run goes on from it;

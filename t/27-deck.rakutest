@@ -68,7 +68,8 @@ subtest 'the deck at 120x36' => {
     ok @l[0].contains('1 needs a look'), 'a lost run needs a look';
     my $sl = $t.lines.first({ .contains($a.short) && .contains('❮') });
     ok $sl.defined && $sl ~~ / '❮' \S '❯' /, 'the selected run has the lens about its mark' or diag $t;
-    is $t.lines[1..*].join.comb('❮').elems, 1, 'one lens on the screen, under the header\'s own mark';
+    my $lc = render($m, 36, 120);
+    is $lc.grid[1..*].map({ |$_ }).grep({ .[0] eq '❮' && .[1].contains('now') }).elems, 1, 'one lens lit on the screen, under the header\'s own mark';
     nok render($m, 36, 120).grid.first({ .first({ .[1].contains('sel') }) }), 'and nothing is painted behind it';
     ok $t.contains('add passkey sign-in to the shop'), 'the mission is the request';
     ok $t.contains('running a tool') || $t.contains('writing'), 'a running run says what it is doing';
@@ -76,14 +77,14 @@ subtest 'the deck at 120x36' => {
     ok $t.lines.first(*.contains($d.short)).contains('done'), 'a run with a receipt says how it ended';
     ok $t.contains('Bea, builds, and brings the proof'), 'the byline names who is answering';
     ok $t.contains('use base64url, not base64') && $t.contains('✓ taken'), 'the steer is shown taken';
-    ok $t.contains("    BEA {$a.short} ❯"), 'the input line says who it goes to, under the numbers of the 3 2 1';
+    ok $t.lines.first({ .starts-with("   ❮DO❯ what Bea {$a.short} should do") }), 'the field is DO in the lens, in the column of the 3 2 1, and says who it goes to' or diag $t;
     # the agent's name wears its own accent, as 123 shows the same agent
     my $cv = render($m, 36, 120);
     my $bea = $cv.grid.map({ .grep({ .[0] eq 'B' && .[1].contains('#c0552e') }).elems }).sum;
     ok $bea >= 3, 'Bea\'s name wears her accent in the deck, the header and the conversation' or diag $bea;
     is $m.crew.first({ .id eq $c.id }).accent, 'wait', 'an agent without one gets the amber 123 falls back to';
-    my $arrow = render($m, 36, 120).grid[36 - 3].first({ .[0] eq '❯' });
-    is $arrow[1], 'now', 'and its arrow wears the focus blue, like the cursor after it';
+    my $field = render($m, 36, 120).grid[36 - 3];
+    is ($field[3][1], $field[6][1]), <bold+now bold+now>, 'its lens lit blue while the field has the keys';
     ok @l[*-1].contains('[enter] send') && @l[*-1].contains('[esc] the runs') && @l[*-1].contains('/help'), 'the footer teaches the keys and the words, each key in brackets as 123 writes them' or diag @l[*-1];
     is @l[*-1].index('[') - 0, (120 - @l[*-1].trim.chars) div 2, 'in the middle of the last row';
     is @l[*-2].trim, '', 'over it a row for what is said back, empty until something is';
@@ -520,7 +521,7 @@ subtest 'a trackline for each agent' => {
     ok $ada.index('■') < @bars[0], 'to the left of now';
     ok $ada.substr(@bars[0], @bars[1] - @bars[0]) ~~ / '·' / && !($ada ~~ / <[▣▢]> /), 'an agent with nothing in hand has a still point between its bars';
     nok $bea.contains('fix flaky') || $bea.contains('─'), 'a row is marks alone: no words, no rules';
-    is $cv.text.lines[2..*].join.comb('❮').elems, 1, 'the cursor is 321\'s own mark closed on one job, and is nowhere else';
+    is $cv.grid[2..*].map({ |$_ }).grep({ .[0] eq '❮' && .[1].contains('now') }).elems, 1, 'the cursor is 321\'s own mark closed on one job, and no other lens is lit';
     ok $bea ~~ / '❮' <[▣▢]> '❯' /, 'on the row';
     my $dl = @t.first({ .contains("Bea {$b.short}") }, :k);
     ok @t[$dl].contains("Bea {$b.short}") && @t[$dl].contains('fix flaky t/19-status'), 'the detail says what the job under the cursor is' or diag @t[$dl];
@@ -554,7 +555,7 @@ subtest 'a trackline for each agent' => {
     ok @three[0].starts-with('    3.  Stop it') && @three[1].starts-with('    2.  Hold it') && @three[2].starts-with('    1.  Watch Bea alone'), 'what can be done to that job is the 3 2 1, counted down to the prompt' or diag @three.raku;
     ok @three[0].contains('/stop') && @three[1].contains('/hold'), 'each beside the word that does the same at the prompt';
     is @t[*-4].trim, '', 'a tall screen has an empty row under them, as 123 has';
-    ok @t[*-3].starts-with("    BEA {$b.short} ❯"), 'then the prompt, under their numbers' or diag @t[*-3];
+    ok @t[*-3].starts-with("   ❮DO❯"), 'then the field, its lens in the column of theirs' or diag @t[*-3];
     ok @t[$dl + 1] ~~ / \d+ ':' \d\d / , 'with the time it has taken' or diag @t[$dl + 1];
     my $paid = make-run('Iris', 'cost the release', [['host', 'host_started', { request => 'cost the release' }], ['run', 'attempt_started', { attempt => 1 }],
         ['run', 'adapter_selected', { adapter => 'claude_code' }], ['run', 'cost', { usd => 1.25, basis => 'reported' }]]);
@@ -645,12 +646,15 @@ subtest 'a trackline for each agent' => {
     $mm.sel = $mm.visible.first({ .name eq 'IRIS' }, :k);
     $mm.flash = '';
     my $nv = render($mm, 36, 120).text.lines;
-    ok $nv[*-3].contains("IRIS {$mm.selected.short} ❯") && $nv[*-3].contains('Say something to Iris'), 'on the lines, the prompt names the job and says what it is for' or diag $nv[*-3];
+    ok $nv[*-3].contains("❮DO❯ what Iris {$mm.selected.short} should do"), 'on the lines, the field names the job and says what it is for' or diag $nv[*-3];
     ok $nv.tail.contains('[↓] say') && $nv.tail.contains('[3 2 1] choose'), 'and the footer how to reach it, and that the digits choose' or diag $nv.tail;
     handle-key($mm, Key.new(:name<down>));
     is ($mm.mode, $mm.selected.name), ('input', 'IRIS'), 'down from the last line goes to the prompt, for the same job';
     my $pv = render($mm, 36, 120);
-    ok $pv.text.lines[*-3].contains("IRIS {$mm.selected.short} ❯ Say something to Iris"), 'which says what it is for' or diag $pv.text.lines[*-3];
+    ok $pv.text.lines[*-3].contains("❮DO❯ what Iris {$mm.selected.short} should do"), 'which says what it is for' or diag $pv.text.lines[*-3];
+    is ($pv.grid[33][3][1], $pv.grid[33][6][1]), <bold+now bold+now>, 'its lens lit blue now the field has the keys';
+    handle-key($mm, Key.new(:name<enter>));
+    ok $mm.flash.contains("type what Iris {$mm.selected.short} should do"), 'an Enter with nothing typed says what it waits for' or diag $mm.flash;
     ok $pv.text.lines.tail.contains('[↑] the 3 2 1') && $pv.text.lines.tail.contains('[esc] the lines'), 'and how to go back';
     my sub rule-styles($cv) { (^36).grep({ $cv.line($_).starts-with('────') }).map({ $cv.grid[$_][0][1] }).join(' ') }
     is rule-styles($pv), 'rule rule now', 'only the rule over the section with the keys is blue: here, the prompt\'s';
@@ -658,7 +662,7 @@ subtest 'a trackline for each agent' => {
     is rule-styles(render($mm, 36, 120)), 'now now rule', 'and on the lines, the two that frame them';
     $mm.mode = 'input';
     my $fr = (2..35).first({ $pv.line($_).contains("❮") });
-    is $pv.grid[$fr][$pv.line($fr).index('❮')][1], 'now', 'the cursor on the line stays, saying who the words go to';
+    is $pv.grid[$fr][$pv.line($fr).index('❮')][1], 'dim', 'the cursor on the line stays, dim, saying who the words go to';
     handle-key($mm, Key.new(:name<char>, :text<x>));
     handle-key($mm, Key.new(:name<up>));
     is $mm.mode, 'input', 'with words typed, up stays at the prompt';
