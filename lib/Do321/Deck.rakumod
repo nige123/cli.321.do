@@ -820,7 +820,7 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
 
 #| What this is, said quietly at the right of the header, where 123 says
 #| its own line.
-constant STRAPLINE is export = 'Just. Go. Do.';
+constant STRAPLINE is export = 'Ready. Set. Do.';
 
 constant PANEL-FROM is export = 140;
 constant PANEL-WIDTH is export = 26;

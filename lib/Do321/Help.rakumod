@@ -287,7 +287,7 @@ my sub own(Str $s, %ctx --> Str) { $s.subst('<agent>', example-agent(%ctx), :g) 
 
 #| The mark in text, one line: the icon, then the name and what it is for.
 sub text-logo(--> Str) is export {
-    "{icon()} 321.do - Just. Go. Do.";
+    "{icon()} 321.do - Ready. Set. Do.";
 }
 
 my sub listing(Topic $t, Int $w, %ctx --> Str) { sprintf("  321 %-{$w}s %s", own($t.listed, %ctx), $t.summary) }

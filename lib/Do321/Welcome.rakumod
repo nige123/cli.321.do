@@ -43,7 +43,7 @@ constant STILL-END is export = 2500;  # with motion turned down: the brand alone
 my constant FADE = 300;               # a square coming in, from faint to its colour
 
 #| The strapline under the name: the one the site and the help have.
-my constant TAGLINE = 'Just. Go. Do.';
+my constant TAGLINE = 'Ready. Set. Do.';
 
 #| The colours of the capabilities: distinct hues, none of them the
 #| lens's blue, so the blue is the human's alone.  Quiet, they are the

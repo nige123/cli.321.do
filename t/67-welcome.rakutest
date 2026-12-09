@@ -27,7 +27,7 @@ subtest 'capability, coordination, authority' => {
 subtest 'the brand, and the person by name' => {
     my $cv = welcome-frame(NAMED + 100, 24, 80, name => 'sam');
     ok $cv.text ~~ / <[▀▄█▌▐]> /, 'the mark drawn large';
-    ok $cv.text.contains('321.do') && $cv.text.contains('Just. Go. Do.'), 'its name and strapline';
+    ok $cv.text.contains('321.do') && $cv.text.contains('Ready. Set. Do.'), 'its name and strapline';
     ok $cv.text.contains('Welcome, sam.'), 'the person by name';
     nok welcome-frame(NAMED + 100, 24, 80).text.contains('Welcome'), 'nobody is named who is not known';
     is welcome-frame(NAMED + 100, 24, 80, name => 'sam').text, $cv.text, 'the same moment is the same frame';

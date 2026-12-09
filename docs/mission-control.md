@@ -148,7 +148,7 @@ The first time Mission Control opens on a machine, a welcome plays
 before it: small squares in their own colours, each a capability, find
 their places in one formation; 321's blue square comes in at the
 middle and the brackets close about it; the mark grows large, `321.do`
-and `Just. Go. Do.` under it, and the person by their login name; its
+and `Ready. Set. Do.` under it, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
 least in the brackets, the shape never moving; then the mark goes small
 onto the screen, where it is the lens. About ten seconds. Any key ends

@@ -4,6 +4,13 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.13.2, 2026-12-09
+
+### Changed
+
+- The strapline is `Ready. Set. Do.`, in `321 help`, at the right of
+  Mission Control's header, and in the welcome.
+
 ## 0.13.1, 2026-12-09
 
 ### Changed
