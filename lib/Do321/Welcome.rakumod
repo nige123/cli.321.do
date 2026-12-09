@@ -2,14 +2,15 @@ unit module Do321::Welcome;
 
 #| The welcome: shown the first time Mission Control opens on a machine,
 #| and again with '321 tui welcome'.  It tells 321's story with few
-#| words: capability (small squares, each an agent or a skill, scattered
-#| in their own colours), coordination (they find their places in one
-#| formation), authority (321's blue square comes in at the middle and
-#| the brackets close about it, the rest going quiet), the brand (the
-#| mark grown large, 321.do, its strapline, the person by name), and
-#| arrival (the mark goes small again onto Mission Control, where it is
-#| the lens on the run the keys are on).  123's welcome is possibilities
-#| converging on one NOW; this is capability brought under command.
+#| words: orchestration (agents side by side, each in its own colour,
+#| each a column of its runs, rising and falling like an equalizer as
+#| runs start, work, wait on the person and finish, several at once),
+#| command (the columns settle and the person's blue brackets close
+#| about the whole of them), the brand (the mark grown large, 321.do, its
+#| strapline, the person by name), and arrival (the mark goes small again
+#| onto Mission Control, where it is the lens on the run the keys are
+#| on).  123's welcome is possibilities converging on one NOW; 321's is
+#| many agents doing many things at once, under the person's command.
 #|
 #| It keeps the rules 123's welcome keeps.  A frame is a pure function of
 #| the time since it began, so a slow terminal drops frames and never
@@ -26,10 +27,10 @@ use Do321::Palette;
 
 #| When each part of the story begins, in milliseconds.  Unhurried, as
 #| 123's is: each part has time to be seen before the next begins.
-constant SCATTER is export = 0;
-constant FORM is export = 900;        # the squares begin to find their places
-constant FORMED is export = 2400;     # ...and are in formation, held a moment
-constant COMMAND is export = 2900;    # the blue square comes in, and the brackets close about it
+constant SCATTER is export = 0;       # the agents come in, each with a run or two
+constant FORM is export = 900;        # all of them at work, their runs rising and falling
+constant FORMED is export = 2400;     # ...as busy as they get
+constant COMMAND is export = 2900;    # the columns settle, and the brackets close about them all
 constant HERO is export = 3900;       # the mark grows into the brand
 constant GROWN is export = 4500;      # ...and is grown
 constant WORDS is export = 4400;      # its name
@@ -45,11 +46,9 @@ my constant FADE = 300;               # a square coming in, from faint to its co
 #| The strapline under the name: the one the site and the help have.
 my constant TAGLINE = 'Ready. Set. Do.';
 
-#| The colours of the capabilities: distinct hues, none of them the
-#| lens's blue, so the blue is the human's alone.  Quiet, they are the
-#| same hues half lit.
+#| The agents' colours: distinct hues, none of them the lens's blue, so
+#| the blue is the human's alone.
 my constant @HUES = <#c678dd #5aa878 #e06c75 #56b6c2 #e0a040 #d19a66 #98c379 #b48ead>;
-my sub quiet-hue(Str $hex --> Str) { '#' ~ $hex.substr(1).comb(2).map({ (:16($_) * 0.45).round.Int.fmt('%02x') }).join }
 
 #| Whether the screen may move: DO_321_MOTION=0 keeps it still, as it
 #| keeps every mark on Mission Control still.
@@ -67,13 +66,6 @@ my sub part(Int $ms, Int $from, Int $to --> Num) { ((($ms - $from) / ($to - $fro
 my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ',
     '█' => '#', '▀' => '"', '▄' => '_', '▌' => '#', '▐' => '#', '▛' => '#', '▜' => '#', '▙' => '#', '▟' => '#',
     '▚' => '#', '▞' => '#', '▘' => "'", '▝' => "'", '▖' => '.', '▗' => '.';
-#| A small fixed sequence for where the squares start, the same every time.
-my sub scatter(Int $n, Int $rows, Int $cols --> List) {
-    my $s = 321;
-    my sub next-int(Int $max --> Int) { $s = ($s * 1103515245 + 12345) % 2147483648; ($s div 65536) % ($max max 1) }
-    (^$n).map({ (1 + next-int($rows - 3), 2 + next-int($cols - 5)) }).List;
-}
-
 my sub glyphs(Str $s, Bool $ascii --> Str) { $ascii ?? $s.comb.map({ %ASCII{$_} // $_ }).join !! $s }
 
 #| The large mark, ❮▣❯, h cells high, drawn as shapes rather than steps:
@@ -197,6 +189,62 @@ sub hero-place(Int $rows, Int $cols --> List) is export {
     ($top, $h, $top + ($h || 1) + 1);
 }
 
+#| The orchestra: agents side by side, each a column of its runs over a
+#| bar in its own colour.  A column rises as runs start and falls as they
+#| finish, each at a pace of its own, so several agents are seen doing
+#| several things at once.  A run's mark says its state, as on Mission
+#| Control, so colour is never the only sign: ▣ at work, in its agent's
+#| colour; □ just started, faint; ◧ waits on the person, amber; ■ just
+#| finished, green, for a moment as its column falls.  Under command the
+#| columns settle where they stand and the brackets close about all of
+#| them: the person holds the whole, not one.
+my sub orchestra(Int $t, Int $rows, Int $cols, &put, &centre) {
+    my $n = ((($cols - 12) div 5) min 9) max 3;
+    my $tall = ((($rows div 2) - 2) min 8) max 3;
+    my $gap = 5;
+    my $left = ($cols - ($n - 1) * $gap) div 2;
+    my $base = ($rows + $tall) div 2;          # the row of the agents' bars
+    my $command = ease(part($t, COMMAND, HERO - 300));
+    # how many runs a column holds at a moment: a slow swell and a faster
+    # flutter of its own; each comes in small, then finds its stride
+    my sub height(Int $i, Int $at --> Num) {
+        my $p1 = 900 + ($i * 397) % 700;
+        my $p2 = 330 + ($i * 211) % 260;
+        my $v = 0.55e0 + 0.3e0 * sin(2e0 * pi * $at / $p1 + $i * 1.7e0) + 0.15e0 * sin(2e0 * pi * $at / $p2 + $i);
+        my $rise = ease(part($at, SCATTER + $i * 90, FORM + $i * 60));
+        1e0 + ($tall - 1) * ($v max 0e0) * (0.35e0 + 0.65e0 * $rise);
+    }
+    for ^$n -> $i {
+        my $in = SCATTER + $i * 90;
+        next if $t < $in;
+        my $x = $left + $i * $gap;
+        my $hue = @HUES[$i % @HUES];
+        # the agent: a bar in its own colour, faint as it comes in
+        put($base, $x - 1, '━━━', $t < $in + FADE ?? 'dim' !! $hue);
+        my $now = $t min COMMAND;              # under command, they hold where they stand
+        my $h = height($i, $now).round.Int max 1;
+        # what just changed is marked only while they move: settled, each run is as it stands
+        my $was = $t < COMMAND && $now >= $in + 160 ?? (height($i, $now - 160).round.Int max 1) !! $h;
+        for ^($h max $was) -> $j {
+            my $y = $base - 1 - $j;
+            last if $y < 1;
+            my ($mark, $st) = do if $j >= $h { ('■', 'ok') }
+                elsif $j == $h - 1 && $h > $was { ('□', 'dim') }
+                elsif ($i * 3 + $j) % 7 == 4 { ('◧', 'wait') }
+                else { ('▣', $hue) };
+            put($y, $x, $mark, $st);
+        }
+    }
+    centre($base + 2, 'Many agents. Many runs. At once.', 'dim') if $t >= 400 && $t < COMMAND;
+    if $command > 0e0 {
+        # command: the person's brackets close about the whole of them
+        my $mid = $base - 1 - ($tall div 2);
+        put($mid, lerp(0, $left - 4, $command), '❮', 'now+bold');
+        put($mid, lerp($cols - 1, $left + ($n - 1) * $gap + 4, $command), '❯', 'now+bold');
+        centre($base + 2, 'Under your command.', 'now') if $command >= 0.6e0;
+    }
+}
+
 #| The frame of the welcome at $ms.  $still draws the brand alone.
 #| $name, where known, is the person's, said in the welcome.
 sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', Bool :$still = False, Bool :$ascii = !welcome-unicode() --> Canvas) is export {
@@ -208,34 +256,7 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', Bool :$still =
     my $t = $still ?? ARRIVE - 1 !! $ms;
 
     if $t < HERO {
-        # as many squares as the width has room for, an odd number: the middle is the lens's
-        my $n = (($cols div 6) max 7) min 21;
-        $n-- if $n %% 2;
-        my $k = ($n - 1) div 2;
-        my @from = scatter($n, $rows, $cols);
-        my $form = ease(part($t, FORM, FORMED));
-        my $command = ease(part($t, COMMAND, HERO));
-        for ^$n -> $i {
-            next if $i == $k;
-            # they arrive one at a time, in an order of their own
-            my $when = SCATTER + (($i * 7) % $n) * (FORM - FADE) div $n;
-            next if $t < $when;
-            my $hue = @HUES[$i % @HUES];
-            my $y = lerp(@from[$i][0], $y0, $form);
-            my $x = lerp(@from[$i][1], $x0 + ($i - $k) * 3, $form);
-            my $st = $t < $when + FADE ?? 'dim'
-                !! $command > 0.35e0 ?? (colour-depth() >= 8 ?? quiet-hue($hue) !! 'dim')   # under command, they step back
-                !! $hue;
-            put($y, $x, '■', $st);
-        }
-        centre($rows - 3, 'Many capabilities.', 'dim') if $t >= 400 && $t < FORM + 500;
-        if $command > 0e0 {
-            # authority: 321's square at the middle, and the brackets closing about it
-            put($y0, $x0, '▣', $command > 0.2e0 ?? 'now+bold' !! 'now+dim');
-            put($y0, lerp(1, $x0 - 1, $command), '❮', 'now+bold');
-            put($y0, lerp($cols - 2, $x0 + 1, $command), '❯', 'now+bold');
-            centre($y0 + 2, 'Under your command.', 'now') if $command >= 0.6e0;
-        }
+        orchestra($t, $rows, $cols, &put, &centre);
         return $cv;
     }
 

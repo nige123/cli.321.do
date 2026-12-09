@@ -10,18 +10,23 @@ use Do321::Welcome;
 
 %*ENV<LANG> = 'en_GB.UTF-8';
 
-subtest 'capability, coordination, authority' => {
-    my $scattered = welcome-frame(600, 24, 80);
-    ok $scattered.text.comb('■') >= 5, 'small squares, scattered';
-    ok $scattered.text.contains('Many capabilities.'), 'and a word for them';
-    nok $scattered.text.contains('❮'), 'no lens yet';
-    my $formed = welcome-frame(FORMED + 100, 24, 80);
-    my $row = (^24).first({ $formed.line($_).contains('■') });
-    is (^24).grep({ $formed.line($_).contains('■') }).elems, 1, 'in formation: one row';
-    is $row, 12, 'across the middle';
+subtest 'orchestration, then command' => {
+    my $busy = welcome-frame(FORMED - 200, 24, 80);
+    my @cols = (^80).grep({ my $x = $_; (^24).grep({ $busy.line($_).comb[$x] eq '▣' }).elems >= 2 });
+    ok @cols >= 5, 'several agents, each with more than one run at once' or diag $busy.text;
+    is (^24).grep({ $busy.line($_).contains('━━━') }).elems, 1, 'each over a bar of its own, side by side';
+    ok $busy.text.contains('◧'), 'some wait on the person, marked so, not by colour alone';
+    my @moved = (FORM, FORM + 150, FORM + 300, FORM + 450).map({ welcome-frame($_, 24, 80).text });
+    ok @moved.unique.elems > 1, 'the columns rise and fall as runs start and finish';
+    ok @moved.first({ .contains('■') }).defined && @moved.first({ .contains('□') }).defined, 'one just finished, one just started';
+    ok $busy.text.contains('Many agents. Many runs. At once.'), 'and a word for it';
+    nok $busy.text.contains('❮'), 'no brackets yet';
     my $command = welcome-frame(HERO - 50, 24, 80);
-    ok $command.line(12).contains('❮▣❯'), 'the brackets closed about 321\'s square' or diag $command.line(12);
+    my $row = (^24).first({ $command.line($_).contains('❮') });
+    my $line = $command.line($row // 0);
+    ok $row.defined && $line.contains('❯') && $line.index('❮') < $line.index('▣') && $line.rindex('▣') < $line.index('❯'), 'the brackets closed about all of them, not one' or diag $command.text;
     ok $command.text.contains('Under your command.'), 'and said';
+    nok $command.text.contains('□') || $command.text.contains('■'), 'settled: nothing just started or just finished';
 }
 
 subtest 'the brand, and the person by name' => {

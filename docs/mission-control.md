@@ -145,9 +145,11 @@ here work at the shell. Only words the shell takes get one;
 still: the words carry the state by themselves.
 
 The first time Mission Control opens on a machine, a welcome plays
-before it: small squares in their own colours, each a capability, find
-their places in one formation; 321's blue square comes in at the
-middle and the brackets close about it; the mark grows large, `321.do`
+before it: agents side by side, each a column of its runs over a bar in
+its own colour, rising and falling like an equalizer as runs start
+(`□`), work (`▣`), wait on you (`◧`) and finish (`■`), several at once;
+then the columns settle and the person's blue brackets close about all
+of them, not one; the mark grows large, `321.do`
 and `Ready. Set. Do.` under it, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
 least in the brackets, the shape never moving; then the mark goes small
@@ -268,9 +270,15 @@ as it finishes, then steady. One thing moves on the screen at most.
 
 The lens, `❮ ❯` in the family blue about the thing's own mark, is the
 one selection on every layout: the track lines, the table, the rail,
-the strip, the 3 2 1 (`❮1.❯`) and the field (`❮DO❯`, in the same
+the strip, the 3 2 1 (`1.` lit is `❮1❯`) and the field (`❮DO❯`, in the same
 column). One is lit at a time: where the keys have gone in, the place
 they came from keeps its brackets dim. Nothing is painted behind a row.
+The 3 2 1 and the field stand in a lens of heavy lines, as 123 frames
+its NOW: headed by the run they act on and the ways the arrows can take
+the keys (`┏━ b1ll 4W0 ━ ↓ ━┓`), faint blue while the keys are on the
+lines and bold once they have gone in. What is said back stands in its
+foot. The footer says about three things that can be done now; the rest
+are under `h` and `/help`.
 
 NOW is everything in hand: at work, held, and a run that ended waiting
 on you, which is your move. It stays there until a run goes on from it;

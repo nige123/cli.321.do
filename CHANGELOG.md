@@ -4,6 +4,22 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.14.0, 2026-12-09
+
+### Changed
+
+- The welcome opens on an orchestra, not a focusing in: agents side by
+  side, each a column of its runs, rising and falling like an equalizer
+  as runs start, work, wait on you and finish, several at once. Then
+  the columns settle and the brackets close about all of them.
+- Mission Control frames the 3 2 1 and the field in one lens of heavy
+  lines, as 123 frames its NOW: headed by the run they act on and the
+  ways the arrows go, faint while the keys are on the lines, bold once
+  they are in it. What is said back stands in its foot.
+- A choice the arrows are on reads `❮1❯`, its bracket where the point
+  was, as on 123.
+- The footer says about three things that can be done now.
+
 ## 0.13.3, 2026-12-09
 
 ### Changed

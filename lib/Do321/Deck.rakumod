@@ -486,18 +486,16 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
 
     # --- the 3 2 1, the input line, the status row and the footer
     # the rule over them is blue while a choice or the prompt has the keys
-    $cv.put($foot, 0, '─' x $cols, !$strip && $m.mode eq 'input' | 'choice' ?? 'now' !! 'rule');
+    $cv.put($foot, 0, '─' x $cols, 'rule');
     draw-choices($cv, $m, $foot + 1, $ch, $cols) if $ch;
     my $in = $foot + $ch;                      # the row over the input area
     my $base = prompt-col($rows, $cols);
     my ($prompt, $hint) = prompt-and-hint($m, $cols);
+    my $asks = '';
     if $m.mode eq 'confirm' && text-width($prompt) > $cols - 2 {
-        # a long question begins on the rule above the input line and ends
-        # on it, so the end, which asks, is never cut
-        my ($first, $rest) = split-at-width($prompt, $cols - 2);
-        $cv.put($in, 0, ' ' x $cols);
-        $cv.put($in, 1, $first, 'bold');
-        $prompt = $rest;
+        # a long question begins in the lens's heading and ends on the
+        # row under it, so the end, which asks, is never cut
+        ($asks, $prompt) = split-at-width($prompt, $cols - 8);
     }
     # the arrow before the cursor is where the person is: blue while the
     # prompt has the keys, quiet while they are elsewhere
@@ -527,6 +525,18 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     # what to do, is never cut.  The strip has one row for both.
     my $flash = (now.Num - $m.flash-at < 6 && $m.mode eq 'input' | 'nav' | 'choice' | 'find') ?? $m.flash !! '';
     my $last = $rows - 1;
+    # The lens about what can be done, as 123 frames its NOW: heavy lines
+    # about the 3 2 1 and the field, headed by the run they act on and
+    # the ways the arrows can go.  Faint while the keys are on the lines,
+    # bold once they have gone in.  What is said back is in its foot.
+    unless $strip {
+        my $ls = $m.mode eq 'nav' ?? 'now' !! 'bold+now';
+        my $ways = %( nav => '↓', choice => '↑ ↓', input => '↑' ){$m.mode} // '';
+        lens-edge($cv, $foot, $cols, $ls, :title($asks || ($sc.defined ?? "{$sc.display} {$sc.short}" !! '')), :$ways);
+        $cv.put($foot, 3, $asks, 'bold') if $asks ne '';
+        for $foot ^..^ $last - 1 { $cv.put($_, 0, '┃', $ls); $cv.put($_, $cols - 1, '┃', $ls) }
+        lens-edge($cv, $last - 1, $cols, $ls, :foot);
+    }
     if $strip {
         if $flash ne '' && text-width($flash) > $cols - 2 {
             my ($first, $rest) = split-at-width($flash, $cols - 2);
@@ -546,7 +556,9 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
                 @who = @names;
                 my $p = $at ?? '@' !! '';
                 my $under = %area<left> + text-width($m.input) - text-width($typed) - $p.chars;
-                my $nc = $under + @who.map({ .chars + $p.chars + 2 }).sum < $cols ?? $under !! 1;
+                my $nc = $under + @who.map({ .chars + $p.chars + 2 }).sum < $cols - 2 ?? $under !! 2;
+                # they stand in the lens's foot, on a clear stretch of it
+                $cv.put($last - 1, $nc - 1, ' ' x ((@who.map({ .chars + $p.chars + 2 }).sum + 1) min ($cols - $nc)));
                 for @who.kv -> $i, $n {
                     if $nc + $n.chars + $p.chars > $cols - 2 { $cv.put($last - 1, $nc, '…', 'dim'); last }
                     $nc = $cv.put($last - 1, $nc, $p ~ $n, $i == 0 ?? 'bold' !! 'dim') + 2;
@@ -556,8 +568,8 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
             }
         }
         my $rest = '';
-        ($flash, $rest) = split-at-width($flash, $cols - 2) if text-width($flash) > $cols - 2;
-        $cv.put($last - 1, 1, $flash, 'wait') if $flash ne '';
+        ($flash, $rest) = split-at-width($flash, $cols - 6) if text-width($flash) > $cols - 6;
+        $cv.put($last - 1, 2, " $flash ", 'wait') if $flash ne '';
         if $rest ne '' { $cv.put($last, 1, $rest, 'wait', :max($cols - 2)) }
         else {
             # the keys, in the middle of the last row, as 123 has them
@@ -566,6 +578,16 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         }
     }
     $cv;
+}
+
+#| An edge of the lens, top or foot: heavy lines, the top headed by what
+#| it is on and ending in the ways the arrows can take the keys.
+sub lens-edge(Canvas $cv, Int $row, Int $cols, Str $style, Str :$title = '', Str :$ways = '', Bool :$foot) {
+    my $len = ($cols - 2) max 0;
+    my ($l, $r) = $foot ?? ('┗', '┛') !! ('┏', '┓');
+    my $head = $title ne '' && text-width($title) + 6 <= $len ?? "━ $title " !! '';
+    my $end = $ways ne '' && text-width($head) + text-width($ways) + 6 <= $len ?? " $ways ━" !! '';
+    $cv.put($row, 0, $l ~ $head ~ '━' x ($len - text-width($head) - text-width($end)) ~ $end ~ $r, $style);
 }
 
 #| Whether the screen is the strip: too small for the deck.
@@ -657,9 +679,10 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
         my $n = $i + 1;
         my $row = $top + 3 - $n;
         my $on = $m.mode eq 'choice' && $m.lit == $n;
-        # the lens about the choice's number and point, as 123 draws it: ❮1.❯
+        # the lens about the choice's number, as 123 draws it: 1. is ❮1❯
+        # while the arrows are on it, its bracket where the point was
         $cv.put($row, 4, "$n.  {%c<label>}", $on ?? 'now' !! '', :max($cols - 6));
-        if $on { $cv.put($row, 3, '❮', 'bold+now'); $cv.put($row, 6, '❯', 'bold+now') }
+        if $on { $cv.put($row, 3, '❮', 'bold+now'); $cv.put($row, 5, '❯', 'bold+now') }
         my $word = (%c<word> // %c<type> // '').trim;
         $cv.put($row, $at, $word, 'dim') if $word ne '' && $at + text-width($word) < $cols - 1;
     }
@@ -1135,20 +1158,17 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
     my $to = FIELD;
     given $m.mode {
         when 'nav' {
-            my @k = '[3 2 1] choose', '[↓] say';
-            @k.push: $m.zoom ?? '[esc] every line' !! $lines ?? '[←→↑] move' !! '[↑↓] run';
-            @k.append: '[enter] the first', '[tab] what waits', '[e]vidence', '[n]ew' unless $narrow;
-            @k.append: ($lines ?? '[t]able' !! '[t] lines'), '[h]elp', '[q]uit';
+            # about three, with their verbs, as 123 has it; the rest are
+            # under [h] and /help
+            my @k = $m.zoom ?? '[esc] every line' !! $lines ?? '[←→↑] move' !! '[↑↓] move';
+            @k.append: '[3 2 1] choose', '[↓] say', '[h] more';
             return ($to, keys(@k));
         }
         when 'choice' { return ($to, keys('[↑↓] choice', '[enter] do it', '[esc] back')) }
     }
     my $slash = slash-hint($m);
     return ($to, $slash) if $slash ne '';
-    my @k = '[enter] send', '[↑] the 3 2 1', ($lines ?? '[←→] job' !! '[←→] run'), '/help';
-    @k.append: '[alt-enter] new line', '/edit editor' unless $narrow;
-    @k.push: $lines ?? '[esc] the lines' !! '[esc] the runs';
-    ($to, keys(@k));
+    ($to, keys('[enter] send', '[↑] choose', '[esc] back', '/ a word'));
 }
 
 #| A run's conversation as screen lines: each a list of [text, style].
