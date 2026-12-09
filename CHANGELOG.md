@@ -4,6 +4,14 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.14.2, 2026-12-09
+
+### Changed
+
+- The welcome's flow is livelier: what moves leaves a short tail of
+  light, each harness row has a peak cap that falls back as a meter's
+  does, and your lens lights a moment as each result lands in it.
+
 ## 0.14.1, 2026-12-09
 
 ### Changed

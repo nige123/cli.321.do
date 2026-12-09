@@ -61,7 +61,7 @@ my sub ease(Num() $p --> Num) { my $q = ($p max 0e0) min 1e0; $q < 0.5e0 ?? 2e0 
 my sub lerp(Num() $a, Num() $b, Num() $p --> Int) { ($a + ($b - $a) * $p).round.Int }
 my sub part(Int $ms, Int $from, Int $to --> Num) { ((($ms - $from) / ($to - $from)).Num max 0e0) min 1e0 }
 
-my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ', '▪' => '*', '◧' => '?', '×' => 'x',
+my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ', '▪' => '*', '◧' => '?', '×' => 'x', '▏' => '|',
     '█' => '#', '▀' => '"', '▄' => '_', '▌' => '#', '▐' => '#', '▛' => '#', '▜' => '#', '▙' => '#', '▟' => '#',
     '▚' => '#', '▞' => '#', '▘' => "'", '▝' => "'", '▖' => '.', '▗' => '.';
 my sub glyphs(Str $s, Bool $ascii --> Str) { $ascii ?? $s.comb.map({ %ASCII{$_} // $_ }).join !! $s }
@@ -214,7 +214,21 @@ sub work(Int $k --> Hash) is export(:TEST) {
 #| work coming in, ▣ at work in its agent's colour, ◧ waits on the
 #| person, ■ a result.  An agent with more than one piece in hand says
 #| how many.  After the last result is home the lens goes to the middle.
-my sub flow(Int $t, Int $rows, Int $cols, &put, &centre) {
+#| A colour as light as $f of itself, toward the black of the screen;
+#| plain dim where the terminal has not the colours.  Named tones are
+#| their palette's hexes; the white of work coming in is the screen's ink.
+my constant %TONE = ok => '5aa878', now => '5ab8ff', wait => 'e0a040', bold => 'c9d3e0';
+my sub faded(Str $style, Num() $f --> Str) {
+    return 'dim' if colour-depth() < 8;
+    my $hex = $style.starts-with('#') ?? $style.substr(1) !! %TONE{$style} // 'c9d3e0';
+    '#' ~ $hex.comb(2).map({ (:16($_) * $f).round.Int.fmt('%02x') }).join;
+}
+#| A colour lit toward white by $k: the lens as a result lands in it.
+my sub brightened(Str $hex, Num() $k --> Str) {
+    '#' ~ $hex.comb(2).map({ my $v = :16($_); ($v + (0xf0 - $v) * ($k max 0e0)).round.Int.fmt('%02x') }).join;
+}
+
+my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
     # a screen too small for the flow has the person's lens alone, waiting
     if $cols < 60 || $rows < 16 {
         my ($y, $x) = ($rows div 2, $cols div 2);
@@ -240,26 +254,49 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre) {
         for @HARNESSES.kv -> $h, $name {
             put(@hy[$h], $hx, $name, $fade ?? 'dim' !! '');
             # the equalizer: what is at work at this harness now
+            my sub busy(Int $tt) { @w.grep({ .<harness> == $h && $tt >= .<at> && $tt < .<done> }).elems }
             my @at = @w.grep({ .<harness> == $h && $t >= .<at> && $t < .<done> });
+            # the peak cap, as on a meter: where the row last reached,
+            # falling back a place every 350ms
+            my $peak = (0, 50 ... 1600).map({ busy($t - $_) - $_ / 350 }).max.floor max @at.elems;
+            put(@hy[$h], $bx + $peak * 2 - 1, '▏', 'dim') if $peak >= 1 && !$fade;
             for @at.kv -> $s, %p {
                 my $waiting = %p<waits> && $t < %p<at> + 500;
                 put(@hy[$h], $bx + $s * 2, $waiting ?? '◧' !! '▣', $waiting ?? 'wait' !! @HUES[%p<agent> % @HUES]);
             }
         }
-        for @w -> %p {
+        # where a piece of work is at a moment, and how it looks there
+        my sub at(%p, Int $tt --> List) {
             my $hue = @HUES[%p<agent> % @HUES];
-            if $t >= %p<in> && $t < %p<in> + IN-TAKES {
-                put(@ay[%p<agent>], lerp(1, $ax - 2, ease(part($t, %p<in>, %p<in> + IN-TAKES))), '▪', 'bold');
+            if $tt >= %p<in> && $tt < %p<in> + IN-TAKES {
+                return (@ay[%p<agent>], lerp(1, $ax - 2, ease(part($tt, %p<in>, %p<in> + IN-TAKES))), '▪', 'bold');
             }
-            elsif $t >= %p<in> + IN-TAKES && $t < %p<at> {
-                my $q = ease(part($t, %p<in> + IN-TAKES, %p<at>));
-                put(lerp(@ay[%p<agent>], @hy[%p<harness>], $q), lerp($ax + 2, $hx - 2, $q), '▣', $hue);
+            if $tt >= %p<in> + IN-TAKES && $tt < %p<at> {
+                my $q = ease(part($tt, %p<in> + IN-TAKES, %p<at>));
+                return (lerp(@ay[%p<agent>], @hy[%p<harness>], $q), lerp($ax + 2, $hx - 2, $q), '▣', $hue);
             }
-            elsif $t >= %p<done> && $t < %p<home> {
-                my $q = ease(part($t, %p<done>, %p<home>));
-                put(lerp(@hy[%p<harness>], $mid, $q), lerp($bx + 12, $lx - 2, $q), '■', 'ok');
+            if $tt >= %p<done> && $tt < %p<home> {
+                my $q = ease(part($tt, %p<done>, %p<home>));
+                return (lerp(@hy[%p<harness>], $mid, $q), lerp($bx + 12, $lx - 2, $q), '■', 'ok');
+            }
+            ();
+        }
+        # what moves leaves a short tail of light, fading to the dark,
+        # on cells nothing else is drawn on; then the marks themselves
+        my @heads = @w.map({ $(at($_, $t)) }).grep(*.elems);
+        my %head;
+        %head{"{.[0]},{.[1]}"} = True for @heads;
+        for @w -> %p {
+            for (45, 0.5e0), (90, 0.28e0), (135, 0.14e0) -> ($back, $f) {
+                my @a = at(%p, $t - $back);
+                next unless @a;
+                my @now = at(%p, $t);
+                next if @now && @now[0] == @a[0] && @now[1] == @a[1];
+                next if %head{"{@a[0]},{@a[1]}"} || !free(@a[0], @a[1]);
+                put(@a[0], @a[1], '·', faded(@a[3], $f));
             }
         }
+        put(.[0], .[1], .[2], .[3]) for @heads;
         # the agents last, so what moves passes under them
         for ^$na -> $a {
             my $hue = @HUES[$a % @HUES];
@@ -271,16 +308,19 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre) {
     # the person: the lens at the right, taking the results in, then
     # going to the middle, where it grows into the brand
     my $back = @w.grep({ $t >= .<home> }).elems;
-    my $lit = @w.first({ $t >= .<home> && $t < .<home> + 200 }).defined;
+    # a result landing lights the lens, a moment, then it settles
+    my $k = @w.map({ $t >= .<home> && $t < .<home> + 350 ?? 1e0 - ($t - .<home>) / 350 !! 0e0 }).max;
+    my $deep = colour-depth() >= 8;
     my $go = ease(part($t, HOME, HERO));
     my ($y, $x) = (lerp($mid, $mid, $go), lerp($lx, $cols div 2, $go));
     if $t >= 300 {
-        put($y, $x - 1, '❮', 'now+bold');
-        put($y, $x, '▣', $lit || $go > 0e0 ?? 'now+bold' !! 'now');
-        put($y, $x + 1, '❯', 'now+bold');
+        my $br = $deep && $k > 0e0 ?? 'bold+' ~ brightened('5ab8ff', 0.35e0 * $k) !! 'now+bold';
+        put($y, $x - 1, '❮', $br);
+        put($y, $x, '▣', $deep && $k > 0e0 ?? 'bold+' ~ brightened('5ab8ff', 0.8e0 * $k) !! $k > 0e0 || $go > 0e0 ?? 'now+bold' !! 'now');
+        put($y, $x + 1, '❯', $br);
         if $go == 0e0 {
             put($y + 1, $x - 1, 'you', 'dim');
-            put($y + 2, $x - 2, "■ $back", 'ok') if $back;
+            put($y + 2, $x - 2, "■ $back", $k > 0.6e0 ?? 'bold+ok' !! 'ok') if $back;
         }
     }
     my $say = $t < 1700 ?? 'Work comes in.'
@@ -300,7 +340,8 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', Bool :$still =
     my $t = $still ?? ARRIVE - 1 !! $ms;
 
     if $t < HERO {
-        flow($t, $rows, $cols, &put, &centre);
+        my sub free(Int $r, Int $c --> Bool) { 0 <= $r < $rows && 0 <= $c < $cols && $cv.grid[$r][$c][0] eq ' ' }
+        flow($t, $rows, $cols, &put, &centre, &free);
         return $cv;
     }
 

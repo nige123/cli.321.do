@@ -150,7 +150,10 @@ colour, take it on, several pieces at once (`×4`); each sends its work
 to a harness that can do it (Claude Code, Codex, Gemini, OpenCode),
 where the runs at work (`▣`, `◧` waiting on you) stand in a row that
 rises and falls like an equalizer; and the results (`■`) come back to
-your lens, counted. Then your lens comes to the middle and the mark grows large, `321.do`
+your lens, counted. What moves leaves a short tail of light, each
+harness row has a peak cap that falls back as a meter's does, and the
+lens lights a moment as each result lands. Then your lens comes to the
+middle and the mark grows large, `321.do`
 and `Ready. Set. Do.` under it, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
 least in the brackets, the shape never moving; then the mark goes small
