@@ -30,6 +30,16 @@ subtest 'work in, through agents and harnesses, results back to the person' => {
         my $h = work(0)<home>;
         my sub lens-style($cv) { my $r = (^24).first({ $cv.line($_).contains('❮▣❯') }); my $i = $cv.line($r).index('❮▣❯'); $cv.grid[$r][$i + 1][1] }
         isnt lens-style(welcome-frame($h + 20, 24, 80)), lens-style(welcome-frame($h + 400, 24, 80)), 'a result landing lights the lens a moment, then it settles';
+        ok welcome-frame(800, 24, 80).text.contains('┄'), 'faint lanes show the way work comes in';
+        my @gaps = (^WORK-N).map({ work($_)<in> }).rotor(2 => -1).map({ .[1] - .[0] });
+        ok @gaps.head > 2 * @gaps.tail, 'it comes in slowly at first, then in a burst';
+        my sub agent-style($cv) { my $r = (^24).first({ $cv.line($_) ~~ / '■ ×' / }); $r.defined ?? $cv.grid[$r][$cv.line($r).index('■ ×')][1] !! '' }
+        isnt agent-style(welcome-frame(1900, 24, 80)), '', 'an agent with work in hand glows with it';
+    }
+    {
+        temp %*ENV<COLORTERM> = '';
+        temp %*ENV<TERM> = 'xterm';
+        nok welcome-frame(800, 24, 80).text.contains('┄'), 'on sixteen colours there are no lanes: they would not be faint';
     }
     my $back = welcome-frame(4000, 24, 80);
     ok $back.text ~~ / '■ ' \d+ / && $back.text.contains('❮▣❯') && $back.text.contains('you'), 'results come back to the person\'s lens, counted' or diag $back.text;

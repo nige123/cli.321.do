@@ -198,7 +198,8 @@ my constant IN-TAKES = 450;      # from the left edge to the agent
 my constant SENT-TAKES = 350;    # from the agent to the harness
 my constant BACK-TAKES = 550;    # from the harness to the person
 sub work(Int $k --> Hash) is export(:TEST) {
-    my $in = 150 + $k * 85;
+    # it comes in slowly at first, then in a burst
+    my $in = 150 + (1950 * ($k / (WORK-N - 1)) ** 0.62e0).round.Int;
     my $waits = $k % 6 == 4;
     my $long = 700 + ($k * 263) % 600 + ($waits ?? 300 !! 0);
     my $at = $in + IN-TAKES + SENT-TAKES;
@@ -245,10 +246,23 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
     my $bx = $hx + 13;                       # where the runs at a harness begin
     my $lx = ($cols * 0.88).Int;
     my @w = (^WORK-N).map(&work);
-    my $gone = ease(part($t, HOME, HERO - 100));      # after the results are home, the rest goes
+    my $gone = ease(part($t, HOME, HERO - 100));
+    my $deep = colour-depth() >= 8;      # after the results are home, the rest goes
 
     unless $gone >= 1e0 {
         my $fade = $gone > 0e0;
+        # the lanes: faint, the way work comes in to each agent, and the
+        # way from an agent to a harness lit, faintly, while work is on it
+        if $deep && !$fade {
+            for ^$na -> $a { put(@ay[$a], 1, '┄' x ($ax - 3), faded('bold', 0.18e0)) }
+            for @w -> %p {
+                next unless $t >= %p<in> + IN-TAKES && $t < %p<at>;
+                my ($ya, $yh) = @ay[%p<agent>], @hy[%p<harness>];
+                for 0, 1/8 ... 1 -> $q {
+                    put(lerp($ya, $yh, $q), lerp($ax + 2, $hx - 2, $q), '·', faded(@HUES[%p<agent> % @HUES], 0.22e0));
+                }
+            }
+        }
         put($y0 - 2, $ax - 2, 'agents', 'dim');
         put($y0 - 2, $hx, 'harnesses', 'dim');
         for @HARNESSES.kv -> $h, $name {
@@ -301,7 +315,9 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
         for ^$na -> $a {
             my $hue = @HUES[$a % @HUES];
             my $held = @w.grep({ .<agent> == $a && $t >= .<in> + IN-TAKES && $t < .<home> }).elems;
-            put(@ay[$a], $ax, '■', $fade ?? 'dim' !! "bold+$hue");
+            # the more it has in hand, the brighter it is
+            my $glow = $deep ?? faded($hue, (0.55e0 + 0.15e0 * $held) min 1e0) !! $hue;
+            put(@ay[$a], $ax, '■', $fade ?? 'dim' !! $held >= 3 ?? "bold+$glow" !! $glow);
             put(@ay[$a], $ax + 2, "×$held", 'dim') if $held > 1 && !$fade;
         }
     }
@@ -310,7 +326,6 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
     my $back = @w.grep({ $t >= .<home> }).elems;
     # a result landing lights the lens, a moment, then it settles
     my $k = @w.map({ $t >= .<home> && $t < .<home> + 350 ?? 1e0 - ($t - .<home>) / 350 !! 0e0 }).max;
-    my $deep = colour-depth() >= 8;
     my $go = ease(part($t, HOME, HERO));
     my ($y, $x) = (lerp($mid, $mid, $go), lerp($lx, $cols div 2, $go));
     if $t >= 300 {

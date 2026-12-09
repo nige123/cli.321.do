@@ -4,6 +4,14 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.14.3, 2026-12-09
+
+### Changed
+
+- The welcome's work comes in slowly at first, then in a burst; faint
+  lanes show its way (not on sixteen colours, where they could not be
+  faint); and an agent glows brighter the more it has in hand.
+
 ## 0.14.2, 2026-12-09
 
 ### Changed
