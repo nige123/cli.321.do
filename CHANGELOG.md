@@ -4,6 +4,13 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.14.6, 2026-12-09
+
+### Changed
+
+- In the welcome, finished results queue up behind your lens, to its
+  left, as done things do on 123, in place of a count under it.
+
 ## 0.14.5, 2026-12-09
 
 ### Changed

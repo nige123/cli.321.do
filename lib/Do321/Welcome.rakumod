@@ -213,7 +213,8 @@ sub work(Int $k --> Hash) is export(:TEST) {
 #| from the right to the agents, each in its own colour; from them to the
 #| harnesses, where what is at work stands in a row after each harness's
 #| name and rises and falls like an equalizer; and on, as results, to the
-#| person's lens at the left.  A mark says
+#| person's lens at the left, where what is done queues up behind it, as
+#| done things go behind the lens on 123.  A mark says
 #| its state as on Mission Control, so colour is never the only sign: ▪
 #| work coming in, ▣ at work in its agent's colour, ◧ waits on the
 #| person, ■ a result.  An agent with more than one piece in hand says
@@ -244,8 +245,8 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
     my ($y0, $y1) = ($mid - 5, $mid + 4);
     my @ay = (^$na).map({ lerp($y0, $y1, $_ / ($na - 1)) });
     my @hy = (^@HARNESSES).map({ lerp($y0 + 1, $y1 - 1, $_ / (@HARNESSES - 1)) });
-    my $lx = ($cols * 0.12).Int;
-    my $hx = ($cols * 0.24).Int;
+    my $lx = 13 max ($cols * 0.16).Int;      # room behind it for what is done
+    my $hx = ($cols * 0.28).Int;
     my $bx = $hx + 13;                       # where the runs at a harness begin
     my $ax = ($cols * 0.7).Int;
     # an agent's colour: its own where it has one, else the welcome's
@@ -333,6 +334,14 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
     # the person: the lens at the left, taking the results in, then
     # going to the middle, where it grows into the brand
     my $back = @w.grep({ $t >= .<home> }).elems;
+    # what is done queues behind the lens, eight to a row, its own row first,
+    # then above and below it, in the order it came home; it goes with the rest
+    if $gone < 1e0 {
+        my @home = @w.grep({ $t >= .<home> }).sort(*.<home>);
+        for @home.kv -> $n, % {
+            put($mid + (0, -1, 1)[$n div 8 min 2], $lx - 3 - $n % 8, '■', $gone > 0e0 ?? 'dim' !! 'ok');
+        }
+    }
     # a result landing lights the lens, a moment, then it settles
     my $k = @w.map({ $t >= .<home> && $t < .<home> + 350 ?? 1e0 - ($t - .<home>) / 350 !! 0e0 }).max;
     my $go = ease(part($t, HOME, HERO));
@@ -344,7 +353,6 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
         put($y, $x + 1, '❯', $br);
         if $go == 0e0 {
             put($y + 1, $x - 1, 'you', 'dim');
-            put($y + 2, $x - 2, "■ $back", $k > 0.6e0 ?? 'bold+ok' !! 'ok') if $back;
         }
     }
     my $say = $t < 1700 ?? 'Work comes in.'

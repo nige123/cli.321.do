@@ -49,8 +49,13 @@ subtest 'work in, through agents and harnesses, results back to the person' => {
         nok welcome-frame(800, 24, 80).text.contains('┄'), 'on sixteen colours there are no lanes: they would not be faint';
     }
     my $back = welcome-frame(4000, 24, 80);
-    ok $back.text ~~ / '■ ' \d+ / && $back.text.contains('❮▣❯') && $back.text.contains('you'), 'results come back to the person\'s lens, counted' or diag $back.text;
-    is welcome-frame(HOME, 24, 80).text.match(/'■ ' (\d+)/)[0], WORK-N, 'every piece of work is back before the lens moves';
+    ok $back.text.contains('❮▣❯') && $back.text.contains('you'), 'results come back to the person\'s lens' or diag $back.text;
+    {
+        # what is done queues behind the lens, to its left, as on 123
+        my $home = welcome-frame(HOME, 24, 80);
+        my $behind = (11..13).map({ my $l = $home.line($_); my $i = $l.index('❮▣❯') // $l.chars; $l.substr(0, $i).comb('■').elems }).sum;
+        is $behind, WORK-N, 'every piece of work is back, queued behind the lens, before the lens moves' or diag $home.text;
+    }
     nok welcome-frame(200, 24, 80).text.contains('❮'), 'no lens before the work begins';
     nok welcome-frame(2400, 10, 30).text.contains('Codex'), 'a screen too small for it has the lens alone';
     my $mid = welcome-frame(HERO - 20, 24, 80);

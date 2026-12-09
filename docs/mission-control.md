@@ -154,7 +154,8 @@ to a harness that can do it (Claude Code, Codex, Gemini, and WildMunkAI for
 every other),
 where the runs at work (`▣`, `◧` waiting on you) stand in a row that
 rises and falls like an equalizer; and the results (`■`) come on to
-your lens at the left, counted. Work comes in slowly at first, then in a burst;
+your lens at the left, and queue up behind it, as done things go
+behind the lens on 123. Work comes in slowly at first, then in a burst;
 faint lanes show its way, an agent glows brighter the more it has in
 hand, what moves leaves a short tail of light, each
 harness row has a peak cap that falls back as a meter's does, and the
