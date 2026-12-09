@@ -14,6 +14,13 @@ use Do321::Welcome :TEST;
 subtest 'work in, through agents and harnesses, results back to the person' => {
     my $in = welcome-frame(1200, 24, 80);
     ok $in.text.contains('▪') && $in.text.contains('Work comes in.'), 'work comes in' or diag $in.text;
+    {
+        # right to left, as new things come in on 123: work enters at the
+        # right, and the person's lens stands at the left
+        my @l = $in.text.lines;
+        ok @l.grep({ (.index('▪') // -1) > 40 }).elems && !@l.grep({ (.index('▪') // 99) < 40 }).elems, 'work comes in from the right';
+        ok @l.grep({ (.index('❮▣❯') // 99) < 20 }).elems, "the person's lens is at the left";
+    }
     ok $in.text.contains('agents') && $in.text.contains('harnesses'), 'to the agents, and on to the harnesses';
     ok <Claude Codex Gemini WildMunkAI>.map({ $in.text.contains($_) }).all, 'more than one harness';
     my $busy = welcome-frame(2400, 24, 80);
@@ -122,6 +129,22 @@ subtest 'shown once on a machine' => {
     ok welcome-owed(), 'a machine never welcomed is owed one';
     welcome-given();
     nok welcome-owed(), 'and once given, it is not owed again';
+}
+
+subtest 'the agents named are the person\'s own, read as data' => {
+    my $home = $*TMPDIR.add("321-welcome-agents-{$*PID}");
+    $home.mkdir; $home.add('registry').mkdir;
+    LEAVE { .unlink for $home.add('registry').dir; $home.add('registry').rmdir; .unlink for $home.dir.grep(*.f); $home.rmdir }
+    is welcome-agents($home).elems, 0, 'with nothing configured, no names: the agents are coloured marks';
+    nok welcome-frame(2400, 24, 80).text.contains('zed'), 'and none is drawn';
+    $home.add('trust.json').spurt('{"aliases":{"zed":"me.example/zed"},"publishers":{}}');
+    $home.add('registry').add('agents.json').spurt('{"agents":[{"id":"me.example/zed","name":"zed","color":"#C0552E"},{"id":"x.example/qu","name":"qu","color":"red"},{"id":"x.example/far-too-long","name":"far-too-long"}]}');
+    my @a = welcome-agents($home);
+    is-deeply @a.map(*.<name>).List, <zed qu>, 'the trust file\'s names first, then the registry\'s, once each, short names only';
+    is @a[0]<hue>, '#c0552e', 'an agent keeps its own colour';
+    is @a[1]<hue>, '', 'a colour that is not a hex is left to the welcome';
+    my $cv = welcome-frame(2400, 24, 80, :agents(@a));
+    ok $cv.text.contains('zed') && $cv.text.contains('qu'), 'and the welcome names them';
 }
 
 done-testing;

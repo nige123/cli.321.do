@@ -24,6 +24,7 @@ unit module Do321::Welcome;
 
 use Do321::Term;
 use Do321::Palette;
+use Do321::JSON :DEFAULT;
 
 #| When each part of the story begins, in milliseconds.  Unhurried, as
 #| 123's is: each part has time to be seen before the next begins.
@@ -195,7 +196,7 @@ my constant @HARNESSES = 'Claude Code', 'Codex', 'Gemini', 'WildMunkAI';
 #| harness that agent sends it to, how long it is at work there, and
 #| whether it waits on the person a while.  The same every time.
 constant WORK-N is export(:TEST) = 24;
-my constant IN-TAKES = 450;      # from the left edge to the agent
+my constant IN-TAKES = 450;      # from the right edge to the agent
 my constant SENT-TAKES = 350;    # from the agent to the harness
 my constant BACK-TAKES = 550;    # from the harness to the person
 sub work(Int $k --> Hash) is export(:TEST) {
@@ -208,10 +209,11 @@ sub work(Int $k --> Hash) is export(:TEST) {
        :$at, done => $at + $long, home => $at + $long + BACK-TAKES );
 }
 
-#| The flow: work coming in from the left to the agents, each in its own
-#| colour; from them to the harnesses, where what is at work stands in a
-#| row after each harness's name and rises and falls like an equalizer;
-#| and back, as results, to the person's lens at the right.  A mark says
+#| The flow, right to left as new things come in on 123: work coming in
+#| from the right to the agents, each in its own colour; from them to the
+#| harnesses, where what is at work stands in a row after each harness's
+#| name and rises and falls like an equalizer; and on, as results, to the
+#| person's lens at the left.  A mark says
 #| its state as on Mission Control, so colour is never the only sign: ▪
 #| work coming in, ▣ at work in its agent's colour, ◧ waits on the
 #| person, ■ a result.  An agent with more than one piece in hand says
@@ -230,7 +232,7 @@ my sub brightened(Str $hex, Num() $k --> Str) {
     '#' ~ $hex.comb(2).map({ my $v = :16($_); ($v + (0xf0 - $v) * ($k max 0e0)).round.Int.fmt('%02x') }).join;
 }
 
-my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
+my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
     # a screen too small for the flow has the person's lens alone, waiting
     if $cols < 60 || $rows < 16 {
         my ($y, $x) = ($rows div 2, $cols div 2);
@@ -242,10 +244,14 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
     my ($y0, $y1) = ($mid - 5, $mid + 4);
     my @ay = (^$na).map({ lerp($y0, $y1, $_ / ($na - 1)) });
     my @hy = (^@HARNESSES).map({ lerp($y0 + 1, $y1 - 1, $_ / (@HARNESSES - 1)) });
-    my $ax = ($cols * 0.2).Int;
-    my $hx = ($cols * 0.4).Int;
+    my $lx = ($cols * 0.12).Int;
+    my $hx = ($cols * 0.24).Int;
     my $bx = $hx + 13;                       # where the runs at a harness begin
-    my $lx = ($cols * 0.88).Int;
+    my $ax = ($cols * 0.7).Int;
+    # an agent's colour: its own where it has one, else the welcome's
+    my sub hue-of(Int $a --> Str) { (@agents[$a] // {})<hue> || @HUES[$a % @HUES] }
+    my $nw = (@agents.map(*.<name>.chars).max max 0);
+    my $lane = $ax + 2 + ($nw ?? $nw + 1 !! 0) + 4;   # where the lanes begin, past the name and count
     my @w = (^WORK-N).map(&work);
     my $gone = ease(part($t, HOME, HERO - 100));
     my $deep = colour-depth() >= 8;      # after the results are home, the rest goes
@@ -255,12 +261,12 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
         # the lanes: faint, the way work comes in to each agent, and the
         # way from an agent to a harness lit, faintly, while work is on it
         if $deep && !$fade {
-            for ^$na -> $a { put(@ay[$a], 1, '┄' x ($ax - 3), faded('bold', 0.18e0)) }
+            for ^$na -> $a { put(@ay[$a], $lane, '┄' x ($cols - $lane - 1), faded('bold', 0.18e0)) }
             for @w -> %p {
                 next unless $t >= %p<in> + IN-TAKES && $t < %p<at>;
                 my ($ya, $yh) = @ay[%p<agent>], @hy[%p<harness>];
                 for 0, 1/8 ... 1 -> $q {
-                    put(lerp($ya, $yh, $q), lerp($ax + 2, $hx - 2, $q), '·', faded(@HUES[%p<agent> % @HUES], 0.22e0));
+                    put(lerp($ya, $yh, $q), lerp($ax - 2, $bx + 14, $q), '·', faded(hue-of(%p<agent>), 0.22e0));
                 }
             }
         }
@@ -277,22 +283,22 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
             put(@hy[$h], $bx + $peak * 2 - 1, '▏', 'dim') if $peak >= 1 && !$fade;
             for @at.kv -> $s, %p {
                 my $waiting = %p<waits> && $t < %p<at> + 500;
-                put(@hy[$h], $bx + $s * 2, $waiting ?? '◧' !! '▣', $waiting ?? 'wait' !! @HUES[%p<agent> % @HUES]);
+                put(@hy[$h], $bx + $s * 2, $waiting ?? '◧' !! '▣', $waiting ?? 'wait' !! hue-of(%p<agent>));
             }
         }
         # where a piece of work is at a moment, and how it looks there
         my sub at(%p, Int $tt --> List) {
-            my $hue = @HUES[%p<agent> % @HUES];
+            my $hue = hue-of(%p<agent>);
             if $tt >= %p<in> && $tt < %p<in> + IN-TAKES {
-                return (@ay[%p<agent>], lerp(1, $ax - 2, ease(part($tt, %p<in>, %p<in> + IN-TAKES))), '▪', 'bold');
+                return (@ay[%p<agent>], lerp($cols - 2, $ax + 2, ease(part($tt, %p<in>, %p<in> + IN-TAKES))), '▪', 'bold');
             }
             if $tt >= %p<in> + IN-TAKES && $tt < %p<at> {
                 my $q = ease(part($tt, %p<in> + IN-TAKES, %p<at>));
-                return (lerp(@ay[%p<agent>], @hy[%p<harness>], $q), lerp($ax + 2, $hx - 2, $q), '▣', $hue);
+                return (lerp(@ay[%p<agent>], @hy[%p<harness>], $q), lerp($ax - 2, $bx + 14, $q), '▣', $hue);
             }
             if $tt >= %p<done> && $tt < %p<home> {
                 my $q = ease(part($tt, %p<done>, %p<home>));
-                return (lerp(@hy[%p<harness>], $mid, $q), lerp($bx + 12, $lx - 2, $q), '■', 'ok');
+                return (lerp(@hy[%p<harness>], $mid, $q), lerp($hx - 2, $lx + 2, $q), '■', 'ok');
             }
             ();
         }
@@ -314,15 +320,17 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
         put(.[0], .[1], .[2], .[3]) for @heads;
         # the agents last, so what moves passes under them
         for ^$na -> $a {
-            my $hue = @HUES[$a % @HUES];
+            my $hue = hue-of($a);
             my $held = @w.grep({ .<agent> == $a && $t >= .<in> + IN-TAKES && $t < .<home> }).elems;
             # the more it has in hand, the brighter it is
             my $glow = $deep ?? faded($hue, (0.55e0 + 0.15e0 * $held) min 1e0) !! $hue;
             put(@ay[$a], $ax, '■', $fade ?? 'dim' !! $held >= 3 ?? "bold+$glow" !! $glow);
-            put(@ay[$a], $ax + 2, "×$held", 'dim') if $held > 1 && !$fade;
+            my $name = (@agents[$a] // {})<name> // '';
+            put(@ay[$a], $ax + 2, $name, $fade ?? 'dim' !! $glow) if $name ne '';
+            put(@ay[$a], $ax + 2 + ($nw ?? $nw + 1 !! 0), "×$held", 'dim') if $held > 1 && !$fade;
         }
     }
-    # the person: the lens at the right, taking the results in, then
+    # the person: the lens at the left, taking the results in, then
     # going to the middle, where it grows into the brand
     my $back = @w.grep({ $t >= .<home> }).elems;
     # a result landing lights the lens, a moment, then it settles
@@ -347,7 +355,7 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free) {
 
 #| The frame of the welcome at $ms.  $still draws the brand alone.
 #| $name, where known, is the person's, said in the welcome.
-sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', Bool :$still = False, Bool :$ascii = !welcome-unicode() --> Canvas) is export {
+sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (), Bool :$still = False, Bool :$ascii = !welcome-unicode() --> Canvas) is export {
     my $cv = Canvas.new(:$rows, :$cols);
     my ($y0, $x0) = ($rows div 2, $cols div 2);
     my sub put(Int $r, Int $c, Str $s, Str $style = '') { $cv.put($r, $c, glyphs($s, $ascii), $style) if $c >= 0 }
@@ -357,7 +365,7 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', Bool :$still =
 
     if $t < HERO {
         my sub free(Int $r, Int $c --> Bool) { 0 <= $r < $rows && 0 <= $c < $cols && $cv.grid[$r][$c][0] eq ' ' }
-        flow($t, $rows, $cols, &put, &centre, &free);
+        flow($t, $rows, $cols, &put, &centre, &free, @agents);
         return $cv;
     }
 
@@ -429,6 +437,7 @@ class WelcomeShow is export {
     has Bool $.still = !welcome-motion();
     has Bool $.skipped is rw = False;
     has Str $.name = '';
+    has @.agents;
 
     method ms(Num() $now = now.Num --> Int) { (($now - $!began) * 1000).round.Int }
     method end(--> Int) { $!still ?? STILL-END !! WELCOME-END }
@@ -444,8 +453,8 @@ class WelcomeShow is export {
     method frame(Num() $now, Int $rows, Int $cols, &screen --> Canvas) {
         my $ms = self.ms($now);
         return screen() if self.over($now);
-        return welcome-frame($ms, $rows, $cols, :$!name, :still) if $!still;
-        $ms < ARRIVE ?? welcome-frame($ms, $rows, $cols, :$!name) !! welcome-arrive(screen(), $ms);
+        return welcome-frame($ms, $rows, $cols, :$!name, :@!agents, :still) if $!still;
+        $ms < ARRIVE ?? welcome-frame($ms, $rows, $cols, :$!name, :@!agents) !! welcome-arrive(screen(), $ms);
     }
 }
 
@@ -470,4 +479,29 @@ sub welcome-given() is export {
 sub welcome-name(--> Str) is export {
     my $n = (%*ENV<USER> // %*ENV<USERNAME> // '').trim;
     $n ~~ / ^ <[\w .-]> ** 1..32 $ / ?? $n !! '';
+}
+
+#| The agents the welcome names, up to five: the ones the person has
+#| named in their trust file first, then the registry they synced, each
+#| with its colour where the registry gives one.  Read as data, never
+#| loaded; nothing here knows any agent by name.  None is fine: the
+#| welcome's agents are then coloured marks without names.
+sub welcome-agents(IO::Path $home --> List) is export {
+    my sub doc(IO::Path $f) { $f.e ?? (try parse-json($f.slurp)) !! Any }
+    my $reg = doc($home.add('registry').add('agents.json'));
+    my @reg = $reg ~~ Associative ?? @($reg<agents> // []).grep(Associative) !! ();
+    my %hue = @reg.map({ (.<id> // '').Str => (.<color> // '').Str });
+    my $trust = doc($home.add('trust.json'));
+    my @named = $trust ~~ Associative ?? ($trust<aliases> // {}).sort(*.key).map({ %( name => .key.Str, id => .value.Str ) }) !! ();
+    my @all = |@named, |@reg.map({ %( name => (.<name> // '').Str, id => (.<id> // '').Str ) });
+    my %seen;
+    my @out;
+    for @all -> %a {
+        next unless %a<name> ~~ / ^ <[\w .-]> ** 1..6 $ /;
+        next if %seen{%a<id> || %a<name>}++;
+        my $hue = %hue{%a<id>} // '';
+        @out.push(%( name => %a<name>, hue => ($hue ~~ / ^ '#' <xdigit> ** 6 $ / ?? $hue.lc !! '') ));
+        last if @out == 5;
+    }
+    @out.List;
 }

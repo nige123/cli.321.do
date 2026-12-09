@@ -4,6 +4,16 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.14.5, 2026-12-09
+
+### Changed
+
+- The welcome flows right to left, as new things come in on 123: work
+  comes in from the right, and the results reach your lens at the left.
+- The welcome's agents have names and colours: the agents named in your
+  trust file first, then those in the registry you synced. With none,
+  they are coloured marks as before.
+
 ## 0.14.4, 2026-12-09
 
 ### Changed

@@ -1929,7 +1929,7 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
     # for, the welcome plays first; then the screen is the person's
     my $show = WelcomeShow;
     if $welcome || welcome-owed() {
-        $show = WelcomeShow.new(name => welcome-name());
+        $show = WelcomeShow.new(name => welcome-name(), agents => welcome-agents($m.home));
         welcome-given();
         $log.note('welcome' ~ ($show.still ?? ', still' !! ''));
     }
