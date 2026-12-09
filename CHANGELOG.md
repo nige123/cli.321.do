@@ -4,6 +4,13 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.14.4, 2026-12-09
+
+### Changed
+
+- In the welcome the fourth harness is WildMunkAI, standing for every
+  other harness there is or will be.
+
 ## 0.14.3, 2026-12-09
 
 ### Changed

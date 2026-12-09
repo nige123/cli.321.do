@@ -15,7 +15,7 @@ subtest 'work in, through agents and harnesses, results back to the person' => {
     my $in = welcome-frame(1200, 24, 80);
     ok $in.text.contains('▪') && $in.text.contains('Work comes in.'), 'work comes in' or diag $in.text;
     ok $in.text.contains('agents') && $in.text.contains('harnesses'), 'to the agents, and on to the harnesses';
-    ok <Claude Codex Gemini OpenCode>.map({ $in.text.contains($_) }).all, 'more than one harness';
+    ok <Claude Codex Gemini WildMunkAI>.map({ $in.text.contains($_) }).all, 'more than one harness';
     my $busy = welcome-frame(2400, 24, 80);
     ok $busy.text ~~ / '×' <[2..9]> /, 'an agent with more than one piece of work at once says how many' or diag $busy.text;
     ok (^24).first({ $busy.line($_).comb('▣') >= 3 }).defined, 'the runs at a harness stand in a row, like an equalizer';

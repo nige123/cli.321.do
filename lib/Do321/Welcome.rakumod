@@ -187,8 +187,9 @@ sub hero-place(Int $rows, Int $cols --> List) is export {
     ($top, $h, $top + ($h || 1) + 1);
 }
 
-#| The harnesses the work goes to: backends 321 has adapters for.
-my constant @HARNESSES = 'Claude Code', 'Codex', 'Gemini', 'OpenCode';
+#| The harnesses the work goes to: three backends 321 has adapters for,
+#| and WildMunkAI standing for every other there is or will be.
+my constant @HARNESSES = 'Claude Code', 'Codex', 'Gemini', 'WildMunkAI';
 
 #| One piece of work: when it comes in, the agent that takes it on, the
 #| harness that agent sends it to, how long it is at work there, and

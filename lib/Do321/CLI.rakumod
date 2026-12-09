@@ -56,7 +56,7 @@ use Do321::Upgrade;
 use Do321::Acp;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.14.3';
+constant VERSION is export = '0.14.4';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {

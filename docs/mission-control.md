@@ -147,7 +147,8 @@ still: the words carry the state by themselves.
 The first time Mission Control opens on a machine, a welcome plays
 before it, what 321 does: work comes in (`▪`); agents, each in its own
 colour, take it on, several pieces at once (`×4`); each sends its work
-to a harness that can do it (Claude Code, Codex, Gemini, OpenCode),
+to a harness that can do it (Claude Code, Codex, Gemini, and WildMunkAI for
+every other),
 where the runs at work (`▣`, `◧` waiting on you) stand in a row that
 rises and falls like an equalizer; and the results (`■`) come back to
 your lens, counted. Work comes in slowly at first, then in a burst;
