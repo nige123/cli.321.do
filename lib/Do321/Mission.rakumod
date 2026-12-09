@@ -127,7 +127,13 @@ sub mc-main(@argv --> Int) is export {
     given @rest[0] {
         when 'help' | '-h' | '--help' { print help-text(); return EXIT-OK }
         # in a pipe, the screen's rows as records
-        when 'tui'    { return cmd-runs(%o) if %o<json> || %o<brief>; return usage('Mission Control runs on Linux for now; 321 tui --brief lists the runs') unless screen-supported(); return screen-allowed(@argv) ?? run-deck() !! usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs') }
+        when 'tui'    {
+            my $welcome = (@rest[1] // '') eq 'welcome';
+            return usage("'321 tui {@rest[1]}' is not a form of it: 321 tui, or 321 tui welcome") if @rest > 1 && !($welcome && @rest == 2);
+            return cmd-runs(%o) if %o<json> || %o<brief>;
+            return usage('Mission Control runs on Linux for now; 321 tui --brief lists the runs') unless screen-supported();
+            return screen-allowed(@argv) ?? run-deck(:$welcome) !! usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
+        }
         when 'host'   { return @rest == 2 ?? host-main(@rest[1]) !! usage('host takes one run directory') }
         when 'start'  { return cmd-start(%o, @rest[1 .. *]) }
         when 'stop'   { return cmd-stop(%o, @rest[1 .. *]) }

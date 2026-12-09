@@ -1,0 +1,101 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::Term;
+use Do321::Welcome;
+
+# The welcome: capability brought under command, then the mark, then
+# Mission Control.  A frame is a pure function of the moment asked for,
+# so each part of the story is read at a moment of its own.
+
+%*ENV<LANG> = 'en_GB.UTF-8';
+
+subtest 'capability, coordination, authority' => {
+    my $scattered = welcome-frame(600, 24, 80);
+    ok $scattered.text.comb('■') >= 5, 'small squares, scattered';
+    ok $scattered.text.contains('Many capabilities.'), 'and a word for them';
+    nok $scattered.text.contains('❮'), 'no lens yet';
+    my $formed = welcome-frame(FORMED + 100, 24, 80);
+    my $row = (^24).first({ $formed.line($_).contains('■') });
+    is (^24).grep({ $formed.line($_).contains('■') }).elems, 1, 'in formation: one row';
+    is $row, 12, 'across the middle';
+    my $command = welcome-frame(HERO - 50, 24, 80);
+    ok $command.line(12).contains('❮▣❯'), 'the brackets closed about 321\'s square' or diag $command.line(12);
+    ok $command.text.contains('Under your command.'), 'and said';
+}
+
+subtest 'the brand, and the person by name' => {
+    my $cv = welcome-frame(NAMED + 100, 24, 80, name => 'sam');
+    ok $cv.text ~~ / <[▀▄█▌▐]> /, 'the mark drawn large';
+    ok $cv.text.contains('321.do') && $cv.text.contains('Just. Go. Do.'), 'its name and strapline';
+    ok $cv.text.contains('Welcome, sam.'), 'the person by name';
+    nok welcome-frame(NAMED + 100, 24, 80).text.contains('Welcome'), 'nobody is named who is not known';
+    is welcome-frame(NAMED + 100, 24, 80, name => 'sam').text, $cv.text, 'the same moment is the same frame';
+}
+
+subtest 'small screens, plain terminals, no motion' => {
+    my $small = welcome-frame(NAMED + 100, 10, 30, name => 'sam');
+    ok $small.text.contains('❮▣❯'), 'too small to be drawn large: the mark as it is held';
+    nok $small.text ~~ / <[▀▄█]> /, 'and nothing large';
+    my $plain = welcome-frame(NAMED + 100, 24, 80, :ascii);
+    nok $plain.text.comb.first(*.ord > 127), 'without UTF-8, plain characters only';
+    my $still = welcome-frame(0, 24, 80, :still);
+    ok $still.text.contains('321.do'), 'still: the brand alone, at once';
+    nok $still.text.contains('■'), 'and no squares moving';
+}
+
+subtest 'arrival: the mark goes to the lens on Mission Control' => {
+    my &screen = {
+        my $cv = Canvas.new(rows => 24, cols => 80);
+        $cv.put(0, 0, '❮▣❯ 321·do', 'brand');
+        $cv.put(5, 10, '■■', 'ok'); $cv.put(5, 12, '❮', 'now'); $cv.put(5, 13, '▣', 'now'); $cv.put(5, 14, '❯', 'now');
+        $cv;
+    };
+    my $mid = welcome-arrive(screen(), (ARRIVE + WELCOME-END) div 2);
+    is $mid.text.comb('❮').elems, 2, 'one lens on its way, and the header\'s mark';
+    nok $mid.line(5).contains('❮'), 'the lens has left its run while it travels';
+    my $end = welcome-arrive(screen(), WELCOME-END);
+    is $end.text, screen().text, 'and at the end it is the screen as it is';
+    my &none = { my $cv = Canvas.new(rows => 24, cols => 80); $cv.put(0, 0, '❮▣❯ 321·do', 'brand'); $cv };
+    my $home = welcome-arrive(none(), WELCOME-END - 10);
+    ok $home.line(0).starts-with('❮▣❯'), 'with no run lit, it goes home to the header';
+}
+
+subtest 'a key ends it and reaches nothing' => {
+    my $show = WelcomeShow.new(began => 100e0);
+    nok $show.over(101e0), 'it plays';
+    $show.key;
+    ok $show.over(101e0), 'a key ends it';
+    my $drawn = 0;
+    $show.frame(101e0, 24, 80, { $drawn++; Canvas.new(rows => 24, cols => 80) });
+    is $drawn, 1, 'and the screen is the person\'s';
+    ok WelcomeShow.new(began => 100e0).over(100e0 + WELCOME-END / 1000), 'it ends by itself';
+}
+
+subtest 'the heartbeat: light, not size' => {
+    temp %*ENV<COLORTERM> = 'truecolor';
+    is heartbeat(0), 0e0, 'at rest at the start of a beat';
+    is-approx heartbeat(BEAT div 2), 1e0, 'at its height half a beat on';
+    ok heartbeat(BEAT div 4) > 0.3e0 && heartbeat(BEAT div 4) < 0.7e0, 'and swells smoothly between';
+    my $rest = welcome-frame(GROWN + BEAT, 24, 80);
+    my $high = welcome-frame(GROWN + BEAT + BEAT div 2, 24, 80);
+    my sub light(Canvas $cv, Str $want) {
+        my @hex = $cv.grid.map({ |$_ }).grep({ .[0] eq $want && .[1].starts-with('#') }).map(*[1]);
+        @hex ?? (@hex.map({ .substr(1).comb(2).map({ :16($_) }).sum }).sum / @hex) !! 0;
+    }
+    ok light($high, '█') > light($rest, '█') * 1.2, 'the mark is lit more at the height of a beat';
+    is $high.text.subst('░', ' ', :g), $rest.text, 'and stands exactly where it stood: only its light changes';
+    ok $high.text.contains('░'), 'a glow about the core at the height';
+    nok $rest.text.contains('░'), 'and none at rest';
+    nok welcome-frame(GROWN + BEAT div 2, 24, 80, :still).text.contains('░'), 'with motion turned down, no beat';
+    is SHRINK - GROWN, 2 * BEAT, 'the mark stands two beats';
+}
+
+subtest 'shown once on a machine' => {
+    temp %*ENV<DO_321_HOME> = temp-dir().Str;
+    ok welcome-owed(), 'a machine never welcomed is owed one';
+    welcome-given();
+    nok welcome-owed(), 'and once given, it is not owed again';
+}
+
+done-testing;

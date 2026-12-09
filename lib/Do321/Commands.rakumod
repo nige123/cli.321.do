@@ -205,7 +205,8 @@ sub commands(--> List) is export {
         subs => (Word.new(name => 'check', what => 'only say whether a newer one is out'),
                  Word.new(name => 'to', what => 'that version, not the latest'))),
 
-    Cmd.new(name => 'tui', group => RUNS, what => 'Mission Control: every run on one screen, watched and steered'),
+    Cmd.new(name => 'tui', group => RUNS, what => 'Mission Control: every run on one screen, watched and steered',
+        subs => (Word.new(name => 'welcome', what => 'open it with the welcome, as the first time'),)),
     Cmd.new(name => 'start', group => RUNS-MORE, values => 'agent', what => 'start a run that keeps going when you leave',
         flags => (Flag.new(name => '--harness', :takes, values => 'harness', what => 'which harness it runs on'),
                   Flag.new(name => '--isolate', what => 'a git worktree of its own'),

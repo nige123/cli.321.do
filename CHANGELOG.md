@@ -4,6 +4,21 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.13.0, 2026-12-09
+
+### Added
+
+- A welcome, the first time Mission Control opens on a machine:
+  capability brought under command, the 321 mark grown large with a
+  slow heartbeat of light, then the mark settling onto the screen as
+  its lens. Any key ends it and reaches nothing under it.
+  `321 tui welcome` plays it again; `DO_321_MOTION=0` shows it still.
+
+### Changed
+
+- The strapline is `Just. Go. Do.`: under the name in `321 help`, at
+  the right of Mission Control's header, and in the welcome.
+
 ## 0.12.5, 2026-12-08
 
 ### Changed

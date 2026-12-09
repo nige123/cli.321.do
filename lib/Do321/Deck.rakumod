@@ -26,6 +26,7 @@ use Do321::RunWords;
 use Do321::TuiLog;
 use Do321::Controller;
 use Do321::Learn;
+use Do321::Welcome;
 
 #| A control with no acknowledgement in this long is called unconfirmed.
 constant ACK-TIMEOUT = 5;
@@ -776,7 +777,7 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
 
 #| What this is, said quietly at the right of the header, where 123 says
 #| its own line.
-constant STRAPLINE is export = 'Mission control for agents.';
+constant STRAPLINE is export = 'Just. Go. Do.';
 
 constant PANEL-FROM is export = 140;
 constant PANEL-WIDTH is export = 26;
@@ -1800,7 +1801,7 @@ sub edit-draft(Model $m, &open --> Str) is export {
 # ------------------------------------------------------------ the loop
 
 #| Open Mission Control.  Returns the exit code when the person leaves.
-sub run-deck(Str :$focus = '' --> Int) is export {
+sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
     my $m = Model.new;
     $m.scan;
     # a trackline an agent: who is doing what, at a glance.
@@ -1838,11 +1839,29 @@ sub run-deck(Str :$focus = '' --> Int) is export {
     my $dirty = True;
     my $last-draw = 0e0;
     my $last-tick = now.Num;
+    # the first time Mission Control opens on a machine, or when asked
+    # for, the welcome plays first; then the screen is the person's
+    my $show = WelcomeShow;
+    if $welcome || welcome-owed() {
+        $show = WelcomeShow.new(name => welcome-name());
+        welcome-given();
+        $log.note('welcome' ~ ($show.still ?? ', still' !! ''));
+    }
     until $m.quit {
         # keys first: input never waits for a draw
         while $keys.poll -> $k {
             my ($rows, $cols) = ($t.rows, $t.cols);
             my $name = $k.name eq 'char' ?? 'typed' !! $k.name eq 'paste' ?? "paste of {$k.text.chars} characters" !! $k.name;
+            if $show.defined {
+                # a key ends the welcome and is spent doing so: it reaches
+                # nothing on the screen under it
+                $show.key;
+                $log.note("welcome ended by a key at {$show.ms}ms");
+                $show = WelcomeShow;
+                $t.invalidate;
+                $dirty = True;
+                next;
+            }
             my $before = seen();
             try {
                 handle-key($m, $k, :page(($rows - 12) max 5));
@@ -1889,13 +1908,28 @@ sub run-deck(Str :$focus = '' --> Int) is export {
             # An idle screen is not redrawn more often than that
             $dirty = True if $m.crew.first(*.active) || $last-tick.Int != $last-draw.Int;
         }
+        if $show.defined && $show.over {
+            $log.note('welcome played to its end');
+            $show = WelcomeShow;
+            $t.invalidate;
+            $dirty = True;
+        }
+        $dirty = True if $show.defined;
         if $dirty && now.Num - $last-draw >= 1/30 {
             my ($rows, $cols) = ($t.rows, $t.cols);
             try {
-                my $cv = render($m, $rows, $cols);
-                my ($cr, $cc) = cursor-at($m, $rows, $cols);
-                $t.draw($cv, :cursor-row($cr), :cursor-col($cc));
+                if $show.defined {
+                    # no cursor while it plays: nothing is being typed yet
+                    $t.draw($show.frame(now.Num, $rows, $cols, { render($m, $rows, $cols) }));
+                }
+                else {
+                    my $cv = render($m, $rows, $cols);
+                    my ($cr, $cc) = cursor-at($m, $rows, $cols);
+                    $t.draw($cv, :cursor-row($cr), :cursor-col($cc));
+                }
                 CATCH { default {
+                    # a welcome that cannot be drawn gives way to the screen
+                    $show = WelcomeShow;
                     # said once per message, not thirty times a second
                     my $msg = .message.lines.head;
                     unless $m.flash.contains($msg) {

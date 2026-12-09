@@ -91,8 +91,8 @@ sub topics(--> List) is export {
       '321 receipt verify receipt.json', :shown('receipt verify FILE')),
 
     t('tui', RUNS, 'every run on one screen, watched and steered',
-      ['321 tui', '321'],
-      '321 alone at a terminal opens it too; in a pipe, 321 alone prints this help. Mission Control: a line an agent, the 3 2 1 (three things to do about the run under the cursor; Enter does the first) and a prompt to speak to it. Its keys are the ones 123 has. Runs keep going when you close it. It needs a terminal on both ends; in a pipe, 321 start, 321 stop and --brief do the same work.',
+      ['321 tui', '321 tui welcome'],
+      '321 alone at a terminal opens it too; in a pipe it prints this help. Mission Control: a line an agent, the 3 2 1 (what to do about the run under the cursor; Enter does the first) and a prompt to speak to it. Runs keep going when you close it. The first time it opens a welcome plays; any key ends it, and welcome plays it again. In a pipe, 321 start, 321 stop and --brief do the same work.',
       '321 tui'),
     t('start', RUNS-MORE, 'start a run that keeps going when you leave',
       ['321 start <agent> <request...>', '321 start --package FILE [--workspace DIR] [--continue RECEIPT]'],
@@ -287,7 +287,7 @@ my sub own(Str $s, %ctx --> Str) { $s.subst('<agent>', example-agent(%ctx), :g) 
 
 #| The mark in text, one line: the icon, then the name and what it is for.
 sub text-logo(--> Str) is export {
-    "{icon()} 321.do - Mission control for agents.";
+    "{icon()} 321.do - Just. Go. Do.";
 }
 
 my sub listing(Topic $t, Int $w, %ctx --> Str) { sprintf("  321 %-{$w}s %s", own($t.listed, %ctx), $t.summary) }

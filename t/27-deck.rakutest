@@ -63,7 +63,7 @@ $m.sel = $m.crew.first({ .id eq $a.id }, :k);
 subtest 'the deck at 120x36' => {
     my $t = render($m, 36, 120).text;
     my @l = $t.lines;
-    ok @l[0].starts-with('❮▣❯ 321·do') && @l[0].ends-with('Mission control for agents.'), 'the first line is the mark and the name, as 123 has them, and what this is' or diag @l[0];
+    ok @l[0].starts-with('❮▣❯ 321·do') && @l[0].ends-with('Just. Go. Do.'), 'the first line is the mark and the name, as 123 has them, and what this is' or diag @l[0];
     ok @l[0].contains('2 active'), 'the active runs are counted';
     ok @l[0].contains('1 needs a look'), 'a lost run needs a look';
     ok $t.contains("▸ {$a.short}"), 'the selected run has the marker';

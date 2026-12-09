@@ -63,7 +63,7 @@ subtest 'the first screen is short' => {
     like $out, / '321 help COMMAND' /, 'it says how to ask about one command';
     like $out, / '321 help more' /, 'and where the rest is';
     nok $out.contains('--json'), 'nothing for tools on the first screen';
-    like $out, / ^ \n [ '❮▣❯' | '<#>' ] ' 321.do - Mission control for agents.' /, 'it opens with the text logo under a line of air';
+    like $out, / ^ \n [ '❮▣❯' | '<#>' ] ' 321.do - Just. Go. Do.' /, 'it opens with the text logo under a line of air';
     my @groups = $out.split(/\n\n/).map({ .lines.grep(*.starts-with('  321 ')).elems }).grep(* > 0);
     ok @groups.all <= 5, "no group asks a person to hold more than five things ({@groups})";
     ok $out.contains('321 helper <request...>') && !$out.contains('1da'), 'examples name the unbranded helper, never an official agent';

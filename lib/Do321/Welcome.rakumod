@@ -1,0 +1,351 @@
+unit module Do321::Welcome;
+
+#| The welcome: shown the first time Mission Control opens on a machine,
+#| and again with '321 tui welcome'.  It tells 321's story with few
+#| words: capability (small squares, each an agent or a skill, scattered
+#| in their own colours), coordination (they find their places in one
+#| formation), authority (321's blue square comes in at the middle and
+#| the brackets close about it, the rest going quiet), the brand (the
+#| mark grown large, 321.do, its strapline, the person by name), and
+#| arrival (the mark goes small again onto Mission Control, where it is
+#| the lens on the run the keys are on).  123's welcome is possibilities
+#| converging on one NOW; this is capability brought under command.
+#|
+#| It keeps the rules 123's welcome keeps.  A frame is a pure function of
+#| the time since it began, so a slow terminal drops frames and never
+#| falls behind, a resize draws the same moment, and a test asks for any
+#| moment it likes.  Nothing here reads the clock, the keys, the runs or
+#| the network, and nothing is started, approved or changed.  A key ends
+#| it and is spent doing so: it reaches nothing under it.
+#| DO_321_MOTION=0 shows the brand still; a screen too small for the
+#| large mark draws the mark as it is held; a terminal without UTF-8
+#| gets plain characters.
+
+use Do321::Term;
+use Do321::Palette;
+
+#| When each part of the story begins, in milliseconds.  Unhurried, as
+#| 123's is: each part has time to be seen before the next begins.
+constant SCATTER is export = 0;
+constant FORM is export = 900;        # the squares begin to find their places
+constant FORMED is export = 2400;     # ...and are in formation, held a moment
+constant COMMAND is export = 2900;    # the blue square comes in, and the brackets close about it
+constant HERO is export = 3900;       # the mark grows into the brand
+constant GROWN is export = 4500;      # ...and is grown
+constant WORDS is export = 4400;      # its name
+constant PROMISE is export = 4750;    # its strapline
+constant NAMED is export = 5100;      # the person, by name
+constant BEAT is export = 2200;       # the heartbeat of the grown mark: one slow cycle of light
+constant SHRINK is export = GROWN + 2 * BEAT;   # two beats, then the brand goes small again
+constant ARRIVE is export = SHRINK + 400;       # from here Mission Control is drawn, and the mark goes to its place on it
+constant WELCOME-END is export = ARRIVE + 700;
+constant STILL-END is export = 2500;  # with motion turned down: the brand alone, this long
+my constant FADE = 300;               # a square coming in, from faint to its colour
+
+#| The strapline under the name: the one the site and the help have.
+my constant TAGLINE = 'Just. Go. Do.';
+
+#| The colours of the capabilities: distinct hues, none of them the
+#| lens's blue, so the blue is the human's alone.  Quiet, they are the
+#| same hues half lit.
+my constant @HUES = <#c678dd #5aa878 #e06c75 #56b6c2 #e0a040 #d19a66 #98c379 #b48ead>;
+my sub quiet-hue(Str $hex --> Str) { '#' ~ $hex.substr(1).comb(2).map({ (:16($_) * 0.45).round.Int.fmt('%02x') }).join }
+
+#| Whether the screen may move: DO_321_MOTION=0 keeps it still, as it
+#| keeps every mark on Mission Control still.
+sub welcome-motion(--> Bool) is export { (%*ENV<DO_321_MOTION> // '1') ne '0' }
+
+#| Whether this terminal is taken to show more than ASCII.
+sub welcome-unicode(--> Bool) is export {
+    so ((%*ENV<LC_ALL> // %*ENV<LC_CTYPE> // %*ENV<LANG> // '') ~~ /:i 'utf' '-'? '8'/) || (%*ENV<WT_SESSION> // '') ne '';
+}
+
+my sub ease(Num() $p --> Num) { my $q = ($p max 0e0) min 1e0; $q < 0.5e0 ?? 2e0 * $q * $q !! 1e0 - (-2e0 * $q + 2e0) ** 2 / 2e0 }
+my sub lerp(Num() $a, Num() $b, Num() $p --> Int) { ($a + ($b - $a) * $p).round.Int }
+my sub part(Int $ms, Int $from, Int $to --> Num) { ((($ms - $from) / ($to - $from)).Num max 0e0) min 1e0 }
+
+my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ',
+    '█' => '#', '▀' => '"', '▄' => '_', '▌' => '#', '▐' => '#', '▛' => '#', '▜' => '#', '▙' => '#', '▟' => '#',
+    '▚' => '#', '▞' => '#', '▘' => "'", '▝' => "'", '▖' => '.', '▗' => '.';
+#| A small fixed sequence for where the squares start, the same every time.
+my sub scatter(Int $n, Int $rows, Int $cols --> List) {
+    my $s = 321;
+    my sub next-int(Int $max --> Int) { $s = ($s * 1103515245 + 12345) % 2147483648; ($s div 65536) % ($max max 1) }
+    (^$n).map({ (1 + next-int($rows - 3), 2 + next-int($cols - 5)) }).List;
+}
+
+my sub glyphs(Str $s, Bool $ascii --> Str) { $ascii ?? $s.comb.map({ %ASCII{$_} // $_ }).join !! $s }
+
+#| The large mark, ❮▣❯, h cells high, drawn as shapes rather than steps:
+#| the brackets two strokes of even width meeting at a point, their ends
+#| round, as 123 draws its own; and 321's square focus, a square ring
+#| about a filled square, as the logo has it.  Each cell is four
+#| quarter-blocks, each quarter sampled sixteen times; a quarter is drawn
+#| where the shape covers enough of it, and an edge cell is lit as much
+#| as the shape covers it, so the edges are soft.  Units: a cell is one
+#| wide and two high, as a terminal's cell is.
+my sub hero-geometry(Int $h --> Hash) {
+    my $R  = $h - 0.4e0;                 # the square's outer half side
+    my $sc = ($R * 0.27e0) max 0.9e0;    # a bracket's stroke, heavy as the font draws ❮
+    my $b  = $R * 0.86e0 - $sc / 2;      # a bracket's half height, to the middle of its stroke
+    my $a  = $b * 0.66e0;                # how far its arms reach back
+    my $g  = $R * 0.45e0;                # the space between a bracket and the square
+    my $tip = $sc / 2 + 0.15e0;
+    my $w = (2 * ($tip + $a + $sc / 2 + $g + $R)).ceiling;
+    my $cx = $w / 2;                     # on the middle of the cells, so the brackets are each other's mirror
+    $tip = $cx - $R - $g - $sc / 2 - $a;
+    %( :$R, :$sc, :$b, :$a, :$tip, :$cx, cy => $h.Num, ring => ($R * 0.17e0) max 0.6e0, core => $R * 0.46e0, :$w );
+}
+
+my sub hero-width(Int $h --> Int) { hero-geometry($h)<w> }
+
+#| Distance from a point to a segment.
+my sub to-segment(Num $px, Num $py, Num $ax, Num $ay, Num $bx, Num $by --> Num) {
+    my ($dx, $dy) = ($bx - $ax, $by - $ay);
+    my $t = ((($px - $ax) * $dx + ($py - $ay) * $dy) / ($dx * $dx + $dy * $dy) max 0e0) min 1e0;
+    my ($qx, $qy) = ($ax + $t * $dx - $px, $ay + $t * $dy - $py);
+    sqrt($qx * $qx + $qy * $qy);
+}
+
+my constant QUARTERS = (' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█');
+
+my %ART;      # drawn once a height: the welcome asks for the same few many times a second
+my sub hero-art(Int $h --> List) {
+    return %ART{$h} if %ART{$h}:exists;
+    my %g = hero-geometry($h);
+    my ($R, $sc, $b, $a, $tip, $cx, $cy, $ring, $core, $w) = %g<R sc b a tip cx cy ring core w>;
+    my $mid = $R - $ring / 2;
+    #| Which part of the mark a point is in: B a bracket, S the square's
+    #| ring, C its core, G the space just about the core, where the
+    #| heartbeat's glow is; '' none.
+    my sub shape(Num $x, Num $y --> Str) {
+        my $lx = $x <= $cx ?? $x !! 2 * $cx - $x;      # the brackets are each other's mirror
+        if $lx < $tip + $a + $sc {
+            my $d = to-segment($lx, $y, $tip, $cy, $tip + $a, $cy - $b) min to-segment($lx, $y, $tip, $cy, $tip + $a, $cy + $b);
+            return $d <= $sc / 2 ?? 'B' !! '';
+        }
+        # the square focus: how far from the middle, the larger of across and down
+        my $d = abs($x - $cx) max abs($y - $cy);
+        return 'S' if abs($d - $mid) <= $ring / 2;
+        return 'C' if $d <= $core;
+        $d <= $core + ($mid - $ring / 2 - $core) * 0.4e0 ?? 'G' !! '';
+    }
+    my @rows;
+    for ^$h -> $j {
+        my @cells;
+        for ^$w -> $i {
+            my ($mask, $lit, $on, $what, $glow) = 0, 0e0, 0, '', 0;
+            for ^4 -> $q {
+                my ($qx, $qy) = $q % 2, $q div 2;
+                my $hits = 0;
+                for ^4 -> $sy {
+                    for ^4 -> $sx {
+                        my $p = shape($i + ($qx + ($sx + 0.5e0) / 4) / 2, 2 * $j + $qy + ($sy + 0.5e0) / 4);
+                        if $p eq 'G' { $glow++ }
+                        elsif $p ne '' { $hits++; $what ||= $p }
+                    }
+                }
+                if $hits >= 6 { $mask +|= 1 +< $q; $lit += $hits / 16; $on++ }
+            }
+            # a cell the shape leaves empty but the glow fills is drawn only as the heart beats
+            $what = 'G' if !$mask && $glow >= 32;
+            @cells.push((QUARTERS[$mask], $on ?? ($lit / $on).Num !! 0e0, $what));
+        }
+        @rows.push(@cells.List);
+    }
+    %ART{$h} = (@rows.List, $w);
+}
+
+#| The mark's blue, as lit as a cell is covered (a soft edge), and lit
+#| from above: a little lighter at the top ($f 0), a little deeper at the
+#| foot ($f 1), the family blue between.  Where the terminal has not the
+#| colours, the plain blue, dim at the edge.
+my constant LIGHT = (0x78, 0xc8, 0xff);
+my constant DEEP  = (0x44, 0xa4, 0xf2);
+my sub lit-blue(Num() $k, Num() $f = 0.5e0, Num() $gain = 1e0 --> Str) {
+    return $k >= 0.6e0 ?? 'now' !! 'now+dim' if colour-depth() < 8;
+    my $v = (0.6e0 + 0.4e0 * (($k - 0.375e0) / 0.625e0 max 0e0)) * $gain;
+    my $g = ($f max 0e0) min 1e0;
+    '#' ~ (^3).map({ ((LIGHT[$_] + (DEEP[$_] - LIGHT[$_]) * $g) * $v).round.Int.fmt('%02x') }).join;
+}
+
+#| The heartbeat: how lit the mark is at a moment of its beat, 0 at rest
+#| and 1 at the height of it, a smooth swell and fall (never a switch).
+#| Each part answers it as much as it holds the energy: the core most,
+#| the ring less, the brackets least.
+sub heartbeat(Int $ms --> Num) is export { (1e0 - cos(2e0 * pi * ($ms % BEAT) / BEAT)) / 2e0 }
+my constant %GAIN = C => (0.55e0, 0.45e0), S => (0.8e0, 0.2e0), B => (0.9e0, 0.1e0);
+my sub gain(Str $part, Num $beat --> Num) { my ($rest, $swell) = @(%GAIN{$part} // (1e0, 0e0)); $rest + $swell * $beat }
+
+#| How large the brand can be drawn here (cells high), 0 where the screen is too small for it.
+my constant TALLEST = 9;    # heroic, not overbearing: 123's welcome holds its lens to the same
+my constant LEAST = 5;      # under five cells high the square breaks up: the mark is drawn as it is held
+my sub hero-height(Int $rows, Int $cols --> Int) {
+    my $h = (($rows * 0.3).Int min TALLEST);
+    $h-- while $h >= LEAST && hero-width($h) > $cols - 4;
+    $h >= LEAST ?? $h !! 0;
+}
+
+#| Where the brand stands: its top row, its height (0 where it cannot be
+#| large: the mark as it is held, one row) and the first row under it,
+#| where its words are; three rows of them are always kept, so it stands
+#| in the same place whatever is said under it.
+sub hero-place(Int $rows, Int $cols --> List) is export {
+    my $h = hero-height($rows, $cols);
+    my $tall = ($h || 1) + 1 + 4;
+    my $top = (($rows - $tall) div 2) max 1;
+    ($top, $h, $top + ($h || 1) + 1);
+}
+
+#| The frame of the welcome at $ms.  $still draws the brand alone.
+#| $name, where known, is the person's, said in the welcome.
+sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', Bool :$still = False, Bool :$ascii = !welcome-unicode() --> Canvas) is export {
+    my $cv = Canvas.new(:$rows, :$cols);
+    my ($y0, $x0) = ($rows div 2, $cols div 2);
+    my sub put(Int $r, Int $c, Str $s, Str $style = '') { $cv.put($r, $c, glyphs($s, $ascii), $style) if $c >= 0 }
+    my sub centre(Int $r, Str $s, Str $style = '') { put($r, (($cols - $s.chars) div 2) max 0, $s, $style) }
+    my sub held(Int $y) { put($y, $x0 - 1, '❮', 'now+bold'); put($y, $x0, '▣', 'now'); put($y, $x0 + 1, '❯', 'now+bold') }
+    my $t = $still ?? ARRIVE - 1 !! $ms;
+
+    if $t < HERO {
+        # as many squares as the width has room for, an odd number: the middle is the lens's
+        my $n = (($cols div 6) max 7) min 21;
+        $n-- if $n %% 2;
+        my $k = ($n - 1) div 2;
+        my @from = scatter($n, $rows, $cols);
+        my $form = ease(part($t, FORM, FORMED));
+        my $command = ease(part($t, COMMAND, HERO));
+        for ^$n -> $i {
+            next if $i == $k;
+            # they arrive one at a time, in an order of their own
+            my $when = SCATTER + (($i * 7) % $n) * (FORM - FADE) div $n;
+            next if $t < $when;
+            my $hue = @HUES[$i % @HUES];
+            my $y = lerp(@from[$i][0], $y0, $form);
+            my $x = lerp(@from[$i][1], $x0 + ($i - $k) * 3, $form);
+            my $st = $t < $when + FADE ?? 'dim'
+                !! $command > 0.35e0 ?? (colour-depth() >= 8 ?? quiet-hue($hue) !! 'dim')   # under command, they step back
+                !! $hue;
+            put($y, $x, '■', $st);
+        }
+        centre($rows - 3, 'Many capabilities.', 'dim') if $t >= 400 && $t < FORM + 500;
+        if $command > 0e0 {
+            # authority: 321's square at the middle, and the brackets closing about it
+            put($y0, $x0, '▣', $command > 0.2e0 ?? 'now+bold' !! 'now+dim');
+            put($y0, lerp(1, $x0 - 1, $command), '❮', 'now+bold');
+            put($y0, lerp($cols - 2, $x0 + 1, $command), '❯', 'now+bold');
+            centre($y0 + 2, 'Under your command.', 'now') if $command >= 0.6e0;
+        }
+        return $cv;
+    }
+
+    # the brand: the mark grown large, then its name and its promise under it
+    my ($place, $full, $under) = hero-place($rows, $cols);
+    my $grow = $still ?? 1e0 !! ease(part($t, HERO, GROWN)) - ease(part($t, SHRINK, ARRIVE));
+    my $h = $full ?? lerp(1, $full, $grow) !! 0;
+    my $words = $still || ($t >= WORDS && $t < SHRINK);
+    # the heart beats while the mark stands grown, and never with motion turned down
+    my $beat = $still || $t < GROWN || $t >= SHRINK ?? 0e0 !! heartbeat($t - GROWN);
+    my $top = $place + ((($full || 1) - ($h >= LEAST ?? $h !! 1)) div 2);     # growing about its middle
+    if $h >= LEAST {
+        my ($art, $w) = hero-art($h);
+        my $left = ($cols - $w) div 2;
+        for $art.kv -> $j, @cells {
+            for @cells.kv -> $x, ($ch, $k, $part) {
+                if $part eq 'G' {
+                    # the glow about the core: shaded, and only near the height of a beat
+                    put($top + $j, $left + $x, '░', lit-blue(1e0, $j / ($h - 1), 0.2e0 + 0.25e0 * $beat)) if $beat > 0.4e0 && colour-depth() >= 8;
+                    next;
+                }
+                next if $ch eq ' ';
+                put($top + $j, $left + $x, $ch, lit-blue($k, $j / ($h - 1), $h == $full ?? gain($part, $beat) !! 1e0));
+            }
+        }
+    }
+    else {
+        # too small to be drawn large, or going small: the mark as the person will hold it
+        held($words ?? $top !! $y0);
+    }
+    if $words {
+        my $r = $under;
+        centre($r, '321.do', 'brand');
+        centre($r + 1, TAGLINE, 'dim') if $still || $t >= PROMISE;
+        centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= NAMED);
+    }
+    $cv;
+}
+
+#| The arrival: over Mission Control, already drawn, the mark goes from
+#| where the brand stood to the lens on the run the keys are on, or to
+#| the mark in the header where no run is lit, and is that at the end.
+sub welcome-arrive(Canvas $cv, Int $ms --> Canvas) is export {
+    return $cv if $ms >= WELCOME-END;
+    my ($ty, $tx) = (-1, -1);
+    for 2 ..^ $cv.rows -> $r {
+        my $line = $cv.line($r);
+        with $line.index('❮') -> $i {
+            if $line.substr($i + 2, 1) eq '❯' { ($ty, $tx) = ($r, $i); last }
+        }
+    }
+    ($ty, $tx) = (0, 0) if $ty < 0 && $cv.line(0).starts-with('❮▣❯');
+    return $cv if $ty < 0;
+    my $mid = $cv.grid[$ty][$tx + 1];
+    my ($mark, $tone) = $ty == 0 ?? ('▣', 'brand') !! ($mid[0], $mid[1]);
+    my $p = ease(part($ms, ARRIVE, WELCOME-END));
+    my ($y, $x) = (lerp($cv.rows div 2, $ty, $p), lerp($cv.cols div 2 - 1, $tx, $p));
+    $cv.put($ty, $tx, '   ') unless $y == $ty && $x == $tx;     # one mark on the screen, the one on its way
+    $cv.put($y, $x, '❮', 'now+bold');
+    $cv.put($y, $x + 1, $mark, $tone);
+    $cv.put($y, $x + 2, '❯', 'now+bold');
+    $cv;
+}
+
+#| The welcome as it is being shown: when it began, whether it is still
+#| (motion turned down), and whether a key has ended it.
+class WelcomeShow is export {
+    has Num $.began = now.Num;
+    has Bool $.still = !welcome-motion();
+    has Bool $.skipped is rw = False;
+    has Str $.name = '';
+
+    method ms(Num() $now = now.Num --> Int) { (($now - $!began) * 1000).round.Int }
+    method end(--> Int) { $!still ?? STILL-END !! WELCOME-END }
+    #| Over once a key has been pressed or its time is up: the screen is the person's.
+    method over(Num() $now = now.Num --> Bool) { $!skipped || self.ms($now) >= self.end }
+    #| A key while it plays ends it, and is spent doing so: it reaches
+    #| nothing under it, so it cannot act on whatever the lens is on.
+    method key() { $!skipped = True }
+
+    #| The frame of this moment: the welcome, then the screen it arrives
+    #| on (&screen draws Mission Control as it is); the screen alone once
+    #| it is over.
+    method frame(Num() $now, Int $rows, Int $cols, &screen --> Canvas) {
+        my $ms = self.ms($now);
+        return screen() if self.over($now);
+        return welcome-frame($ms, $rows, $cols, :$!name, :still) if $!still;
+        $ms < ARRIVE ?? welcome-frame($ms, $rows, $cols, :$!name) !! welcome-arrive(screen(), $ms);
+    }
+}
+
+#| The mark the first welcome leaves, so it is shown once on a machine.
+my sub mark-file(--> IO::Path) {
+    (%*ENV<DO_321_HOME> ?? %*ENV<DO_321_HOME>.IO !! $*HOME.add('.321')).add('welcomed');
+}
+
+#| Whether this machine has not been welcomed yet.
+sub welcome-owed(--> Bool) is export { !mark-file().e }
+
+#| The welcome has been shown here.
+sub welcome-given() is export {
+    try {
+        my $f = mark-file();
+        $f.parent.mkdir unless $f.parent.e;
+        $f.spurt('');
+    }
+}
+
+#| What the person is called here, for the welcome: their login name.
+sub welcome-name(--> Str) is export {
+    my $n = (%*ENV<USER> // %*ENV<USERNAME> // '').trim;
+    $n ~~ / ^ <[\w .-]> ** 1..32 $ / ?? $n !! '';
+}

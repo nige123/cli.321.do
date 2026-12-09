@@ -144,6 +144,20 @@ here work at the shell. Only words the shell takes get one;
 `DO_321_HINTS=0` leaves them out. `DO_321_MOTION=0` keeps every mark
 still: the words carry the state by themselves.
 
+The first time Mission Control opens on a machine, a welcome plays
+before it: small squares in their own colours, each a capability, find
+their places in one formation; 321's blue square comes in at the
+middle and the brackets close about it; the mark grows large, `321.do`
+and `Just. Go. Do.` under it, and the person by their login name; its
+heart beats twice, a slow swell of light in the core, less in the ring,
+least in the brackets, the shape never moving; then the mark goes small
+onto the screen, where it is the lens. About ten seconds. Any key ends
+it and is spent doing so: it reaches nothing under it. It starts,
+approves and changes nothing, and is never shown to a pipe.
+`321 tui welcome` plays it again; with `DO_321_MOTION=0` it is the mark
+alone, still, for two and a half seconds. `~/.321/welcomed` records that
+this machine has seen it.
+
 An agent is named on the input line by its short name, with or without
 an `@`: `/start b1ll tidy the README` and `/start @b1ll tidy the README`
 are the same, and a line that begins `@b1ll` is work for b1ll, a new run
