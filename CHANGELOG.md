@@ -4,6 +4,19 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.13.1, 2026-12-09
+
+### Changed
+
+- Mission Control has one selection, the lens: `❮ ❯` about the run's
+  own mark on the table, the rail and the strip as on the track lines,
+  and about the number of the lit choice (`❮1.❯`). No row is painted
+  behind any more.
+- Marks no longer blink or change shape. The run under the lens is lit
+  by its own state: a slow blue heartbeat while its host and events
+  say it is worked on, a gentle amber one while it waits on you, one
+  green pulse as it finishes. Other runs stay steady.
+
 ## 0.13.0, 2026-12-09
 
 ### Added

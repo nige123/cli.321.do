@@ -27,6 +27,7 @@ use Do321::TuiLog;
 use Do321::Controller;
 use Do321::Learn;
 use Do321::Welcome;
+use Do321::Palette;
 
 #| A control with no acknowledgement in this long is called unconfirmed.
 constant ACK-TIMEOUT = 5;
@@ -155,6 +156,10 @@ class Model is export {
     has Str $.flash is rw = '';
     has Num $.flash-at is rw = 0e0;
     has Int $.tick is rw = 0;
+    #| The moment the screen is drawn for, in seconds; 0 means now.  The
+    #| lens's light is read from it, so a test asks for any moment.
+    has Num $.now is rw = 0e0;
+    method clock(--> Num) { $!now || now.Num }
     has $.confirm is rw;                  # [question, action]
     has Str $.pick-harness is rw = '';
     has $.log is rw;                      # a TuiLog, when there is a terminal
@@ -280,9 +285,9 @@ sub motion(--> Bool) is export { (%*ENV<DO_321_MOTION> // '1') ne '0' }
 
 #| A run's state as a mark, a word and a tone: the deck's STATE column.
 #| The marks are the family's: ◉ is a run at work, as 123 marks what is
-#| being done now, and it blinks to ◌ once in four ticks while events
-#| arrive; the beat stops when they have not for BEAT-QUIET seconds.  A
-#| tick is done, a question waits on a person, a cross did not happen.
+#| being done now.  A tick is done, a question waits on a person, a cross
+#| did not happen.  The marks hold still: only the one the lens is on
+#| moves, and only in its light (lens-light).
 sub crew-line(Crew $c, Int $tick, Bool :$narrow = False --> List) is export {
     my $s = $c.state;
     my $quiet = $s.last-at ne '' ?? (now - ((try DateTime.new($s.last-at).Instant) // now)) !! 0;
@@ -292,13 +297,12 @@ sub crew-line(Crew $c, Int $tick, Bool :$narrow = False --> List) is export {
         # waiting its turn: nothing has run, and the word says behind whom
         when 'queued'   { return ('▫', ($s.activity.starts-with('queued') ?? $s.activity !! 'queued') ~ ($ctl ne '' ?? " · $ctl" !! ''), 'dim') }
         when 'running' {
-            my $beat = motion() && $quiet < BEAT-QUIET && $tick % 4 == 0;
             # a host whose heartbeat stopped is said so; liveness still decides lost
             my $hb = $c.heartbeat-age;
             return ('◌', "no heartbeat for {$hb}s", 'wait') if $hb > HEARTBEAT-STALE && ($c.live<phase> // '') eq 'running';
             my $word = $quiet > QUIET-WARN ?? "quiet for {ago($s.last-at)}" !! $s.activity;
             $word ~= " · $ctl" if $ctl ne '';
-            return ($beat ?? '◌' !! '◉', $word, $ctl.contains('unconfirmed') || $quiet > QUIET-WARN ?? 'wait' !! 'now');
+            return ('◉', $word, $ctl.contains('unconfirmed') || $quiet > QUIET-WARN ?? 'wait' !! 'now');
         }
         when 'held'     { return ('‖', 'held' ~ ($ctl ne '' ?? " · $ctl" !! ''), 'wait') }
         when 'stopping' { return ('◉', 'stopping' ~ (motion() ?? '·' x (1 + $tick % 3) !! ''), 'wait') }
@@ -317,6 +321,42 @@ sub crew-line(Crew $c, Int $tick, Bool :$narrow = False --> List) is export {
         }
     }
     ('?', $c.phase, 'dim');
+}
+
+# ------------------------------------------------------------ the lens's light
+
+#| The light of the mark the lens is on, read from the run's own state
+#| and nothing else: a slow blue heartbeat while it is worked on, as its
+#| host's heartbeat and its events say it is (never on a guess); a
+#| gentle amber one while it waits on a person; one green pulse as it
+#| finishes, then steady.  '' when the mark is to be drawn steady in its
+#| tone: for any other state, with motion turned down, or where the
+#| terminal has not the colours to change its light smoothly.  Only the
+#| run the lens is on is lit, so one thing moves on the screen at most.
+my constant BLUE-HEX  = (0x5a, 0xb8, 0xff);
+my constant AMBER-HEX = (0xe0, 0xa0, 0x40);
+my constant GREEN-HEX = (0x5a, 0xa8, 0x78);
+my sub shade(@rgb, Num $gain, Num $white = 0e0 --> Str) {
+    '#' ~ @rgb.map({ ((($_ + (255 - $_) * $white) * $gain) min 255).round.Int.fmt('%02x') }).join;
+}
+sub lens-light(Crew $c, Num $now --> Str) is export {
+    return '' unless motion() && colour-depth() >= 8;
+    my $s = $c.state;
+    my $beat = heartbeat((($now * 1000).Int) % BEAT);
+    if $c.phase eq 'running' {
+        # instants, read as instants: now is not counted as posix time is
+        my $quiet = $s.last-at ne '' ?? ($now - ((try DateTime.new($s.last-at).Instant.Num) // $now)) !! BEAT-QUIET;
+        return '' if $c.heartbeat-age > HEARTBEAT-STALE || $quiet >= BEAT-QUIET;
+        return shade(BLUE-HEX, 0.62e0 + 0.38e0 * $beat);
+    }
+    return '' unless $c.phase eq 'ended';
+    return shade(AMBER-HEX, 0.72e0 + 0.28e0 * $beat) if $c.outcome eq 'blocked';
+    if $c.outcome eq 'done' | 'no_change' && $s.ended-at ne '' {
+        my $ended = (try DateTime.new($s.ended-at).Instant.Num) // 0e0;
+        my $p = ($now - $ended) * 1000 / BEAT;
+        return shade(GREEN-HEX, 1e0, 0.45e0 * sin(pi * $p)) if 0 <= $p < 1;
+    }
+    '';
 }
 
 # ------------------------------------------------------------ render
@@ -356,10 +396,13 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         for @crew.kv -> $i, $cr {
             my ($mark, $, $tone) = crew-line($cr, $m.tick, :narrow);
             my $label = "{$cr.short} {$cr.name}{$i != $m.sel && $cr.unread ?? '+' ~ $cr.unread !! ''} ";
-            if $c + text-width($label) + 2 > $cols - 4 { $cv.put(0, $c, "+{@crew - $i}", 'dim'); last }
-            my $st = ($i == $m.sel ?? 'sel+bold+' !! 'bold+') ~ $cr.accent;
-            $c = $cv.put(0, $c, ($i == $m.sel ?? '▸' !! ' ') ~ $label, $st);
-            $c = $cv.put(0, $c, $mark, $tone);
+            if $c + text-width($label) + 4 > $cols - 4 { $cv.put(0, $c, "+{@crew - $i}", 'dim'); last }
+            my $on = $i == $m.sel;
+            $c = $cv.put(0, $c, $label, ($on ?? 'bold+' !! '') ~ $cr.accent);
+            # the lens about the run's own mark, its cells kept either way
+            $c = $cv.put(0, $c, $on ?? '❮' !! ' ', 'bold+now');
+            $c = $cv.put(0, $c, $mark, $on ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
+            $c = $cv.put(0, $c, $on ?? '❯' !! ' ', 'bold+now');
             $c = $cv.put(0, $c, ' ');
         }
         $cv.put(1, 0, '─' x $cols, 'rule');
@@ -599,13 +642,14 @@ sub draw-help(Canvas $cv, Int $top, Int $bottom, Int $cols) {
 sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
     my @c = choices-for($m);
     # the words begin in one column, a little past the longest choice
-    my $at = 4 + 3 + (@c.map({ text-width(.<label>) }).max // 0) + 3;
+    my $at = 4 + 4 + (@c.map({ text-width(.<label>) }).max // 0) + 3;
     for @c.kv -> $i, %c {
         my $n = $i + 1;
         my $row = $top + 3 - $n;
         my $on = $m.mode eq 'choice' && $m.lit == $n;
-        $cv.put($row, 2, '❯', 'bold+now') if $on;
-        $cv.put($row, 4, "$n. {%c<label>}", $on ?? 'now' !! '', :max($cols - 6));
+        # the lens about the choice's number and point, as 123 draws it: ❮1.❯
+        $cv.put($row, 4, "$n.  {%c<label>}", $on ?? 'now' !! '', :max($cols - 6));
+        if $on { $cv.put($row, 3, '❮', 'bold+now'); $cv.put($row, 6, '❯', 'bold+now') }
         my $word = (%c<word> // %c<type> // '').trim;
         $cv.put($row, $at, $word, 'dim') if $word ne '' && $at + text-width($word) < $cols - 1;
     }
@@ -614,8 +658,9 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
 #| A run as a square on its agent's trackline.  Squares, because these
 #| are bots: 123 draws a person's steps as dots.  Each state has a mark
 #| of its own, so the line reads without colour: ■ done, ▪ no change,
-#| ⊟ stopped, ◧ waits on you, ⊠ did not happen, ▣ at work now (it
-#| throbs to ▢ and back for as long as it is worked on), ◫ held, □ next.  Returns the mark,
+#| ⊟ stopped, ◧ waits on you, ⊠ did not happen, ▣ at work now, ◫ held,
+#| □ next.  Each holds still; the one the lens is on is lit by its state
+#| (lens-light), never reshaped.  Returns the mark,
 #| its tone and its zone: done, now or next.
 sub track-mark(Crew $c, Int $tick, Bool :$answered = False --> List) is export {
     my $zone = track-zone($c, :$answered);
@@ -628,9 +673,7 @@ sub track-mark(Crew $c, Int $tick, Bool :$answered = False --> List) is export {
         when 'starting' { '▣' }
         when 'held'     { '◫' }
         when 'stopping' { '▣' }
-        # a job being worked on throbs, an even pulse, for as long as
-        # its host's heartbeat says it is there; a stale one holds still
-        when 'running'  { motion() && $c.heartbeat-age <= HEARTBEAT-STALE && $tick % 2 == 1 ?? '▢' !! '▣' }
+        when 'running'  { '▣' }
         when 'lost'     { $tone = 'bad'; '⊠' }
         default {
             given $c.outcome {
@@ -702,7 +745,7 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
     my sub square(Int $col, Crew $c) {
         my ($mark, $tone) = track-mark($c, $m.tick, :answered(%zone{$c.id} eq 'done'));
         my $on = $sc.defined && $c.id eq $sc.id;
-        $cv.put($row, $col, $mark, $on ?? "bold+$tone" !! $tone);
+        $cv.put($row, $col, $mark, $on ?? 'bold+' ~ (lens-light($c, $m.clock) || $tone) !! $tone);
         # bold while the arrows are on the lines; plain while the person
         # is at the prompt, where it still says who the words go to
         my $br = $m.mode eq 'nav' ?? 'bold+now' !! 'now';
@@ -851,8 +894,7 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
         my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow(!$wide));
         my $sel = $i == $m.sel;
         $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
-        my $c = $cv.put($row, 0, $sel ?? '▸ ' !! '  ', $sel ?? 'bold' !! '');
-        $c = $cv.put($row, $c, pad($cr.short, @w[0]), $sel ?? 'bold' !! '');
+        my $c = $cv.put($row, 2, pad($cr.short, @w[0]), $sel ?? 'bold' !! '');
         # the agent first; the harness it runs on beside it, quieter
         $c = $cv.put($row, $c, pad($cr.name, @w[1] - 1) ~ ' ', ($sel ?? 'bold+' !! '') ~ $cr.accent);
         if $wide {
@@ -860,7 +902,10 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
             $c += @w[2];
         }
         $c = $cv.put($row, $c, pad($cr.request, @w[3] - 1) ~ ' ', $sel ?? 'bold' !! '');
-        my $sc = $cv.put($row, $c, $mark ~ ' ', $tone);
+        # the lens: 321's brackets about the run's own mark, in the cells
+        # either side of it, kept whether it is there or not
+        my $sc = $cv.put($row, $c, $mark ~ ' ', $sel ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
+        if $sel { $cv.put($row, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'now'); $cv.put($row, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'now') }
         $cv.put($row, $sc, fit($word, @w[4] - 3), $tone eq 'ok' | 'now' ?? '' !! $tone);
         $c += @w[4];
         $c = $cv.put($row, $c, pad(met($cr), @w[5]), 'dim');
@@ -869,7 +914,6 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
             $c = $cv.put($row, $c, pad($cr.state.tools.Str, @w[7]), 'dim');
             $cv.put($row, $c, $cr.state.cost-text, 'dim');
         }
-        $cv.tint($row, 0, $cols, 'sel') if $sel;
         $row++;
         $shown++;
     }
@@ -900,13 +944,13 @@ sub draw-rail(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $w, Str $e
         my $sel = $i == $m.sel;
         my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow);
         $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
-        my $c = $cv.put($r, 0, $sel ?? '▸ ' !! '  ', $sel ?? 'bold' !! '');
-        $c = $cv.put($r, $c, "{$cr.short} ", $sel ?? 'bold' !! '');
-        $c = $cv.put($r, $c, pad($cr.name, 7), ($sel ?? 'bold+' !! '') ~ $cr.accent);
-        $c = $cv.put($r, $c, $mark ~ ' ', $tone);
+        my $c = $cv.put($r, 2, "{$cr.short} ", $sel ?? 'bold' !! '');
+        $c = $cv.put($r, $c, pad($cr.name, 7) ~ ' ', ($sel ?? 'bold+' !! '') ~ $cr.accent);
+        if $sel { $cv.put($r, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'now'); $cv.put($r, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'now') }
+        $c = $cv.put($r, $c, $mark, $sel ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
+        $c = $cv.put($r, $c, '  ');
         $cv.put($r, $c, fit($word, $w - $c - 1), $tone eq 'ok' | 'now' ?? 'dim' !! $tone);
         $cv.put($r + 1, 6, fit(($cr.tag ne '' ?? "{$cr.tag} · " !! '') ~ ($cr.origin ne '' ?? "from {$cr.origin} · " !! '') ~ $cr.request, $w - 7), 'dim');
-        if $sel { $cv.tint($r, 0, $w, 'sel'); $cv.tint($r + 1, 0, $w, 'sel') }
         $r += 2;
     }
     unless @crew { $cv.put($top + 1, 2, $_, 'dim', :max($w - 3)) for wrap($empty, $w - 3)[0] }
@@ -1915,8 +1959,11 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
             $dirty = True;
         }
         $dirty = True if $show.defined;
+        # the lens's light changes smoothly while it is lit: about twelve frames a second
+        $dirty = True if !$dirty && now.Num - $last-draw >= 0.08 && $m.selected.defined && lens-light($m.selected, now.Num) ne '';
         if $dirty && now.Num - $last-draw >= 1/30 {
             my ($rows, $cols) = ($t.rows, $t.cols);
+            $m.now = 0e0;
             try {
                 if $show.defined {
                     # no cursor while it plays: nothing is being typed yet

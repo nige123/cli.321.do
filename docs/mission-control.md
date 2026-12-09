@@ -258,8 +258,17 @@ out, then the keys for where the person is and how
 to move. The screen is kept quiet on purpose: no rules along the rows. A mark's shape says its state and its
 colour says where on the track it is: green for done, blue for now,
 orange for next. What did not happen is red, so it is never read as
-done. An agent's own colour is on its name. A job being worked on
-throbs, an even pulse (`DO_321_MOTION=0` keeps it still).
+done. An agent's own colour is on its name. Every mark holds still
+and keeps its shape. The one the lens is on is lit by what its run
+says: a slow blue heartbeat of light while its host's heartbeat and
+its events say it is worked on (none once they stop: the words say it
+is quiet), a gentle amber one while it waits on you, one green pulse
+as it finishes, then steady. One thing moves on the screen at most.
+`DO_321_MOTION=0`, or a terminal of sixteen colours, keeps it steady.
+
+The lens, `❮ ❯` in the family blue about the thing's own mark, is the
+one selection on every layout: the track lines, the table, the rail,
+the strip and the 3 2 1 (`❮1.❯`). Nothing is painted behind a row.
 
 NOW is everything in hand: at work, held, and a run that ended waiting
 on you, which is your move. It stays there until a run goes on from it;

@@ -66,7 +66,10 @@ subtest 'the deck at 120x36' => {
     ok @l[0].starts-with('❮▣❯ 321·do') && @l[0].ends-with('Just. Go. Do.'), 'the first line is the mark and the name, as 123 has them, and what this is' or diag @l[0];
     ok @l[0].contains('2 active'), 'the active runs are counted';
     ok @l[0].contains('1 needs a look'), 'a lost run needs a look';
-    ok $t.contains("▸ {$a.short}"), 'the selected run has the marker';
+    my $sl = $t.lines.first({ .contains($a.short) && .contains('❮') });
+    ok $sl.defined && $sl ~~ / '❮' \S '❯' /, 'the selected run has the lens about its mark' or diag $t;
+    is $t.lines[1..*].join.comb('❮').elems, 1, 'one lens on the screen, under the header\'s own mark';
+    nok render($m, 36, 120).grid.first({ .first({ .[1].contains('sel') }) }), 'and nothing is painted behind it';
     ok $t.contains('add passkey sign-in to the shop'), 'the mission is the request';
     ok $t.contains('running a tool') || $t.contains('writing'), 'a running run says what it is doing';
     ok $t.lines.first(*.contains($c.short)).contains('lost'), 'a run whose host is not that process is lost, never running';
@@ -95,7 +98,7 @@ subtest 'the four sizes' => {
         ok (^$rows).map({ text-width($cv.line($_)) }).max <= $cols, "{$cols}x{$rows}: nothing runs off the edge";
     }
     my $cv = render($m, 20, 60);
-    ok $cv.line(0).contains("▸{$a.short}"), '60x20: the crew folds into one strip';
+    ok $cv.line(0).contains($a.short) && $cv.line(0) ~~ / '❮' \S '❯' /, '60x20: the crew folds into one strip, the lens on the run' or diag $cv.line(0);
     ok $cv.text.contains('use base64url'), '60x20: the conversation keeps the rest';
     ok (^20).map({ text-width($cv.line($_)) }).max <= 60, '60x20: nothing runs off the edge';
 }
@@ -225,7 +228,7 @@ subtest 'from 150 columns: a rail, the conversation and the evidence' => {
     ok $t.contains('EVIDENCE'), 'the evidence pane is there';
     ok $t.lines.first({ .contains('tools') && .contains('1 call') }), 'with what the log says';
     ok $t.lines.first({ .contains('host') && .contains("pid {my-pid()}") }), 'and who the host is';
-    ok $t.lines.first({ .starts-with("▸ {$a.short}") }), 'the crew is a rail, the selected run marked';
+    ok $t.lines.first({ .starts-with("  {$a.short}") && .contains('❮') }), 'the crew is a rail, the lens on the selected run';
     ok $t.contains('Two tests fail on the challenge'), 'the conversation is in the middle';
     ok (^40).map({ text-width($cv.line($_)) }).max <= 160, 'nothing runs off the edge';
 }
@@ -427,7 +430,7 @@ subtest 'where the work came from, the shell words, and still marks' => {
 
     # still marks
     my @marks = (^8).map({ crew-line($cr, $_)[0] }).unique;
-    is (^4).map({ track-mark($mm.crew.first({ .id eq $a.id }), $_)[0] }), <▣ ▢ ▣ ▢>, 'a job being worked on throbs, an even pulse';
+    is (^4).map({ track-mark($mm.crew.first({ .id eq $a.id }), $_)[0] }).unique, ('▣',), 'a job being worked on keeps its shape: only the lens lights it';
     is (^4).map({ track-mark($mm.crew.first({ .id eq $d.id }), $_)[0] }).unique, ('■',), 'and nothing else moves';
     { temp %*ENV<DO_321_MOTION> = '0';
       is (^8).map({ crew-line($cr, $_)[0] }).unique.elems, 1, 'DO_321_MOTION=0 keeps the mark still'; }
@@ -548,7 +551,7 @@ subtest 'a trackline for each agent' => {
     nok render($mm, 28, 180).text.contains('SHAPES') || render($mm, 36, 130).text.contains('SHAPES'), 'a screen that is not large keeps its width for the work';
     nok render($mm, 24, 100).text.contains('■ done'), 'a small screen keeps its rows for the work';
     my @three = @t[*-7 .. *-5];
-    ok @three[0].starts-with('    3. Stop it') && @three[1].starts-with('    2. Hold it') && @three[2].starts-with('    1. Watch Bea alone'), 'what can be done to that job is the 3 2 1, counted down to the prompt' or diag @three.raku;
+    ok @three[0].starts-with('    3.  Stop it') && @three[1].starts-with('    2.  Hold it') && @three[2].starts-with('    1.  Watch Bea alone'), 'what can be done to that job is the 3 2 1, counted down to the prompt' or diag @three.raku;
     ok @three[0].contains('/stop') && @three[1].contains('/hold'), 'each beside the word that does the same at the prompt';
     is @t[*-4].trim, '', 'a tall screen has an empty row under them, as 123 has';
     ok @t[*-3].starts-with("    BEA {$b.short} ❯"), 'then the prompt, under their numbers' or diag @t[*-3];
@@ -586,7 +589,7 @@ subtest 'a trackline for each agent' => {
     ok actions-for((do { $m2.sel = $m2.visible.first({ .id eq $b.id }, :k); $m2 })).first(*<key> eq 'go'), 'and can be let go now';
     is crew-line($q, 1)[0], '▫', 'in the table too';
     $b.queued-file.unlink;
-    is (^4).map({ track-mark($mm.crew.first({ .id eq $a.id }), $_)[0] }), <▣ ▢ ▣ ▢>, 'a job being worked on throbs, an even pulse';
+    is (^4).map({ track-mark($mm.crew.first({ .id eq $a.id }), $_)[0] }).unique, ('▣',), 'a job being worked on keeps its shape: only the lens lights it';
     is (^4).map({ track-mark($mm.crew.first({ .id eq $d.id }), $_)[0] }).unique, ('■',), 'and nothing else moves';
     { temp %*ENV<DO_321_MOTION> = '0';
       my $w = $mm.crew.first({ .id eq $a.id });
@@ -663,8 +666,8 @@ subtest 'a trackline for each agent' => {
     handle-key($mm, Key.new(:name<up>));
     is ($mm.mode, $mm.lit), ('choice', 1), 'up from an empty prompt lights 1, the choice nearest it';
     my $lit = render($mm, 36, 120);
-    my $lr = (^36).first({ $lit.line($_).starts-with('  ❯ 1. ') });
-    ok $lr.defined && $lit.grid[$lr][2][1] eq 'bold+now' && $lit.grid[$lr][4][1] eq 'now', 'a blue arrow before it, its words blue too' or diag $lit.text;
+    my $lr = (^36).first({ $lit.line($_).starts-with('   ❮1.❯ ') });
+    ok $lr.defined && $lit.grid[$lr][3][1] eq 'bold+now' && $lit.grid[$lr][4][1] eq 'now', 'the lens about its number, its words blue too' or diag $lit.text;
     ok $lit.text.lines.tail.contains('[↑↓] choice') && $lit.text.lines.tail.contains('[enter] do it'), 'and the footer says the keys';
     handle-key($mm, Key.new(:name<down>));
     is ($mm.mode, $mm.lit), ('input', 0), 'down from 1 is the prompt again';
@@ -874,6 +877,35 @@ subtest 'pft: a note for whoever mends 321, kept with the screen it was said ove
     write-pft($mm, $mm.pft.shift, 24, 80);
     is $f.slurp.comb('=== pft ').elems, 2, 'a second note is added after the first';
     ok $f.slurp.contains('said: (nothing more)'), 'and pft alone is a note too: the screen says the rest';
+}
+
+subtest 'the lens lights the run it is on, by what the run says, and nothing else' => {
+    temp %*ENV<COLORTERM> = 'truecolor';
+    my $lia = make-run('Lia', 'tidy the README', [['host', 'host_started', { request => 'tidy the README' }], ['run', 'attempt_started', { attempt => 1 }], ['run', 'progress', { text => 'reading it' }]]);
+    my $lm = Model.new(:$home);
+    $lm.scan;
+    my $bea = $lm.crew.first({ .id eq $lia.id });
+    ok $bea.defined && $bea.phase eq 'running', 'a run at work' or diag $lm.crew.map(*.phase).raku;
+    my $t0 = now.Num;
+    my @light = (0, 0.55, 1.1, 1.65).map({ lens-light($bea, $t0 + $_) });
+    ok @light.all.starts-with('#'), 'a run worked on now, its events fresh, is lit blue' or diag @light.raku;
+    ok @light.unique > 2, 'and its light swells and falls, a slow heartbeat';
+    my @c = @light.map({ .substr(1).comb(2).map({ :16($_) }) });
+    ok @c.all.[2] > @c.all.[0], 'blue throughout';
+    { temp %*ENV<DO_321_MOTION> = '0'; is lens-light($bea, $t0), '', 'with motion turned down, it is steady'; }
+    { temp %*ENV<COLORTERM> = ''; temp %*ENV<TERM> = 'xterm'; is lens-light($bea, $t0), '', 'and steady where the terminal has sixteen colours'; }
+    is lens-light($bea, $t0 + 60), '', 'a minute with no events: no heartbeat is shown, the words say quiet';
+    $lm.sel = $lm.visible.first({ .id eq $lia.id }, :k);
+    $lm.now = $t0 + 0.55;
+    my $cv = render($lm, 36, 120);
+    my @lit = $cv.grid.map({ |$_ }).grep({ .[1].contains('#') && .[0] eq '▣' | '◉' });
+    ok @lit.elems <= 1, 'one mark at most is lit, the one the lens is on' or diag @lit.raku;
+    my $ask = make-run('Ola', 'which table?', [['host', 'host_started', { request => 'which table?' }],], :!alive, receipt => 'blocked');
+    my $am = Model.new(:$home);
+    $am.scan;
+    my $ola = $am.crew.first({ .id eq $ask.id });
+    my $amber = lens-light($ola, $t0 + 1.1);
+    ok $ola.outcome eq 'blocked' && $amber.starts-with('#') && :16($amber.substr(1, 2)) > :16($amber.substr(5, 2)), 'a run that waits on you is lit amber' or diag "{$ola.outcome} $amber";
 }
 
 done-testing;
