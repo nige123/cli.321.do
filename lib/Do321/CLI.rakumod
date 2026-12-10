@@ -58,7 +58,7 @@ use Do321::RunDir;
 use Do321::Evidence;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.19.0';
+constant VERSION is export = '0.20.0';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -1199,12 +1199,18 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
             next-text('see what the work has cost and saved', '321 value')]);
         return 0;
     }
-    my @work = read-work($home, :$days);
-    @work = @work.grep({ .who eq $agent || .agent eq $agent }) if $agent ne '';
+    # this period and the one before it, for comparing like with like
+    my @both = read-work($home, days => $days * 2);
+    @both = @both.grep({ .who eq $agent || .agent eq $agent }) if $agent ne '';
     # --here: the runs that worked in the repository this is typed in
     my $place = $here ?? place-here($g) !! '';
     return no-place($env, 'there are no runs here to add up', 'value --here') if $here && $place eq '';
-    @work = @work.grep({ .place eq $place }) if $here;
+    @both = @both.grep({ .place eq $place }) if $here;
+    my $split = DateTime.now.earlier(:$days);
+    my @work = @both.grep({ .started >= $split });
+    my @compared = compare-periods(@work, @both.grep({ .started < $split }));
+    my $first-try = @work.grep({ .finished && .attempts <= 1 }).elems;
+    my $taught = @work.grep({ .lessons.elems }).elems;
     my %s = sums(@work);
     my $base = baseline($home);
     my %sv = savings(%s, $base);
@@ -1232,6 +1238,10 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
             byHarness => %( %by-harness.map({ .key => sums-doc(.value) }) ),
             byPlace => %( %by-place.map({ .key => sums-doc(.value) }) ),
             baseline => ($base ~~ Associative ?? $base !! Nil),
+            firstTry => %( finished => %s<finished>, oneAttempt => $first-try ),
+            runsGivenLessons => $taught,
+            compared => [ @compared.map({ %( |$_, before => .<before>.Num, now => .<now>.Num, change => (.<change>.defined ?? .<change>.Num !! Nil) ) }) ],
+            comparedWith => "the $days days before, like with like: the same agent, harness and kind of work, {MIN-SAMPLE} runs or more on each side",
             savings => (%sv<known>
                 ?? %( estimate => True, acceptedRuns => %sv<accepted>, minutesOfAPersonsTime => %sv<minutes>, worthUsd => %sv<worth>,
                       spendUsd => %sv<spend>, spendIsAFloor => %sv<spend-is-floor>, netUsd => %sv<net>, assumption => %sv<assumption>, minimumSample => MIN-SAMPLE )
@@ -1246,6 +1256,8 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
         return 0;
     }
     @l.append: sum-rows(%s);
+    @l.append: row-lines('first try:', "$first-try of {%s<finished>} finished runs needed one attempt") if %s<finished>;
+    @l.append: row-lines('lessons:', $taught ?? "{many-of($taught, 'run')} were given lessons learnt where they worked" !! 'no run was given a lesson yet');
     if %sv<known> {
         @l.append: row-lines('saved:', "about {money(%sv<net>)}, an estimate: {%sv<accepted>} accepted runs at your baseline is {duration(%sv<minutes> * 60)} of a person's time, worth {money(%sv<worth>)}, less the {money(%sv<spend>)} spent"
             ~ (%sv<spend-is-floor> ?? ' (at least: some runs reported no cost)' !! ''));
@@ -1268,6 +1280,25 @@ sub cmd-value(Env $env, Global $g, @args --> Int) {
                 duration(%x<seconds>), (%x<accepted> + %x<rejected> + %x<corrected> ?? "{%x<accepted>} accepted of {%x<accepted> + %x<rejected> + %x<corrected>} said" !! 'outcomes not said'));
         }
     }
+    # this period against the one before, like with like, only where both have enough
+    @l.append: '', "compared with the $days days before";
+    if @compared {
+        my $was = '';
+        for @compared.head(8) -> %c {
+            my sub fig($v) { %c<rate> ?? (($v * 100).round ~ '%') !! %c<measure> eq 'median cost' ?? money($v) !! duration($v.Int) }
+            my $same = %c<before> == %c<now>;
+            my $arrow = $same ?? '=' !! %c<now> < %c<before> ?? '↓' !! '↑';
+            # shorter and cheaper say nothing of whether the work was right:
+            # only acceptance and stepping in are called better or worse
+            my $good = $same || !%c<rate> ?? '' !! (%c<now> < %c<before>) == (%c<better> eq 'lower') ?? ', better' !! ', worse';
+            my $by = !$same && !%c<rate> && %c<change>.defined ?? ' ' ~ (abs(%c<change>) * 100).round ~ '%' !! '';
+            @l.push: "  {%c<group>}" if %c<group> ne $was;
+            $was = %c<group>;
+            @l.push: sprintf('    %-12s %s%s: %s over %d runs, now %s over %d%s', %c<measure>, $arrow, $by, fig(%c<before>), %c<runsBefore>, fig(%c<now>), %c<runsNow>, $good);
+        }
+        @l.push: '  time and cost say nothing of whether the work was right; acceptance does';
+    }
+    else { @l.push: "  nothing comparable yet: that needs {MIN-SAMPLE} finished runs of one agent, harness and kind of work in each period" }
     group('by agent', %by-agent);
     group('by harness', %by-harness);
     group('by place', %by-place);
@@ -1294,10 +1325,23 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
     my @steers;
     my $answered;
     my $steered;
+    # what a judge says beyond the verdict: what went wrong, what kind of
+    # judge it is, which conditions held and which did not, the rework
+    my $cause = '';
+    my %judge = kind => (%*ENV<DO_321_OUTCOME_JUDGE> // '').Str, met => [], unmet => [], rework => '';
     my @pos;
     my $i = 0;
+    my sub value(Str $flag, Str $what) {
+        usage-error($env, 'outcome', "$flag takes $what, as one value") if $i + 1 >= @a;
+        $i + 1 < @a ?? @a[$i + 1] !! Str;
+    }
     while $i < @a {
         given @a[$i] {
+            when '--cause'  { $cause = value('--cause', CAUSES.join('|')) // return EXIT-USAGE; $i += 2 }
+            when '--judge'  { %judge<kind> = value('--judge', JUDGES.join('|')) // return EXIT-USAGE; $i += 2 }
+            when '--met'    { %judge<met>.push(value('--met', 'a condition that held') // return EXIT-USAGE); $i += 2 }
+            when '--unmet'  { %judge<unmet>.push(value('--unmet', 'a condition that did not') // return EXIT-USAGE); $i += 2 }
+            when '--rework' { %judge<rework> = value('--rework', 'what is still to do') // return EXIT-USAGE; $i += 2 }
             when '--steer' {
                 return usage-error($env, 'outcome', '--steer takes what the person told the run, as one value') if $i + 1 >= @a;
                 @steers.push(@a[$i + 1]); $i += 2;
@@ -1326,9 +1370,14 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
         $env.stderr.say(next-text('see your runs and their ids', '321 status'));
         return EXIT-USAGE;
     }
+    return usage-error($env, 'outcome', "a cause is one of {CAUSES.join(', ')}") if $cause ne '' && !($cause (elem) CAUSES);
+    return usage-error($env, 'outcome', "a judge is one of {JUDGES.join(', ')}") if %judge<kind> ne '' && !(%judge<kind> (elem) JUDGES);
     my $by = (%*ENV<DO_321_OUTCOME_BY> // '').Str;
-    $by = who-am-i() if $by eq '';
-    my %o = (try record-outcome($home, @m[0], $word, note => @a[2 .. *].join(' '), :$by, :@steers, :$answered, :$steered)) // %();
+    # typed here, by the person this machine runs as: a person's judgement.
+    # Said for someone else, the judge is what the caller says it is, or
+    # not said; a name is never taken for a person
+    if $by eq '' { $by = who-am-i(); %judge<kind> ||= 'person' }
+    my %o = (try record-outcome($home, @m[0], $word, note => @a[2 .. *].join(' '), :$by, :@steers, :$answered, :$steered, :$cause, :%judge)) // %();
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
     # A run built on this machine teaches the repository it worked in:
     # what was said may be a lesson there, every time a person had to
@@ -1341,7 +1390,8 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
     my @steered = (try propose-from-steers($home, $place, %o)) // ();
     my @moved = $place ne '' ?? ((try review-lessons($place, read-work($home, :days(365)))) // ()) !! ();
     my @refused = (%lesson, |@steered).grep({ .<refused>:exists });
-    %lesson = %() if %lesson<refused>:exists;
+    my $skipped = (%lesson<skipped> // '').Str;
+    %lesson = %() if (%lesson<refused>:exists) || (%lesson<skipped>:exists);
     my @taught = @steered.grep({ !(.<refused>:exists) });
     if $json { $env.stdout.say(encode-json(%( |%o, |(%lesson ?? (lesson => %( id => %lesson<id>, state => %lesson<state>, new => !%lesson<existing> )) !! ()),
         |(@taught ?? (steerLessons => [ @taught.map({ %( id => .<id>, state => .<state>, new => !.<existing>, text => .<text> ) }) ]) !! ()),
@@ -1358,6 +1408,8 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
         |row-lines('run:', @m[0]), |row-lines('said:', "$word, by $by" ~ (%o<note> ne '' ?? ": {%o<note>}" !! '')),
         |row-lines('receipt:', $had ?? 'unchanged; the outcome is kept beside it' !! 'none yet; the outcome is kept for when there is'),
         |($kept-by ne '' ?? row-lines('lessons:', $kept-by) !! ()),
+        |($skipped ne '' ?? row-lines('lessons:', "none made from what was said: $skipped") !! ()),
+        |((%o<judge> // {})<kind> ?? row-lines('judge:', "{%o<judge><kind>}" ~ (@((%o<judge> // {})<unmet> // []) ?? "; not met: {%o<judge><unmet>.join('; ')}" !! '')) !! ()),
         |(%lesson ?? row-lines('lesson:', %lesson<existing>
             ?? "already learnt from this run as {%lesson<id>} ({%lesson<state>})"
             !! "{%lesson<id>}, on trial in {place-name($place)}: {scope-text(%lesson)} is given what you said as advice from its next run there, on any model or harness") !! ()),

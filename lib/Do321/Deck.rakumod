@@ -178,10 +178,12 @@ class Model is export {
     has @.harnesses is rw;                # the harnesses here: %( adapter, display, version, available ), found once, off the screen's thread
     has @!work;                           # the runs of the last 30 days, as their receipts say
     has Num $!work-at = 0e0;
-    #| The record of the last 30 days, read again at most every half minute.
-    method work(--> List) {
-        if now.Num - $!work-at > 30 { @!work = read-work($!home, :days(30)); $!work-at = now.Num }
-        @!work.List;
+    #| The record of the last 30 days, read again at most every half
+    #| minute; :before the 30 days ahead of those, to compare against.
+    method work(Bool :$before = False --> List) {
+        if now.Num - $!work-at > 30 { @!work = read-work($!home, :days(60)); $!work-at = now.Num }
+        my $split = DateTime.now.earlier(:days(30));
+        $before ?? @!work.grep({ .started < $split }).List !! @!work.grep({ .started >= $split }).List;
     }
     has Str $.only is rw = '';            # in the flow: one agent's runs alone
     has Int $.board-w is rw = 70;         # how wide the flow was last drawn, for the arrows
@@ -942,6 +944,12 @@ sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0, Bool 
         my %s = sums(@w);
         line('stepped in', %s<driven-runs> ?? "on {%s<stepped-in-runs>} of the {%s<driven-runs>} runs an outcome counted" !! '');
         line('lessons', lesson-words($m, $id, @w));
+        # against its 30 days before, like with like, where both have enough
+        for compare-periods(@w, $m.work(:before).grep({ .who eq $lc })).grep({ .<rate> || .<measure> eq 'median time' }).head(3) -> %c {
+            my sub fig($v) { %c<rate> ?? (($v * 100).round ~ '%') !! duration($v.Int) }
+            my $arrow = %c<before> == %c<now> ?? '=' !! %c<now> < %c<before> ?? '↓' !! '↑';
+            line('since before', "{%c<measure>} $arrow {fig(%c<before>)} to {fig(%c<now>)} ({%c<runsBefore>} and {%c<runsNow>} runs), {%c<group>.subst(/^ \S+ ' on '/, '')}", 'dim');
+        }
         my %by;
         %by{harness-name(.harness)}.push($_) for @w.grep(*.harness ne '');
         line('harnesses', %by.keys.sort({ -%by{$_}.elems }).map({ "$_ {%by{$_}.elems}, {%by{$_}.grep(*.finished).elems} finished" }).join(' · '));

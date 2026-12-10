@@ -19,15 +19,15 @@ use Do321::Adapter;
 #| The evidence document's name: what `321 receipt show --json` prints.
 constant SCHEMA-RUN-EVIDENCE is export = '321.run-evidence.v1';
 
-#| Who said what came of a run, as a kind: a person, a work system acting
-#| for one, or the runs themselves.  The words are the outcome's own `by`;
-#| a judge that says what it is (`kind`) is taken at its word.
+#| Who said what came of a run, as a kind: a person, an agent, a check,
+#| the agent itself, or the runs.  Only what the outcome recorded: a
+#| judge that says what it is (`kind`) is taken at its word, and an
+#| outcome that does not say is said not to.
 sub judge-kind(%o --> Str) is export {
     return %o<judge><kind>.Str if %o<judge> ~~ Associative && (%o<judge><kind> // '') ne '';
-    my $by = (%o<by> // '').Str;
-    return 'none' if $by eq '';
-    return 'evidence' if $by eq 'EVIDENCE';
-    $by.contains('/') ?? 'agent' !! 'person';
+    return 'evidence' if (%o<by> // '') eq 'EVIDENCE';
+    # a name alone says nothing of who is behind it: never read as a person
+    'judge not said';
 }
 
 #| Everything known of one run, as data: the receipt untouched, and what
@@ -169,6 +169,7 @@ sub evidence-sections(%e --> List) is export {
     ]);
     with %e<outcome> -> %o {
         section('SAID SINCE', [
+            ((%o<cause> // '') ne '' ?? ('cause', "the {%o<cause>}" ~ ((%o<cause>) (elem) NOT-THE-AGENT ?? ': not the agent\'s, so it teaches the agent nothing' !! ''), 'dim') !! Any),
             ('outcome', "{%o<outcome>}, said by {%o<by> || 'someone unnamed'} ({%o<judgeKind>})" ~ ((%o<at> // '') ne '' ?? ", {%o<at>.substr(0, 10)}" !! ''), (%o<outcome> // '') eq 'accepted' ?? 'ok' !! (%o<outcome> // '') eq 'rejected' ?? 'bad' !! 'wait'),
             ((%o<note> // '') ne '' ?? ('why', %o<note>, 'dim') !! Any),
             ((%o<judge> ~~ Associative) && (%o<judge><met> // []) ?? ('met', @(%o<judge><met>).join('; '), 'ok') !! Any),

@@ -69,12 +69,13 @@ subtest 'a cost nobody reported is not guessed' => {
 subtest 'what was said since stands beside the receipt' => {
     my $r = ended-run(%base);
     my $before = $r.receipt-file.slurp;
-    record-outcome($home, $r.id, 'corrected', note => 'use base64url', by => 'acme/d1on');
+    record-outcome($home, $r.id, 'corrected', note => 'use base64url', by => 'acme/d1on', judge => %( kind => 'agent', unmet => ['the tests pass'] ), cause => 'strategy');
     my %e = run-evidence($r, $home);
-    like said(%e, 'SAID SINCE'), /'corrected, said by acme/d1on (agent)' .* 'use base64url' .* 'receipt is unchanged'/, 'the outcome, who said it and what kind of judge';
+    like said(%e, 'SAID SINCE'), /'corrected, said by acme/d1on (agent)' .* 'use base64url' .* 'not met the tests pass' .* 'receipt is unchanged'/, 'the outcome, who said it, what kind of judge, and what it found not met';
+    like said(%e, 'SAID SINCE'), /'cause the strategy'/, 'and what it said went wrong';
     is $r.receipt-file.slurp, $before, 'and the receipt file is untouched';
     unlike said(%e, 'NOT ESTABLISHED'), /'nobody has said'/, 'an outcome given is no longer missing';
-    is judge-kind(%( by => 'nige' )), 'person', 'a name alone is a person';
+    is judge-kind(%( by => 'nige' )), 'judge not said', 'a name alone is never taken for a person';
     is judge-kind(%( by => 'EVIDENCE' )), 'evidence', 'the runs themselves';
     is judge-kind(%( by => 'x', judge => %( kind => 'deterministic' ) )), 'deterministic', 'a judge that says what it is is taken at its word';
 }

@@ -238,4 +238,55 @@ subtest 'the command: --steer and --answered' => {
     ok $out.contains('stepped in:'), 'value says how often a person stepped in' or diag $out ~ $err;
 }
 
+subtest 'a run that failed for a reason not the agent\'s teaches it nothing, and is no evidence about its lessons' => {
+    my ($d, $place) = repo();
+    my %l = add-lesson($place, 'check the schema first', %( agent => 'b1ll' ), %( from => 'person', by => 'tester' ));
+    receipt("H$_", '321.do/b1ll', :$place, :lessons([%l<id>])) for 1..3;
+    record-outcome($home, "H$_", 'rejected', cause => 'harness', by => '123.do:d1on', judge => %( kind => 'agent' )) for 1..3;
+    is judge-lesson(%l, read-work($home))<verdict>, 'too-few', 'three runs the harness failed say nothing of the lesson';
+    nok review-lessons($place, read-work($home)).first({ .<id> eq %l<id> }), 'so it is not reverted';
+    my %o = record-outcome($home, 'H1', 'corrected', note => 'the harness timed out', cause => 'harness', by => 'nige');
+    my %p = propose-from-outcome($home, $place, %o);
+    ok %p<skipped> && !(%p<id>:exists), 'a correction whose cause is the harness is not a lesson for the agent' or diag %p.raku;
+    ok %p<skipped>.contains('harness'), 'and says why';
+    my %s = propose-from-outcome($home, $place, record-outcome($home, 'H2', 'corrected', note => 'read the schema before writing', cause => 'strategy', by => 'nige'));
+    ok %s<id>, 'a cause that is the agent\'s, such as its strategy, still teaches it';
+    dies-ok { record-outcome($home, 'H3', 'rejected', cause => 'weather') }, 'a cause not in the list is refused';
+    dies-ok { record-outcome($home, 'H3', 'rejected', judge => %( kind => 'oracle' )) }, 'and so is a judge';
+}
+
+subtest 'the command: a judgement says who judged, what held and what did not' => {
+    receipt('01KJUDGEAAAAAAAAAAAAAAAAAA', '321.do/b1ll', :place($other));
+    my ($code, $out, $err) = cli('outcome', 'JUDGEAAAAAAAAAAAAAAAAAA', 'rejected', '--judge', 'agent', '--cause', 'strategy',
+        '--met', 'the page loads', '--unmet', 'the tests pass', '--rework', 'make t/30 pass', '--json');
+    is $code, 0, 'it is recorded' or diag $err;
+    my $doc = parse-json($out);
+    is ($doc<cause>, $doc<judge><kind>, $doc<judge><met>[0], $doc<judge><unmet>[0], $doc<judge><rework>), ('strategy', 'agent', 'the page loads', 'the tests pass', 'make t/30 pass'), 'with the judge\'s own words kept';
+    ($code, $out, $err) = cli('outcome', 'JUDGEAAAAAAAAAAAAAAAAAA', 'rejected', '--judge', 'oracle');
+    is $code, 64, 'a judge not in the list is a usage error';
+    ($code, $out, $err) = cli('outcome', 'JUDGEAAAAAAAAAAAAAAAAAA', 'accepted', '--json');
+    nok parse-json($out)<judge><kind>, 'a caller that names someone else and says no kind is recorded as not said, never as a person';
+}
+
+subtest 'this period against the one before: like with like, only where both have enough, both figures said' => {
+    my sub w(Str $who, Str $harness, Int $secs, :$usd, Str :$outcome = '', Str :$task = 'change', Str :$cause = '') {
+        Work.new(id => "W{(^1e9).pick}", agent => "321.do/$who", :$harness, status => 'completed', seconds => $secs, :$usd, :$outcome, :$task, :$cause, attempts => 1, started => DateTime.now)
+    }
+    my @before = (w('b1ll', 'codex', 100, :usd(1), :outcome<rejected>), w('b1ll', 'codex', 120, :usd(1), :outcome<accepted>), w('b1ll', 'codex', 140, :usd(1), :outcome<rejected>));
+    my @now = (w('b1ll', 'codex', 50, :usd(0.5), :outcome<accepted>), w('b1ll', 'codex', 60, :usd(0.5), :outcome<accepted>), w('b1ll', 'codex', 70, :usd(0.5), :outcome<rejected>));
+    my @c = compare-periods(@now, @before);
+    my %t = @c.first({ .<measure> eq 'median time' });
+    is (%t<before>, %t<now>, %t<runsBefore>, %t<runsNow>), (120, 60, 3, 3), 'the median time on each side, and how many runs each rests on';
+    my %a = @c.first({ .<measure> eq 'accepted' });
+    ok %a<rate> && %a<before> == 1/3 && %a<now> == 2/3, 'acceptance is a rate';
+    nok compare-periods(@now.head(2), @before), 'two runs are too few to compare';
+    nok compare-periods((w('b1ll', 'claude_code', 50), w('b1ll', 'claude_code', 50), w('b1ll', 'claude_code', 50)), @before), 'another harness is not compared with this one';
+    nok compare-periods((w('b1ll', 'codex', 50, :task<review>) xx 3).List, @before), 'nor another kind of work';
+    my @harness-failed = (w('b1ll', 'codex', 50, :outcome<rejected>, :cause<harness>) xx 3).List;
+    nok compare-periods(@harness-failed, @before).first({ .<measure> eq 'accepted' }), 'and a rejection the harness caused does not count against the agent';
+    my ($code, $out, $err) = cli('value');
+    ok $out.contains('compared with the 30 days before') && $out.contains('first try:') && $out.contains('lessons:'), 'value says how it compares, first tries and lessons' or diag $out ~ $err;
+    ok $out.contains('acceptance does') || $out.contains('nothing comparable yet'), 'and either the comparison with its caveat, or that there is nothing to compare yet' or diag $out;
+}
+
 done-testing;

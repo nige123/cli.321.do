@@ -31,6 +31,17 @@ constant SCHEMA-LESSON   is export = 'lesson.v1';
 constant SCHEMA-OUTCOME  is export = 'run-outcome.v1';
 constant SCHEMA-VALUE    is export = 'value-report.v1';
 constant OUTCOMES        is export = <accepted rejected corrected>;
+#| What a run's outcome may say went wrong, when something did: the
+#| request, what it was given to know, the skill, the harness, the model,
+#| the authority it held, or how it went about the work.
+constant CAUSES         is export = <request context skill harness model authority strategy>;
+#| Causes that say nothing of the agent: a run that failed for one of
+#| these teaches the agent nothing and is no evidence for or against
+#| what it was taught.
+constant NOT-THE-AGENT  is export = <request harness model authority>;
+#| Who judged a run: a person, an agent acting for a work system, a check
+#| that ran, or the agent itself.
+constant JUDGES         is export = <person agent deterministic self>;
 constant LESSON-STATES   is export = <trial kept reverted>;
 #| Fewer comparable runs than this is not evidence, and is said so.
 constant MIN-SAMPLE      is export = 3;
@@ -369,10 +380,18 @@ sub run-issuer-kind(IO::Path $home, Str $run-id --> Str) is export {
 #| and how many of its questions they answered.  Absent, it is unknown,
 #| which is not the same as none.  `steered` is a count of steers whose
 #| words stay with whoever reports them: counted, and never a lesson.
-sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '', :@steers, :$answered, :$steered --> Hash) is export {
+sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '', :@steers, :$answered, :$steered,
+                   Str :$cause = '', :%judge --> Hash) is export {
+    die "a cause is one of {CAUSES.join(', ')}, not '$cause'" if $cause ne '' && !($cause (elem) CAUSES);
+    die "a judge is one of {JUDGES.join(', ')}, not '{%judge<kind>}'" if (%judge<kind> // '') ne '' && !(%judge<kind> (elem) JUDGES);
     private-dir($home);
     private-dir($home.add('learn'));
     my %o = schema => SCHEMA-OUTCOME, runId => $run-id, outcome => $outcome, note => $note, by => $by, at => stamp-now();
+    %o<cause> = $cause if $cause ne '';
+    # what the judge said, as it said it: which conditions were met and
+    # which not, and the rework it asks for; kept, never read as proof
+    my %j = %judge.grep({ .value.defined && .value ne '' && !(.value ~~ Positional && !.value) });
+    %o<judge> = %( |%j, |(%j<met> ?? (met => [ @(%j<met>) ]) !! ()), |(%j<unmet> ?? (unmet => [ @(%j<unmet>) ]) !! ()) ) if %j;
     my @s = @steers.map(*.Str.trim.subst(/\s+/, ' ', :g)).grep(* ne '');
     my $said = so(@steers || $answered.defined || $steered.defined);
     %o<steers> = @s.Array if $said;
@@ -402,6 +421,7 @@ class Work is export {
     has Str $.place = '';         # the repository it worked in, '' when nothing here says
     has @.lessons;
     has Str $.outcome = '';       # accepted | rejected | corrected | '' for unknown
+    has Str $.cause = '';         # what the outcome said went wrong, '' when it said nothing
     has Str $.version = '';       # the agent's, as its receipt gave it
     has Str $.digest = '';
     has Str $.ended = '';
@@ -450,6 +470,7 @@ sub read-work(IO::Path $home, Int :$days = 30, Int :$cap = 2000, DateTime :$now 
             task => (($doc<plan> // {})<task> // '').Str, profile => (($doc<plan> // {})<profile> // '').Str,
             model => (($doc<plan> // {})<modelName> // '').Str, effort => (($doc<plan> // {})<effort> // '').Str,
             outcome => ((%oc{$id} // {})<outcome> // '').Str,
+            cause => ((%oc{$id} // {})<cause> // '').Str,
             driven => driven-of(%oc{$id} // {})));
     }
     @out.List;
@@ -508,6 +529,9 @@ sub compare-lesson(%l, @work --> Hash) is export {
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
     # a store's lesson is tried wherever the store is drawn on
     my @here = (%l<owner> // '') ne '' ?? @work.grep({ .place ne '' }) !! @work.grep({ .place ne '' && .place eq (%l<place> // '') });
+    # a run that went wrong for a reason that is not the agent's is no
+    # evidence about what the agent was taught
+    @here = @here.grep({ !(.cause (elem) NOT-THE-AGENT) });
     my @with = @here.grep({ (%l<id> // '') (elem) .lessons });
     my @pool = @here.grep({ !((%l<id> // '') (elem) .lessons) });
     @pool = @pool.grep({ .who eq %s<agent> || .agent eq %s<agent> }) if (%s<agent> // '') ne '';
@@ -539,6 +563,9 @@ sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
     return %() unless (%o<outcome> // '') eq 'corrected' | 'rejected';
     my $text = (%o<note> // '').Str.trim.subst(/\s+/, ' ', :g);
     return %() if $text eq '';
+    # what went wrong with the request, the harness, the model or the
+    # authority is not something the agent should be taught
+    return %( skipped => "the cause was the {%o<cause>}, not the agent" ) if (%o<cause> // '') (elem) NOT-THE-AGENT;
     my $run = (%o<runId> // '').Str;
     return %() if $run eq '';
     with lessons($place).first({ ((.<provenance> // {})<fromOutcome> // '') eq $run }) { return %( |$_, existing => True ) }
@@ -648,6 +675,41 @@ sub review-lessons(Str $place, @work --> List) is export {
         @changed.push(%( |%n, was => $state ));
     }
     @changed.List;
+}
+
+#| This period's runs against the period before, like with like: the
+#| same agent on the same harness doing the same kind of work.  A group
+#| is compared only where each period has MIN-SAMPLE finished runs of it,
+#| and each measure only where both sides have MIN-SAMPLE runs that
+#| recorded it; nothing else is said.  Each comparison carries both
+#| figures and how many runs each rests on.  Lower is better for time,
+#| cost and stepping in; higher for acceptance.
+sub compare-periods(@now, @before --> List) is export {
+    my sub key($w) { "{$w.who} on {$w.harness || 'no harness'}, {$w.task || 'work of any kind'}" }
+    my %n = @now.grep(*.finished).classify(&key);
+    my %b = @before.grep(*.finished).classify(&key);
+    my @out;
+    for %n.keys.sort -> $k {
+        my @a = @(%b{$k} // []);
+        my @c = @(%n{$k});
+        next unless @a >= MIN-SAMPLE && @c >= MIN-SAMPLE;
+        my sub med(@x) { my @s = @x.sort; @s ?? (@s %% 2 ?? (@s[@s/2 - 1] + @s[@s/2]) / 2 !! @s[@s div 2]) !! Any }
+        my sub mean(@x) { @x ?? ([+] @x) / @x !! Any }
+        my sub measure(Str $what, &pick, Str $better, Bool :$rate = False) {
+            my @x = @a.map(&pick).grep(*.defined);
+            my @y = @c.map(&pick).grep(*.defined);
+            return unless @x >= MIN-SAMPLE && @y >= MIN-SAMPLE;
+            my ($was, $is) = $rate ?? (mean(@x), mean(@y)) !! (med(@x), med(@y));
+            return unless $was.defined && $is.defined;
+            @out.push(%( group => $k, measure => $what, before => $was, now => $is, runsBefore => @x.elems, runsNow => @y.elems, :$rate,
+                change => ($was == 0 ?? Any !! ($is - $was) / $was), better => $better ));
+        }
+        measure('median time', { .seconds > 0 ?? .seconds !! Any }, 'lower');
+        measure('median cost', { .usd }, 'lower');
+        measure('stepped in', { .driven.defined ?? (.driven > 0 ?? 1 !! 0) !! Any }, 'lower', :rate);
+        measure('accepted', { .outcome ne '' && !(.cause (elem) NOT-THE-AGENT) ?? (.outcome eq 'accepted' ?? 1 !! 0) !! Any }, 'higher', :rate);
+    }
+    @out.List;
 }
 
 sub baseline(IO::Path $home) is export { read-doc(value-baseline-file($home)) }

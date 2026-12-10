@@ -4,7 +4,20 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## 0.19.0, 2026-12-10
+## 0.20.0, 2026-12-10
+
+### Added
+
+- `321 outcome` takes a judgement, not only a verdict: `--judge person|agent|deterministic|self`, `--cause request|context|skill|harness|model|authority|strategy`, `--met` and `--unmet` for each condition, and `--rework`. A work system may set `DO_321_OUTCOME_JUDGE` as it sets `DO_321_OUTCOME_BY`. All of it is kept beside the receipt and shown in `321 receipt show`.
+- A run that went wrong because of the request, the harness, the model or the authority it held teaches the agent nothing: no lesson is made from what was said of it, and it is no evidence for or against the agent's lessons.
+- `321 value` compares this period with the one before, like with like (the same agent, harness and kind of work), only where each side has three finished runs or more, with both figures and how many runs each rests on. Time and cost are said to be up or down, never better: only acceptance and stepping in are. It also says how many finished runs needed one attempt and how many runs were given lessons. `--json` carries `compared`, `firstTry` and `runsGivenLessons`.
+- Mission Control's agent view says how the agent compares with its 30 days before, on the same terms.
+
+### Changed
+
+- An outcome typed at this machine is a person's; one said for someone else (`DO_321_OUTCOME_BY`) is from the judge the caller names, or from a judge not said. A name alone is never taken for a person.
+
+, 2026-12-10
 
 ### Added
 
