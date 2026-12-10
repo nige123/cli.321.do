@@ -286,6 +286,19 @@ names what the lens is on, and under it that one thing is said in full.
   it, what it holds to and what it cannot, and its runs of the last 30
   days.
 
+`e` on a run shows its receipt in the lens's window, section by
+section: what was asked and what happened; the agent, harness and model,
+and why that harness was chosen; what changed in its workspace while it
+ran (by it or by anyone else working there: the runtime sees the
+workspace, not the hand); what checked the work, and each condition the
+package set with the agent's own answer; what nothing established; the
+authority granted and held; the time and the cost with its basis; the
+lessons; what was said of it since, by whom and what kind of judge; and
+the signature, which says who recorded these claims and that they are
+unchanged, never that they are true. `321 receipt show <run>` is the
+same at the shell, and `--json` for a program. On a run still going,
+`e` shows its live evidence.
+
 In the field, left and right are the field's: the runs hold still
 behind it. On a screen 120 columns wide or more the hourglass is a pane
 at the left with the lens's window beside it. Nothing moves but the

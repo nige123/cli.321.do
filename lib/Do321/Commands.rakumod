@@ -99,9 +99,9 @@ sub commands(--> List) is export {
     Cmd.new(name => 'log', group => EVERY-DAY, what => 'what the crew has done, and what came of it',
         flags => (Flag.new(name => '--days', :takes, what => 'how far back to look'),
                   Flag.new(name => '--agent', :takes, values => 'agent', what => 'one crew member only'))),
-    Cmd.new(name => 'receipt', group => EVERY-DAY, what => 'what a receipt proves, and how to check one',
+    Cmd.new(name => 'receipt', group => EVERY-DAY, what => 'what a run did, and what its receipt proves',
         subs => (Word.new(name => 'verify', what => "check a receipt's digest and signature", values => 'file'),
-                 Word.new(name => 'show', what => 'read a receipt as a person', values => 'file')),
+                 Word.new(name => 'show', what => 'read a run\'s receipt back: what it did, what checked it, what it cost', values => 'text')),
         flags => (Flag.new(name => '--key', :takes, what => 'the public key to check a signature against'),)),
 
     Cmd.new(name => 'value', group => LEARN, what => 'what the work cost, and what it saved, with the evidence',

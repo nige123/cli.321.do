@@ -26,6 +26,7 @@ use Do321::RunWords;
 use Do321::TuiLog;
 use Do321::Controller;
 use Do321::Learn;
+use Do321::Evidence;
 use Do321::Welcome;
 use Do321::Palette;
 
@@ -478,15 +479,23 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         for $row ..^ $foot -> $r { $cv.put($r, $bw, '│', $m.mode eq 'nav' ?? 'now' !! 'rule') }
         draw-flow($cv, $m, @crew, $row, $foot, 0, $bw - 1);
         my $r = draw-detail($cv, $m, $row, $cols, :left($bw + 1), :bar);
-        draw-comms($cv, $sc, $r + 1, $foot, $bw + 2, $cols - $bw - 3) if $sc.defined && $m.on-agent eq '' && $m.on-harness eq '' && $foot - $r > 2;
+        if $sc.defined && $m.on-agent eq '' && $m.on-harness eq '' && $foot - $r > 2 {
+            if $m.evidence { draw-receipt($cv, $m, $sc, $r + 1, $foot, $bw + 2, $cols - $bw - 3) }
+            else { draw-comms($cv, $sc, $r + 1, $foot, $bw + 2, $cols - $bw - 3) }
+        }
     }
     elsif $flow {
         # the hourglass over what the lens is on, then its conversation
-        my $board = (((($foot - $row) * 9) div 20) max 6) min ($foot - $row - 3);
+        # the board takes what it needs, up to nine twentieths: room it does not use is the window's
+        my $need = flow-layout($m, @crew, $cols - 1)<rows> + 1;
+        my $board = ((((($foot - $row) * 9) div 20) max 6) min ($need max 6)) min ($foot - $row - 3);
         draw-flow($cv, $m, @crew, $row, $row + $board, 0, $cols - 1);
         $row += $board;
         $row = draw-detail($cv, $m, $row, $cols, :bar);
-        draw-comms($cv, $sc, $row, $foot, 0, $cols - 1, :narrow($cols < 100)) if $sc.defined && $m.on-agent eq '' && $m.on-harness eq '' && $foot - $row > 0;
+        if $sc.defined && $m.on-agent eq '' && $m.on-harness eq '' && $foot - $row > 0 {
+            if $m.evidence { draw-receipt($cv, $m, $sc, $row, $foot, 1, $cols - 2) }
+            else { draw-comms($cv, $sc, $row, $foot, 0, $cols - 1, :narrow($cols < 100)) }
+        }
     }
     elsif $rail {
         my $rw = 30;
@@ -998,6 +1007,32 @@ sub lesson-words(Model $m, Str $id, @w --> Str) is export {
         ~ " · in {@places.elems} place{@places == 1 ?? '' !! 's'}";
 }
 
+#| The receipt view, in the lens's window: a run that has ended, read
+#| back from its receipt and what was kept beside it, section by section;
+#| a run still going, its live evidence.  What does not fit is one key
+#| away at the shell, and the last row says which.
+sub draw-receipt(Canvas $cv, Model $m, Crew $sc, Int $top, Int $bottom, Int $left, Int $w) is export {
+    unless $sc.rd.receipt-file.e {
+        draw-evidence($cv, $sc, $top, $bottom, $left, $w);
+        return;
+    }
+    my $row = $top;
+    my @s = evidence-sections(run-evidence($sc.rd, $m.home));
+    my $kw = 16;
+    for @s -> %s {
+        last if $row >= $bottom - 1;
+        $cv.put($row++, $left, %s<title>, %s<title> eq 'NOT ESTABLISHED' ?? 'wait' !! 'dim');
+        for %s<rows>.list -> ($k, $t, $tone) {
+            last if $row >= $bottom - 1;
+            my $mark = $tone eq 'ok' ?? '✓' !! $tone eq 'bad' ?? '✗' !! $tone eq 'wait' ?? '?' !! ' ';
+            $cv.put($row, $left, $mark, $tone eq 'dim' ?? '' !! $tone);
+            $cv.put($row, $left + 2, fit($k, $kw - 1), 'dim');
+            $cv.put($row++, $left + 2 + $kw, fit($t, ($w - $kw - 2) max 8), $tone eq 'dim' ?? 'dim' !! '');
+        }
+    }
+    $cv.put($bottom - 1, $left, fit("all of it: 321 receipt show {$sc.short}  ·  e puts it away", $w), 'dim') if $row >= $bottom - 1;
+}
+
 #| How a run that has ended stands, in its own words and the runtime's:
 #| a run that waits on the person says so first and asks its question; a
 #| finished one says what its receipt is, signed or not, and what the
@@ -1292,7 +1327,7 @@ sub draw-panel(Canvas $cv, Model $m, Int $top, Int $bottom, Int $at, Int $width)
     # what can be done to the job is the 3 2 1 over the prompt; here, how to move
     head('KEYS');
     my @move = $nav && $m.layout eq 'flow'
-        ?? (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→↑↓', 'another run'), ('↓', 'say something'), ('Tab', 'what waits on you'), ('e', 'evidence'), ('t', 'another view'))
+        ?? (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→↑↓', 'within a part'), ('Tab', 'the next part'), ('↓', 'say something'), ('e', 'the receipt'), ('t', 'another view'))
         !! $nav
         ?? $m.zoom ?? (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→', 'its other jobs'), ('↓', 'say something'), ('Esc', 'every line'))
                    !! (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→', 'another job'), ('↑↓', 'another agent'), ('↓', 'say something'), ('Tab', 'what waits on you'), ('e', 'evidence'), ('t', 'table'))
@@ -1566,7 +1601,13 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
         when 'nav' {
             # about three, with their verbs, as 123 has it; the rest are
             # under [h] and /help
-            my @k = $m.zoom ?? '[esc] every line' !! $m.layout eq 'flow' ?? '[←→↑↓] move' !! $lines ?? '[←→↑] move' !! '[↑↓] move';
+            # in the flow, what the lens is on says what can be done
+            if $m.layout eq 'flow' && !$m.zoom {
+                return ($to, keys('[←→↑↓] move', '[enter] ' ~ ($m.only ne '' ?? 'every agent' !! 'only its runs'), '[tab] next part', '[h] more')) if $m.on-agent ne '';
+                return ($to, keys('[←→↑↓] move', '[tab] next part', '[h] more')) if $m.on-harness ne '';
+                return ($to, keys('[←→↑↓] move', '[3 2 1] choose', '[e] ' ~ ($m.evidence ?? 'conversation' !! 'receipt'), '[↓] say', '[h] more'));
+            }
+            my @k = $m.zoom ?? '[esc] every line' !! $lines ?? '[←→↑] move' !! '[↑↓] move';
             @k.append: '[3 2 1] choose', '[↓] say', '[h] more';
             return ($to, keys(@k));
         }

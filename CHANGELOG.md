@@ -4,7 +4,19 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## 0.18.0, 2026-12-10
+## 0.19.0, 2026-12-10
+
+### Added
+
+- `321 receipt show <run>` reads a run's receipt back: what was asked and what happened, the agent, harness and model and why that harness was chosen, what changed in its workspace while it ran, what checked the work, what nothing established, the authority granted and held, the time and the cost with its basis, the lessons given and learnt, what was said of it since and by what kind of judge, and the signature. `--json` is the `321.run-evidence.v1` document, the receipt whole inside it; `--brief` a record a row.
+- In Mission Control's flow, `e` on a run shows the same in the lens's window; on a run still going, its live evidence.
+- The flow's footer says what can be done with what the lens is on: a run, an agent or a harness.
+
+### Changed
+
+- The flow takes only the rows it needs, up to nine twentieths of the screen; the rest is the lens's window.
+
+, 2026-12-10
 
 ### Added
 

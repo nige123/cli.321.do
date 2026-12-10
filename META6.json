@@ -1,7 +1,7 @@
 {
   "meta-version": "1",
   "name": "Do321",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "auth": "zef:nige123",
   "api": "1",
   "raku": "6.d",
@@ -44,6 +44,7 @@
     "Do321::Digest": "lib/Do321/Digest.rakumod",
     "Do321::Ed25519": "lib/Do321/Ed25519.rakumod",
     "Do321::Enforcement": "lib/Do321/Enforcement.rakumod",
+    "Do321::Evidence": "lib/Do321/Evidence.rakumod",
     "Do321::Exercised": "lib/Do321/Exercised.rakumod",
     "Do321::Fold": "lib/Do321/Fold.rakumod",
     "Do321::HarnessNotes": "lib/Do321/HarnessNotes.rakumod",

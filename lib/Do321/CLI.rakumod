@@ -54,9 +54,11 @@ use Do321::SkillBundle;
 use Do321::SkillFormat;
 use Do321::Upgrade;
 use Do321::Acp;
+use Do321::RunDir;
+use Do321::Evidence;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.18.0';
+constant VERSION is export = '0.19.0';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -480,10 +482,54 @@ sub cmd-key(Env $env, Global $g, @args --> Int) {
 
 # -------------------------------------------------------------- receipt
 
+#| A run's receipt as a person reads it: what was asked, what happened,
+#| what ran it, what changed, what was checked and what was not, the
+#| authority, the time and cost, the lessons, what was said since, the
+#| signature.  --json is the evidence document; --brief a line a row.
+sub receipt-show(Env $env, Global $g, @args --> Int) {
+    my @a = @args.grep({ $_ ne '--plain' });
+    my $json = $g.json-out || so @a.first('--json');
+    $g.brief = True if @a.first('--brief');
+    @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
+    return usage-error($env, 'receipt', 'which run? its id or the last three characters') unless @a == 1;
+    my $home = home-of($env);
+    my ($rd, $err) = find-run(@a[0], $home);
+    without $rd {
+        $env.stderr.say("321 receipt show: $err");
+        $env.stderr.say(next-text('see your runs and their ids', '321 status'));
+        return EXIT-USAGE;
+    }
+    default-registry($env.stderr);      # the harnesses' own names, as each adapter gives them
+    my %e = run-evidence($rd, $home);
+    if $json { $env.stdout.say(encode-json(%e)); return 0 }
+    my @s = evidence-sections(%e);
+    if $g.brief {
+        for @s -> %s { $env.stdout.say(brief-line(%s<title>, .[0], .[1])) for %s<rows>.list }
+        return 0;
+    }
+    my $w = $env.stdout;
+    my %r = %e<receipt>;
+    $w.say(header('receipt show', "{$rd.short}" ~ (%r ?? ", {last-word((%r<status> // '').Str)}" !! ', not ended')));
+    for @s -> %s {
+        $w.say('');
+        $w.say(%s<title>.lc);
+        for %s<rows>.list -> ($k, $t, $tone) {
+            my $mark = $tone eq 'ok' ?? glyph('yes') !! $tone eq 'bad' ?? glyph('no') !! $tone eq 'wait' ?? glyph('unknown') !! ' ';
+            my @l = row-lines($k, $t);
+            $w.say("  $mark " ~ @l[0]);
+            $w.say("    " ~ $_) for @l[1 .. *];
+        }
+    }
+    $w.say('');
+    $w.say(next-text(%e<outcome> ?? 'the receipt as a file' !! 'say what came of it', %e<outcome> ?? "321 receipt verify {$rd.receipt-file}" !! "321 outcome {$rd.short} accepted"));
+    0;
+}
+
 #| Check a receipt file: its digest against its content, and its signature
 #| against a public key (--key <base64>, else this home's own).
 sub cmd-receipt(Env $env, Global $g, @args --> Int) {
     my $sub = @args ?? @args[0] !! '';
+    return receipt-show($env, $g, @args[1 .. *]) if $sub eq 'show';
     return usage-error($env, 'receipt', $sub eq '' ?? 'say what to do' !! "there is no 'receipt $sub'") unless $sub eq 'verify';
     my ($file, $key) = (Str, Str);
     my @rest = @args[1 .. *];

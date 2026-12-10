@@ -1,0 +1,118 @@
+# A run's receipt read back for a person and a program: what was asked,
+# what happened, what ran it, what changed, what checked it and what
+# nothing established, the authority, the time and cost, the lessons,
+# what was said of it since, and the signature.  Nothing is inferred: a
+# check nobody ran is said to be missing, a cost nobody reported is not
+# guessed, and a signature is never read as proof that the work is right.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Keys;
+use Do321::Learn;
+use Do321::Evidence;
+
+my $home = temp-dir();
+$home.chmod(0o700);
+private-dir(runs-root($home));
+
+#| A run as the runtime leaves it: run.json, the package, the receipt.
+sub ended-run(%receipt, %package = {} --> RunDir) {
+    my $r = run-dir(new-ulid(), $home);
+    private-dir($r.dir);
+    write-atomic($r.run-file, encode-json(%( schema => SCHEMA-RUN, runId => $r.id, request => 'add passkey sign-in', workspace => '/work/shop' )));
+    write-atomic($r.package-file, encode-json(%package)) if %package;
+    write-atomic($r.receipt-file, encode-json(%( |%receipt, runId => $r.id )));
+    $r.receipt-file.chmod(0o600);
+    $r;
+}
+
+sub rows(%e, Str $title) { (evidence-sections(%e).first({ .<title> eq $title }) // {})<rows> // () }
+sub said(%e, Str $title) { rows(%e, $title).map({ "{.[0]} {.[1]}" }).join("\n") }
+
+my %base = schema => 'run-receipt.v1', receiptId => 'R1', packageId => 'P1', status => 'completed',
+    summary => 'Added passkeys; two tests were flaky.', startedAt => '2026-12-10T09:00:00Z', endedAt => '2026-12-10T09:03:41Z',
+    agent => %( id => 'acme/bea', version => '1.2.0' ), harness => %( adapter => 'codex', version => '0.164.0' ),
+    plan => %( modelName => 'gpt-5', effort => 'medium' ),
+    evidence => %( filesChanged => ['lib/Auth.pm', 't/30-auth.t'],
+        controllers => [ %( name => 'iz4', checks => [ %( point => 'verify', result => 'pass', reason => 'all held' ), ] ), ] ),
+    conditions => [ %( met => True, proof => 'the page signs in' ), %( met => False, proof => 'no answer was reported for this condition' ) ],
+    authority => %( requested => ['repo.read', 'repo.write', 'network'], granted => ['repo.read', 'repo.write'],
+        guarantees => [ %( name => 'tool_allowlist', status => 'enforced', by => 'harness' ), %( name => 'spend_limit', status => 'not_enforced' ) ] ),
+    cost => %( basis => 'harness', usd => 0.42, tokens => 12000, turns => 4 );
+
+subtest 'what was asked, what happened, what ran it' => {
+    my $r = ended-run(%base, %( objective => 'add passkey sign-in', completion => %( conditions => ['a person can sign in with a passkey', 'the tests pass'] ) ));
+    my %e = run-evidence($r, $home);
+    is %e<schema>, SCHEMA-RUN-EVIDENCE, 'a named document';
+    is %e<request>, 'add passkey sign-in', 'the request in its own words';
+    is %e<receipt><receiptId>, 'R1', 'the receipt itself, whole and unchanged';
+    like said(%e, 'HAPPENED'), /'bea said' .* 'two tests were flaky'/, 'what the agent said is said as its word';
+    like said(%e, 'RAN'), /'acme/bea 1.2.0' .* 'Codex, 0.164.0' .* 'gpt-5, medium effort'/, 'the agent, the harness and the model';
+    like said(%e, 'CHANGED'), /'2 in its workspace while it ran'/, 'files changed are said to be in the workspace, not necessarily by the run';
+    like said(%e, 'CHECKED'), /'iz4 verify pass: all held'/, 'each check as its controller recorded it';
+    like said(%e, 'CHECKED'), /'met: a person can sign in with a passkey'/, 'a condition is named in the package\'s own words';
+    like said(%e, 'CHECKED'), /'not met: the tests pass'/, 'and one not met says so';
+    like said(%e, 'NOT ESTABLISHED'), /'nobody has said'/, 'an outcome nobody gave is said to be missing';
+    like said(%e, 'AUTHORITY'), /'granted repo.read, repo.write' .* 'asked for repo.read, repo.write, network' .* 'not held spend_limit'/, 'what was granted, what was asked for, and what was not held';
+    like said(%e, 'TIME AND COST'), /'3m 41s' .* '$0.42, as the harness reported it'/, 'the time, and the cost with its basis';
+}
+
+subtest 'a cost nobody reported is not guessed' => {
+    my $r = ended-run(%( |%base, cost => %( basis => 'unreported' ) ));
+    like said(run-evidence($r, $home), 'TIME AND COST'), /'not reported' .* 'none is guessed'/, 'no figure is made up';
+}
+
+subtest 'what was said since stands beside the receipt' => {
+    my $r = ended-run(%base);
+    my $before = $r.receipt-file.slurp;
+    record-outcome($home, $r.id, 'corrected', note => 'use base64url', by => 'acme/d1on');
+    my %e = run-evidence($r, $home);
+    like said(%e, 'SAID SINCE'), /'corrected, said by acme/d1on (agent)' .* 'use base64url' .* 'receipt is unchanged'/, 'the outcome, who said it and what kind of judge';
+    is $r.receipt-file.slurp, $before, 'and the receipt file is untouched';
+    unlike said(%e, 'NOT ESTABLISHED'), /'nobody has said'/, 'an outcome given is no longer missing';
+    is judge-kind(%( by => 'nige' )), 'person', 'a name alone is a person';
+    is judge-kind(%( by => 'EVIDENCE' )), 'evidence', 'the runs themselves';
+    is judge-kind(%( by => 'x', judge => %( kind => 'deterministic' ) )), 'deterministic', 'a judge that says what it is is taken at its word';
+}
+
+subtest 'the signature: who recorded it, never that it is true' => {
+    my $r = ended-run(%base);
+    like said(run-evidence($r, $home), 'SIGNATURE'), /'unsigned' .* 'not that they are true'/, 'an unsigned receipt says so';
+    my %pub = new-key($home);
+    my %k = load-key($home);
+    my %r = %( |%base, runId => '' );
+    my $s = ended-run(%base);
+    my %doc = $s.receipt;
+    %doc<receiptDigest> = receipt-digest(%doc);
+    write-atomic($s.receipt-file, encode-json(sign-receipt(%doc, %k)));
+    like said(run-evidence($s, $home), 'SIGNATURE'), /"holds under this 321's key {%pub<keyId>}"/, 'a receipt this 321 signed holds under its key';
+    my %bad = $s.receipt; %bad<status> = 'failed';
+    write-atomic($s.receipt-file, encode-json(%bad));
+    like said(run-evidence($s, $home), 'SIGNATURE'), /'does not hold'/, 'a changed one does not';
+}
+
+subtest 'through the CLI: 321 receipt show' => {
+    my $r = ended-run(%base);
+    my %env = DO_321_HOME => $home.Str;
+    my ($rc, $out, $err) = x321('receipt', 'show', $r.short, :%env);
+    is $rc, 0, 'it exits 0' or diag $err;
+    like $out, /'321 receipt show: ' \w ** 3 ', completed'/, 'a title with the run and its last word';
+    like $out, /^^ 'not established' $$/, 'and the sections a person reads';
+    like $out, /'next:' .* '321 outcome'/, 'and the next step: say what came of it';
+    ($rc, $out, $err) = x321('receipt', 'show', $r.short, '--json', :%env);
+    my $doc = parse-json($out);
+    is $doc<schema>, SCHEMA-RUN-EVIDENCE, '--json is the evidence document';
+    is $doc<receipt><receiptId>, 'R1', 'with the receipt whole';
+    ($rc, $out, $err) = x321('receipt', 'show', $r.short, '--brief', :%env);
+    ok $out.lines.elems > 5 && $out.lines.all.contains("\t"), '--brief is a record a row';
+    nok $out.contains("\e"), 'with nothing a terminal adds';
+    ($rc, $out, $err) = x321('receipt', 'show', 'ZZZ', :%env);
+    is $rc, 64, 'a run that is not here is a usage error';
+    like $err, /'no run here ends in ZZZ'/, 'and says so';
+}
+
+done-testing;

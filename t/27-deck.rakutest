@@ -556,6 +556,18 @@ subtest 'the flow: an hourglass of agents, harnesses at work, and done' => {
     is $mf.mode, 'input', 'Shift-Tab from the first part is the field';
     handle-key($mf, Key.new(name => 'shift-tab'));
     is ($mf.mode, $mf.layout), ('nav', 'flow'), 'and Shift-Tab from the field goes back to the last part';
+    # e on a run in the flow: its receipt, read back in the lens's window
+    $mf.mode = 'nav';
+    my $ended = $mf.visible.first({ .rd.receipt-file.e });
+    flow-go($mf, $ended.id);
+    $mf.evidence = False;
+    handle-key($mf, Key.new(name => 'char', text => 'e'));
+    my $ev = render($mf, 40, 100).text;
+    ok $ev.contains('HAPPENED') && $ev.contains('NOT ESTABLISHED') && ($ev.contains('SIGNATURE') || $ev.contains('321 receipt show')), 'e on a run that has ended shows its receipt in the window below the flow' or diag $ev;
+    flow-go($mf, $mf.visible.first({ !.rd.receipt-file.e }).id);
+    ok render($mf, 40, 100).text.contains('EVIDENCE'), 'and on one still going, its live evidence';
+    handle-key($mf, Key.new(name => 'char', text => 'e'));
+    nok render($mf, 40, 100).text.contains('EVIDENCE'), 'and e puts it away';
     handle-key($mf, Key.new(name => 'char', text => 't'));
     is $mf.layout, 'lines', 't goes on to the tracklines';
     run-line($mf, '/view flow');
