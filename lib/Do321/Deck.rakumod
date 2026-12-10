@@ -171,7 +171,7 @@ class Model is export {
     has Bool $.evidence is rw = False;    # on tracklines: the run's evidence beside its conversation, when asked for
     has Bool $.help is rw = False;        # the words and keys of this screen, over the work, until a key is pressed
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
-    has Str $.layout is rw = 'table';     # table | lines: a row a run, or a trackline an agent
+    has Str $.layout is rw = 'table';     # table | lines | flow: a row a run, a trackline an agent, or the flow
     has %.was;                            # how each run stood at the last look, for notice
     has @.pft;                            # please-fix-this notes said and not yet written down
 
@@ -190,6 +190,11 @@ class Model is export {
     #| them, or, on tracklines, agent by agent and oldest first along
     #| each line, so the arrows move through time and the lines hold still.
     method ordered(@runs --> List) {
+        if $!layout eq 'flow' {
+            # the flow walks what it shows, left to right, then down
+            my %at = flow-places(self, @runs);
+            return @runs.grep({ %at{.id}:exists }).sort({ %at{$^a.id}[0] <=> %at{$^b.id}[0] || %at{$^a.id}[1] <=> %at{$^b.id}[1] }).List;
+        }
         return @runs.List unless $!layout eq 'lines';
         my %z = self.zones;
         my %rank = done => 0, now => 1, next => 2;
@@ -372,7 +377,8 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     return $cv if $rows < 6 || $cols < 30;
     my $strip = $cols < 80 || $rows < 22;
     my $lines = !$strip && $m.layout eq 'lines';
-    my $rail = !$strip && !$lines && $cols >= 150;
+    my $flow = !$strip && $m.layout eq 'flow';
+    my $rail = !$strip && !$lines && !$flow && $cols >= 150;
     my @all = $m.crew;
     my @crew = $m.visible;
     my $active = @all.grep(*.active).elems;
@@ -387,7 +393,7 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     # a large screen has a panel at the right: the key to the shapes, and
     # the keys that act on the job under the cursor.  The work keeps the
     # rest, and is drawn as if the screen ended where the panel begins.
-    my $pw = $lines && $cols >= PANEL-FROM && $rows >= 30 ?? PANEL-WIDTH !! 0;
+    my $pw = ($lines || $flow) && $cols >= PANEL-FROM && $rows >= 30 ?? PANEL-WIDTH !! 0;
     my $w = $cols - ($pw ?? $pw + 1 !! 0);
 
     if $strip {
@@ -433,7 +439,8 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         # the line under the header is blue while the arrows are on the runs
         $cv.put(1, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
         $row = 2;
-        if $lines { $row = draw-tracks($cv, $m, @crew, $row, $rows, $w, $empty, :panel(?$pw), :screen($cols)) }
+        if $flow { $row = draw-flow($cv, $m, @crew, $row, $rows, $w, $empty) }
+        elsif $lines { $row = draw-tracks($cv, $m, @crew, $row, $rows, $w, $empty, :panel(?$pw), :screen($cols)) }
         elsif !$rail { $row = draw-deck($cv, $m, @crew, $row, $rows, $cols, $empty) }
     }
 
@@ -625,14 +632,14 @@ sub help-lines(--> List) is export {
         ('dim', 'Keys, with nothing typed:'),
         ('word', '↑     ', 'up to the 3 2 1 choices, then to the runs'),
         ('word', '3 2 1 ', 'do the choice with that number'),
-        ('word', '← →   ', 'the run before or after'),
+        ('word', '← →   ', 'the run before or after; in the flow the arrows walk every run'),
         ('word', 'Tab   ', 'the next run that waits on you; it also completes a word or a name'),
         ('word', 'Enter ', 'send what is typed, or do the first choice'),
         ('word', 'Esc   ', 'back out a level'),
         ('word', 'PgUp  ', 'and PgDn: read back through the conversation'),
         ('word', 'Ctrl-G', 'write a long thought in your own editor'),
         ('dim', 'On the runs:'),
-        ('word', 'n v t ', 'a new run, which runs show, lines or a table'),
+        ('word', 'n v t ', 'a new run, which runs show, the flow, lines or a table'),
         ('word', 'e q   ', 'a run\'s evidence, leave'),
         ('', ''),
         ('dim', 'Any key closes this.   more: 321 help tui'),
@@ -824,6 +831,15 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
     if !$panel && !$key-beside && !$zoom && ($rows >= 30 || $key-at > $cols div 2) && $key-at >= 2 { $cv.put($row++, 2, TRACK-LEGEND, 'dim') }
     $cv.put($row, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
     $row++;
+    draw-detail($cv, $m, $row, $cols);
+}
+
+#| The job under the cursor, under the lines or the flow: what it is,
+#| then how it stands, as its own events say.  Returns the next free row.
+sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols --> Int) {
+    my $row = $top;
+    my $sc = $m.selected;
+    my %zone = $m.zones;
     if $sc.defined {
         # the job under the cursor: what it is, then how it stands
         my ($mark, $tone) = track-mark($sc, $m.tick, :answered(%zone{$sc.id} eq 'done'));
@@ -850,6 +866,152 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
         $row++;
     }
     $row;
+}
+
+# ------------------------------------------------------------ the flow
+
+#| How many marks a row of each part of the flow holds, and how many rows
+#| the done and the next keep: what is older is counted, not walked.
+my constant FLOW-DONE = 4;
+my constant FLOW-RUNS = 8;
+my constant FLOW-NEXT = 3;
+my constant FLOW-ROWS = 2;
+
+#| Where each run stands in the flow, by its own state: done at the left
+#| (newest nearest the harnesses), at work on its harness's row, waiting
+#| its turn at the right.  Places are logical: x 0-3 the done, 10-17 a
+#| harness's runs, 30-32 the next; y the row.  The arrows walk these,
+#| the drawing maps them to the screen, so the two never disagree.
+sub flow-places(Model $m, @runs --> Hash) is export {
+    my %zone = $m.zones;
+    my %at;
+    my @done = @runs.grep({ %zone{.id} eq 'done' }).sort({ $^b.id cmp $^a.id }).head(FLOW-DONE * FLOW-ROWS);
+    for @done.kv -> $i, $c { %at{$c.id} = (FLOW-DONE - 1 - $i % FLOW-DONE, $i div FLOW-DONE) }
+    my $y = 0;
+    for flow-harnesses($m, @runs) -> ($, @on) {
+        for @on.kv -> $j, $c { %at{$c.id} = (10 + $j % FLOW-RUNS, $y + $j div FLOW-RUNS) }
+        $y += ((@on.elems - 1) div FLOW-RUNS) + 1;
+    }
+    my @next = @runs.grep({ %zone{.id} eq 'next' }).sort(*.id).head(FLOW-NEXT * FLOW-ROWS);
+    for @next.kv -> $i, $c { %at{$c.id} = (30 + $i % FLOW-NEXT, $i div FLOW-NEXT) }
+    %at;
+}
+
+#| The harnesses with work on them now, each with its runs, oldest first.
+#| A run not yet on one stands on a row of its own, 'starting'.
+sub flow-harnesses(Model $m, @runs --> List) is export {
+    my %zone = $m.zones;
+    my %on;
+    for @runs.grep({ %zone{.id} eq 'now' }) -> $c {
+        %on{$c.harness ne '' ?? harness-name($c.harness) !! 'starting'}.push($c);
+    }
+    %on.keys.sort.map({ $($_, %on{$_}.sort(*.id).List) }).List;
+}
+
+#| Where the arrows go in the flow from the run the lens is on: the
+#| nearest place that way.  Up and down keep to the part the lens is in;
+#| left and right go on into the next part.  Nil where there is none.
+sub flow-step(Model $m, Str $way --> Crew) is export {
+    my $c = $m.selected;
+    return Crew unless $c.defined;
+    my @v = $m.visible;
+    my %at = flow-places($m, @v);
+    my ($x, $y) = @(%at{$c.id} // return Crew);
+    my sub part(Int $px) { $px < 10 ?? 0 !! $px < 30 ?? 1 !! 2 }
+    my @to = @v.grep({ .id ne $c.id && (%at{.id}:exists) }).map({ ($_, |%at{.id}) }).grep(-> ($, $px, $py) {
+        given $way {
+            when 'left'  { $px < $x && ($py == $y || part($px) != part($x)) }
+            when 'right' { $px > $x && ($py == $y || part($px) != part($x)) }
+            when 'up'    { $py < $y && part($px) == part($x) }
+            when 'down'  { $py > $y && part($px) == part($x) }
+        }
+    });
+    return Crew unless @to;
+    my $wide = $way eq 'left' | 'right';
+    @to.min(-> ($, $px, $py) { $wide ?? abs($px - $x) + 3 * abs($py - $y) !! 10 * abs($py - $y) + abs($px - $x) })[0];
+}
+
+#| The flow: what 321 does, as the welcome shows it, from the runs on
+#| disk alone.  Right to left, as new things come in on 123: what waits
+#| its turn at the right, the agents, the harnesses with what is at work
+#| on each, and what is done at the left, queued behind.  Every mark is
+#| a run, and the lens walks them all; the run under it is said in full
+#| underneath, and its conversation, live, under that.  Nothing moves
+#| but the lens's own light.  Returns the next free row.
+sub draw-flow(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $empty --> Int) {
+    my $row = $top;
+    my $sc = $m.selected;
+    my %zone = $m.zones;
+    my %at = flow-places($m, @crew);
+    my @hs = flow-harnesses($m, @crew);
+    my @names = @crew.map(*.name).unique;
+    my $nw = (@names.map(*.chars).max // 4) max 6;
+    # room between the parts grows with the screen, up to a point
+    my $gap = ((($cols - 80) div 4) max 0) min 8;
+    my $dx = 2;                                   # the done
+    my $hx = $dx + 3 * FLOW-DONE + 3 + $gap;      # a harness's name
+    my $mx = $hx + 13;                            # its runs
+    my $ax = $mx + 3 * FLOW-RUNS + 2 + $gap;      # the agents
+    my $qx = $ax + $nw + 5 + $gap;                # the next
+    $cv.put($row, $dx, 'DONE', 'ok');
+    $cv.put($row, $hx, 'HARNESSES', 'now');
+    $cv.put($row, $ax, 'AGENTS', 'dim');
+    $cv.put($row, $qx, 'NEXT', 'wait') if $qx + 4 < $cols;
+    $row++;
+    unless @crew {
+        $cv.put($row, 2, $_, 'dim', :max($cols - 3)) for wrap($empty, $cols - 3)[0];
+        $row++;
+        $cv.put($row, 0, '─' x $cols, 'rule');
+        return $row + 1;
+    }
+    my sub screen-x(Int $x --> Int) {
+        $x < 10 ?? $dx + 1 + 3 * $x !! $x < 30 ?? $mx + 1 + 3 * ($x - 10) !! $qx + 1 + 3 * ($x - 30);
+    }
+    # a run is its mark: in its agent's colour while at work, in its
+    # state's tone otherwise; the lens, 321's own mark, closes on one
+    my sub square(Int $r, Int $col, Crew $c) {
+        return if $col + 1 >= $cols;
+        my ($mark, $tone, $zone) = track-mark($c, $m.tick, :answered(%zone{$c.id} eq 'done'));
+        my $hue = $zone eq 'now' && $tone eq 'now' && $mark ne '◧' ?? ($c.accent eq 'wait' ?? 'now' !! $c.accent) !! $tone;
+        my $on = $sc.defined && $c.id eq $sc.id;
+        $cv.put($r, $col, $mark, $on ?? 'bold+' ~ (lens-light($c, $m.clock) || $hue) !! $hue);
+        my $br = $m.mode eq 'nav' ?? 'bold+now' !! 'dim';
+        if $on { $cv.put($r, $col - 1, '❮', $br); $cv.put($r, $col + 1, '❯', $br) }
+    }
+    my $height = 0;
+    for @crew -> $c {
+        with %at{$c.id} -> ($x, $y) { square($row + $y, screen-x($x), $c); $height max= $y + 1 }
+    }
+    my $y = 0;
+    for @hs -> ($name, @on) {
+        my $mine = $sc.defined && @on.first({ .id eq $sc.id }).defined;
+        $cv.put($row + $y, $hx, fit($name, 12), $mine ?? 'bold' !! '');
+        $y += ((@on.elems - 1) div FLOW-RUNS) + 1;
+    }
+    $cv.put($row, $hx, '· nothing at work', 'dim') unless @hs;
+    $height max= $y max 1;
+    # the agents: each in its colour, with how much it has in hand
+    for @names.kv -> $i, $n {
+        last if $i >= ($height max FLOW-ROWS) + 2;
+        my $who = @crew.first({ .name eq $n });
+        my $held = @crew.grep({ .name eq $n && %zone{.id} eq 'now' }).elems;
+        my $mine = $sc.defined && $sc.name eq $n;
+        my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
+        $cv.put($row + $i, $ax, '■', $hue);
+        $cv.put($row + $i, $ax + 2, $n, ($mine ?? 'bold+' !! '') ~ $hue);
+        $cv.put($row + $i, $ax + 3 + $n.chars, "×$held", 'dim') if $held > 1;
+        $height max= $i + 1;
+    }
+    # what is older than the done keeps, or later than the next shows, is counted
+    my $more-done = @crew.grep({ %zone{.id} eq 'done' }).elems - FLOW-DONE * FLOW-ROWS;
+    my $more-next = @crew.grep({ %zone{.id} eq 'next' }).elems - FLOW-NEXT * FLOW-ROWS;
+    $cv.put($row + FLOW-ROWS, $dx, "+$more-done older", 'dim') if $more-done > 0;
+    $cv.put($row + FLOW-ROWS, $qx, "+$more-next", 'dim') if $more-next > 0 && $qx + 4 < $cols;
+    $height max= FLOW-ROWS + 1 if $more-done > 0 || $more-next > 0;
+    $row += $height;
+    $cv.put($row, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
+    $row++;
+    draw-detail($cv, $m, $row, $cols);
 }
 
 #| What this is, said quietly at the right of the header, where 123 says
@@ -887,7 +1049,9 @@ sub draw-panel(Canvas $cv, Model $m, Int $top, Int $bottom, Int $at, Int $width)
     $row++;
     # what can be done to the job is the 3 2 1 over the prompt; here, how to move
     head('KEYS');
-    my @move = $nav
+    my @move = $nav && $m.layout eq 'flow'
+        ?? (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→↑↓', 'another run'), ('↓', 'say something'), ('Tab', 'what waits on you'), ('e', 'evidence'), ('t', 'another view'))
+        !! $nav
         ?? $m.zoom ?? (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→', 'its other jobs'), ('↓', 'say something'), ('Esc', 'every line'))
                    !! (('3 2 1', 'choose'), ('Enter', 'the first'), ('←→', 'another job'), ('↑↓', 'another agent'), ('↓', 'say something'), ('Tab', 'what waits on you'), ('e', 'evidence'), ('t', 'table'))
         !! $m.mode eq 'choice' ?? (('↑↓', 'choice'), ('Enter', 'do it'), ('Esc', 'back'))
@@ -1160,7 +1324,7 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
         when 'nav' {
             # about three, with their verbs, as 123 has it; the rest are
             # under [h] and /help
-            my @k = $m.zoom ?? '[esc] every line' !! $lines ?? '[←→↑] move' !! '[↑↓] move';
+            my @k = $m.zoom ?? '[esc] every line' !! $m.layout eq 'flow' ?? '[←→↑↓] move' !! $lines ?? '[←→↑] move' !! '[↑↓] move';
             @k.append: '[3 2 1] choose', '[↓] say', '[h] more';
             return ($to, keys(@k));
         }
@@ -1403,8 +1567,11 @@ sub set-layout(Model $m, Str $layout) is export {
     $m.zoom = False;
     $m.layout = $layout;
     $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
-    $m.tell($layout eq 'lines' ?? 'a line for each agent: done, now, next   ←→ through time   ↑↓ between agents   /view table for a row a run'
-                                !! 'a row for each run   /view lines for a line an agent');
+    $m.tell(do given $layout {
+        when 'flow'  { 'the flow: next, agents, harnesses, done   the arrows walk every run' }
+        when 'lines' { 'a line for each agent: done, now, next   ←→ through time   ↑↓ between agents   /view flow, /view table' }
+        default      { 'a row for each run   /view flow, /view lines' }
+    });
 }
 
 #| The evidence for the run under the cursor, shown or put away.  It is
@@ -1574,7 +1741,7 @@ sub run-line(Model $m, Str $line) is export {
         when 'view' {
             $clear();
             if %w<view> eq '' { cycle-filter($m) }
-            elsif %w<view> eq 'lines' | 'table' { set-layout($m, %w<view>) }
+            elsif %w<view> eq 'flow' | 'lines' | 'table' { set-layout($m, %w<view>) }
             elsif %w<view> eq 'evidence' { show-evidence($m) }
             else {
                 my $keep = $m.selected;
@@ -1688,12 +1855,14 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
     # in hand, else on the newest thing it did.
     my sub go($to) { with $to { $m.sel = $m.visible.first({ .id eq $to.id }, :k) // $m.sel } }
     my sub along(Int $d) {
+        return go(flow-step($m, $d < 0 ?? 'left' !! 'right')) if $m.layout eq 'flow';
         return move($d) unless $m.layout eq 'lines' && $c.defined;
         my @on = $m.visible.grep({ .name eq $c.name });
         my $k = @on.first({ .id eq $c.id }, :k) + $d;
         go(@on[$k]) if 0 <= $k < @on.elems;
     }
     my sub line(Int $d) {
+        return go(flow-step($m, $d < 0 ?? 'up' !! 'down')) if $m.layout eq 'flow';
         return move($d) unless $m.layout eq 'lines' && $c.defined;
         my @v = $m.visible;
         my %z = $m.zones;
@@ -1707,6 +1876,8 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
     # the prompt.  Down from the last line goes to the prompt; up from
     # an empty prompt goes back to the lines.
     my sub down() {
+        # in the flow, down from the lowest run in its part is the prompt
+        if $m.layout eq 'flow' { with flow-step($m, 'down') { go($_) } else { $m.mode = 'input' }; return }
         return line(1) unless $m.layout eq 'lines' && $c.defined;
         if $m.zoom || $c.name eq $m.visible.map(*.name).unique.tail { $m.mode = 'input' } else { line(1) }
     }
@@ -1781,7 +1952,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                         when '/' { type('/') }
                         when 'v' { cycle-filter($m) }
                         when 'e' { show-evidence($m) }
-                        when 't' { set-layout($m, $m.layout eq 'lines' ?? 'table' !! 'lines') }
+                        when 't' { set-layout($m, %( flow => 'lines', lines => 'table', table => 'flow' ){$m.layout} // 'flow') }
                         when 'q' { $m.quit = True }
                         when 'i' { $m.mode = 'input' }
                         when 'k' { line(-1) }
@@ -1797,7 +1968,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
             given $k.name {
                 when 'up' {
                     if $m.lit < $n { $m.lit++ }
-                    elsif $m.layout eq 'lines' { $m.lit = 0; $m.mode = 'nav' }
+                    elsif $m.layout eq 'lines' | 'flow' { $m.lit = 0; $m.mode = 'nav' }
                 }
                 when 'down'  { $m.lit--; if $m.lit < 1 { $m.lit = 0; $m.mode = 'input' } }
                 when 'esc'   { $m.lit = 0; $m.mode = 'input' }
@@ -1890,12 +2061,12 @@ sub edit-draft(Model $m, &open --> Str) is export {
 sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
     my $m = Model.new;
     $m.scan;
-    # a trackline an agent: who is doing what, at a glance.
-    # DO_321_VIEW=table opens on a row a run instead.
+    # the flow: what is next, the agents, the harnesses, what is done.
+    # DO_321_VIEW=lines or table opens on a trackline an agent, or a row a run.
     my $want = (%*ENV<DO_321_VIEW> // '').lc;
-    $m.layout = $want eq 'table' ?? 'table' !! 'lines';
+    $m.layout = $want eq 'table' | 'lines' ?? $want !! 'flow';
     # the cursor opens on work in hand, else on the newest thing
-    $m.sel = $m.visible.first(*.active, :k) // ($m.layout eq 'lines' ?? ($m.visible.end max 0) !! 0);
+    $m.sel = $m.visible.first(*.active, :k) // ($m.layout eq 'table' ?? 0 !! ($m.visible.end max 0));
     if $focus ne '' { $m.sel = $m.visible.first({ .id eq $focus }, :k) // 0 }
     # the screen opens on the runs, as 123 opens on its line; with none
     # yet, on the prompt, where the first is started

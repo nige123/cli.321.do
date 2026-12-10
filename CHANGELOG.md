@@ -4,6 +4,18 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.15.0, 2026-12-10
+
+### Changed
+
+- Mission Control opens on the flow, as the welcome shows it, drawn from
+  your runs: what waits its turn at the right, then the agents, the
+  harnesses with what is at work on each, and what is done at the left.
+  The lens walks every run with the arrows; the run under it is said in
+  full underneath, with its conversation live under that.
+- `t` goes from the flow to the lines to the table and round. `/view
+  flow` is a word, and `DO_321_VIEW=lines` opens on the tracklines.
+
 ## 0.14.6, 2026-12-09
 
 ### Changed

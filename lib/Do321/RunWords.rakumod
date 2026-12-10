@@ -18,7 +18,7 @@ class RunWord is export {
     has Bool $.screen-only = False;
 }
 
-constant RUN-VIEWS is export = <all active needs lines table evidence>;
+constant RUN-VIEWS is export = <all active needs flow lines table evidence>;
 
 #| Every word, in the order the screen offers them.
 sub run-words(--> List) is export {
@@ -32,7 +32,7 @@ sub run-words(--> List) is export {
     RunWord.new(name => 'attach',  usage => '<run>',            what => 'open Mission Control on one run'),
     RunWord.new(name => 'find',    usage => '<words...>',       what => "find words in this run's conversation", :screen-only),
     RunWord.new(name => 'edit',    usage => '[words...]',       what => 'write what you are saying in your own editor ($EDITOR)', :screen-only),
-    RunWord.new(name => 'view',    usage => '[all|active|needs|lines|table|evidence]', what => 'which runs the deck shows, as a line per agent or a table; evidence shows or hides a run\'s', :screen-only),
+    RunWord.new(name => 'view',    usage => '[all|active|needs|flow|lines|table|evidence]', what => 'which runs the deck shows, as the flow, a line per agent or a table; evidence shows or hides a run\'s', :screen-only),
     RunWord.new(name => 'pft',     usage => '<words...>',       what => 'please fix this: a note for whoever mends 321, with this screen; kept on this machine', :screen-only),
     RunWord.new(name => 'help',    usage => '',                 what => 'every word and key of this screen', :screen-only),
     RunWord.new(name => 'quit',    usage => '',                 what => 'leave Mission Control; every run keeps going', :screen-only),

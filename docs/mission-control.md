@@ -236,9 +236,33 @@ with its own budget. It names the old run and that run's receipt
 digest, gets a fresh worktree if the old run had one, and carries no
 approval or grant. Nothing of the old harness's session moves across.
 
+## The flow
+
+The screen opens on the flow: what the welcome shows, drawn from the
+runs on disk alone. It reads right to left, as new things come in on
+123: what waits its turn at the right, then the agents, then the
+harnesses with what is at work on each, and what is done at the left,
+queued behind.
+
+      DONE           HARNESSES                        AGENTS       NEXT
+         ⊠  ■        Claude Code  ▣  ▣                ■ 1da        □
+                     Codex       ❮▣❯ ◧                ■ b1ll ×3
+                                                      ■ m1ra
+
+     ▣ b1ll KD2  fix flaky t/19-status
+       running a tool · bash · 3:40 · on Codex
+
+Every mark is a run, and the lens walks them all: left and right along
+a row and on into the next part, up and down within a part, down from
+the lowest into the field. A run at work wears its agent's colour; one
+that waits on you is `◧`, in amber. The run under the lens is said in
+full underneath, and its conversation, live, under that. The done keeps
+its newest eight and the next its first six; the rest are counted.
+Nothing moves but the light of the mark the lens is on.
+
 ## A line for each agent
 
-The screen opens on tracklines: a row an agent, time running left to
+`t` or `/view lines` shows tracklines: a row an agent, time running left to
 right. The marks are squares, because these are bots; 123 draws a
 person's steps as dots.
 
@@ -312,9 +336,10 @@ that run. Its evidence (phase, harness, attempts, cost, host, workspace,
 receipt) is detail and is out of the way; a finished run's first
 choice, `e` on the lines, or `/view evidence`, shows it beside the
 conversation (in its place on a narrow screen) and puts it away again. The lines take at most two fifths of the screen; agents past that
-are counted above and below, and follow the cursor. `t`, or
-`/view table` and `/view lines`, switches between the lines and a table
-with a row a run; `DO_321_VIEW=table` opens on the table. Below 80
+are counted above and below, and follow the cursor. `t` goes from
+the flow to the lines to a table with a row a run, and round; `/view
+flow`, `/view lines` and `/view table` go straight there;
+`DO_321_VIEW=lines` or `DO_321_VIEW=table` opens on that view. Below 80
 columns the crew is one line, as before.
 
 ## Waiting its turn

@@ -492,6 +492,40 @@ subtest 'the input area grows with what is typed, and an editor takes a long tho
     { temp %*ENV<VISUAL> = ''; temp %*ENV<EDITOR> = ''; is editor-command(), 'vi', 'else vi'; }
 }
 
+subtest 'the flow: next, agents, harnesses, done' => {
+    my $mf = Model.new(:$home);
+    $mf.scan;
+    set-layout($mf, 'flow');
+    $mf.sel = $mf.visible.first({ .id eq $a.id }, :k);
+    $mf.mode = 'nav';
+    my $t = render($mf, 30, 100).text;
+    my @l = $t.lines;
+    my $head = @l.first({ .contains('DONE') && .contains('HARNESSES') });
+    ok $head.defined && $head.index('DONE') < $head.index('HARNESSES') < $head.index('AGENTS') < $head.index('NEXT'),
+        'right to left, as new things come in on 123: next, the agents, the harnesses, then done' or diag $t;
+    ok $t.contains('❮▣❯'), 'the lens is on the run, about its own mark';
+    ok $t.contains('add passkey sign-in to the shop'), 'the run under the lens is said in full underneath';
+    ok $t.contains('Two tests fail on the challenge encoding'), 'and what it says, live, under that';
+    ok @l.first({ $_ ~~ / 'BEA ×' \d / }), 'an agent says how much it has in hand' or diag $t;
+    my $done = flow-step($mf, 'left');
+    ok $done.defined && $done.phase eq 'ended' | 'lost', 'left of the work in hand is what is done';
+    $mf.sel = $mf.visible.first({ .id eq $done.id }, :k);
+    ok flow-step($mf, 'right').defined, 'and right goes back to the work in hand';
+    nok flow-step($mf, 'left').defined && flow-step($mf, 'left').phase eq 'running', 'left never jumps over the done to the work';
+    $mf.sel = $mf.visible.first({ .id eq $a.id }, :k);
+    handle-key($mf, Key.new(name => 'down'));
+    is $mf.mode, 'input', 'down from the lowest run is the field';
+    my $before = $mf.selected.id;
+    handle-key($mf, Key.new(name => 'up'));
+    is $mf.mode, 'choice', 'up from an empty field is the 3 2 1';
+    handle-key($mf, Key.new(name => 'up')) for ^3;
+    is ($mf.mode, $mf.selected.id), ('nav', $before), 'and past them, the lens again, on the same run';
+    handle-key($mf, Key.new(name => 'char', text => 't'));
+    is $mf.layout, 'lines', 't goes on to the tracklines';
+    run-line($mf, '/view flow');
+    is $mf.layout, 'flow', '/view flow comes back to it';
+}
+
 subtest 'a trackline for each agent' => {
     my $mm = Model.new(:$home);
     $mm.scan;
