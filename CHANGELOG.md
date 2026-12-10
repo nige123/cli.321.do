@@ -4,6 +4,22 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.16.0, 2026-12-10
+
+### Changed
+
+- The flow is an hourglass, top to bottom: the agents across the top,
+  the harnesses at work in the neck, and what is done piling up at the
+  bottom by the field. Finished runs keep their agent's colour; the
+  shape says how each ended, and what did not happen stays red.
+- The lens walks the agents too. On one, Enter keeps that agent's runs
+  alone, and Esc brings every agent back.
+- The pile has every run of the last day and scrolls as the lens goes
+  down it. From 120 columns the hourglass is a pane beside the
+  conversation.
+- The welcome falls the same way: work drops to the agents, through the
+  harnesses, into a pile over your lens.
+
 ## 0.15.0, 2026-12-10
 
 ### Changed

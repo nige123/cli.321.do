@@ -492,7 +492,7 @@ subtest 'the input area grows with what is typed, and an editor takes a long tho
     { temp %*ENV<VISUAL> = ''; temp %*ENV<EDITOR> = ''; is editor-command(), 'vi', 'else vi'; }
 }
 
-subtest 'the flow: next, agents, harnesses, done' => {
+subtest 'the flow: an hourglass of agents, harnesses at work, and done' => {
     my $mf = Model.new(:$home);
     $mf.scan;
     set-layout($mf, 'flow');
@@ -500,26 +500,38 @@ subtest 'the flow: next, agents, harnesses, done' => {
     $mf.mode = 'nav';
     my $t = render($mf, 30, 100).text;
     my @l = $t.lines;
-    my $head = @l.first({ .contains('DONE') && .contains('HARNESSES') });
-    ok $head.defined && $head.index('DONE') < $head.index('HARNESSES') < $head.index('AGENTS') < $head.index('NEXT'),
-        'right to left, as new things come in on 123: next, the agents, the harnesses, then done' or diag $t;
-    ok $t.contains('❮▣❯'), 'the lens is on the run, about its own mark';
+    my sub at(Str $w) { @l.first({ .starts-with($w) }, :k) // -1 }
+    ok 0 < at('AGENTS') < at('AT WORK') < at('DONE'), 'top to bottom: the agents, the harnesses at work, what is done' or diag $t;
+    ok @l[at('AGENTS') + 1].contains('╲') && @l[at('DONE') - 1].contains('╱'), 'narrowing to the neck and opening to the pile, as an hourglass';
+    ok @l[at('AT WORK')].contains('❮▣❯'), 'the lens is on the run at work, about its own mark';
     ok $t.contains('add passkey sign-in to the shop'), 'the run under the lens is said in full underneath';
     ok $t.contains('Two tests fail on the challenge encoding'), 'and what it says, live, under that';
-    ok @l.first({ $_ ~~ / 'BEA ×' \d / }), 'an agent says how much it has in hand' or diag $t;
-    my $done = flow-step($mf, 'left');
-    ok $done.defined && $done.phase eq 'ended' | 'lost', 'left of the work in hand is what is done';
-    $mf.sel = $mf.visible.first({ .id eq $done.id }, :k);
-    ok flow-step($mf, 'right').defined, 'and right goes back to the work in hand';
-    nok flow-step($mf, 'left').defined && flow-step($mf, 'left').phase eq 'running', 'left never jumps over the done to the work';
-    $mf.sel = $mf.visible.first({ .id eq $a.id }, :k);
-    handle-key($mf, Key.new(name => 'down'));
-    is $mf.mode, 'input', 'down from the lowest run is the field';
-    my $before = $mf.selected.id;
+    ok @l[at('AGENTS')] ~~ / 'BEA ×' \d /, 'an agent says how much it has at work';
+    my $wide = render($mf, 36, 140);
+    ok $wide.text.lines.first({ .starts-with('AGENTS') && .contains('│') }), 'a wide screen has the hourglass a pane, the conversation beside it' or diag $wide.text;
+
+    # the arrows walk it all: up to the agents, down through the neck to the pile
+    my $up = flow-step($mf, 'up');
+    ok $up.starts-with('agent:'), 'up from the neck is an agent';
+    flow-go($mf, $up);
+    ok render($mf, 30, 100).text.lines.first({ .starts-with('AGENTS') && .contains('❮■❯') }), 'and the lens closes on its mark';
+    is choices-for($mf)[0]<act>, 'only', 'on an agent, the first choice keeps its runs alone';
+    flow-go($mf, 'agent:BEA');
+    do-choice($mf, 1);
+    ok $mf.visible.elems > 0 && $mf.visible.all.name eq 'BEA', "Enter keeps one agent's runs alone";
+    handle-key($mf, Key.new(name => 'esc'));
+    is $mf.only, '', 'Esc brings every agent back';
+    flow-go($mf, $a.id);
+    my $down = flow-step($mf, 'down');
+    my $d = $mf.crew.first({ .id eq $down });
+    ok $d.defined && $mf.zones{$d.id} eq 'done', 'down from the neck is the pile of what is done';
+    flow-go($mf, $down);
+    handle-key($mf, Key.new(name => 'down')) for ^3;
+    is $mf.mode, 'input', 'and down past the pile is the field';
     handle-key($mf, Key.new(name => 'up'));
     is $mf.mode, 'choice', 'up from an empty field is the 3 2 1';
     handle-key($mf, Key.new(name => 'up')) for ^3;
-    is ($mf.mode, $mf.selected.id), ('nav', $before), 'and past them, the lens again, on the same run';
+    is $mf.mode, 'nav', 'and past them, the lens again';
     handle-key($mf, Key.new(name => 'char', text => 't'));
     is $mf.layout, 'lines', 't goes on to the tracklines';
     run-line($mf, '/view flow');

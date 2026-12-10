@@ -196,9 +196,9 @@ my constant @HARNESSES = 'Claude Code', 'Codex', 'Gemini', 'WildMunkAI';
 #| harness that agent sends it to, how long it is at work there, and
 #| whether it waits on the person a while.  The same every time.
 constant WORK-N is export(:TEST) = 24;
-my constant IN-TAKES = 450;      # from the right edge to the agent
+my constant IN-TAKES = 450;      # from the top edge to the agent
 my constant SENT-TAKES = 350;    # from the agent to the harness
-my constant BACK-TAKES = 550;    # from the harness to the person
+my constant BACK-TAKES = 550;    # from the harness to the pile
 sub work(Int $k --> Hash) is export(:TEST) {
     # it comes in slowly at first, then in a burst
     my $in = 150 + (1950 * ($k / (WORK-N - 1)) ** 0.62e0).round.Int;
@@ -209,14 +209,13 @@ sub work(Int $k --> Hash) is export(:TEST) {
        :$at, done => $at + $long, home => $at + $long + BACK-TAKES );
 }
 
-#| The flow, right to left as new things come in on 123: work coming in
-#| from the right to the agents, each in its own colour; from them to the
-#| harnesses, where what is at work stands in a row after each harness's
-#| name and rises and falls like an equalizer; and on, as results, to the
-#| person's lens at the left, where what is done queues up behind it, as
-#| done things go behind the lens on 123.  A mark says
-#| its state as on Mission Control, so colour is never the only sign: ▪
-#| work coming in, ▣ at work in its agent's colour, ◧ waits on the
+#| The flow, top to bottom, as an hourglass: work falling to the agents,
+#| each in its own colour, many across the top; from them into the neck,
+#| the harnesses, few, where what is at work stands as a bar over each
+#| harness's name and rises and falls like an equalizer; and out, as
+#| results, spreading into a pile in their agents' colours, over the
+#| person's lens.  A mark says its state as on Mission Control, so colour
+#| is never the only sign: ▪ work coming in, ▣ at work, ◧ waits on the
 #| person, ■ a result.  An agent with more than one piece in hand says
 #| how many.  After the last result is home the lens goes to the middle.
 #| A colour as light as $f of itself, toward the black of the screen;
@@ -235,71 +234,90 @@ my sub brightened(Str $hex, Num() $k --> Str) {
 
 my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
     # a screen too small for the flow has the person's lens alone, waiting
-    if $cols < 60 || $rows < 16 {
+    if $cols < 60 || $rows < 21 {
         my ($y, $x) = ($rows div 2, $cols div 2);
         if $t >= 300 { put($y, $x - 1, '❮', 'now+bold'); put($y, $x, '▣', 'now'); put($y, $x + 1, '❯', 'now+bold') }
         return;
     }
+    # top to bottom, an hourglass: the agents across the top, many; the
+    # harnesses in the neck, few; what is done spreading out under them;
+    # and the person's lens under that, where the field is on Mission Control
     my $na = 5;
+    my $y0 = (($rows - 21) div 2) max 0;
     my $mid = $rows div 2;
-    my ($y0, $y1) = ($mid - 5, $mid + 4);
-    my @ay = (^$na).map({ lerp($y0, $y1, $_ / ($na - 1)) });
-    my @hy = (^@HARNESSES).map({ lerp($y0 + 1, $y1 - 1, $_ / (@HARNESSES - 1)) });
-    my $lx = 13 max ($cols * 0.16).Int;      # room behind it for what is done
-    my $hx = ($cols * 0.28).Int;
-    my $bx = $hx + 13;                       # where the runs at a harness begin
-    my $ax = ($cols * 0.7).Int;
+    my $ay = $y0 + 2;                         # the agents' marks; their names under
+    my $base = $y0 + 9;                       # the lowest run at a harness
+    my $hy = $y0 + 10;                        # the harnesses' names
+    my $py = $y0 + 13;                        # the pile, two rows
+    my $ly = $y0 + 16;                        # the person's lens
+    my @ax = (^$na).map({ lerp($cols * 0.08, $cols * 0.92, $_ / ($na - 1)) });
+    my @hx = (^@HARNESSES).map({ lerp($cols / 2 - 16.5, $cols / 2 + 16.5, $_ / (@HARNESSES - 1)) });
+    my $per = 12;
+    my $pstep = (($cols - 20) div $per) min 5;
+    my $px0 = ($cols - $pstep * ($per - 1)) div 2;
+    my sub slot(Int $n --> List) { ($py + $n div $per, $px0 + $pstep * ($n % $per)) }
+    my @w = (^WORK-N).map(&work);
+    # where each lands in the pile: in the order it came home
+    my %order;
+    for @w.sort(*.<home>).kv -> $n, %p { %order{%p<in>} = $n }
+    my $gone = ease(part($t, HOME, HERO - 100));
+    my $deep = colour-depth() >= 8;
     # an agent's colour: its own where it has one, else the welcome's
     my sub hue-of(Int $a --> Str) { (@agents[$a] // {})<hue> || @HUES[$a % @HUES] }
-    my $nw = (@agents.map(*.<name>.chars).max max 0);
-    my $lane = $ax + 2 + ($nw ?? $nw + 1 !! 0) + 4;   # where the lanes begin, past the name and count
-    my @w = (^WORK-N).map(&work);
-    my $gone = ease(part($t, HOME, HERO - 100));
-    my $deep = colour-depth() >= 8;      # after the results are home, the rest goes
 
     unless $gone >= 1e0 {
         my $fade = $gone > 0e0;
-        # the lanes: faint, the way work comes in to each agent, and the
-        # way from an agent to a harness lit, faintly, while work is on it
+        # the hourglass's sides, faint: in from the agents to the neck, and out to the pile
+        unless $fade {
+            for 0, 1 -> $k {
+                my $q = ($k + 1) / 3;
+                put($y0 + 4 + $k, lerp(@ax[0] + 2, @hx[0] - 6, $q), '╲', 'rule');
+                put($y0 + 4 + $k, lerp(@ax[*-1] - 2, @hx[*-1] + 6, $q), '╱', 'rule');
+                put($y0 + 11 + $k, lerp(@hx[0] - 6, $px0 - 2, $q), '╱', 'rule');
+                put($y0 + 11 + $k, lerp(@hx[*-1] + 6, $px0 + $pstep * ($per - 1) + 2, $q), '╲', 'rule');
+            }
+        }
+        # the lanes: faint, the way work falls to each agent, and the way
+        # from an agent to a harness lit, faintly, while work is on it
         if $deep && !$fade {
-            for ^$na -> $a { put(@ay[$a], $lane, '┄' x ($cols - $lane - 1), faded('bold', 0.18e0)) }
+            for ^$na -> $a { put($_, @ax[$a], '┆', faded('bold', 0.18e0)) for 0 ..^ ($ay - 1) }
             for @w -> %p {
                 next unless $t >= %p<in> + IN-TAKES && $t < %p<at>;
-                my ($ya, $yh) = @ay[%p<agent>], @hy[%p<harness>];
-                for 0, 1/8 ... 1 -> $q {
-                    put(lerp($ya, $yh, $q), lerp($ax - 2, $bx + 14, $q), '·', faded(hue-of(%p<agent>), 0.22e0));
+                for 0, 1/6 ... 1 -> $q {
+                    put(lerp($ay + 2, $base - 3, $q), lerp(@ax[%p<agent>], @hx[%p<harness>], $q), '·', faded(hue-of(%p<agent>), 0.22e0));
                 }
             }
         }
-        put($y0 - 2, $ax - 2, 'agents', 'dim');
-        put($y0 - 2, $hx, 'harnesses', 'dim');
         for @HARNESSES.kv -> $h, $name {
-            put(@hy[$h], $hx, $name, $fade ?? 'dim' !! '');
-            # the equalizer: what is at work at this harness now
+            put($hy, @hx[$h] - ($name.chars div 2), $name, $fade ?? 'dim' !! '');
+            # the equalizer: what is at work at this harness now, a bar
+            # rising from its name, four high at most
             my sub busy(Int $tt) { @w.grep({ .<harness> == $h && $tt >= .<at> && $tt < .<done> }).elems }
-            my @at = @w.grep({ .<harness> == $h && $t >= .<at> && $t < .<done> });
-            # the peak cap, as on a meter: where the row last reached,
+            my @at = @w.grep({ .<harness> == $h && $t >= .<at> && $t < .<done> }).head(4);
+            # the peak cap, as on a meter: where the bar last reached,
             # falling back a place every 350ms
-            my $peak = (0, 50 ... 1600).map({ busy($t - $_) - $_ / 350 }).max.floor max @at.elems;
-            put(@hy[$h], $bx + $peak * 2 - 1, '▏', 'dim') if $peak >= 1 && !$fade;
+            my $peak = ((0, 50 ... 1600).map({ busy($t - $_) - $_ / 350 }).max.floor max @at.elems) min 4;
+            put($base - $peak, @hx[$h], '▁', 'dim') if $peak >= 1 && !$fade;
             for @at.kv -> $s, %p {
                 my $waiting = %p<waits> && $t < %p<at> + 500;
-                put(@hy[$h], $bx + $s * 2, $waiting ?? '◧' !! '▣', $waiting ?? 'wait' !! hue-of(%p<agent>));
+                put($base - $s, @hx[$h], $waiting ?? '◧' !! '▣', $waiting ?? 'wait' !! hue-of(%p<agent>));
             }
         }
         # where a piece of work is at a moment, and how it looks there
         my sub at(%p, Int $tt --> List) {
             my $hue = hue-of(%p<agent>);
+            my $ax = @ax[%p<agent>];
             if $tt >= %p<in> && $tt < %p<in> + IN-TAKES {
-                return (@ay[%p<agent>], lerp($cols - 2, $ax + 2, ease(part($tt, %p<in>, %p<in> + IN-TAKES))), '▪', 'bold');
+                return (lerp(0, $ay - 1, ease(part($tt, %p<in>, %p<in> + IN-TAKES))), $ax, '▪', 'bold');
             }
             if $tt >= %p<in> + IN-TAKES && $tt < %p<at> {
                 my $q = ease(part($tt, %p<in> + IN-TAKES, %p<at>));
-                return (lerp(@ay[%p<agent>], @hy[%p<harness>], $q), lerp($ax - 2, $bx + 14, $q), '▣', $hue);
+                return (lerp($ay + 2, $base - 3, $q), lerp($ax, @hx[%p<harness>], $q), '▣', $hue);
             }
             if $tt >= %p<done> && $tt < %p<home> {
                 my $q = ease(part($tt, %p<done>, %p<home>));
-                return (lerp(@hy[%p<harness>], $mid, $q), lerp($hx - 2, $lx + 2, $q), '■', 'ok');
+                my ($sy, $sx) = slot(%order{%p<in>});
+                return (lerp($hy + 1, $sy, $q), lerp(@hx[%p<harness>], $sx, $q), '■', $hue);
             }
             ();
         }
@@ -319,46 +337,40 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
             }
         }
         put(.[0], .[1], .[2], .[3]) for @heads;
+        # the pile: what is done, in its agent's colour, where it landed
+        for @w.grep({ $t >= .<home> }) -> %p {
+            my ($sy, $sx) = slot(%order{%p<in>});
+            put($sy, $sx, '■', $fade ?? 'dim' !! hue-of(%p<agent>));
+        }
         # the agents last, so what moves passes under them
         for ^$na -> $a {
             my $hue = hue-of($a);
-            my $held = @w.grep({ .<agent> == $a && $t >= .<in> + IN-TAKES && $t < .<home> }).elems;
+            my $held = @w.grep({ .<agent> == $a && $t >= .<in> + IN-TAKES && $t < .<done> }).elems;
             # the more it has in hand, the brighter it is
             my $glow = $deep ?? faded($hue, (0.55e0 + 0.15e0 * $held) min 1e0) !! $hue;
-            put(@ay[$a], $ax, '■', $fade ?? 'dim' !! $held >= 3 ?? "bold+$glow" !! $glow);
+            put($ay, @ax[$a], '■', $fade ?? 'dim' !! $held >= 3 ?? "bold+$glow" !! $glow);
+            put($ay, @ax[$a] + 2, "×$held", 'dim') if $held > 1 && !$fade;
             my $name = (@agents[$a] // {})<name> // '';
-            put(@ay[$a], $ax + 2, $name, $fade ?? 'dim' !! $glow) if $name ne '';
-            put(@ay[$a], $ax + 2 + ($nw ?? $nw + 1 !! 0), "×$held", 'dim') if $held > 1 && !$fade;
+            put($ay + 1, @ax[$a] - ($name.chars div 2), $name, $fade ?? 'dim' !! $hue) if $name ne '';
         }
     }
-    # the person: the lens at the left, taking the results in, then
+    # the person: the lens under the pile, taking the results in, then
     # going to the middle, where it grows into the brand
-    my $back = @w.grep({ $t >= .<home> }).elems;
-    # what is done queues behind the lens, eight to a row, its own row first,
-    # then above and below it, in the order it came home; it goes with the rest
-    if $gone < 1e0 {
-        my @home = @w.grep({ $t >= .<home> }).sort(*.<home>);
-        for @home.kv -> $n, % {
-            put($mid + (0, -1, 1)[$n div 8 min 2], $lx - 3 - $n % 8, '■', $gone > 0e0 ?? 'dim' !! 'ok');
-        }
-    }
     # a result landing lights the lens, a moment, then it settles
     my $k = @w.map({ $t >= .<home> && $t < .<home> + 350 ?? 1e0 - ($t - .<home>) / 350 !! 0e0 }).max;
     my $go = ease(part($t, HOME, HERO));
-    my ($y, $x) = (lerp($mid, $mid, $go), lerp($lx, $cols div 2, $go));
+    my ($y, $x) = (lerp($ly, $mid, $go), $cols div 2);
     if $t >= 300 {
         my $br = $deep && $k > 0e0 ?? 'bold+' ~ brightened('5ab8ff', 0.35e0 * $k) !! 'now+bold';
         put($y, $x - 1, '❮', $br);
         put($y, $x, '▣', $deep && $k > 0e0 ?? 'bold+' ~ brightened('5ab8ff', 0.8e0 * $k) !! $k > 0e0 || $go > 0e0 ?? 'now+bold' !! 'now');
         put($y, $x + 1, '❯', $br);
-        if $go == 0e0 {
-            put($y + 1, $x - 1, 'you', 'dim');
-        }
+        put($y + 1, $x - 1, 'you', 'dim') if $go == 0e0;
     }
     my $say = $t < 1700 ?? 'Work comes in.'
         !! $t < 3500 ?? 'Agents take it on, on the harness that can do it.'
         !! $t < HOME ?? 'The results come back to you.' !! '';
-    centre($y1 + 3, $say, 'dim') if $say ne '' && $t >= 300;
+    centre($y0 + 19, $say, 'dim') if $say ne '' && $t >= 300;
 }
 
 #| The frame of the welcome at $ms.  $still draws the brand alone.

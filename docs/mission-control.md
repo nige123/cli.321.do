@@ -145,20 +145,19 @@ here work at the shell. Only words the shell takes get one;
 still: the words carry the state by themselves.
 
 The first time Mission Control opens on a machine, a welcome plays
-before it, what 321 does, flowing right to left as new things do on
-123: work comes in from the right (`▪`); agents, by name where you have
-them (the names in your trust file, then the registry you synced; none
-is written into 321), each in its own
-colour, take it on, several pieces at once (`×4`); each sends its work
-to a harness that can do it (Claude Code, Codex, Gemini, and WildMunkAI for
-every other),
-where the runs at work (`▣`, `◧` waiting on you) stand in a row that
-rises and falls like an equalizer; and the results (`■`) come on to
-your lens at the left, and queue up behind it, as done things go
-behind the lens on 123. Work comes in slowly at first, then in a burst;
-faint lanes show its way, an agent glows brighter the more it has in
-hand, what moves leaves a short tail of light, each
-harness row has a peak cap that falls back as a meter's does, and the
+before it, what 321 does, as an hourglass falling top to bottom: work
+falls in from the top (`▪`) to the agents across it, by name where you
+have them (the names in your trust file, then the registry you synced;
+none is written into 321), each in its own colour, several pieces at
+once (`×4`); they send it into the neck, the harnesses that can do it
+(Claude Code, Codex, Gemini, and WildMunkAI for every other), where the
+runs at work (`▣`, `◧` waiting on you) stand as a bar over each harness
+that rises and falls like an equalizer; and the results (`■`) spread
+out into a pile in their agents' colours, over your lens. Work comes in
+slowly at first, then in a burst; faint lanes show its way, an agent
+glows brighter the more it has in hand, what moves leaves a short tail
+of light, each harness bar has a peak cap that falls back as a meter's
+does, and the
 lens lights a moment as each result lands. Then your lens comes to the
 middle and the mark grows large, `321.do`
 and `Ready. Set. Do.` under it, and the person by their login name; its
@@ -238,26 +237,35 @@ approval or grant. Nothing of the old harness's session moves across.
 
 ## The flow
 
-The screen opens on the flow: what the welcome shows, drawn from the
-runs on disk alone. It reads right to left, as new things come in on
-123: what waits its turn at the right, then the agents, then the
-harnesses with what is at work on each, and what is done at the left,
-queued behind.
+The screen opens on the flow, the hourglass the welcome shows, drawn
+from the runs on disk alone: the agents across the top, many; the
+harnesses in the neck, few, with what is at work on each; and what is
+done piling up at the bottom, by the field where you are.
 
-      DONE           HARNESSES                        AGENTS       NEXT
-         ⊠  ■        Claude Code  ▣  ▣                ■ 1da        □
-                     Codex       ❮▣❯ ◧                ■ b1ll ×3
-                                                      ■ m1ra
+    AGENTS    ❮■❯ 1da   ■ b1ll ×2 □   ■ m1ra   ■ t1na
+             ╲                                         ╱
+    AT WORK          Claude Code ▣ ▣     Codex ▣ ◧
+             ╱                                         ╲
+    DONE      ■ ■ ■ ⊠ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+              ■ ■ ■ ■ ■ ■ ■
+    ↓ 40
 
-     ▣ b1ll KD2  fix flaky t/19-status
-       running a tool · bash · 3:40 · on Codex
+Every mark is a run and every agent a place, and the lens walks them
+all: up and down between the agents, the neck and the pile; left and
+right along a row, and in the pile through time, newest first. What
+waits its turn (`□`) stands after its agent's name. A run keeps its
+agent's colour, at work and done; the shape says its state, and what
+waits on you (`◧`, amber) and what did not happen (`⊠`, red) keep their
+own tones. The pile has every run of the last day and scrolls as the
+lens goes down it, what is above and below counted.
 
-Every mark is a run, and the lens walks them all: left and right along
-a row and on into the next part, up and down within a part, down from
-the lowest into the field. A run at work wears its agent's colour; one
-that waits on you is `◧`, in amber. The run under the lens is said in
-full underneath, and its conversation, live, under that. The done keeps
-its newest eight and the next its first six; the rest are counted.
+On an agent, the 3 2 1 offers its runs alone: Enter keeps only that
+agent's, its others still a step away along the top, and Esc brings
+every agent back. That is how to find what one agent did.
+
+The run under the lens is said in full underneath, and its
+conversation, live, under that; on a screen 120 columns wide or more
+the hourglass is a pane at the left with the conversation beside it.
 Nothing moves but the light of the mark the lens is on.
 
 ## A line for each agent

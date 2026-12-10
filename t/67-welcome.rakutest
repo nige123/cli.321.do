@@ -15,29 +15,37 @@ subtest 'work in, through agents and harnesses, results back to the person' => {
     my $in = welcome-frame(1200, 24, 80);
     ok $in.text.contains('▪') && $in.text.contains('Work comes in.'), 'work comes in' or diag $in.text;
     {
-        # right to left, as new things come in on 123: work enters at the
-        # right, and the person's lens stands at the left
+        # top to bottom, an hourglass: work falls to the agents across the
+        # top, through the harnesses in the neck, to the person's lens under
         my @l = $in.text.lines;
-        ok @l.grep({ (.index('▪') // -1) > 40 }).elems && !@l.grep({ (.index('▪') // 99) < 40 }).elems, 'work comes in from the right';
-        ok @l.grep({ (.index('❮▣❯') // 99) < 20 }).elems, "the person's lens is at the left";
+        my $agents = @l.first({ .comb('■') >= 5 }, :k);
+        my $neck = @l.first({ .contains('Codex') }, :k);
+        my $lens = @l.first({ .contains('❮▣❯') }, :k);
+        ok $agents.defined && @l.first({ .contains('▪') }, :k) < $agents, 'work falls from the top to the agents' or diag $in.text;
+        ok $agents < $neck < $lens, 'then the harnesses, then the person' or diag $in.text;
+        ok @l[$neck + 1 .. $neck + 2].first({ .contains('╱') }) && @l[$agents + 1 .. $neck - 1].first({ .contains('╲') }), 'narrowing to the neck and opening under it' or diag $in.text;
     }
-    ok $in.text.contains('agents') && $in.text.contains('harnesses'), 'to the agents, and on to the harnesses';
     ok <Claude Codex Gemini WildMunkAI>.map({ $in.text.contains($_) }).all, 'more than one harness';
     my $busy = welcome-frame(2400, 24, 80);
     ok $busy.text ~~ / '×' <[2..9]> /, 'an agent with more than one piece of work at once says how many' or diag $busy.text;
-    ok (^24).first({ $busy.line($_).comb('▣') >= 3 }).defined, 'the runs at a harness stand in a row, like an equalizer';
+    {
+        # a bar over a harness's name: the same column, three rows or more
+        my @l = $busy.text.lines;
+        my $neck = @l.first({ .contains('Codex') }, :k);
+        ok (^80).first(-> $x { (1..3).map({ (@l[$neck - $_].comb[$x] // '') eq '▣' | '◧' }).all }).defined, 'the runs at a harness stand as a bar over it, like an equalizer' or diag $busy.text;
+    }
     my @t = (1500, 1600 ... 4500).map({ welcome-frame($_, 24, 80).text });
     ok @t.first({ .contains('◧') }).defined, 'some wait on the person a while, marked so, not by colour alone';
     my @eq = (2000, 2300, 2600, 2900).map({ my $f = welcome-frame($_, 24, 80); (^24).map({ $f.line($_).comb('▣').elems }).join(',') });
     ok @eq.unique.elems > 1, 'and rise and fall as work comes and goes';
     ok $busy.text.contains('·'), 'what moves leaves a short tail of light';
-    ok $busy.text.contains('▏'), 'and each harness row has a peak cap, as a meter does';
+    ok $busy.text.contains('▁'), 'and each harness bar has a peak cap, as a meter does';
     {
         temp %*ENV<COLORTERM> = 'truecolor';
         my $h = work(0)<home>;
         my sub lens-style($cv) { my $r = (^24).first({ $cv.line($_).contains('❮▣❯') }); my $i = $cv.line($r).index('❮▣❯'); $cv.grid[$r][$i + 1][1] }
         isnt lens-style(welcome-frame($h + 20, 24, 80)), lens-style(welcome-frame($h + 400, 24, 80)), 'a result landing lights the lens a moment, then it settles';
-        ok welcome-frame(800, 24, 80).text.contains('┄'), 'faint lanes show the way work comes in';
+        ok welcome-frame(800, 24, 80).text.contains('┆'), 'faint lanes show the way work comes in';
         my @gaps = (^WORK-N).map({ work($_)<in> }).rotor(2 => -1).map({ .[1] - .[0] });
         ok @gaps.head > 2 * @gaps.tail, 'it comes in slowly at first, then in a burst';
         my sub agent-style($cv) { my $r = (^24).first({ $cv.line($_) ~~ / '■ ×' / }); $r.defined ?? $cv.grid[$r][$cv.line($r).index('■ ×')][1] !! '' }
@@ -46,15 +54,16 @@ subtest 'work in, through agents and harnesses, results back to the person' => {
     {
         temp %*ENV<COLORTERM> = '';
         temp %*ENV<TERM> = 'xterm';
-        nok welcome-frame(800, 24, 80).text.contains('┄'), 'on sixteen colours there are no lanes: they would not be faint';
+        nok welcome-frame(800, 24, 80).text.contains('┆'), 'on sixteen colours there are no lanes: they would not be faint';
     }
     my $back = welcome-frame(4000, 24, 80);
     ok $back.text.contains('❮▣❯') && $back.text.contains('you'), 'results come back to the person\'s lens' or diag $back.text;
     {
-        # what is done queues behind the lens, to its left, as on 123
-        my $home = welcome-frame(HOME, 24, 80);
-        my $behind = (11..13).map({ my $l = $home.line($_); my $i = $l.index('❮▣❯') // $l.chars; $l.substr(0, $i).comb('■').elems }).sum;
-        is $behind, WORK-N, 'every piece of work is back, queued behind the lens, before the lens moves' or diag $home.text;
+        # what is done piles up between the neck and the person's lens
+        my @l = welcome-frame(HOME, 24, 80).text.lines;
+        my $neck = @l.first({ .contains('Codex') }, :k);
+        my $lens = @l.first({ .contains('❮▣❯') }, :k);
+        is @l[$neck ^..^ $lens].map(*.comb('■').elems).sum, WORK-N, 'every piece of work is back, in the pile over the lens, before the lens moves';
     }
     nok welcome-frame(200, 24, 80).text.contains('❮'), 'no lens before the work begins';
     nok welcome-frame(2400, 10, 30).text.contains('Codex'), 'a screen too small for it has the lens alone';
