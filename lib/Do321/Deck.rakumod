@@ -173,6 +173,15 @@ class Model is export {
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
     has Str $.layout is rw = 'table';     # table | lines | flow: a row a run, a trackline an agent, or the flow
     has Str $.on-agent is rw = '';        # in the flow: the lens on an agent, not a run
+    has Str $.on-harness is rw = '';      # in the flow: the lens on a harness
+    has @.harnesses is rw;                # the harnesses here: %( adapter, display, version, available ), found once, off the screen's thread
+    has @!work;                           # the runs of the last 30 days, as their receipts say
+    has Num $!work-at = 0e0;
+    #| The record of the last 30 days, read again at most every half minute.
+    method work(--> List) {
+        if now.Num - $!work-at > 30 { @!work = read-work($!home, :days(30)); $!work-at = now.Num }
+        @!work.List;
+    }
     has Str $.only is rw = '';            # in the flow: one agent's runs alone
     has Int $.board-w is rw = 70;         # how wide the flow was last drawn, for the arrows
     has %.was;                            # how each run stood at the last look, for notice
@@ -468,17 +477,16 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         my $bw = (($cols * 0.5).Int min 72) max 56;
         for $row ..^ $foot -> $r { $cv.put($r, $bw, '│', $m.mode eq 'nav' ?? 'now' !! 'rule') }
         draw-flow($cv, $m, @crew, $row, $foot, 0, $bw - 1);
-        my $r = draw-detail($cv, $m, $row, $cols, :left($bw + 1));
-        draw-comms($cv, $sc, $r + 1, $foot, $bw + 2, $cols - $bw - 3) if $sc.defined && $foot - $r > 2;
+        my $r = draw-detail($cv, $m, $row, $cols, :left($bw + 1), :bar);
+        draw-comms($cv, $sc, $r + 1, $foot, $bw + 2, $cols - $bw - 3) if $sc.defined && $m.on-agent eq '' && $m.on-harness eq '' && $foot - $r > 2;
     }
     elsif $flow {
         # the hourglass over what the lens is on, then its conversation
         my $board = (((($foot - $row) * 9) div 20) max 6) min ($foot - $row - 3);
         draw-flow($cv, $m, @crew, $row, $row + $board, 0, $cols - 1);
         $row += $board;
-        $cv.put($row++, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
-        $row = draw-detail($cv, $m, $row, $cols);
-        draw-comms($cv, $sc, $row, $foot, 0, $cols - 1, :narrow($cols < 100)) if $sc.defined && $foot - $row > 0;
+        $row = draw-detail($cv, $m, $row, $cols, :bar);
+        draw-comms($cv, $sc, $row, $foot, 0, $cols - 1, :narrow($cols < 100)) if $sc.defined && $m.on-agent eq '' && $m.on-harness eq '' && $foot - $row > 0;
     }
     elsif $rail {
         my $rw = 30;
@@ -859,40 +867,82 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
     draw-detail($cv, $m, $row, $cols);
 }
 
-#| The job under the cursor, under the lines or the flow: what it is,
-#| then how it stands, as its own events say.  Returns the next free row.
-sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0 --> Int) {
+#| The lower window is the focus lens: it says in full what the lens is
+#| on, run, agent or harness, under a title bar in reverse, so it reads as
+#| the window onto that one thing.  Returns the next free row.
+sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0, Bool :$bar = False --> Int) {
     my $row = $top;
     my $sc = $m.selected;
     my %zone = $m.zones;
+    # the title bar: the whole width, in reverse, while the flow has it
+    my sub title(**@parts) {
+        if $bar {
+            $cv.put($row, $left, ' ' x ($cols - $left), 'rev');
+            my $c = $left + 1;
+            for @parts -> ($t, $s) { $c = $cv.put($row, $c, fit($t, ($cols - $c - 1) max 0), ($s ?? "$s+" !! '') ~ 'rev') }
+        }
+        else {
+            my $c = $left + 1;
+            for @parts -> ($t, $s) { $c = $cv.put($row, $c, fit($t, ($cols - $c - 1) max 0), $s) }
+        }
+        $row++;
+    }
+    my sub line(Str $label, Str $text, Str $style = '') {
+        return if $text eq '';
+        $cv.put($row, $left + 3, $label, 'dim') if $label ne '';
+        $cv.put($row, $left + 3 + ($label ne '' ?? 13 !! 0), fit($text, ($cols - $left - 17) max 8), $style);
+        $row++;
+    }
+    if $m.on-harness ne '' {
+        # the lens on a harness: what it is here, what it can hold to, what is on it
+        my %h = $m.harnesses.first({ .<display> eq $m.on-harness }) // %( display => $m.on-harness );
+        title((%h<display>, 'bold'), (%h<version> ?? "  {%h<version>}" !! '', ''), (%h<available> ?? '  · here' !! %h<adapter> ?? '  · not here' !! '', ''));
+        my @on = $m.crew.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
+        my $at = @on.grep({ %zone{.id} eq 'now' }).elems;
+        line('now', "$at run{$at == 1 ?? '' !! 's'} at work" ~ (@on ?? " · {@on.elems} today" !! ''));
+        with %h<adapter> -> $a {
+            with known-registry().get($a) -> $ad {
+                my %ab = abilities($ad);
+                line('holds to', %ab<enforces>.join(', '));
+                line('cannot', %ab<cannot>.join(', '), 'wait');
+            }
+        }
+        my @w = $m.work.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
+        line('30 days', work-words(@w));
+        line('', "more: 321 harness can {%h<adapter> // ''}".trim, 'dim');
+        return $row;
+    }
     if $m.on-agent ne '' {
-        # the lens on an agent: who it is, and what it has done here
+        # the lens on an agent: who it is, and what the record says of it,
+        # every figure from receipts and outcomes on this machine
         my @its = $m.crew.grep({ .name eq $m.on-agent });
         my $who = @its.head;
         return $row without $who;
         my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
-        my $c = $cv.put($row, $left + 1, '■ ', $hue);
-        $c = $cv.put($row, $c, $who.display, 'bold+' ~ $hue);
-        $c = $cv.put($row, $c, fit(", {$who.byline}", $cols - $c - 1)) if $who.byline ne '';
-        my $role = agent-role($m.home, ($who.run<agent> // {})<id> // '');
-        $cv.put($row, $c, fit(" · $role", $cols - $c - 1), 'dim') if $role ne '';
-        $row++;
+        my $id = ($who.run<agent> // {})<id> // '';
+        my $role = agent-role($m.home, $id);
+        title(('■ ', $bar ?? '' !! $hue), ($who.display, 'bold'), ($who.byline ne '' ?? ", {$who.byline}" !! '', ''), ($role ne '' ?? "  · $role" !! '', ''));
         my $at = @its.grep({ %zone{.id} eq 'now' }).elems;
         my $next = @its.grep({ %zone{.id} eq 'next' }).elems;
-        my $said = "{@its.elems} run{@its == 1 ?? '' !! 's'} here" ~ ($at ?? " · $at at work" !! '') ~ ($next ?? " · $next next" !! '');
-        $cv.put($row++, $left + 3, fit($said, $cols - $left - 4), 'dim');
+        my $waits = @its.grep({ needs-you($_) }).elems;
+        line('now', ($at ?? "$at at work" !! 'nothing at work') ~ ($next ?? " · $next next" !! '') ~ ($waits ?? " · $waits wait{$waits == 1 ?? 's' !! ''} on you" !! ''));
+        my $lc = $who.run<agent><name> // $m.on-agent.lc;
+        my @w = $m.work.grep({ .who eq $lc });
+        line('30 days', work-words(@w));
+        line('outcomes', outcome-words(@w));
+        my %s = sums(@w);
+        line('stepped in', %s<driven-runs> ?? "on {%s<stepped-in-runs>} of the {%s<driven-runs>} runs an outcome counted" !! '');
+        line('lessons', lesson-words($m, $id, @w));
+        my %by;
+        %by{harness-name(.harness)}.push($_) for @w.grep(*.harness ne '');
+        line('harnesses', %by.keys.sort({ -%by{$_}.elems }).map({ "$_ {%by{$_}.elems}, {%by{$_}.grep(*.finished).elems} finished" }).join(' · '));
         return $row;
     }
     if $sc.defined {
         # the job under the cursor: what it is, then how it stands
         my ($mark, $tone) = track-mark($sc, $m.tick, :answered(%zone{$sc.id} eq 'done'));
         # its mark, without the cursor: the cursor is in one place only
-        my $c = $cv.put($row, $left + 1, "$mark ", $tone);
-        $c = $cv.put($row, $c, $sc.display, 'bold+' ~ $sc.accent);
-        $c = $cv.put($row, $c, " {$sc.short}  ", 'bold');
-        # what can be done to it is the 3 2 1, over the prompt
-        $cv.put($row, $c, fit($sc.request, $cols - $c - 1), 'bold');
-        $row++;
+        title(("$mark ", $bar ?? '' !! $tone), ($sc.display, 'bold' ~ ($bar ?? '' !! '+' ~ $sc.accent)), (" {$sc.short}  ", 'bold'), ($sc.request, 'bold'));
         # what a person wants at a glance: how it stands, the time it has
         # taken, what it has cost, and the harness it is on.  These are
         # kept whole; the status takes the room that is left.
@@ -903,13 +953,49 @@ sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0 --> In
             ~ ($sc.harness ne '' ?? " · on {harness-name($sc.harness)}" !! '')
             ~ ($sc.state.model ne '' && $cols - $left >= 110 ?? ", {$sc.state.model}" !! '');
         my $from = $sc.origin ne '' ?? " · from {$sc.origin}" !! '';
-        $c = $cv.put($row, $left + 3, fit($word, ($cols - $left - 4 - text-width($rest)) max 12), $wt eq 'ok' | 'now' ?? '' !! $wt);
+        my $c = $cv.put($row, $left + 3, fit($word, ($cols - $left - 4 - text-width($rest)) max 12), $wt eq 'ok' | 'now' ?? '' !! $wt);
         $c = $cv.put($row, $c, fit($rest, $cols - $c - 1));
         $cv.put($row, $c, fit($from, $cols - $c - 1), 'dim') if $cols - $c > 12;
         $row++;
         $row = draw-ending($cv, $sc, $row, $cols, :$left);
     }
     $row;
+}
+
+#| A set of runs in a line: how many, how many finished, the middle time,
+#| and what cost was reported, on how many of them.  '' for none.
+sub work-words(@w --> Str) is export {
+    return '' unless @w;
+    my %s = sums(@w);
+    my @p = "{%s<runs>} run{%s<runs> == 1 ?? '' !! 's'}", "{%s<finished>} finished";
+    @p.push("median {duration(%s<median-seconds>)}") if %s<median-seconds>.defined && %s<median-seconds> > 0;
+    @p.push(%s<priced-runs> ?? "{money(%s<usd>)} reported on {%s<priced-runs>}" !! 'no cost reported');
+    @p.join(' · ');
+}
+
+#| What was said of a set of runs: by whom it was judged, and how many
+#| nobody has said anything of.  '' for none.
+sub outcome-words(@w --> Str) is export {
+    return '' unless @w;
+    my %s = sums(@w);
+    my @p;
+    @p.push("{%s<accepted>} accepted") if %s<accepted>;
+    @p.push("{%s<corrected>} corrected") if %s<corrected>;
+    @p.push("{%s<rejected>} rejected") if %s<rejected>;
+    @p.push("{%s<unknown>} not said");
+    @p.join(' · ');
+}
+
+#| The lessons for an agent in the places it has worked, by where each
+#| stands: kept, on trial, reverted.  Read in each place's own folder;
+#| nothing leaves it.  '' where there are none.
+sub lesson-words(Model $m, Str $id, @w --> Str) is export {
+    my @places = @w.map(*.place).grep(* ne '').unique;
+    my @l = @places.map({ |lessons($_) }).grep({ lesson-applies($_, agent => $id) || (.<state> // '') eq 'reverted' });
+    return @places ?? 'none yet, in the places it worked' !! '' unless @l;
+    my %n = @l.classify({ .<state> // 'trial' }).map({ .key => .value.elems });
+    (("{%n<kept>} kept" if %n<kept>), ("{%n<trial>} on trial" if %n<trial>), ("{%n<reverted>} reverted" if %n<reverted>)).join(' · ')
+        ~ " · in {@places.elems} place{@places == 1 ?? '' !! 's'}";
 }
 
 #| How a run that has ended stands, in its own words and the runtime's:
@@ -938,99 +1024,113 @@ sub draw-ending(Canvas $cv, Crew $sc, Int $top, Int $cols, Int :$left = 0 --> In
 
 # ------------------------------------------------------------ the flow
 
-#| The flow is an hourglass, as the welcome draws it: the agents across
-#| the top, many; the harnesses in the neck, few, with what is at work
-#| on each; and what is done piling up at the bottom, by the field where
-#| the person is.  Every mark is a run and every agent a place, and the
-#| lens walks them all.  Places are worked out once, for both the
-#| drawing and the arrows, so the two never disagree: rows from the top
-#| of the board, columns from its left; the pile has as many rows as it
-#| needs, and the drawing shows a window of it.
-my constant LABEL-W = 9;     # AGENTS, AT WORK, DONE: the margin they are said in
+#| The flow is an hourglass, as the welcome draws it: what is coming in,
+#| by where it came from; the agents across the top, many; the harnesses
+#| in the neck, every one that is here, with what is at work on each; and
+#| what is done piling up at the bottom, by the field where the person
+#| is.  Every mark is a run, and every agent and harness a place, and the
+#| lens walks them all: the arrows within a part, Tab from part to part.
+#| Places are worked out once, for both the drawing and the arrows, so
+#| the two never disagree: rows from the top of the board, columns from
+#| its left; the pile has as many rows as it needs, and the drawing shows
+#| a window of it.
+my constant LABEL-W = 10;    # INCOMING, AGENTS, AT WORK, DONE: the margin they are said in
+my constant STEP = 3;        # a mark and two spaces: the lens fits about one and touches no other
 
 sub flow-layout(Model $m, @runs, Int $w --> Hash) is export {
     my %zone = $m.zones;
-    my %at;                  # place name -> (row, col): a run's id, or 'agent:NAME'
+    my %at;                  # place name -> (row, col): a run's id, 'agent:NAME' or 'harness:NAME'
+    my %part;                # place name -> the part it is in
     my @items;               # what is drawn: %( r, c, kind, ... )
     my $x0 = LABEL-W;
     my $right = ($w - 1) max ($x0 + 12);
+    my sub place(Str $name, Int $r, Int $c, Str $part) { %at{$name} = ($r, $c); %part{$name} = $part }
     my $r = 0;
+    # what is coming in: work waiting its turn, by where it came from
+    @items.push(%( r => 0, c => 0, kind => 'label', text => 'INCOMING', style => 'wait' ));
+    my @next = @runs.grep({ %zone{.id} eq 'next' }).sort(*.id);
+    if @next {
+        my %from;
+        %from{.origin || 'here'}.push($_) for @next;
+        my $c = $x0 + 1;
+        for %from.keys.sort -> $src {
+            my $sw = $src.chars + 1 + STEP * %from{$src}.elems + 2;
+            if $c + $sw > $right && $c > $x0 + 1 { $r++; $c = $x0 + 1 }
+            @items.push(%( :$r, :$c, kind => 'text', text => $src, style => 'dim' ));
+            my $k = $c + $src.chars + 2;
+            for %from{$src}.list -> $q { place($q.id, $r, $k, 'incoming'); @items.push(%( :$r, c => $k, kind => 'run', run => $q )); $k += STEP }
+            $c += $sw + 2;
+        }
+    }
+    else { @items.push(%( :$r, c => $x0 + 1, kind => 'text', text => 'nothing waiting', style => 'dim' )) }
+    $r += 2;
     # the agents: every one the person has runs of, whatever is shown,
-    # so another is always a step away; each with its count at work and
-    # what it has waiting its turn, as marks after its name
+    # so another is always a step away; each with its count at work
     my @names = $m.crew.map(*.name).unique.sort;
     my $c = $x0 + 1;
-    @items.push(%( r => 0, c => 0, kind => 'label', text => 'AGENTS', style => 'dim' ));
+    @items.push(%( :$r, c => 0, kind => 'label', text => 'AGENTS', style => 'dim' ));
     for @names -> $n {
-        my @next = @runs.grep({ .name eq $n && %zone{.id} eq 'next' }).sort(*.id);
         my $held = @runs.grep({ .name eq $n && %zone{.id} eq 'now' }).elems;
         my $count = $held > 1 ?? "×$held" !! '';
-        my $wide = 2 + $n.chars + ($count ?? $count.chars + 1 !! 0) + 2 * @next.elems + 3;
+        my $wide = 2 + $n.chars + ($count ?? $count.chars + 2 !! 0) + 4;
         if $c + $wide > $right && $c > $x0 + 1 { $r++; $c = $x0 + 1 }
-        %at{"agent:$n"} = ($r, $c);
+        place("agent:$n", $r, $c, 'agents');
         @items.push(%( :$r, :$c, kind => 'agent', name => $n, :$count, :$held ));
-        my $k = $c + 2 + $n.chars + ($count ?? $count.chars + 1 !! 0) + 2;
-        for @next -> $q { %at{$q.id} = ($r, $k); @items.push(%( :$r, c => $k, kind => 'run', run => $q )); $k += 2 }
         $c += $wide;
     }
-    $r++;
-    # the neck: the harnesses, few, each with its runs at work, centred
-    $r++;                    # a row of air between the parts
-    my $neck = $r;
+    $r += 2;
+    # the neck: every harness that is here, and any a run is on, each
+    # with its runs at work; one quiet with nothing on it
     @items.push(%( :$r, c => 0, kind => 'label', text => 'AT WORK', style => 'now' ));
     my %on;
+    %on{$_} = [] for $m.harnesses.grep(*.<available>).map(*.<display>);
     for @runs.grep({ %zone{.id} eq 'now' }) -> $cr { %on{$cr.harness ne '' ?? harness-name($cr.harness) !! 'starting'}.push($cr) }
-    my @groups = %on.keys.sort.map({ %( name => $_, runs => %on{$_}.sort(*.id).List ) });
+    my @groups = %on.keys.sort({ -%on{$_}.elems, $_ }).map({ %( name => $_, runs => %on{$_}.sort(*.id).List ) });
     if @groups {
-        # tokens, in rows as wide as fit, each row centred in the neck
-        my @rows = [[],];
-        my $used = 0;
+        $c = $x0 + 1;
         for @groups -> %g {
-            my $gw = %g<name>.chars + 2 * %g<runs>.elems + 2;
-            if $used + $gw > $right - $x0 - 4 && @rows[*-1] { @rows.push([]); $used = 0 }
-            @rows[*-1].push(%g);
-            $used += $gw + 3;
-        }
-        for @rows -> @row {
-            my $span = @row.map({ .<name>.chars + 2 * .<runs>.elems + 2 }).sum + 3 * (@row.elems - 1);
-            my $k = $x0 + (($right - $x0 - $span) div 2 max 0);
-            for @row -> %g {
-                @items.push(%( :$r, c => $k, kind => 'harness', name => %g<name>, runs => %g<runs> ));
-                $k += %g<name>.chars + 2;
-                for %g<runs>.list -> $cr { %at{$cr.id} = ($r, $k); @items.push(%( :$r, c => $k, kind => 'run', run => $cr )); $k += 2 }
-                $k += 1 + 2;
-            }
-            $r++;
+            my $gw = %g<name>.chars + 2 + STEP * %g<runs>.elems + 1;
+            if $c + $gw > $right && $c > $x0 + 1 { $r++; $c = $x0 + 1 }
+            place("harness:{%g<name>}", $r, $c, 'harnesses');
+            @items.push(%( :$r, :$c, kind => 'harness', name => %g<name>, runs => %g<runs> ));
+            my $k = $c + %g<name>.chars + 3;
+            for %g<runs>.list -> $cr { place($cr.id, $r, $k, 'harnesses'); @items.push(%( :$r, c => $k, kind => 'run', run => $cr )); $k += STEP }
+            $c += $gw + 3;
         }
     }
-    else {
-        my $t = 'nothing at work';
-        @items.push(%( :$r, c => $x0 + (($right - $x0 - $t.chars) div 2 max 0), kind => 'text', text => $t, style => 'dim' ));
-        $r++;
-    }
-    $r++;
+    else { @items.push(%( :$r, c => $x0 + 1, kind => 'text', text => 'nothing at work', style => 'dim' )) }
+    $r += 2;
     # the pile: what is done, newest first, row after row
     my $pile = $r;
     @items.push(%( :$r, c => 0, kind => 'label', text => 'DONE', style => 'ok' ));
-    my $per = (($right - $x0 - 1) div 2) max 4;
+    my $per = (($right - $x0 - 1) div STEP) max 4;
     my @done = @runs.grep({ %zone{.id} eq 'done' }).sort({ $^b.id cmp $^a.id });
     for @done.kv -> $i, $cr {
-        my ($pr, $pc) = $pile + $i div $per, $x0 + 1 + 2 * ($i % $per);
-        %at{$cr.id} = ($pr, $pc);
+        my ($pr, $pc) = $pile + $i div $per, $x0 + 1 + STEP * ($i % $per);
+        place($cr.id, $pr, $pc, 'done');
         @items.push(%( r => $pr, c => $pc, kind => 'run', run => $cr ));
     }
     @items.push(%( r => $pile, c => $x0 + 1, kind => 'text', text => 'nothing yet', style => 'dim' )) unless @done;
-    %( :%at, :@items, :$pile, :$neck, :$per, done => @done.List, rows => $pile + ((@done.elems - 1) div $per max 0) + 1 );
+    %( :%at, :%part, :@items, :$pile, :$per, done => @done.List, rows => $pile + ((@done.elems - 1) div $per max 0) + 1 );
 }
 
-#| Where the arrows go in the flow from where the lens is: a run's id,
-#| 'agent:NAME', or '' where there is nothing that way.  Left and right
-#| keep to the row, and in the pile walk through time, row to row; up and
-#| down go to the nearest row that way with something on it.
+#| The parts of the flow, in the order Tab goes through them.
+constant FLOW-PARTS is export = <incoming agents harnesses done>;
+
+#| Where the lens is in the flow, as a place name: a run's id,
+#| 'agent:NAME' or 'harness:NAME'; '' where it is on nothing.
+sub flow-here(Model $m --> Str) is export {
+    $m.on-agent ne '' ?? "agent:{$m.on-agent}" !! $m.on-harness ne '' ?? "harness:{$m.on-harness}" !! ($m.selected.defined ?? $m.selected.id !! '');
+}
+
+#| Where the arrows go in the flow from where the lens is: a place name,
+#| or '' where there is nothing that way.  Left and right keep to the
+#| row, and in the pile walk through time, row to row; up and down go to
+#| the nearest row that way with something on it.
 sub flow-step(Model $m, Str $way --> Str) is export {
     my %l = flow-layout($m, $m.visible, $m.board-w);
     my %at = %l<at>;
-    my $here = $m.on-agent ne '' ?? "agent:{$m.on-agent}" !! ($m.selected.defined ?? $m.selected.id !! '');
+    my $here = flow-here($m);
     my ($y, $x) = @(%at{$here} // return '');
     my @done = %l<done>.map(*.id);
     if $way eq 'left' | 'right' {
@@ -1048,6 +1148,21 @@ sub flow-step(Model $m, Str $way --> Str) is export {
     @to.grep({ abs(%at{$_}[0] - $y) == $near }).min({ abs(%at{$_}[1] - $x) });
 }
 
+#| Tab in the flow: the first place in the next part that has one, or
+#| the field after the last ('' then); Shift-Tab the other way, the field
+#| before the first.  The parts hold still: only the lens moves.
+sub flow-part(Model $m, Int $d --> Str) is export {
+    my %l = flow-layout($m, $m.visible, $m.board-w);
+    my $here = flow-here($m);
+    my @parts = FLOW-PARTS.grep(-> $p { %l<part>.values.first($p).defined });
+    return '' unless @parts;
+    my $now = $m.mode eq 'input' ?? -1 !! (@parts.first({ $_ eq (%l<part>{$here} // '') }, :k) // -1);
+    my $to = $now == -1 ?? ($d > 0 ?? 0 !! @parts.end) !! $now + $d;
+    return '' unless 0 <= $to < @parts;
+    my @in = %l<part>.keys.grep({ %l<part>{$_} eq @parts[$to] });
+    @in.min({ %l<at>{$_}[0] * 1000 + %l<at>{$_}[1] });
+}
+
 #| An agent's role as the registry this machine synced gives it, or ''.
 #| Read as data: nothing is loaded and nothing about any agent is known here.
 sub agent-role(IO::Path $home, Str $id --> Str) is export {
@@ -1060,10 +1175,12 @@ sub agent-role(IO::Path $home, Str $id --> Str) is export {
     ($a // {})<role> // '';
 }
 
-#| Put the lens on a place in the flow: a run, or an agent, whose newest
-#| run is then the one said underneath.
+#| Put the lens on a place in the flow: a run, an agent (whose newest run
+#| is then the one the field speaks to), or a harness.
 sub flow-go(Model $m, Str $to) is export {
     return if $to eq '';
+    $m.on-agent = '';
+    $m.on-harness = '';
     if $to.starts-with('agent:') {
         $m.on-agent = $to.substr(6);
         my @v = $m.visible;
@@ -1071,12 +1188,12 @@ sub flow-go(Model $m, Str $to) is export {
         $m.sel = @v.first({ .id eq $k.id }, :k) // $m.sel with $k;
         return;
     }
-    $m.on-agent = '';
+    if $to.starts-with('harness:') { $m.on-harness = $to.substr(8); return }
     $m.sel = $m.visible.first({ .id eq $to }, :k) // $m.sel;
 }
 
 #| Draw the flow into a board: rows $top to $bottom, columns $left to
-#| $left + $w.  The agents and the neck are always shown; the pile shows
+#| $left + $w.  Everything above the pile is always shown; the pile shows
 #| as many rows as are left, scrolled so the lens is always in sight,
 #| what is above and below counted.  Nothing moves but the light of the
 #| mark the lens is on.
@@ -1087,11 +1204,13 @@ sub draw-flow(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $left, Int
     my %zone = $m.zones;
     my $nav = $m.mode eq 'nav';
     my $br = $nav ?? 'bold+now' !! 'dim';
+    my $here = flow-here($m);
     my $room = (($bottom - $top) - %l<pile>) max 1;          # rows the pile can have
-    my $lens-row = $m.on-agent eq '' && $sc.defined && %l<at>{$sc.id} ?? %l<at>{$sc.id}[0] !! -1;
+    my $lens-row = (%l<at>{$here} // (-1, 0))[0];
     my $skip = $lens-row >= %l<pile> ?? (($lens-row - %l<pile>) - $room + 1) max 0 !! 0;
     my $last = %l<pile> + $skip + $room - 1;
     my sub on-screen(Int $r --> Int) { $r < %l<pile> ?? $top + $r !! $r > $last || $r < %l<pile> + $skip ?? -1 !! $top + $r - $skip }
+    my sub lens(Int $y, Int $x, Int $wide = 1) { $cv.put($y, $x - 1, '❮', $br); $cv.put($y, $x + $wide, '❯', $br) }
     for %l<items>.list -> %i {
         my $y = on-screen(%i<r>);
         next if $y < 0 || $y >= $bottom;
@@ -1102,36 +1221,39 @@ sub draw-flow(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $left, Int
             when 'agent' {
                 my $who = $m.crew.first({ .name eq %i<name> });
                 my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
-                my $on = $m.on-agent eq %i<name>;
+                my $on = $here eq "agent:{%i<name>}";
                 my $quiet = $m.only ne '' && $m.only ne %i<name>;
                 $cv.put($y, $x, '■', $quiet ?? 'dim' !! $on ?? "bold+$hue" !! $hue);
-                if $on { $cv.put($y, $x - 1, '❮', $br); $cv.put($y, $x + 1, '❯', $br) }
-                my $k = $cv.put($y, $x + 2, %i<name>, $quiet ?? 'dim' !! ($on || ($sc.defined && $sc.name eq %i<name>) ?? 'bold+' !! '') ~ $hue);
-                $cv.put($y, $k + 1, %i<count>, 'dim') if %i<count>;
+                # the lens closes about the agent, its mark and its name
+                lens($y, $x, 2 + %i<name>.chars) if $on;
+                my $k = $cv.put($y, $x + 2, %i<name>, $quiet ?? 'dim' !! ($on || ($sc.defined && $sc.name eq %i<name> && $here eq $sc.id) ?? 'bold+' !! '') ~ $hue);
+                $cv.put($y, $k + 2, %i<count>, 'dim') if %i<count>;
             }
             when 'harness' {
-                my $mine = $m.on-agent eq '' && $sc.defined && %i<runs>.first({ .id eq $sc.id }).defined;
-                $cv.put($y, $x, %i<name>, $mine ?? 'bold' !! '');
+                # a harness's name stays on the screen, busy or not; the lens closes about it
+                my $on = $here eq "harness:{%i<name>}";
+                my $mine = $sc.defined && $here eq $sc.id && %i<runs>.first({ .id eq $sc.id }).defined;
+                $cv.put($y, $x, %i<name>, $on || $mine ?? 'bold' !! %i<runs> ?? '' !! 'dim');
+                lens($y, $x, %i<name>.chars) if $on;
             }
             when 'run' {
                 my $c = %i<run>;
                 my ($mark, $tone, $zone) = track-mark($c, $m.tick, :answered(%zone{$c.id} eq 'done'));
                 # a run wears its agent's colour, at work and done; the
-                # shape says its state, and what waits on the person and
-                # what did not happen keep their own tones
+                # shape says its state, and what waits on the person, what
+                # waits its turn and what did not happen keep their own tones
                 my $hue = $tone eq 'bad' || $mark eq '◧' || $zone eq 'next' ?? $tone !! ($c.accent eq 'wait' ?? 'now' !! $c.accent);
-                my $on = $m.on-agent eq '' && $sc.defined && $c.id eq $sc.id;
+                my $on = $here eq $c.id;
                 $cv.put($y, $x, $mark, $on ?? 'bold+' ~ (lens-light($c, $m.clock) || $hue) !! $hue);
-                if $on { $cv.put($y, $x - 1, '❮', $br); $cv.put($y, $x + 1, '❯', $br) }
+                lens($y, $x) if $on;
             }
         }
     }
     # the pile's window, counted where it is cut
-    my $pile-rows = %l<rows> - %l<pile>;
     $cv.put($top + %l<pile> + 1, $left, "↑ {$skip * %l<per>}", 'dim') if $skip && $room > 1;
     my $below = (%l<done>.elems - ($skip + $room) * %l<per>) max 0;
     $cv.put($top + %l<pile> + $room - 1, $left, "↓ $below", 'dim') if $below && $room > 1;
-    $cv.put($top + %l<pile>, $left + 5, " · {$m.only}", 'dim') if $m.only ne '' && LABEL-W > 6;
+    $cv.put($top + %l<pile>, $left + 5, " · {$m.only}", 'dim') if $m.only ne '';
 }
 
 #| What this is, said quietly at the right of the header, where 123 says
@@ -1695,7 +1817,7 @@ sub do-action(Model $m, Str $key) is export {
 sub set-layout(Model $m, Str $layout) is export {
     my $keep = $m.selected;
     $m.zoom = False;
-    $m.on-agent = '';
+    $m.on-agent = ''; $m.on-harness = '';
     $m.only = '';
     $m.layout = $layout;
     $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
@@ -1778,20 +1900,27 @@ sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
         'screen:', |(^$rows).map({ '  |' ~ $cv.line($_) }),
         '', '',
     ).join("\n");
-    try { mkdir-private($file.parent); my $h = open($file, :a); $h.print($text); $h.close; $file.chmod(0o600) };
+    # a note that could not be written is said so, never claimed noted
+    try {
+        private-dir($file.parent);
+        my $h = open($file, :a); $h.print($text); $h.close; $file.chmod(0o600);
+        $m.tell("noted for fixing · {$file}");
+        CATCH { default { $m.tell("the note could not be written to {$file}: {.message.lines.head}") } }
+    }
 }
 
 #| A line from the input: a steer, or a run word said as '/word', the same
 #| words '321 <word>' takes at the shell (Do321::RunWords).
 sub run-line(Model $m, Str $line) is export {
-    .note("line: $line") with $m.log;
+    # what a person says to a run is theirs: the log keeps the word of a
+    # /word and, of anything else, only how long it was
+    .note($line.starts-with('/') ?? "line: {$line.words.head}" !! "line: {$line.chars} characters") with $m.log;
     # pft: please fix this.  A note for whoever mends 321, kept on this
     # machine with the screen it was said over.  Nothing is sent: not to
     # the run under the cursor, and nowhere else.
     if is-pft($line) {
         $m.pft.push(%( words => $line.trim.subst(/:i ^ '/'? 'pft' <|w> \s*/, '').trim, said => $m.flash ));
         $m.input = ''; $m.cursor = 0;
-        $m.tell("noted for fixing · {pft-path()}");
         return;
     }
     # a line that begins by naming an agent here is work for that agent
@@ -1980,13 +2109,13 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
         my $n = $m.visible.elems;
         return unless $n;
         $m.sel = $cycle ?? ($m.sel + $d) % $n !! (($m.sel + $d) max 0) min ($n - 1);
-        $m.on-agent = '';
+        $m.on-agent = ''; $m.on-harness = '';
     }
     # on tracklines the arrows go where the eye does: left and right
     # along one agent's line, through done, now and next, stopping at
     # its ends; up and down to the next agent, landing on what it has
     # in hand, else on the newest thing it did.
-    my sub go($to) { with $to { $m.on-agent = ''; $m.sel = $m.visible.first({ .id eq $to.id }, :k) // $m.sel } }
+    my sub go($to) { with $to { $m.on-agent = ''; $m.on-harness = ''; $m.sel = $m.visible.first({ .id eq $to.id }, :k) // $m.sel } }
     my sub along(Int $d) {
         return flow-go($m, flow-step($m, $d < 0 ?? 'left' !! 'right')) if $m.layout eq 'flow';
         return move($d) unless $m.layout eq 'lines' && $c.defined;
@@ -2022,6 +2151,13 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
         my $n = @v.elems or return;
         my $to = (1 .. $n).map({ ($m.sel + $_) % $n }).first({ needs-you(@v[$_]) });
         with $to { $m.sel = $_ } else { move(1, :cycle) }
+    }
+    # Tab in the flow: the next part, or the field after the last
+    my sub part(Int $d) {
+        my $to = flow-part($m, $d);
+        if $to eq '' { $m.mode = 'input'; return }
+        $m.mode = 'nav';
+        flow-go($m, $to);
     }
     my sub digit(--> Int) { $k.name eq 'char' && $k.text eq '1' | '2' | '3' ?? $k.text.Int !! 0 }
     my sub edit() {
@@ -2069,8 +2205,8 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 when 'right' { along(1) }
                 when 'up'    { line(-1) }
                 when 'down'  { down() }
-                when 'tab'       { waiting() }
-                when 'shift-tab' { move(-1, :cycle) }
+                when 'tab'       { if $m.layout eq 'flow' { part(1) } else { waiting() } }
+                when 'shift-tab' { if $m.layout eq 'flow' { part(-1) } else { move(-1, :cycle) } }
                 # Enter does the first thing offered, as on 123's line.
                 # Esc comes back out a level; at the top it stays.
                 when 'enter' { do-choice($m, 1) }
@@ -2108,7 +2244,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 when 'enter' { do-choice($m, $m.lit) }
                 # the lens is on the 3 2 1: left and right move nothing
                 # under it, so nothing moves that the person is not on
-                when 'tab'   { $m.lit = 0; $m.mode = 'input'; waiting() }
+                when 'tab'   { $m.lit = 0; if $m.layout eq 'flow' { $m.mode = 'nav'; part(1) } else { $m.mode = 'input'; waiting() } }
                 when 'char' | 'paste' {
                     if digit() -> $d { do-choice($m, $d) }
                     else { $m.lit = 0; $m.mode = 'input'; edit() }
@@ -2136,9 +2272,10 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                             type("/$common");
                         }
                     }
+                    elsif $m.layout eq 'flow' { part(1) }
                     else { waiting() }
                 }
-                when 'shift-tab' { move(-1, :cycle) }
+                when 'shift-tab' { if $m.layout eq 'flow' { part(-1) } else { move(-1, :cycle) } }
                 # up from an empty prompt walks the 3 2 1, the nearest
                 # first, and past them is back on the lines; with words
                 # typed, the arrows read the conversation
@@ -2237,7 +2374,17 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
         welcome-given();
         $log.note('welcome' ~ ($show.still ?? ', still' !! ''));
     }
+    # the harnesses here, found off the screen's thread: asking each for
+    # its version takes seconds, and the screen does not wait for it
+    my $found = start {
+        my $k = known-registry();
+        $k.all.grep({ !$k.hidden{.name} }).map(-> $a {
+            my $d = $a.detect;
+            %( adapter => $a.name, display => harness-name($a.name), version => $d.version.Str, available => so $d.available )
+        }).List
+    };
     until $m.quit {
+        if !$m.harnesses && $found.status ~~ Kept { $m.harnesses = $found.result.List; $dirty = True }
         # keys first: input never waits for a draw
         while $keys.poll -> $k {
             my ($rows, $cols) = ($t.rows, $t.cols);

@@ -239,38 +239,57 @@ approval or grant. Nothing of the old harness's session moves across.
 ## The flow
 
 The screen opens on the flow, the hourglass the welcome shows, drawn
-from the runs on disk alone: the agents across the top, many; the
-harnesses in the neck, few, with what is at work on each; and what is
-done piling up at the bottom, by the field where you are.
+from the runs on disk alone: what is coming in at the top, by where it
+came from; the agents, many; the harnesses in the neck, every one that
+is here, with what is at work on each; and what is done piling up at
+the bottom, by the field where you are.
 
-    AGENTS    ❮■❯ 1da   ■ b1ll ×2 □   ■ m1ra   ■ t1na
-    AT WORK          Claude Code ▣ ▣     Codex ▣ ◧
-    DONE      ■ ■ ■ ⊠ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
-              ■ ■ ■ ■ ■ ■ ■
+    INCOMING  123  □  □
+    AGENTS    ❮■ 1da❯   ■ b1ll ×2   ■ m1ra   ■ t1na
+    AT WORK   Claude Code  ▣  ▣    Codex  ▣  ◧    Gemini
+    DONE      ■  ■  ■  ⊠  ■  ■  ■  ■  ■  ■  ■  ■
+              ■  ■  ■  ■  ■  ■  ■
     ↓ 40
 
-Every mark is a run and every agent a place, and the lens walks them
-all: up and down between the agents, the neck and the pile; left and
-right along a row, and in the pile through time, newest first. What
-waits its turn (`□`) stands after its agent's name. A run keeps its
-agent's colour, at work and done; the shape says its state, and what
-waits on you (`◧`, amber) and what did not happen (`⊠`, red) keep their
-own tones. The pile has every run of the last day and scrolls as the
-lens goes down it, what is above and below counted.
+Every mark is a run, and every agent and harness a place, and the lens
+walks them all: the arrows within a part, up and down between parts,
+and in the pile through time, newest first; Tab and Shift-Tab go from
+part to part and on to the field. Marks stand three columns apart, so
+the lens fits about any one. A run keeps its agent's colour, at work
+and done; the shape says its state, and what waits on you (`◧`, amber)
+and what did not happen (`⊠`, red) keep their own tones. The pile has
+every run of the last day and scrolls as the lens goes down it, what is
+above and below counted. A harness is named whether or not anything is
+on it: it is found when the screen opens, without holding it up.
 
 On an agent, the 3 2 1 offers its runs alone: Enter keeps only that
 agent's, its others still a step away along the top, and Esc brings
 every agent back. That is how to find what one agent did.
 
-The run under the lens is said in full underneath, and its
-conversation, live, under that. A run that waits on you says `◧ NEEDS
-YOU` first, with its question; nothing goes on until you answer. A
-finished run says its receipt, signed or unsigned, and what the agent
-said of its work, as the agent's word and never as proof. On an agent,
-its byline and its role as the registry you synced gives it. In the
-field, left and right are the field's: the runs hold still behind it; on a screen 120 columns wide or more
-the hourglass is a pane at the left with the conversation beside it.
-Nothing moves but the light of the mark the lens is on.
+The window under the flow is the lens's window: a title bar in reverse
+names what the lens is on, and under it that one thing is said in full.
+
+- **A run:** what it was asked, how it stands, its time, cost and
+  harness, and its conversation, live, under that. A run that waits on
+  you says `◧ NEEDS YOU` first, with its question; nothing goes on
+  until you answer. A finished run says its receipt, signed or
+  unsigned, and what the agent said of its work, as the agent's word
+  and never as proof.
+- **An agent:** its byline and its role as the registry you synced
+  gives it, what it has in hand now, and what the record on this
+  machine says of the last 30 days: runs, finished, median time, cost
+  where a harness reported it, outcomes said, how often a person
+  stepped in, lessons kept, on trial or reverted in the places it
+  worked, and the harnesses it ran on. A figure nothing records is not
+  shown.
+- **A harness:** its version and whether it is here, what is at work on
+  it, what it holds to and what it cannot, and its runs of the last 30
+  days.
+
+In the field, left and right are the field's: the runs hold still
+behind it. On a screen 120 columns wide or more the hourglass is a pane
+at the left with the lens's window beside it. Nothing moves but the
+light of the mark the lens is on.
 
 ## A line for each agent
 

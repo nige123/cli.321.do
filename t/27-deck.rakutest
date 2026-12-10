@@ -505,7 +505,9 @@ subtest 'the flow: an hourglass of agents, harnesses at work, and done' => {
     ok @l[at('AT WORK')].contains('❮▣❯'), 'the lens is on the run at work, about its own mark';
     ok $t.contains('add passkey sign-in to the shop'), 'the run under the lens is said in full underneath';
     ok $t.contains('Two tests fail on the challenge encoding'), 'and what it says, live, under that';
-    ok @l[at('AGENTS')] ~~ / 'BEA ×' \d /, 'an agent says how much it has at work';
+    ok @l[at('AGENTS')] ~~ / 'BEA' \s+ '×' \d /, 'an agent says how much it has at work';
+    ok 0 <= at('INCOMING') < at('AGENTS'), 'what is coming in stands over the agents';
+    nok @l[at('DONE')] ~~ / <[■⊠▪⊟◧▣]> <[■⊠▪⊟◧▣❮❯]> /, 'and no two marks touch, so the lens fits about any one';
     my $wide = render($mf, 36, 140);
     ok $wide.text.lines.first({ .starts-with('AGENTS') && .contains('│') }), 'a wide screen has the hourglass a pane, the conversation beside it' or diag $wide.text;
 
@@ -513,7 +515,11 @@ subtest 'the flow: an hourglass of agents, harnesses at work, and done' => {
     my $up = flow-step($mf, 'up');
     ok $up.starts-with('agent:'), 'up from the neck is an agent';
     flow-go($mf, $up);
-    ok render($mf, 30, 100).text.lines.first({ .starts-with('AGENTS') && .contains('❮■❯') }), 'and the lens closes on its mark';
+    ok render($mf, 30, 100).text.lines.first({ .starts-with('AGENTS') && $_ ~~ / '❮■ ' \w+ '❯' / }), 'and the lens closes about the agent, mark and name';
+    my $view = render($mf, 30, 100);
+    my $bar = (^30).first({ $view.line($_).contains(', builds, and brings the proof') });
+    ok $bar.defined && $view.grid[$bar][0][1].contains('rev'), 'the lower window says the agent, under a title bar in reverse' or diag $view.text;
+    ok $view.text.contains('now ') && $view.text.contains('at work'), 'and what it has in hand now';
     is choices-for($mf)[0]<act>, 'only', 'on an agent, the first choice keeps its runs alone';
     flow-go($mf, 'agent:BEA');
     do-choice($mf, 1);
@@ -531,6 +537,25 @@ subtest 'the flow: an hourglass of agents, harnesses at work, and done' => {
     is $mf.mode, 'choice', 'up from an empty field is the 3 2 1';
     handle-key($mf, Key.new(name => 'up')) for ^3;
     is $mf.mode, 'nav', 'and past them, the lens again';
+    # the harnesses here stay on the screen, busy or not, and the lens can rest on one
+    $mf.harnesses = (%( adapter => 'codex', display => 'Codex', version => '0.164.0', available => True ),);
+    $mf.mode = 'nav';
+    flow-go($mf, 'harness:Codex');
+    my $hv = render($mf, 30, 100).text;
+    ok $hv.lines.first({ .starts-with('AT WORK') && .contains('❮Codex❯') }), 'a harness with nothing on it is still named, and the lens closes about it' or diag $hv;
+    ok $hv.contains('0.164.0') && $hv.contains('cannot'), 'the lower window says the harness: its version, and what it cannot hold to' or diag $hv;
+    # Tab goes from part to part, and on to the field; Shift-Tab back
+    flow-go($mf, 'agent:BEA');
+    handle-key($mf, Key.new(name => 'tab'));
+    ok flow-here($mf).starts-with('harness:') || $mf.visible.first({ .id eq flow-here($mf) }).defined, 'Tab goes to the next part';
+    handle-key($mf, Key.new(name => 'tab')) for ^2;
+    is $mf.mode, 'input', 'past the last, the field';
+    handle-key($mf, Key.new(name => 'tab'));
+    ok flow-here($mf).starts-with('agent:') && $mf.mode eq 'nav', 'and from the field, round to the first part';
+    handle-key($mf, Key.new(name => 'shift-tab'));
+    is $mf.mode, 'input', 'Shift-Tab from the first part is the field';
+    handle-key($mf, Key.new(name => 'shift-tab'));
+    is ($mf.mode, $mf.layout), ('nav', 'flow'), 'and Shift-Tab from the field goes back to the last part';
     handle-key($mf, Key.new(name => 'char', text => 't'));
     is $mf.layout, 'lines', 't goes on to the tracklines';
     run-line($mf, '/view flow');
@@ -910,10 +935,26 @@ subtest 'pft: a note for whoever mends 321, kept with the screen it was said ove
     handle-key($mm, Key.new(:name<enter>));
     is take-inbox($b).elems, 0, 'it is sent to no run';
     is $mm.input, '', 'the prompt is cleared';
-    ok $mm.flash.starts-with('noted for fixing') && $mm.flash.contains('pft.log'), 'and it says where the note is kept' or diag $mm.flash;
     is $mm.pft.elems, 1, 'the note waits to be written with the screen';
     is $mm.pft[0]<words>, 'the footer is cut off pft', 'in the person\'s own words';
     write-pft($mm, $mm.pft.shift, 24, 80);
+    ok $mm.flash.starts-with('noted for fixing') && $mm.flash.contains('pft.log'), 'once written, it says where the note is kept' or diag $mm.flash;
+    {
+        # a note that cannot be written is said so, never claimed noted
+        temp %*ENV<DO_321_TUI_LOG> = '/proc/no-such/logs/tui.log';
+        $mm.pft.push(%( words => 'x', said => '' ));
+        write-pft($mm, $mm.pft.shift, 24, 80);
+        ok $mm.flash.starts-with('the note could not be written'), 'and one that cannot be written says so' or diag $mm.flash;
+    }
+    {
+        # what is typed to a run is the person's: the log keeps its length
+        my $lg = $dir.add('logs').add('tui.log');
+        $mm.log = TuiLog.new(path => $lg).open;
+        run-line($mm, 'the secret plan for the launch');
+        run-line($mm, '/view all');
+        my $kept = $lg.e ?? $lg.slurp !! '';
+        ok !$kept.contains('secret plan') && $kept.contains('line: 30 characters') && $kept.contains('line: /view'), 'the log keeps a /word, and only the length of anything else' or diag $kept;
+    }
     my $f = pft-path();
     is $f, $dir.add('logs').add('pft.log'), 'beside the screen\'s own log';
     my $t = $f.slurp;

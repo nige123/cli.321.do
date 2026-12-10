@@ -4,7 +4,26 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## 0.17.0, 2026-12-10
+## 0.18.0, 2026-12-10
+
+### Added
+
+- Mission Control's flow shows INCOMING at the top: work waiting its turn, by where it came from.
+- Every harness found here stays named in the flow, busy or not, and the lens can rest on one. The window below then says its version, what it holds to and what it cannot, and its runs of the last 30 days.
+- With the lens on an agent, the window below says what the record on this machine shows: runs and median time in the last 30 days, cost where it was reported, outcomes said, how often a person stepped in, lessons kept, on trial or reverted in the places it worked, and the harnesses it ran on. Nothing is shown that no receipt or outcome records.
+- Tab and Shift-Tab go from part to part of the flow (incoming, agents, harnesses, done) and on to the field.
+- The window below the flow has a title bar in reverse, naming what the lens is on.
+
+### Changed
+
+- Marks in the flow stand three columns apart, so the lens fits about any one without touching the next.
+- The screen's log keeps the word of a /word and only the length of anything else typed; what a person says to a run is not written there.
+
+### Fixed
+
+- A pft note is written to pft.log again, and says so only once written; one that cannot be written says that instead.
+
+, 2026-12-10
 
 ### Changed
 
