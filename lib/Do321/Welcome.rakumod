@@ -44,6 +44,8 @@ constant STILL-END is export = 2500;  # with motion turned down: the brand alone
 
 #| The strapline under the name: the one the site and the help have.
 my constant TAGLINE = 'Ready. Set. Do.';
+#| What 321 is, under the strapline: Set is also what agents learn, set in over time.
+constant LEARNS is export = 'Agents that learn where they work.';
 
 #| The agents' colours: distinct hues, none of them the lens's blue, so
 #| the blue is the human's alone.
@@ -410,6 +412,7 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (),
         my $r = $under;
         centre($r, '321.do', 'brand');
         centre($r + 1, TAGLINE, 'dim') if $still || $t >= PROMISE;
+        centre($r + 2, LEARNS, 'dim') if $still || $t >= PROMISE + 150;
         centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= NAMED);
     }
     $cv;

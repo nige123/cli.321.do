@@ -295,7 +295,7 @@ my sub listing(Topic $t, Int $w, %ctx --> Str) { sprintf("  321 %-{$w}s %s", own
 #| The first screen: what 321 is, the commands for everyday work, the
 #| few for when intent must hold, and where the rest is.  Nothing more.
 sub help-index(%ctx = %() --> Str) is export {
-    my @l = '', text-logo(), '';
+    my @l = '', text-logo() ~ '  Agents that learn where they work.', '';
     for EVERY-DAY, RUNS, HOLD -> $g {
         @l.push: $g;
         @l.push: listing($_, 22, %ctx) for topics().grep({ .group eq $g });

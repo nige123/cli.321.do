@@ -4,6 +4,13 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.16.2, 2026-12-10
+
+### Changed
+
+- Under the strapline, what 321 is: `Agents that learn where they work.`
+  In the welcome, under `Ready. Set. Do.`, and on the first help screen.
+
 ## 0.16.1, 2026-12-10
 
 ### Changed
