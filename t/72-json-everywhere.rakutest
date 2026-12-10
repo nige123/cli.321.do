@@ -1,0 +1,27 @@
+# Every command a program may call answers --json with one JSON document
+# and nothing a terminal adds, whether --json comes before the command or
+# after it.  The human screens are free to change; this is the contract.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+$trust.spurt('{"schema":"trust-config.v1","publishers":{},"local":{}}');
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str;
+
+for <version agents key trust status log value> -> $c {
+    for (($c, '--json'), ('--json', $c)) -> @args {
+        my ($rc, $out, $err) = x321(|@args, :%env);
+        my $doc = try parse-json($out);
+        ok $rc == 0 && $doc.defined, "321 {@args.join(' ')} is one JSON document" or diag "$rc $out $err";
+        nok $out.contains("\e"), "and carries nothing a terminal adds";
+    }
+}
+is parse-json(x321('version', '--json', :%env)[1])<schema>, '321.version.v1', 'version names its schema';
+is parse-json(x321('agents', '--json', :%env)[1])<schema>, '321.agents.v1', 'and so do agents';
+is x321('version', :%env)[1].trim, "321 {parse-json(x321('version', '--json', :%env)[1])<version>}", 'the human form is unchanged';
+
+done-testing;

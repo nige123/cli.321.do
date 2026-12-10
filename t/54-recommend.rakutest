@@ -77,4 +77,11 @@ subtest 'the command advises and runs nothing' => {
     ok $rc != 0 && $err.contains('name an agent'), 'an agent must be named' or diag $err;
 }
 
+subtest 'a run that failed for its request or authority is no evidence against its harness' => {
+    my @w = |(^3).map({ Work.new(:id("q$_"), :harness<codex>, :outcome<rejected>, :status<completed>, :cause<request>) }),
+            |(^3).map({ Work.new(:id("h$_"), :harness<codex>, :outcome<rejected>, :status<completed>, :cause<harness>) });
+    my %e = harness-evidence('codex', @w);
+    is (%e<judged>, %e<rejected>), (3, 3), 'only the runs the harness itself let down are counted against it';
+}
+
 done-testing;

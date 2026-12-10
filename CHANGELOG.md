@@ -4,7 +4,18 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## 0.20.0, 2026-12-10
+## 0.21.0, 2026-12-10
+
+### Added
+
+- `321 version --json`, `321 agents --json` and `321 trust --json` give a document (`321.version.v1`, `321.agents.v1`, `321.trust-show.v1`); `--json` after `agents`, `key`, `trust` and `version` means what it means before them. The human forms are unchanged.
+
+### Fixed
+
+- `321 help more` listed `321 enforcement` and `321 options`, which are help topics; typing them was read as an agent's name. They are listed as `321 help enforcement` and `321 help options`.
+- A harness's record no longer counts a run that failed for its request, what it was given to know, or the authority it held.
+
+, 2026-12-10
 
 ### Added
 

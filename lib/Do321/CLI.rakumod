@@ -58,7 +58,7 @@ use Do321::RunDir;
 use Do321::Evidence;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.20.0';
+constant VERSION is export = '0.21.0';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -355,6 +355,8 @@ sub cli-run(Env $env is copy --> Int) {
     $g.brief = True if brief-on();
     # a request after 'start', or a steer, is the person's own, word for word
     @rest = (@rest[0], |take-pipe-flags($g, @rest[1 .. *])) if is-in(@rest[0], RESERVED) && @rest[0] ne 'start' | 'steer';
+    # these read no --json of their own: after the command it means what it means before
+    if is-in(@rest[0], <agents key trust version>) && is-in('--json', @rest[1 .. *]) { $g.json-out = True; @rest = @rest.grep({ $_ ne '--json' }).List }
     dress(False) if $g.brief;
     # the two machine forms are exclusive: a document, or a record per line
     if $g.brief && ($g.json-out || is-in('--json', @rest)) {
@@ -366,7 +368,7 @@ sub cli-run(Env $env is copy --> Int) {
     return cmd-help($env, [@rest[0]]) if is-in(@rest[0], RESERVED) && @rest.grep('--help' | '-h');
     given @rest[0] {
         when 'help' | '-h' | '--help' { return cmd-help($env, @rest[1 .. *]) }
-        when 'version' | '--version' { $env.stdout.say("321 {VERSION}"); return 0 }
+        when 'version' | '--version' { return cmd-version($env, $g) }
         when 'run'      { return cmd-run($env, $g, @rest[1 .. *]) }
         when 'agents'   { return cmd-agents($env, $g, @rest[1 .. *]) }
         when 'whois'    { return cmd-whois($env, $g, @rest[1 .. *]) }
@@ -478,6 +480,12 @@ sub cmd-key(Env $env, Global $g, @args --> Int) {
         }
         default { usage-error($env, 'key', "there is no 'key $sub'") }
     }
+}
+
+#| `321 version`: which 321 this is, as words or, with --json, a document.
+sub cmd-version(Env $env, Global $g --> Int) {
+    $env.stdout.say($g.json-out ?? encode-json(%( schema => '321.version.v1', version => VERSION )) !! "321 {VERSION}");
+    0;
 }
 
 # -------------------------------------------------------------- receipt
@@ -944,6 +952,11 @@ sub cmd-agents(Env $env, Global $g, @args --> Int) {
     my @list = $cfg.configured;
     if $g.brief {
         $env.stdout.say(brief-line(.id.Str, .level, ($_.pin.defined ?? .pin<version> !! ''), .alias)) for @list;
+        return 0;
+    }
+    if $g.json-out {
+        $env.stdout.say(encode-json(%( schema => '321.agents.v1', trust => $cfg.path.Str,
+            agents => [ @list.map({ %( id => .id.Str, level => .level, version => (.pin.defined ?? .pin<version> !! Nil), alias => (.alias || Nil) ) }) ] )));
         return 0;
     }
     unless @list {
@@ -2238,6 +2251,13 @@ sub cmd-trust(Env $env, Global $g, @args --> Int) {
     my $sub = @args ?? @args[0] !! 'show';
     given $sub {
         when 'show' {
+            if $g.json-out {
+                # what the trust file pins, as data: publishers' public keys and pins, and local packages
+                $env.stdout.say(encode-json(%( schema => '321.trust-show.v1', path => $cfg.path.Str,
+                    publishers => %( $cfg.publishers.map({ .key => %( keys => [ @(.value<keys> // []) ], packages => (.value<packages> // {}) ) }) ),
+                    local => %( $cfg.local.map({ .key => %( path => (.value<path> // '') ) }) ) )));
+                return 0;
+            }
             if $g.brief {
                 for $cfg.publishers.keys.sort -> $d {
                     my %p = $cfg.publishers{$d};

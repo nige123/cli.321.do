@@ -31,7 +31,9 @@ my sub median(@n) {
 #| One harness's runs of the agent, summed.
 sub harness-evidence(Str $harness, @work --> Hash) is export {
     my @w = @work.grep({ .harness eq $harness });
-    my @judged = @w.grep({ .outcome ne '' });
+    # a run that went wrong for its request, what it was given to know or
+    # the authority it held says nothing of the harness it ran on
+    my @judged = @w.grep({ .outcome ne '' && !(.cause eq 'request' | 'context' | 'authority') });
     my @priced = @w.grep({ .usd.defined });
     my @driven = @w.grep({ .driven.defined });
     %( :$harness, runs => @w.elems, judged => @judged.elems,
