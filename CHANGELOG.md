@@ -4,6 +4,13 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.16.3, 2026-12-10
+
+### Changed
+
+- The line under the strapline is `Drive agents that learn while they
+  work.`
+
 ## 0.16.2, 2026-12-10
 
 ### Changed

@@ -45,7 +45,7 @@ constant STILL-END is export = 2500;  # with motion turned down: the brand alone
 #| The strapline under the name: the one the site and the help have.
 my constant TAGLINE = 'Ready. Set. Do.';
 #| What 321 is, under the strapline: Set is also what agents learn, set in over time.
-constant LEARNS is export = 'Agents that learn where they work.';
+constant LEARNS is export = 'Drive agents that learn while they work.';
 
 #| The agents' colours: distinct hues, none of them the lens's blue, so
 #| the blue is the human's alone.

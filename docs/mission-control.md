@@ -161,7 +161,7 @@ does, and the
 lens lights a moment as each result lands. Then your lens comes to the
 middle and the mark grows large, `321.do`
 and `Ready. Set. Do.` under it (Set is also what agents learn, set in
-over time), then `Agents that learn where they work.`, and the person by their login name; its
+over time), then `Drive agents that learn while they work.`, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
 least in the brackets, the shape never moving; then the mark goes small
 onto the screen, where it is the lens. About ten seconds. Any key ends
