@@ -958,4 +958,25 @@ subtest 'the lens lights the run it is on, by what the run says, and nothing els
     ok $ola.outcome eq 'blocked' && $amber.starts-with('#') && :16($amber.substr(1, 2)) > :16($amber.substr(5, 2)), 'a run that waits on you is lit amber' or diag "{$ola.outcome} $amber";
 }
 
+subtest 'what is said of a run that has ended, and the field keeps its arrows' => {
+    my $me = Model.new(:$home);
+    $me.scan;
+    set-layout($me, 'flow');
+    my $ask = $me.crew.first({ .outcome eq 'blocked' && .request eq 'migrate the orders table' });
+    flow-go($me, $ask.id);
+    my $t = render($me, 36, 100).text;
+    ok $t.contains('◧ NEEDS YOU') && $t.contains('which database?'), 'a run that waits on you says so first, and asks its question' or diag $t;
+    my $done = $me.crew.first({ .id eq $d.id });
+    flow-go($me, $done.id);
+    $t = render($me, 36, 100).text;
+    ok $t.contains('· receipt, unsigned') && $t.contains('Ada said: the work is done'), 'a finished run says its receipt, and what the agent said, as its word' or diag $t;
+    $me.mode = 'input';
+    my $was = $me.selected.id;
+    handle-key($me, Key.new(:name<left>)); handle-key($me, Key.new(:name<right>));
+    is ($me.mode, $me.selected.id), ('input', $was), 'in the field, left and right are the field\'s: the runs hold still';
+    handle-key($me, Key.new(:name<up>));
+    handle-key($me, Key.new(:name<left>));
+    is ($me.mode, $me.selected.id), ('choice', $was), 'and on the 3 2 1 they move nothing either';
+}
+
 done-testing;

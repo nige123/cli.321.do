@@ -263,7 +263,12 @@ agent's, its others still a step away along the top, and Esc brings
 every agent back. That is how to find what one agent did.
 
 The run under the lens is said in full underneath, and its
-conversation, live, under that; on a screen 120 columns wide or more
+conversation, live, under that. A run that waits on you says `◧ NEEDS
+YOU` first, with its question; nothing goes on until you answer. A
+finished run says its receipt, signed or unsigned, and what the agent
+said of its work, as the agent's word and never as proof. On an agent,
+its byline and its role as the registry you synced gives it. In the
+field, left and right are the field's: the runs hold still behind it; on a screen 120 columns wide or more
 the hourglass is a pane at the left with the conversation beside it.
 Nothing moves but the light of the mark the lens is on.
 

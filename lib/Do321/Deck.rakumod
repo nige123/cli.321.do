@@ -873,7 +873,9 @@ sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0 --> In
         my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
         my $c = $cv.put($row, $left + 1, '■ ', $hue);
         $c = $cv.put($row, $c, $who.display, 'bold+' ~ $hue);
-        $cv.put($row, $c, fit(", {$who.byline}", $cols - $c - 1)) if $who.byline ne '';
+        $c = $cv.put($row, $c, fit(", {$who.byline}", $cols - $c - 1)) if $who.byline ne '';
+        my $role = agent-role($m.home, ($who.run<agent> // {})<id> // '');
+        $cv.put($row, $c, fit(" · $role", $cols - $c - 1), 'dim') if $role ne '';
         $row++;
         my $at = @its.grep({ %zone{.id} eq 'now' }).elems;
         my $next = @its.grep({ %zone{.id} eq 'next' }).elems;
@@ -905,8 +907,33 @@ sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0 --> In
         $c = $cv.put($row, $c, fit($rest, $cols - $c - 1));
         $cv.put($row, $c, fit($from, $cols - $c - 1), 'dim') if $cols - $c > 12;
         $row++;
+        $row = draw-ending($cv, $sc, $row, $cols, :$left);
     }
     $row;
+}
+
+#| How a run that has ended stands, in its own words and the runtime's:
+#| a run that waits on the person says so first and asks its question; a
+#| finished one says what its receipt is, signed or not, and what the
+#| agent said of its work, as the agent's word, never as proof.
+sub draw-ending(Canvas $cv, Crew $sc, Int $top, Int $cols, Int :$left = 0 --> Int) {
+    my $row = $top;
+    return $row unless $sc.phase eq 'ended';
+    my %r = $sc.rd.receipt;
+    if $sc.outcome eq 'blocked' {
+        my $c = $cv.put($row, $left + 3, '◧ NEEDS YOU', 'bold+wait');
+        my $ask = ($sc.state.summary || %r<summary> // '').subst(/\s+/, ' ', :g);
+        $cv.put($row, $c + 2, fit($ask, $cols - $c - 3), 'bold') if $ask ne '';
+        $row++;
+        $cv.put($row++, $left + 5, fit('nothing goes on until you answer; [1] answers it', $cols - $left - 6), 'dim');
+        return $row;
+    }
+    return $row unless %r;
+    my $signed = (%r<signature> // '') ne '';
+    my $said = (%r<summary> // '').subst(/\s+/, ' ', :g);
+    my $c = $cv.put($row, $left + 3, $signed ?? '✓ receipt, signed' !! '· receipt, unsigned', $signed ?? 'ok' !! 'dim');
+    $cv.put($row, $c, fit("  {$sc.display} said: $said", $cols - $c - 1), 'dim') if $said ne '';
+    $row + 1;
 }
 
 # ------------------------------------------------------------ the flow
@@ -1019,6 +1046,18 @@ sub flow-step(Model $m, Str $way --> Str) is export {
     return '' unless @to;
     my $near = @to.map({ abs(%at{$_}[0] - $y) }).min;
     @to.grep({ abs(%at{$_}[0] - $y) == $near }).min({ abs(%at{$_}[1] - $x) });
+}
+
+#| An agent's role as the registry this machine synced gives it, or ''.
+#| Read as data: nothing is loaded and nothing about any agent is known here.
+sub agent-role(IO::Path $home, Str $id --> Str) is export {
+    return '' if $id eq '';
+    my $f = $home.add('registry').add('agents.json');
+    return '' unless $f.e;
+    my $doc = try parse-json($f.slurp);
+    return '' unless $doc ~~ Associative;
+    my $a = @($doc<agents> // []).first({ $_ ~~ Associative && (.<id> // '') eq $id });
+    ($a // {})<role> // '';
 }
 
 #| Put the lens on a place in the flow: a run, or an agent, whose newest
@@ -2067,8 +2106,8 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 when 'down'  { $m.lit--; if $m.lit < 1 { $m.lit = 0; $m.mode = 'input' } }
                 when 'esc'   { $m.lit = 0; $m.mode = 'input' }
                 when 'enter' { do-choice($m, $m.lit) }
-                when 'left'  { $m.lit = 0; $m.mode = 'input'; along(-1) }
-                when 'right' { $m.lit = 0; $m.mode = 'input'; along(1) }
+                # the lens is on the 3 2 1: left and right move nothing
+                # under it, so nothing moves that the person is not on
                 when 'tab'   { $m.lit = 0; $m.mode = 'input'; waiting() }
                 when 'char' | 'paste' {
                     if digit() -> $d { do-choice($m, $d) }
@@ -2105,9 +2144,9 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 # typed, the arrows read the conversation
                 when 'up'   { if $m.input eq '' { $m.mode = 'choice'; $m.lit = 1 } elsif $c.defined { $c.scroll += 1 } }
                 when 'down' { if $c.defined { $c.scroll = ($c.scroll - 1) max 0 } }
-                when 'left' | 'right' {
-                    if $m.input eq '' { along($k.name eq 'left' ?? -1 !! 1) } else { edit() }
-                }
+                # in the field the arrows are the field's, typed on or not:
+                # the lens is here, and the runs hold still behind it
+                when 'left' | 'right' { edit() }
                 when 'enter' {
                     # an Enter with nothing typed is never a dead end: it says what it waits for
                     if $m.input.trim eq '' {

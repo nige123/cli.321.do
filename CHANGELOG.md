@@ -4,6 +4,18 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.17.0, 2026-12-10
+
+### Changed
+
+- In Mission Control's field, and on the 3 2 1, left and right no longer
+  move the lens between runs: the arrows are the field's, and the runs
+  hold still behind it.
+- A run that waits on you says `◧ NEEDS YOU` first, with its question.
+- A finished run says its receipt, signed or unsigned, and what the
+  agent said of its work, as its word.
+- On an agent, its role as your synced registry gives it.
+
 ## 0.16.3, 2026-12-10
 
 ### Changed
