@@ -502,7 +502,6 @@ subtest 'the flow: an hourglass of agents, harnesses at work, and done' => {
     my @l = $t.lines;
     my sub at(Str $w) { @l.first({ .starts-with($w) }, :k) // -1 }
     ok 0 < at('AGENTS') < at('AT WORK') < at('DONE'), 'top to bottom: the agents, the harnesses at work, what is done' or diag $t;
-    ok @l[at('AGENTS') + 1].contains('╲') && @l[at('DONE') - 1].contains('╱'), 'narrowing to the neck and opening to the pile, as an hourglass';
     ok @l[at('AT WORK')].contains('❮▣❯'), 'the lens is on the run at work, about its own mark';
     ok $t.contains('add passkey sign-in to the shop'), 'the run under the lens is said in full underneath';
     ok $t.contains('Two tests fail on the challenge encoding'), 'and what it says, live, under that';

@@ -23,7 +23,6 @@ subtest 'work in, through agents and harnesses, results back to the person' => {
         my $lens = @l.first({ .contains('❮▣❯') }, :k);
         ok $agents.defined && @l.first({ .contains('▪') }, :k) < $agents, 'work falls from the top to the agents' or diag $in.text;
         ok $agents < $neck < $lens, 'then the harnesses, then the person' or diag $in.text;
-        ok @l[$neck + 1 .. $neck + 2].first({ .contains('╱') }) && @l[$agents + 1 .. $neck - 1].first({ .contains('╲') }), 'narrowing to the neck and opening under it' or diag $in.text;
     }
     ok <Claude Codex Gemini WildMunkAI>.map({ $in.text.contains($_) }).all, 'more than one harness';
     my $busy = welcome-frame(2400, 24, 80);

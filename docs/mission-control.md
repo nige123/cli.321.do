@@ -243,9 +243,7 @@ harnesses in the neck, few, with what is at work on each; and what is
 done piling up at the bottom, by the field where you are.
 
     AGENTS    ❮■❯ 1da   ■ b1ll ×2 □   ■ m1ra   ■ t1na
-             ╲                                         ╱
     AT WORK          Claude Code ▣ ▣     Codex ▣ ◧
-             ╱                                         ╲
     DONE      ■ ■ ■ ⊠ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
               ■ ■ ■ ■ ■ ■ ■
     ↓ 40

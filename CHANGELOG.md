@@ -4,6 +4,13 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.16.1, 2026-12-10
+
+### Changed
+
+- The hourglass loses its drawn sides, in Mission Control and the
+  welcome; a blank row now parts the agents, the harnesses and the pile.
+
 ## 0.16.0, 2026-12-10
 
 ### Changed

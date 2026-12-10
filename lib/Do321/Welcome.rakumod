@@ -267,16 +267,6 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
 
     unless $gone >= 1e0 {
         my $fade = $gone > 0e0;
-        # the hourglass's sides, faint: in from the agents to the neck, and out to the pile
-        unless $fade {
-            for 0, 1 -> $k {
-                my $q = ($k + 1) / 3;
-                put($y0 + 4 + $k, lerp(@ax[0] + 2, @hx[0] - 6, $q), '╲', 'rule');
-                put($y0 + 4 + $k, lerp(@ax[*-1] - 2, @hx[*-1] + 6, $q), '╱', 'rule');
-                put($y0 + 11 + $k, lerp(@hx[0] - 6, $px0 - 2, $q), '╱', 'rule');
-                put($y0 + 11 + $k, lerp(@hx[*-1] + 6, $px0 + $pstep * ($per - 1) + 2, $q), '╲', 'rule');
-            }
-        }
         # the lanes: faint, the way work falls to each agent, and the way
         # from an agent to a harness lit, faintly, while work is on it
         if $deep && !$fade {

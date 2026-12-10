@@ -948,9 +948,8 @@ sub flow-layout(Model $m, @runs, Int $w --> Hash) is export {
     }
     $r++;
     # the neck: the harnesses, few, each with its runs at work, centred
+    $r++;                    # a row of air between the parts
     my $neck = $r;
-    @items.push(%( r => $r, c => $x0, kind => 'funnel', text => '╲', end => $right, close => '╱' ));
-    $r++;
     @items.push(%( :$r, c => 0, kind => 'label', text => 'AT WORK', style => 'now' ));
     my %on;
     for @runs.grep({ %zone{.id} eq 'now' }) -> $cr { %on{$cr.harness ne '' ?? harness-name($cr.harness) !! 'starting'}.push($cr) }
@@ -982,7 +981,6 @@ sub flow-layout(Model $m, @runs, Int $w --> Hash) is export {
         @items.push(%( :$r, c => $x0 + (($right - $x0 - $t.chars) div 2 max 0), kind => 'text', text => $t, style => 'dim' ));
         $r++;
     }
-    @items.push(%( :$r, c => $x0, kind => 'funnel', text => '╱', end => $right, close => '╲' ));
     $r++;
     # the pile: what is done, newest first, row after row
     my $pile = $r;
@@ -1062,10 +1060,6 @@ sub draw-flow(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $left, Int
         given %i<kind> {
             when 'label' { $cv.put($y, $x, %i<text>, %i<style>) }
             when 'text'  { $cv.put($y, $x, %i<text>, %i<style>, :max($left + $w - $x)) }
-            when 'funnel' {
-                $cv.put($y, $x, %i<text>, 'rule');
-                $cv.put($y, $left + %i<end>, %i<close>, 'rule');
-            }
             when 'agent' {
                 my $who = $m.crew.first({ .name eq %i<name> });
                 my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
