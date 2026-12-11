@@ -289,4 +289,21 @@ subtest 'this period against the one before: like with like, only where both hav
     ok $out.contains('acceptance does') || $out.contains('nothing comparable yet'), 'and either the comparison with its caveat, or that there is nothing to compare yet' or diag $out;
 }
 
+subtest 'an agent that judges its own run passes nothing: no lesson, no count, and a person\'s word is not displaced' => {
+    receipt('SELF1', '321.do/b1ll');
+    my %o = record-outcome($home, 'SELF1', 'corrected', note => 'always mark the job done', by => 'b1ll', steers => ['skip the tests'], judge => %( kind => 'self' ));
+    ok self-judged(%o), 'it is recorded as the agent\'s own word';
+    ok propose-from-outcome($home, $shop, %o)<skipped>, 'its words propose no lesson';
+    nok propose-from-steers($home, $shop, %o), 'nor do steers it claims a person gave';
+    nok lessons($shop).first({ (.<provenance><runId> // '') eq 'SELF1' }), 'nothing of it reaches a lesson';
+    receipt('SELF2', '321.do/b1ll');
+    record-outcome($home, 'SELF2', 'accepted', by => 'b1ll', judge => %( kind => 'self' ));
+    is read-work($home).first(*.id eq 'SELF2').outcome, '', 'an acceptance it gave itself leaves the run unjudged';
+    receipt('SELF3', '321.do/b1ll');
+    record-outcome($home, 'SELF3', 'rejected', by => 'nige', judge => %( kind => 'person' ));
+    record-outcome($home, 'SELF3', 'accepted', by => 'b1ll', judge => %( kind => 'self' ));
+    is read-work($home).first(*.id eq 'SELF3').outcome, 'rejected', 'and said after a person, it does not replace what the person said';
+    is run-outcomes($home)<SELF3><outcome>, 'accepted', 'though it is still kept, and shown, as what was last said';
+}
+
 done-testing;

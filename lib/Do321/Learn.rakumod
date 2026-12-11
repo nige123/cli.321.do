@@ -404,6 +404,18 @@ sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', S
 #| run id -> the last thing said of it.
 sub run-outcomes(IO::Path $home --> Hash) is export { %( read-lines(outcomes-file($home)).map({ (.<runId> // '') => $_ }) ) }
 
+#| Was this outcome the agent's own word on its own run?  It is kept and
+#| shown as said, and it is never evidence: an agent does not pass its own
+#| work, so it moves no lesson, no harness and no plan.
+sub self-judged(%o --> Bool) is export { so %o<judge> ~~ Associative && (%o<judge><kind> // '') eq 'self' }
+
+#| run id -> the last thing said of it by anyone but the agent itself: what
+#| the sums may count.  A self-judged word said after a person's does not
+#| displace the person's.
+sub judged-outcomes(IO::Path $home --> Hash) is export {
+    %( read-lines(outcomes-file($home)).grep({ !self-judged($_) }).map({ (.<runId> // '') => $_ }) )
+}
+
 # --------------------------------------------------------------------- work
 
 #| One run as the sums need it.  Tokens and money are Int/Numeric when
@@ -444,7 +456,7 @@ sub read-work(IO::Path $home, Int :$days = 30, Int :$cap = 2000, DateTime :$now 
     my $dir = $home.add('runs');
     return () unless $dir.d;
     my %ap = runs-applied($home);
-    my %oc = run-outcomes($home);
+    my %oc = judged-outcomes($home);
     my $floor = $now.earlier(:$days);
     my @out;
     for $dir.dir.grep(*.d).map(*.basename).sort.reverse -> $id {
@@ -560,6 +572,7 @@ constant LESSON-TEXT-MAX is export = 1000;
 #| `refused`, with why, and nothing is written.
 sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
     return %() if $place eq '';
+    return %( skipped => "the agent's word on its own run teaches nothing" ) if self-judged(%o);
     return %() unless (%o<outcome> // '') eq 'corrected' | 'rejected';
     my $text = (%o<note> // '').Str.trim.subst(/\s+/, ' ', :g);
     return %() if $text eq '';
@@ -605,6 +618,8 @@ my sub outcome-basis(IO::Path $home, %o) {
 #| steer, in order; one whose words cannot be kept is `refused`, with why.
 sub propose-from-steers(IO::Path $home, Str $place, %o --> List) is export {
     return () if $place eq '';
+    # steers are a person's words; an outcome the agent gave itself carries none
+    return () if self-judged(%o);
     my @steers = @(%o<steers> // []).map(*.Str.trim.subst(/\s+/, ' ', :g)).grep(* ne '');
     return () unless @steers;
     my $run = (%o<runId> // '').Str;
