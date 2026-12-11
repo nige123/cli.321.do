@@ -151,6 +151,11 @@ constant STATUS-BLOCKED   is export = 'blocked';
 constant STATUS-FAILED    is export = 'failed';
 constant STATUS-STOPPED   is export = 'stopped';
 constant STATUS-DENIED    is export = 'denied';
+# What came of a check the package bound to its work.
+constant CHECK-PASSED   is export = 'passed';
+constant CHECK-FAILED   is export = 'failed';
+constant CHECK-TAMPERED is export = 'tampered';
+constant CHECK-NOT-RUN  is export = 'not_run';
 
 constant EVENT-STARTED             is export = 'started';
 constant EVENT-ADAPTER-SELECTED    is export = 'adapter_selected';

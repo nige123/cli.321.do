@@ -54,8 +54,9 @@ subtest 'what was asked, what happened, what ran it' => {
     like said(%e, 'RAN'), /'acme/bea 1.2.0' .* 'Codex, 0.164.0' .* 'gpt-5, medium effort'/, 'the agent, the harness and the model';
     like said(%e, 'CHANGED'), /'2 in its workspace while it ran'/, 'files changed are said to be in the workspace, not necessarily by the run';
     like said(%e, 'CHECKED'), /'iz4 verify pass: all held'/, 'each check as its controller recorded it';
-    like said(%e, 'CHECKED'), /'met: a person can sign in with a passkey'/, 'a condition is named in the package\'s own words';
-    like said(%e, 'CHECKED'), /'not met: the tests pass'/, 'and one not met says so';
+    like said(%e, 'CHECKED'), /'met, the agent says: a person can sign in with a passkey'/, 'a condition is named in the package\'s own words, as the agent\'s answer';
+    like said(%e, 'CHECKED'), /'not met, the agent says: the tests pass'/, 'and one not met says so';
+    like said(%e, 'NOT ESTABLISHED'), /'the agent\'s answers, which 321 did not check'/, 'an answer no check decided is not established';
     like said(%e, 'NOT ESTABLISHED'), /'nobody has said'/, 'an outcome nobody gave is said to be missing';
     like said(%e, 'AUTHORITY'), /'granted repo.read, repo.write' .* 'asked for repo.read, repo.write, network' .* 'not held spend_limit'/, 'what was granted, what was asked for, and what was not held';
     like said(%e, 'TIME AND COST'), /'3m 41s' .* '$0.42, as the harness reported it'/, 'the time, and the cost with its basis';

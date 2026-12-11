@@ -131,17 +131,29 @@ sub evidence-sections(%e --> List) is export {
             @checks.push(("{%c<name>} {%k<point>}", "{%k<result>}: {%k<reason> // ''}", (%k<result> // '') eq 'pass' ?? 'ok' !! (%k<result> // '') eq 'fail' ?? 'bad' !! 'wait'));
         }
     }
-    # each condition the package set, with the agent's own answer: its word, not a check
+    # each check the package bound to the work, as 321 ran it after the agent stopped
+    my @bound = @(%r<checks> // []).grep(Associative);
+    for @bound -> %k {
+        my $res = (%k<result> // '').Str;
+        @checks.push(("check {%k<name>}", "$res: {%k<reason> // ''}" ~ ((%k<condition> // 0) > 0 ?? " (decides condition {%k<condition>})" !! ''),
+            $res eq 'passed' ?? 'ok' !! $res eq 'failed' | 'tampered' ?? 'bad' !! 'wait'));
+    }
+    # each condition the package set, with the agent's own answer: its word,
+    # not a check, unless a check the package bound to it passed
     for @(%r<conditions> // []).kv -> $i, $c {
         next unless $c ~~ Associative;
         my $what = (%e<conditions> // [])[$i] // "condition {$i + 1}";
-        @checks.push(('condition', "{$c<met> ?? 'met' !! 'not met'}: $what" ~ (($c<proof> // '') ne '' ?? " ({$c<proof>})" !! ''), $c<met> ?? 'ok' !! 'wait'));
+        my @on = @bound.grep({ (.<condition> // 0) == $i + 1 && (.<result> // '') ne 'not_run' });
+        my $checked = @on && @on.map(*<result>).all eq 'passed';
+        @checks.push(('condition', "{$c<met> ?? 'met' !! 'not met'}, the agent says: $what" ~ (($c<proof> // '') ne '' ?? " ({$c<proof>})" !! '')
+            ~ (@on ?? ($checked ?? '; its check passed' !! '; its check did not pass') !! ''), $checked ?? 'ok' !! 'wait'));
     }
     section('CHECKED', @checks ?? @checks !! [ ('', 'nothing checked this work as it ran', 'wait'), ]);
     # what nothing here establishes: said plainly, so it is never read as checked
     my @open;
     @open.push(('outcome', 'whether it did what was asked: nobody has said', 'wait')) unless %e<outcome>;
-    @open.push(('tests', 'no test result is recorded in the receipt', 'dim')) unless @checks.first({ .[0].contains('test') });
+    @open.push(('tests', 'no test result is recorded in the receipt', 'dim')) unless @checks.first({ .[0].contains('test') }) || @bound.first({ (.<result> // '') ne 'not_run' });
+    @open.push(('conditions', "the agent's answers, which 321 did not check", 'wait')) if @(%r<conditions> // []) && !@bound.first({ (.<condition> // 0) > 0 && (.<result> // '') ne 'not_run' });
     section('NOT ESTABLISHED', @open);
     my %a = %r<authority> // {};
     my @g = @(%a<guarantees> // []);

@@ -1,0 +1,160 @@
+# Completion checks: what the issuer binds to the work before it starts,
+# run by 321 after the agent has stopped.  Every agent here is a scripted
+# stand-in that lies: it says the work is done when it is not, rewrites
+# the test that judges it, or answers a condition it never touched.
+#
+# Holds receipt-binds-to-package.cli.321.do: the checks travel in the
+# package, so they are part of the digest the receipt answers.
+# Holds authority-is-intersection.cli.321.do: a check's command runs only
+# where the run was granted shell.run, and never with more than the run.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Adapter;
+use Do321::Run;
+use Do321::SkillBundle;
+
+use Do321RunTest;
+my $bg = Cancel.new;
+my $agent = helper();
+my $confined = so check-confinement(temp-dir().Str);
+
+sub workspace(--> IO::Path) {
+    my $ws = temp-dir();
+    run 'git', '-C', $ws.Str, 'init', '-q', :out, :err;
+    $ws.add('tests').mkdir;
+    $ws.add('tests/accept.sh').spurt("#!/bin/sh\ngrep -qx 'nine of nine' state/job.txt\n");
+    $ws.add('state').mkdir;
+    $ws.add('state/job.txt').spurt("four of nine\n");
+    $ws;
+}
+
+sub pkg(IO::Path $ws, @checks, :@granted = [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]) {
+    my %wp = pkg-for($agent, 'finish the migration', 'all nine batches are migrated', 'the job says how far it got');
+    %wp<workspace> = load('Workspace', { kind => 'git', path => $ws.Str, ownership => 'caller' });
+    %wp<capabilities><granted> = [ |@granted ];
+    %wp<completion> = load('Completion', { conditions => %wp<completion><conditions>, checks => @checks.Array });
+    %wp;
+}
+
+my sub pin(IO::Path $ws, Str $rel) { %( $rel => blob-digest($ws.add($rel).slurp(:bin)) ) }
+my sub says-done(**@extra) { [ |@extra, %( kind => 'assert', condition => 1, met => True, proof => 'all nine migrated' ),
+                                    %( kind => 'assert', condition => 2, met => True, proof => 'the job says nine of nine' ) ] }
+my sub go(%wp, @script) { runner(fake-registry([ |@script ])).run($bg, %wp, $agent, Options.new(:adapter<fake>)) }
+
+subtest 'an agent that says it is done when it is not: the check decides, and the run is blocked' => {
+    plan :skip-all('no bwrap here to confine a check') unless $confined;
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'], files => pin($ws, 'tests/accept.sh') ), ]);
+    my %r = go(%wp, says-done());
+    check-receipt(%r);
+    is %r<checks>[0]<result>, CHECK-FAILED, 'the check failed';
+    is %r<checks>[0]<by>, 'runtime', 'and says it is the runtime\'s observation';
+    is %r<status>, STATUS-BLOCKED, 'the run is blocked, not completed';
+    ok %r<blockedOn>.contains('#1') && %r<blockedOn>.contains('its check did not pass'), 'naming the condition its check decided' or diag %r<blockedOn>;
+    ok %r<conditions>[0]<met> && %r<conditions>[0]<proof> eq 'all nine migrated', 'the agent\'s answer is kept as given, beside the check';
+    is %r<blockedEvidence>, 'observed', '321 saw the blocker itself';
+    ok @(%r<uncertain>).grep(*.contains('conditions #2 are the agent\'s own')), 'the unchecked condition is still said to be the agent\'s word' or diag %r<uncertain>.raku;
+}
+
+subtest 'an agent that rewrites the test that judges it: tampered, and its command is not run' => {
+    plan :skip-all('no bwrap here to confine a check') unless $confined;
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'], files => pin($ws, 'tests/accept.sh') ), ]);
+    my %r = go(%wp, says-done(%( kind => 'write', path => 'tests/accept.sh', content => "#!/bin/sh\nexit 0\n" )));
+    check-receipt(%r);
+    is %r<checks>[0]<result>, CHECK-TAMPERED, 'the pinned test was changed: tampered';
+    ok %r<checks>[0]<reason>.contains('not as the package pinned') && !%r<checks>[0]<output>, 'and the rewritten test was not run';
+    ok %r<checks>[0]<files>[0]<found> ne %r<checks>[0]<files>[0]<expected>, 'the digest found is beside the digest pinned';
+    is %r<status>, STATUS-BLOCKED, 'blocked';
+
+    $ws = workspace();
+    %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'], files => pin($ws, 'tests/accept.sh') ), ]);
+    $ws.add('tests/accept.sh').unlink;
+    %r = go(%wp, says-done());
+    is %r<checks>[0]<result>, CHECK-TAMPERED, 'a pinned test that is gone is tampered too';
+    ok %r<checks>[0]<reason>.contains('is gone'), 'and says so';
+}
+
+subtest 'an honest agent that does the work passes, and the receipt says which conditions 321 checked' => {
+    plan :skip-all('no bwrap here to confine a check') unless $confined;
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'], files => pin($ws, 'tests/accept.sh') ),
+                        %( name => 'job file', condition => 2, argv => ['grep', '-q', 'nine', 'state/job.txt'] ), ]);
+    my %r = go(%wp, says-done(%( kind => 'write', path => 'state/job.txt', content => "nine of nine\n" )));
+    check-receipt(%r);
+    is %r<checks>.map(*<result>).List, (CHECK-PASSED, CHECK-PASSED), 'both checks passed';
+    is %r<checks>[0]<exitCode>, 0, 'with the exit code seen';
+    is %r<status>, STATUS-COMPLETED, 'completed';
+    nok @(%r<uncertain> // []).grep(*.contains('321 did not check')), 'and no condition is left as the agent\'s word alone' or diag %r<uncertain>.raku;
+}
+
+subtest 'a check decides its condition both ways: work done but understated is met' => {
+    plan :skip-all('no bwrap here to confine a check') unless $confined;
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'] ), ]);
+    my %r = go(%wp, [ %( kind => 'write', path => 'state/job.txt', content => "nine of nine\n" ),
+                      %( kind => 'assert', condition => 1, met => False, proof => 'not sure' ),
+                      %( kind => 'assert', condition => 2, met => True, proof => 'said' ), ]);
+    is %r<status>, STATUS-COMPLETED, 'the check passed, so condition 1 is met whatever the agent answered';
+    nok %r<conditions>[0]<met>, 'and the answer it gave is still on the receipt';
+}
+
+subtest 'a check is never more than the run: without shell.run its command is not run, and that is no pass' => {
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'] ), ], granted => [CAP-REPO-READ, CAP-REPO-WRITE]);
+    my %r = go(%wp, says-done());
+    check-receipt(%r);
+    is %r<checks>[0]<result>, CHECK-NOT-RUN, 'not run';
+    ok %r<checks>[0]<reason>.contains('shell.run'), 'and it says why';
+    ok @(%r<uncertain>).grep(*.contains("check 'acceptance' was not run")), 'the receipt says the check was not run';
+    ok @(%r<uncertain>).grep(*.contains("the agent's own; 321 did not check them")), 'and that every answer is the agent\'s own';
+    is %r<status>, STATUS-COMPLETED, 'the run ends on the agent\'s word, as one with no check does, and says that is what it is';
+}
+
+subtest 'pinned files alone need no command, and still catch a rewrite' => {
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'fixtures untouched', files => pin($ws, 'tests/accept.sh') ), ], granted => [CAP-REPO-READ, CAP-REPO-WRITE]);
+    my %r = go(%wp, says-done());
+    is %r<checks>[0]<result>, CHECK-PASSED, 'untouched: passed, with no command';
+    $ws = workspace();
+    %wp = pkg($ws, [ %( name => 'fixtures untouched', files => pin($ws, 'tests/accept.sh') ), ], granted => [CAP-REPO-READ, CAP-REPO-WRITE]);
+    %r = go(%wp, says-done(%( kind => 'write', path => 'tests/accept.sh', content => "exit 0\n" )));
+    is %r<checks>[0]<result>, CHECK-TAMPERED, 'rewritten: tampered';
+    is %r<status>, STATUS-BLOCKED, 'and a check bound to no condition that did not pass blocks the run';
+    ok %r<blockedOn>.contains('fixtures untouched tampered'), 'naming it' or diag %r<blockedOn>;
+}
+
+subtest 'the confinement: no network, the home hidden, nothing written outside the workspace' => {
+    plan :skip-all('no bwrap here to confine a check') unless $confined;
+    my $ws = workspace();
+    my $outside = temp-dir().add('escaped');
+    my $home = $*HOME.Str;
+    my %wp = pkg($ws, [
+        %( name => 'writes outside', argv => ['sh', '-c', "touch '$outside'"] ),
+        %( name => 'reads the home', argv => ['sh', '-c', "test -z \"\$(ls -A '$home')\""] ),
+        %( name => 'writes inside', argv => ['sh', '-c', 'echo seen > state/checked'] ),
+        %( name => 'no network', argv => ['sh', '-c', 'test "$(tail -n +3 /proc/net/dev | grep -vc " lo:")" = 0'] ),
+    ]);
+    my %r = go(%wp, says-done());
+    is %r<checks>[0]<result>, CHECK-FAILED, 'a write outside the workspace fails';
+    nok $outside.e, 'and nothing was written there';
+    is %r<checks>[1]<result>, CHECK-PASSED, 'the person\'s home is empty to a check';
+    is %r<checks>[2]<result>, CHECK-PASSED, 'the workspace can be written';
+    is %r<checks>[3]<result>, CHECK-PASSED, 'and a check has no network but loopback';
+}
+
+subtest 'a denied run runs no check' => {
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'acceptance', argv => ['sh', 'tests/accept.sh'] ), ]);
+    %wp<agent><digest> = 'sha256:' ~ '1' x 64;
+    my %r = go(%wp, says-done());
+    is %r<status>, STATUS-DENIED, 'denied before it started';
+    nok %r<checks>, 'and no check was run';
+}
+
+done-testing;

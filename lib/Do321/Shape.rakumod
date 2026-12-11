@@ -73,7 +73,12 @@ define 'AgentRef', (id => 'str', version => 'str?', digest => 'str?');
 define 'Workspace', (kind => 'str', path => 'str?', branch => 'str?', ownership => 'str');
 define 'Context', (lines => 'strs?', attachments => 'list:Attachment?', providers => 'strs?');
 define 'Attachment', (name => 'str', sha256 => 'str?', uri => 'str?');
-define 'Completion', (conditions => 'strs', expectedEvidence => 'strs?', landing => 'str?');
+define 'Completion', (conditions => 'strs', expectedEvidence => 'strs?', landing => 'str?', checks => 'list:CompletionCheck?');
+# A check the issuer binds to the work before it starts, run by 321 once
+# the agent has stopped and never by the agent: files the work must leave
+# exactly as pinned (the tests that judge it, say), and a command that
+# must exit 0.  condition names the done condition it decides, from 1.
+define 'CompletionCheck', (name => 'str', condition => 'int?', argv => 'strs?', files => 'map:str?', timeout => 'str?');
 define 'Grants', (granted => 'strs', limits => 'obj:Limits');
 define 'Limits', (maxUsd => 'num?', maxTurns => 'int?', timeout => 'str?', network => 'str?');
 define 'Authority', (may => 'list:AuthorityGrant?', mayNot => 'strs?', approvalRequired => 'strs?');
@@ -105,7 +110,7 @@ define 'RunReceipt', (
     events => 'obj:EventSummary', startedAt => 'str', endedAt => 'str', status => 'str', summary => 'str?',
     blockedOn => 'str?', blockedEvidence => 'str?', conditions => 'list:ConditionProof', evidence => 'obj:Evidence', cost => 'obj:Cost',
     stop => 'ptr:StopInfo?', denied => 'ptr:DenialInfo?', uncertain => 'strs?', plan => 'ptr:ExecutionPlan?',
-    authority => 'ptr:RunAuthority?', skills => 'list:RunSkill?',
+    authority => 'ptr:RunAuthority?', skills => 'list:RunSkill?', checks => 'list:CheckResult?',
     receiptDigest => 'str', signature => 'ptr:Signature?');
 # What the run was allowed and what held it to that.  Five things are
 # kept apart: what a harness can do is its report and is not here; what
@@ -148,6 +153,11 @@ define 'SequenceGap', (directiveId => 'str', expectedSeq => 'int', receivedSeq =
 define 'HistoryRef', (uri => 'str?', digest => 'str');
 define 'EventSummary', (emitted => 'int', coalesced => 'int');
 define 'ConditionProof', (met => 'bool', proof => 'str?');
+# What came of one of the package's own checks.  by is always runtime:
+# the result is 321's observation, never the agent's word.
+define 'CheckResult', (name => 'str', condition => 'int?', result => 'str', by => 'str', reason => 'str', exitCode => 'int?',
+    output => 'str?', files => 'list:CheckedFile?');
+define 'CheckedFile', (path => 'str', expected => 'str', found => 'str');
 define 'Evidence', (
     filesChanged => 'strs?', artifacts => 'list:Artifact?', externalAction => 'ptr:ExternalAction?',
     approvalCheck => 'ptr:ApprovalCheck?', denials => 'strs?', errors => 'strs?', toolFailures => 'strs?', noChange => 'bool?',

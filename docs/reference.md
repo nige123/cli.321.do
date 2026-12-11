@@ -482,10 +482,39 @@ something missing on the machine as a model too small, and a larger model
 cannot install it. An agent's curation may opt in with
 `"escalateOn": ["harness_failure", "unmet_conditions"]`.
 
-**Three different facts, kept apart.** `conditions[].met` is the agent's
+**Four different facts, kept apart.** `conditions[].met` is the agent's
 own report. `evidence` is what the runtime observed (files changed, tool
-calls, exit codes). `321 outcome accepted|corrected|rejected` is the
-person's word, kept beside the receipt and never written into it.
+calls, exit codes). `checks` is what 321 found when it ran the checks the
+package bound to the work. `321 outcome accepted|corrected|rejected` is the
+person's word, kept beside the receipt and never written into it; an
+outcome the agent gave itself (`--judge self`) is kept and counts for
+nothing.
+
+**Checks the issuer binds.** A package may name, in
+`completion.checks`, how its work is to be checked, before the work starts:
+
+```json
+"checks": [
+  { "name": "acceptance", "condition": 1, "argv": ["sh", "tests/accept.sh"],
+    "files": { "tests/accept.sh": "sha256:9f2c…" }, "timeout": "5m" }
+]
+```
+
+After the agent has stopped, 321 compares each pinned file with its
+digest (a file that changed or went makes the check `tampered`, and its
+command is not run), then runs the command inside a confinement of its
+own: bwrap with no network, the machine read-only, the person's home and
+321's home hidden, a private `/tmp`, and the workspace the one writable
+place. A command runs only where the run was granted `shell.run`; where
+it was not, or there is no bwrap, the check is `not_run`, which is never
+a pass. A condition with a check is decided by it, whatever the agent
+answered; any check that did not pass ends the run `blocked`. The checks
+travel in the package, so the receipt's `packageDigest` binds them too.
+
+What a check does not do: it does not stop the agent changing a file
+while it works (a harness's own sandbox may, see `reach`), and it proves
+only what its command tests. A check that the agent could satisfy by
+changing something it does not pin is only as strong as its pins.
 
 ### Cost
 

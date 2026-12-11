@@ -44,7 +44,21 @@
       "properties": {
         "conditions": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Ordered. The receipt's conditions align to these by index and the order is never changed." },
         "expectedEvidence": { "type": "array", "items": { "type": "string" } },
-        "landing": { "enum": ["commit", "none"], "description": "What proves the work landed. Interpreted by the issuer's judge, not by the runtime." }
+        "landing": { "enum": ["commit", "none"], "description": "What proves the work landed. Interpreted by the issuer's judge, not by the runtime." },
+        "checks": {
+          "description": "Checks the issuer binds to the work before it starts. 321 runs them after the agent has stopped, never the agent, and records each result on the receipt by runtime. files pins workspace paths to their digest (sha256:<hex>): one that changed or went makes the check tampered, and its command is not run. argv is a command that must exit 0; it runs only where the run was granted shell.run and only confined (no network, the home hidden, the workspace the one writable place), and otherwise is not_run. condition, from 1, names the done condition the check decides.",
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "condition": { "type": "integer", "minimum": 1 },
+              "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+              "files": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" } },
+              "timeout": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "capabilities": {

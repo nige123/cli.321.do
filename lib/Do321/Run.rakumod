@@ -22,6 +22,7 @@ use Do321::Plan;
 use Do321::Resources;
 use Do321::SkillBundle;
 use Do321::SkillFormat;
+use Do321::Tool;
 
 #| Receives run events in order.  Implementations must not block for
 #| long: the wire layer buffers and coalesces; tests collect.
@@ -970,6 +971,7 @@ class Session is export {
         $!dir.finish-run;
         self.fill($last);
         self.check-controllers;
+        self.run-checks;
         self.check-conditions;
         self.blocked-evidence($last);
         self.finish;
@@ -1188,22 +1190,99 @@ class Session is export {
     #| the agent's word that it is.  A run that would end completed or
     #| no_change with any condition unmet, or unanswered, ends blocked
     #| instead, naming them, so it can be continued to finish them.  The
-    #| answers themselves are the agent's: the receipt says 321 did not
-    #| check them.  A run with no conditions is left as it is.
+    #| answers themselves are the agent's, and the receipt says which 321
+    #| did not check.  A condition the package bound a check to is decided
+    #| by that check, whatever the agent answered: it is met only when
+    #| every check on it passed.  A check bound to no condition that did
+    #| not pass blocks the run too.  The agent's answers are kept as given.
     method check-conditions() {
         my @want = @(%!wp<completion><conditions> // []);
-        return unless @want;
         my %r := %!receipt;
-        self!uncertain("the done conditions' met and proof answers are the agent's own; 321 did not check them");
+        my @checks = @(%r<checks> // []);
+        return unless @want || @checks;
+        my %on;     # condition index -> its checks' results
+        for @checks -> %c { %on{%c<condition> - 1}.push(%c<result>) if 1 <= (%c<condition> // 0) <= @want }
+        my sub ran(Int $i) { so (%on{$i} // []).grep(* ne CHECK-NOT-RUN) }
+        my sub met(Int $i) { ran($i) ?? so (%on{$i}.grep(* ne CHECK-NOT-RUN).all eq CHECK-PASSED) !! so (%r<conditions>[$i] // {})<met> }
+        my @unchecked = @want.keys.grep({ !ran($_) });
+        if @unchecked == @want {
+            self!uncertain("the done conditions' met and proof answers are the agent's own; 321 did not check them") if @want;
+        }
+        elsif @unchecked {
+            self!uncertain("the met and proof answers for conditions {@unchecked.map({ "#{$_ + 1}" }).join(', ')} are the agent's own; 321 did not check them");
+        }
+        self!uncertain("check '{.<name>}' was not run: {.<reason>}") for @checks.grep({ .<result> eq CHECK-NOT-RUN });
         return unless is-in(%r<status>, [STATUS-COMPLETED, STATUS-NO-CHANGE]);
-        my @unmet = @want.keys.grep({ !(%r<conditions>[$_] // {})<met> });
-        return unless @unmet;
         my sub short(Str $s) { my $l = $s.lines.head // ''; $l.chars > 80 ?? $l.substr(0, 80) ~ '…' !! $l }
-        my @named = @unmet.head(3).map({ "#{$_ + 1} {short(@want[$_].Str)}" });
+        my @unmet = @want.keys.grep({ !met($_) });
+        my @loose = @checks.grep({ !(1 <= (.<condition> // 0) <= @want) && .<result> eq CHECK-FAILED | CHECK-TAMPERED });
+        return unless @unmet || @loose;
+        my @named = @unmet.head(3).map({ "#{$_ + 1} {short(@want[$_].Str)}" ~ (ran($_) ?? ' (its check did not pass)' !! '') });
         @named.push('…') if @unmet > 3;
+        my @why;
+        @why.push("done conditions not met: {+@unmet} of {+@want} ({@named.join('; ')})") if @unmet;
+        @why.push("checks did not pass: {@loose.map({ "{.<name>} {.<result>}" }).join('; ')}") if @loose;
         %r<status> = STATUS-BLOCKED;
-        %r<blockedOn> = "done conditions not met: {+@unmet} of {+@want} ({@named.join('; ')})";
-        self.emit(EVENT-PROGRESS, %( text => "{+@unmet} of {+@want} done conditions are not met; the run is blocked, not completed" ));
+        %r<blockedOn> = @why.join('; ');
+        self.emit(EVENT-PROGRESS, %( text => "{@why.join('; ')}; the run is blocked, not completed" ));
+    }
+
+    #| Run the checks the package bound to its work, once the agent has
+    #| stopped.  Each is 321's own observation, recorded on the receipt as
+    #| by runtime.  Pinned files are compared first: a file the work was
+    #| not to change that changed, or went, is tampered and its command is
+    #| not run, since it would no longer be the check the issuer bound.
+    #| A command runs only where the run itself was granted shell.run,
+    #| so a check does nothing the run could not, and only inside a
+    #| confinement 321 builds for it: no network, the person's home
+    #| hidden, the workspace the only place it can write.  Where that
+    #| cannot be had it is not run, and the receipt says so: an unrun
+    #| check is never a pass.
+    method run-checks() {
+        my @checks = @(%!wp<completion><checks> // []);
+        return unless @checks;
+        my %r := %!receipt;
+        return if %r<status> eq STATUS-DENIED;
+        my $ws = (%!wp<workspace><path> // '').Str;
+        my @grants = @((%r<authority> // {})<granted> // []);
+        my @out;
+        for @checks -> %c {
+            my %res = name => (%c<name> // '').Str, by => 'runtime';
+            %res<condition> = %c<condition>.Int if (%c<condition> // 0) > 0;
+            my sub done(Str $result, Str $reason, *%more) { @out.push(doc('CheckResult', |%res, :$result, :$reason, |%more)) }
+            if $ws eq '' { done(CHECK-NOT-RUN, 'the run had no workspace to check'); next }
+            my @files;
+            for (%c<files> // {}).sort(*.key) -> $p {
+                my $full = try inside-workspace($ws, $p.key.Str);
+                my $found = $full.defined && $full.f ?? blob-digest($full.slurp(:bin)) !! '';
+                @files.push(doc('CheckedFile', path => $p.key.Str, expected => $p.value.Str, found => $found));
+            }
+            my @bad = @files.grep({ .<found> ne .<expected> });
+            if @bad {
+                done(CHECK-TAMPERED, 'pinned files are not as the package pinned them: ' ~ @bad.map({ .<found> eq '' ?? "{.<path>} is gone" !! "{.<path>} changed" }).join(', '), :@files);
+                next;
+            }
+            my @argv = @(%c<argv> // []).map(*.Str);
+            unless @argv {
+                done(@files ?? CHECK-PASSED !! CHECK-NOT-RUN, @files ?? 'every pinned file is as the package pinned it' !! 'the check names no files and no command', |(@files ?? (:@files) !! ()));
+                next;
+            }
+            unless is-in(CAP-SHELL-RUN, @grants) { done(CHECK-NOT-RUN, 'the run was not granted shell.run, and a check does nothing the run could not', |(@files ?? (:@files) !! ())); next }
+            my @jail = check-confinement($ws);
+            unless @jail { done(CHECK-NOT-RUN, 'no confinement for a check on this machine (bwrap is needed)', |(@files ?? (:@files) !! ())); next }
+            my $timeout = (try parse-duration((%c<timeout> // '5m').Str)) || 300;
+            self.emit(EVENT-PROGRESS, %( text => "checking: {%res<name>}" ));
+            my ($started, $code, $sout, $serr, $timed-out, $cancelled) = run-bounded(@jail[0], [ |@jail[1 .. *], |@argv ], :$timeout, :max-out(64 * 1024));
+            my $tail = ($sout ~ ($serr ne '' ?? "\n$serr" !! '')).trim;
+            $tail = $tail.substr(*-2000) if $tail.chars > 2000;
+            if !$started { done(CHECK-NOT-RUN, "the check could not be started: {$serr.lines.head // ''}", |(@files ?? (:@files) !! ())) }
+            elsif $timed-out { done(CHECK-FAILED, "the check ran past its time ({%c<timeout> // '5m'})", output => $tail, |(@files ?? (:@files) !! ())) }
+            else {
+                done($code == 0 ?? CHECK-PASSED !! CHECK-FAILED, $code == 0 ?? 'the command exited 0' !! "the command exited $code",
+                     exitCode => $code, output => $tail, |(@files ?? (:@files) !! ()));
+            }
+        }
+        %r<checks> = @out;
     }
 
     #| Whether a blocked run's blocker was seen by 321 or is only the
@@ -1680,4 +1759,17 @@ class Runner is export {
         }
         $s.drive($ctx);
     }
+}
+
+#| The argument vector that confines a completion check: bwrap with no
+#| network, the machine read-only, the person's home and 321's own home
+#| hidden, a private /tmp, and the workspace the one place it can write.
+#| Empty where bwrap is not on this machine.
+sub check-confinement(Str $ws --> List) is export {
+    my $bwrap = on-path('bwrap') // return ();
+    my $abs = $ws.IO.absolute;
+    my @hide = ($*HOME.Str, (%*ENV<DO_321_HOME> // '')).grep({ $_ ne '' && .IO.d }).unique;
+    ($bwrap.Str, '--die-with-parent', '--unshare-net', '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+     '--tmpfs', '/tmp', |@hide.map({ ('--tmpfs', $_) }).flat, '--bind', $abs, $abs, '--chdir', $abs,
+     '--clearenv', '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin', '--setenv', 'HOME', '/tmp', '--setenv', 'LANG', 'C.UTF-8', '--');
 }

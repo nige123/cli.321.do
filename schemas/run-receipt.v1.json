@@ -24,6 +24,24 @@
       "properties": { "adapter": { "type": "string" }, "version": { "type": "string" }, "procedure": { "type": "string" }, "sessionRefs": { "type": "array", "items": { "type": "string" } },
         "held": { "type": "object", "additionalProperties": false, "description": "What policy held the harness to for this run beyond the grants; only what was in force is named.", "properties": { "state": { "enum": ["none"] }, "reach": { "enum": ["workspace"] } } } }
     },
+    "checks": {
+      "description": "What came of each check the package bound to its work, in the package's order. by is always runtime: these are 321's observations, not the agent's answers, which stay in conditions as given. not_run is never a pass.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "result", "by", "reason"],
+        "properties": {
+          "name": { "type": "string" },
+          "condition": { "type": "integer", "minimum": 1 },
+          "result": { "enum": ["passed", "failed", "tampered", "not_run"] },
+          "by": { "const": "runtime" },
+          "reason": { "type": "string" },
+          "exitCode": { "type": "integer" },
+          "output": { "type": "string" },
+          "files": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["path", "expected", "found"],
+            "properties": { "path": { "type": "string" }, "expected": { "type": "string" }, "found": { "type": "string" } } } }
+        }
+      }
+    },
     "skills": {
       "description": "What is known of each skill pinned for the run, and how it is known. mode is how the harness was given it: managed (321 laid the pinned folder out, the brief carried its name and description alone, and reads of it were seen in the harness's own event stream), native-observed, native-unobserved, or eager-legacy (its words were in the brief from the start). available says it was put before the run. activation is observed only when a read of its SKILL.md was seen; not_observed when one could have been seen and was not, which does not show the skill went unused, since a run may read a file by a means that is not seen; not_observable when the harness shows nothing either way; given_whole when its words were in the brief. Nothing here is inferred from what the agent said. resourcesRead and scriptsInvoked name files by path and digest, never by content; a script is listed when a command naming it was seen, which is not its result.",
       "type": "array",

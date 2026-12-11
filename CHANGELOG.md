@@ -4,6 +4,18 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Added
+
+- A work package may bind checks to its work before it starts: `completion.checks`, each a name, the done condition it decides, files pinned to their digest, and a command that must exit 0. 321 runs them after the agent has stopped, never the agent, and records each on the receipt under `checks` by `runtime`: `passed`, `failed`, `tampered` (a pinned file changed or went, and its command was not run) or `not_run` (never a pass). A command runs only where the run was granted `shell.run`, and only inside a confinement 321 builds with bwrap: no network, the person's home hidden, the workspace the one writable place. A condition with a check is decided by the check, whatever the agent answered; a check that did not pass blocks the run. The agent's own answers stay on the receipt as given.
+- `321 receipt show` lists each bound check, says a condition's answer is the agent's, and says so again under NOT ESTABLISHED when no check decided any condition.
+
+### Fixed
+
+- `321 run` refuses a pinned skill whose requirement the package is not granted, as the people-facing route already did (found by the IZ4 Core Test, ST04-004; the fix had been left on a branch).
+- An outcome the agent gave its own run (`--judge self`) no longer counts: it moves no lesson, no harness recommendation and no plan, proposes no lesson from its words or steers, and does not displace a person's word said before it. It is still kept and shown.
+
 ## 0.21.0, 2026-12-10
 
 ### Added
