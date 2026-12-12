@@ -4,26 +4,28 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## Unreleased
+## 0.22.0, 2026-12-12
 
 ### Added
 
+- Orchestration. An agent whose package says it `delegates` (d1on) answers an objective with a plan of units: an agent and a request each, what each waits for, and an independent review where it asks for one. 321 refuses the plan whole if any unit is for an agent off its team, needs more than may be handed on (`capabilities.delegable`: what the person could grant each agent directly), waits in a circle or makes the plan too long. Each unit then runs as an ordinary run, granted what its agent would be on its own and spending from what is left of the whole budget. Units with nothing between them run at once; a failed unit is tried again within the agent's limit. The orchestration has a host of its own, keeps going after the terminal closes, and `321 orchestration stop` stops every run under it. It ends with `orchestration-receipt.v1`, which names each run's receipt by digest and says what was not established. `321 <agent that delegates> <objective>` starts one; `321 orchestration [list|show|follow|stop|resume]` reads and controls them. Why: `docs/decisions/0006-orchestration.md`.
+- Mission Control shows an orchestration's runs together, each unit hanging under its plan, and says which orchestration and unit a run belongs to.
+- agent-package.v1 `delegates`; work-package.v1 `capabilities.delegable` and `context.team`; run-receipt.v1 `evidence.delegation`; new `orchestration-receipt.v1`.
+- Slash commands. Type `/` in Mission Control and a palette finds every command as you type: ↑↓ choose, Tab completes, Enter does it, Esc closes. Native ones are 321 itself and call no model (`/skills`, `/agents`, `/harnesses`, `/runs`, `/cost`, `/doctor`, `/commands` and the run words); their answer opens over the work. Agent ones are a request written once and run as an ordinary run: `/review`, `/test`, `/security` and `/explain` come with 321, and more are Markdown files with a short frontmatter in `.321/commands` (this repository) or `~/.321/commands` (yours). An installed skill is a command by its own name. A nearer one shadows a name and the other is reached by scope (`/builtin:review`); 321's own words cannot be taken. What a command `requires` is asked for as the run's grants and refused, before anything runs, where the package or the trust file does not allow it. `321 /NAME ...` does the same on the command line; `321 commands [list|show|check]` lists, explains and checks them. How to write one: `docs/commands.md`.
+- A run that finds it needs more says so, and nothing is widened. An agent that needs a capability it was not granted, or a skill it was not given, ends blocked and names them in `needs`, a field 321 adds to every agent's result schema under every harness. The receipt records each under `evidence.needs` with what a person may do about it: `ask` (the package accepts it and policy allows it), `held`, or `refused` with the reason. The run's screen lists them and gives, as the next step, the same request with `--grant` and `--skill`. Mission Control offers "Run it again with ..." first. `321 restart RUN --grant CAP --skill ID` restarts with them, and checks each grant like any other. run-receipt.v1 `evidence.needs`.
+- The welcome shows work being planned: each objective falls first to the agent here that delegates, named from its own package (or "plans" when there is none), which hands it to one agent or splits it among a few, before the agents take it on.
+
+### Changed
+
+- A run that only reads no longer waits for the workspace. The queue looks at what the run was granted, not at what its agent might be.
 - A work package may bind checks to its work before it starts: `completion.checks`, each a name, the done condition it decides, files pinned to their digest, and a command that must exit 0. 321 runs them after the agent has stopped, never the agent, and records each on the receipt under `checks` by `runtime`: `passed`, `failed`, `tampered` (a pinned file changed or went, and its command was not run) or `not_run` (never a pass). A command runs only where the run was granted `shell.run`, and only inside a confinement 321 builds with bwrap: no network, the person's home hidden, the workspace the one writable place. A package whose checks cannot be run here is refused before anything starts. A condition with a check is decided by the check, whatever the agent answered; a check that did not pass blocks the run. The agent's own answers stay on the receipt as given.
 - `321 receipt show` lists each bound check, says a condition's answer is the agent's, and says so again under NOT ESTABLISHED when no check decided any condition.
+- Built with Raku++ 5.12.0, locally and in CI (CI was on 5.8.0).
 
 ### Fixed
 
 - `321 run` refuses a pinned skill whose requirement the package is not granted, as the people-facing route already did (found by the IZ4 Core Test, ST04-004; the fix had been left on a branch).
 - An outcome the agent gave its own run (`--judge self`) no longer counts: it moves no lesson, no harness recommendation and no plan, proposes no lesson from its words or steers, and does not displace a person's word said before it. It is still kept and shown.
-
-## 0.21.1, 2026-12-11
-
-### Changed
-
-- Built with Raku++ 5.12.0, locally and in CI (CI was on 5.8.0).
-
-### Fixed
-
 - A list a document leaves out is read as empty everywhere. Raku++ 5.12.0 reads a missing one as Rakudo does, as one undefined item, which would have shown a harness whose flags all checked out as one to look at, and the like.
 - A regex that names a hyphenated list is written so Raku++ 5.12.0 parses it (ash/rakupp#324).
 

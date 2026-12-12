@@ -1,0 +1,94 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Run;
+use Do321::Adapter;
+use Do321::RunWords;
+use Do321::RunDir;
+use Do321::Host;
+use Do321::Deck;
+
+# An agent that finds, part way, that it needs a capability it was not
+# granted or a skill it was not given says so and stops.  Asking grants
+# nothing: the receipt says, for each, what a person may do, and a
+# person may run it again with that.  Against the stand-in harness.
+
+if $*KERNEL.name eq 'darwin' {
+    plan :skip-all('runs are hosted on Linux for now');
+    exit 0;
+}
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+my $pkg = fixture('example.test/helper');
+$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
+    aliases => { helper => 'example.test/helper' } }));
+$home.add('runs').mkdir;
+$home.add('runs').chmod(0o700);
+my $repo = temp-dir();
+run 'git', 'init', '-q', $repo.Str;
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, DO_321_BRIEF => '',
+    DO_321_CLAUDE_BINARY => fake-claude().Str, FAKE_CLAUDE_STATUS => 'blocked',
+    FAKE_CLAUDE_NEEDS => '{"capabilities":["shell.run","deploy.invoke","repo.read","made.up"],"skills":["acme/review","bad"]}';
+%*ENV{.key} = .value for %env;
+
+subtest 'room in the result for what it needs' => {
+    my $s = parse-json(with-needs('{"type":"object","properties":{"status":{"type":"string"}},"additionalProperties":false}'));
+    ok $s<properties><needs><properties><capabilities>, 'the schema gains needs';
+    is with-needs('{"type":"string"}'), '{"type":"string"}', 'a schema that is not an object of properties is left';
+    is with-needs(''), '', 'and no schema stays none';
+    my %n = needs-of({ needs => { capabilities => ['shell.run', 7, 'a b'], skills => ['x/y'] } });
+    is-deeply (%n<capabilities>.List, %n<skills>.List), (('shell.run',), ('x/y',)), 'names only, as given';
+    is-deeply needs-of({ status => 'blocked' }), %(), 'and nothing when it says nothing';
+}
+
+subtest 'the receipt says what a person may do, and grants nothing' => {
+    my ($rc, $out, $err) = x321('--json', 'helper', 'tidy up', :cwd($repo));
+    my $r = parse-json($out.lines.first(*.contains('run-receipt.v1')) // '{}');
+    is $r<status>, 'blocked', 'the run ends blocked' or diag $err;
+    my %c = @($r<evidence><needs><capabilities> // []).map({ .<name> => .<path> });
+    is %c<shell.run>, 'ask', 'one its package accepts may be granted again';
+    is %c<deploy.invoke>, 'refused', 'one its package denies is refused';
+    is %c<repo.read>, 'held', 'one it had is said to be held';
+    is %c<made.up>, 'refused', 'a name that is no capability is refused';
+    my %s = @($r<evidence><needs><skills> // []).map({ .<name> => .<path> });
+    is %s<acme/review>, 'ask', 'a skill may be given again';
+    is %s<bad>, 'refused', 'a name that is no skill is refused';
+    is-deeply $r<authority><granted>.List, ('repo.read',), 'and the run was granted only what it was';
+    ($rc, $out, $err) = x321('helper', 'tidy up', :cwd($repo));
+    ok $out.contains('needs:') && $out.contains('may grant it'), 'the screen says it' or diag $out;
+    ok $out.contains('321 --grant shell.run --skill acme/review helper tidy up'), 'and the next step is running it again with that, if the person grants it' or diag $out;
+}
+
+subtest 'restart with what it needs' => {
+    my %w = parse-run-words('restart', ['ABC', '--grant', 'shell.run', '--skill', 'a/b']);
+    is-deeply (%w<grant>.List, %w<skill>.List), (('shell.run',), ('a/b',)), 'restart takes --grant and --skill';
+    ok parse-run-words('stop', ['ABC', '--grant', 'x'])<error>.contains('not an option'), 'no other run word does';
+    my ($rc, $out, $err) = x321('--brief', 'start', 'helper', 'tidy up', :cwd($repo));
+    is $rc, 0, 'a run is started' or diag $err;
+    my $rd = all-runs($home).first({ .id.starts-with($out.split("\t")[0]) || .short eq $out.split("\t")[0] }) // all-runs($home).sort(*.id).tail;
+    my $end = now + 60;
+    sleep 0.2 until $rd.receipt-file.e || now > $end;
+    ok $rd.receipt-file.e, 'and ends';
+    my $m = Model.new(:$home);
+    $m.scan;
+    $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
+    my @c = choices-for($m);
+    is @c[0]<label>, 'Run it again with shell.run, acme/review', 'Mission Control offers it first' or diag @c.raku;
+    is @c[0]<word>, '/restart --grant shell.run --skill acme/review', 'as the restart a person would type';
+    ($rc, $out, $err) = x321('--brief', 'restart', $rd.short, '--grant', 'shell.run', '--yes', :cwd($repo), :env(%( FAKE_CLAUDE_NEEDS => '' )));
+    is $rc, 0, 'restarted with the grant' or diag $err;
+    my $new = all-runs($home).sort(*.id).tail;
+    $end = now + 60;
+    sleep 0.2 until $new.receipt-file.e || now > $end;
+    ok 'shell.run' ∈ @($new.receipt<authority><granted> // []), 'the new run holds what the person granted' or diag $new.receipt<authority>.raku;
+    ($rc, $out, $err) = x321('--brief', 'restart', $rd.short, '--grant', 'deploy.invoke', '--yes', :cwd($repo));
+    isnt $rc, 0, 'what the package denies cannot be granted by restarting';
+}
+
+done-testing;

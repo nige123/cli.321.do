@@ -208,6 +208,36 @@ extension installed:
 - Filling in a form and running a page's JavaScript under
   `browser.act`.
 
+## When a run finds it needs more
+
+A run does not always know at the start what it will need. An agent that
+finds part way that it needs a capability it was not granted, or a skill
+it was not given, is told to stop. It ends blocked, says what the thing is
+for in `blocked_on`, and names each one in `needs`. 321 adds `needs` to
+every agent's result schema, so the field is the same under every
+harness. Asking grants nothing.
+
+The receipt keeps what was asked under `evidence.needs`. For each name it
+says what a person may do:
+
+| path | means |
+|---|---|
+| `ask` | the package accepts it and policy allows it: a person may grant it, or give the skill, to a run again |
+| `held` | the run had it already |
+| `refused` | the package denies it, does not accept it, policy does not allow it, or it is not a capability or a skill name. The receipt says which |
+
+The run's screen lists each one under `needs:`, and the next step is the
+same request again with `--grant` and `--skill`. Mission Control offers
+"Run it again with ..." first, and that runs `/restart --grant ... --skill
+...`, which asks before it starts anything. `321 restart RUN --grant CAP
+--skill ID` does the same on the command line. A grant added like this is
+checked like any other: a capability the package denies cannot be added by
+restarting.
+
+A session is not carried from one harness to another. The new run starts
+from the request again, with its own budget, in the same workspace, and
+picks up whatever the first run left there.
+
 ## What is known about a harness, and what is learnt in a place
 
 Two kinds of knowledge are kept apart:

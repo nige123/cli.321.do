@@ -84,6 +84,8 @@ class Outcome is export {
     has $.approval-check is rw;
     has @.tool-calls is rw;
     has $.proposal is rw;
+    has @.delegation is rw;      # the units a delegating agent proposed, as it gave them
+    has %.needs is rw;           # capabilities and skills the agent said it needs and was not given: asking grants nothing
     has Str $.final-words is rw = '';   # what the agent said in its own messages, when the harness shows them
 }
 
@@ -1139,6 +1141,8 @@ class Summary is export {
     has @.errors;
     has Bool $.no-change = False;
     has @.conditions;
+    has @.units;
+    has %.needs;
 }
 
 sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
@@ -1175,6 +1179,13 @@ sub parse-envelope(Str $line --> Summary) is export {
         %args<blocked-on> = str-of($o<blocked_on>);
         %args<no-change> = str-of($o<status>) eq 'no_change';
         %args<conditions> = [ @($o<conditions> // []).grep(Associative).map({ %( met => so $_<met>, proof => str-of($_<proof>) ) }) ];
+        # a plan of work, from an agent that delegates: kept as it was given,
+        # in the shape the receipt has room for, and nothing more
+        %args<units> = [ @($o<units> // []).grep(Associative).map({ %(
+            id => str-of($_<id>), agent => str-of($_<agent>), request => str-of($_<request>),
+            |(($_<after> // []) ~~ Positional ?? (after => [ @($_<after>).grep(Str) ]) !! ()),
+            |(str-of($_<reviews>) ne '' ?? (reviews => str-of($_<reviews>)) !! ()) ) }) ];
+        %args<needs> = needs-of($o);
     }
     # The list attributes are passed from @ variables, not through %args: a
     # hash value is an item, and an item bound to an @ attribute is one
@@ -1182,7 +1193,20 @@ sub parse-envelope(Str $line --> Summary) is export {
     my @d = @(%args<denials>:delete);
     my @e = @(%args<errors>:delete);
     my @c = @(%args<conditions>:delete // []);
-    Summary.new(|%args, :denials(@d), :errors(@e), :conditions(@c), :%usage);
+    my @u = @(%args<units>:delete // []);
+    my %n = (%args<needs>:delete) // %();
+    Summary.new(|%args, :denials(@d), :errors(@e), :conditions(@c), :units(@u), :needs(%n), :%usage);
+}
+
+#| What an agent said it needs and was not given, from its result: the
+#| names of capabilities and of skills.  Asking grants nothing: the
+#| runtime says, on the receipt, what a person may do about each.
+sub needs-of($doc --> Hash) is export {
+    return %() unless $doc ~~ Associative && $doc<needs> ~~ Associative;
+    my sub names($v) { $v ~~ Positional ?? @($v).grep(Str).map(*.trim).grep(/^ <[\w./-]> ** 1..80 $/).unique.List !! () }
+    my @c = names($doc<needs><capabilities>);
+    my @s = names($doc<needs><skills>);
+    (@c || @s) ?? %( capabilities => @c, skills => @s ) !! %();
 }
 
 sub first-line(Str $s, Int $max --> Str) {
@@ -1587,6 +1611,8 @@ class ClaudeCode does Adapter is export {
             $out.denials = [ |.denials ];
             $out.errors = [ |.errors ];
             $out.conditions = [ |.conditions ];
+            $out.delegation = [ |.units ];
+            $out.needs = .needs;
             $out.blocked-on = .blocked-on;
         }
         if $cancel.done {

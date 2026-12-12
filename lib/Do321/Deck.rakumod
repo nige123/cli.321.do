@@ -29,6 +29,7 @@ use Do321::Learn;
 use Do321::Evidence;
 use Do321::Welcome;
 use Do321::Palette;
+use Do321::Slash;
 
 #| A control with no acknowledgement in this long is called unconfirmed.
 constant ACK-TIMEOUT = 5;
@@ -78,6 +79,18 @@ class Crew is export {
     has Int $.procs is rw = 0;        # processes the host last noted below it
     has Int $.find-at is rw;          # a conversation line to bring into view, once
     has Int $.hit is rw;              # the found line, counted from the log's first line
+    has $!asks;                       # what its receipt says a person may grant or give it, read once
+    #| What the agent said it needs and a person may grant or give a run
+    #| of it again: (grant => [...], skill => [...]), from its receipt.
+    method asks(--> Hash) {
+        return %() unless $!rd.receipt-file.e;
+        $!asks //= do {
+            my $r = try parse-json($!rd.receipt-file.slurp);
+            my $n = $r ~~ Associative ?? (($r<evidence> // {})<needs> // {}) !! {};
+            %( grant => @($n<capabilities> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>).List,
+               skill => @($n<skills> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>).List );
+        };
+    }
 
     method id { $!rd.id }
     method short { $!rd.short }
@@ -97,12 +110,20 @@ class Crew is export {
     #| ('api.123.do: track nige.123.do, step 200').  '' for a run started
     #| here; nothing is said that the package did not carry.
     method origin(--> Str) {
+        with self.orchestration -> %o {
+            return "orchestration {%o<id>.substr(*-3)}, " ~ (%o<unit> eq 'plan' ?? 'its plan' !! "unit {%o<unit>}");
+        }
         my %i = %!run<issuer> ~~ Associative ?? %!run<issuer>.Hash !! {};
         return '' if (%i<kind> // 'local') eq 'local' || (%i<id> // '') eq '';
         my @refs = @(%!run<refs> // []).grep(Associative).grep({ (.<kind> // '') ne '' && (.<id> // '') ne '' })
             .map({ "{.<kind>} {.<id>}" });
         %i<id> ~ (@refs ?? ': ' ~ @refs.join(', ') !! '');
     }
+    #| The orchestration this run is part of, and its part: Nil for a run
+    #| started on its own.
+    method orchestration { %!run<orchestration> ~~ Associative && (%!run<orchestration><id> // '') ne '' ?? %!run<orchestration> !! Nil }
+    #| What it is grouped under in a list: its orchestration, or itself.
+    method group(--> Str) { with self.orchestration { .<id> } else { self.id } }
     method phase(--> Str) { $!state.phase eq 'ended' ?? 'ended' !! %!live<phase> // $!state.phase }
     method outcome(--> Str) { $!state.outcome ne '' ?? $!state.outcome !! (%!live<outcome> // '') }
     method active(--> Bool) { so self.phase eq 'starting' | 'queued' | 'running' | 'held' | 'stopping' }
@@ -163,6 +184,7 @@ class Model is export {
     method clock(--> Num) { $!now || now.Num }
     has $.confirm is rw;                  # [question, action]
     has Str $.pick-harness is rw = '';
+    has %.pick-more is rw;                # a restart's added grants and skills, while it is asked about
     has $.log is rw;                      # a TuiLog, when there is a terminal
     has Bool $.quit is rw = False;
     has Num $.scanned is rw = 0e0;
@@ -175,6 +197,10 @@ class Model is export {
     has Str $.layout is rw = 'table';     # table | lines | flow: a row a run, a trackline an agent, or the flow
     has Str $.on-agent is rw = '';        # in the flow: the lens on an agent, not a run
     has Str $.on-harness is rw = '';      # in the flow: the lens on a harness
+    has @.commands is rw;                 # the slash commands, read again each time '/' begins a line
+    has Int $.pick is rw = 0;             # in the palette: the command the lens is on, 0 nearest the prompt
+    has $.sheet is rw;                    # a native command's answer, over the work until a key is pressed
+    has $.sheet-job is rw;                # [title, Promise] while it is read
     has @.harnesses is rw;                # the harnesses here: %( adapter, display, version, available ), found once, off the screen's thread
     has @!work;                           # the runs of the last 30 days, as their receipts say
     has Num $!work-at = 0e0;
@@ -211,7 +237,13 @@ class Model is export {
             my %at = flow-layout(self, @runs, $!board-w)<at>;
             return @runs.sort({ (%at{$^a.id} // (9999, 0))[0] <=> (%at{$^b.id} // (9999, 0))[0] || (%at{$^a.id} // (0, 0))[1] <=> (%at{$^b.id} // (0, 0))[1] }).List;
         }
-        return @runs.List unless $!layout eq 'lines';
+        # the runs of one orchestration together, its plan first, so they
+        # read as a tree; everything else as it came
+        unless $!layout eq 'lines' {
+            my (@order, %in);
+            for @runs { my $g = .group; @order.push($g) unless %in{$g}:exists; %in{$g}.push($_) }
+            return @order.map({ |%in{$_}.sort(*.id) }).List;
+        }
         my %z = self.zones;
         my %rank = done => 0, now => 1, next => 2;
         @runs.sort({ $^a.name cmp $^b.name || %rank{%z{$^a.id}} <=> %rank{%z{$^b.id}} || $^a.id cmp $^b.id }).List;
@@ -534,11 +566,12 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     }
     draw-panel($cv, $m, 2, $foot, $w, $pw) if $pw;
     draw-help($cv, 2, $foot, $cols) if $m.help;
+    draw-sheet($cv, $m, 2, $foot, $cols) if $m.sheet;
 
     # --- the 3 2 1, the input line, the status row and the footer
     # the rule over them is blue while a choice or the prompt has the keys
     $cv.put($foot, 0, '─' x $cols, 'rule');
-    draw-choices($cv, $m, $foot + 1, $ch, $cols) if $ch;
+    if $ch { palette-open($m) ?? draw-palette($cv, $m, $foot + 1, $ch, $cols) !! draw-choices($cv, $m, $foot + 1, $ch, $cols) }
     my $in = $foot + $ch;                      # the row over the input area
     my $base = prompt-col($rows, $cols);
     my ($prompt, $hint) = prompt-and-hint($m, $cols);
@@ -678,6 +711,7 @@ sub help-lines(--> List) is export {
         ('word', '3 2 1 ', 'do the choice with that number'),
         ('word', '← →   ', 'the run before or after; in the flow the arrows walk every run'),
         ('word', 'Tab   ', 'the next run that waits on you; it also completes a word or a name'),
+        ('word', '/     ', 'the palette: every command here as you type, from 321, this repository, you and your skills; ↑↓ choose, Tab completes, Enter does it, Esc closes'),
         ('word', 'Enter ', 'send what is typed, or do the first choice'),
         ('word', 'Esc   ', 'back out a level'),
         ('word', 'PgUp  ', 'and PgDn: read back through the conversation'),
@@ -720,6 +754,95 @@ sub draw-help(Canvas $cv, Int $top, Int $bottom, Int $cols) {
         }
     }
     $cv.put($bottom - 1, 1, 'Any key closes this.   all of it: 321 help tui', 'dim', :max($cols - 2)) if $cut;
+}
+
+#| The palette: while a line is '/' and a word, the commands it could be
+#| stand where the 3 2 1 do, the best nearest the prompt, the lens on one.
+sub palette-open(Model $m --> Bool) is export {
+    so $m.mode eq 'input' && $m.input.starts-with('/') && !$m.input.starts-with('//') && !$m.input.contains(' ') && !$m.input.contains("\n");
+}
+
+sub palette(Model $m --> List) is export {
+    $m.commands = all-commands(home => $m.home, run-words => run-words())[0].List unless $m.commands;
+    find-commands($m.commands, $m.input.substr(1)).List;
+}
+
+sub draw-palette(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
+    my @p = palette($m);
+    unless @p {
+        $cv.put($top + $rows - 1, 4, "no command here is like '{$m.input}'; /help lists them", 'dim', :max($cols - 6));
+        return;
+    }
+    $m.pick = @p.end if $m.pick > @p.end;
+    my $first = ($m.pick - $rows + 1) max 0;
+    my $nw = (@p.map({ .name.chars }).max + 1) min 16;
+    for ^$rows -> $i {
+        my $c = @p[$first + $i] // last;
+        my $row = $top + $rows - 1 - $i;
+        my $on = $first + $i == $m.pick;
+        $cv.put($row, 4, '/' ~ $c.name, $on ?? 'bold+now' !! 'now');
+        if $on { $cv.put($row, 3, '❮', 'bold+now'); $cv.put($row, 5 + $c.name.chars, '❯', 'bold+now') }
+        my $what = $c.description ~ ($c.kind eq 'agent' && $c.scope ne 'builtin' ?? "  ({$c.scope})" !! '');
+        $cv.put($row, 7 + $nw, $what, $on ?? '' !! 'dim', :max(($cols - 8 - $nw) max 0));
+    }
+}
+
+#| A native command's answer, over the work, until a key is pressed.
+sub draw-sheet(Canvas $cv, Model $m, Int $top, Int $bottom, Int $cols) {
+    for $top ..^ $bottom -> $r { $cv.put($r, 0, ' ' x $cols) }
+    my @l = @($m.sheet<lines>).grep({ $_ !~~ /^ \s* $/ || True });
+    my $room = $bottom - $top - 1;
+    return if $room < 2;
+    my $cut = @l.elems > $room;
+    @l = @l.head($room - 1) if $cut;
+    $cv.put($top + $_, 1, @l[$_], '', :max($cols - 2)) for ^@l;
+    $cv.put($bottom - 1, 1, 'Any key closes this.' ~ ($cut ?? "   all of it: 321 {$m.sheet<words>}" !! ''), 'dim', :max($cols - 2));
+}
+
+#| A native command's answer has come: it goes over the work.
+sub sheet-ready(Model $m --> Bool) is export {
+    my $j = $m.sheet-job // return False;
+    my $st = $j[2].status.Str;
+    return False if $st eq 'Planned';
+    my $text = $st eq 'Kept' ?? $j[2].result !! "it did not finish: {$j[2].cause.message}";
+    $m.sheet = %( title => $j[0], words => $j[1], lines => $text.lines.List );
+    $m.sheet-job = Nil;
+    .note("sheet {$j[0]}") with $m.log;
+    True;
+}
+
+#| A slash command that is not a word of this screen: a native one is
+#| 321 run for its answer, with no model; an agent one starts a run of
+#| the agent, given the command's skills and asking for what it requires,
+#| which the trust file grants or refuses as for anyone.
+sub slash-run(Model $m, SlashCommand $c, Str $rest) is export {
+    my $clear = { $m.input = ''; $m.cursor = 0; $m.pick = 0 };
+    if $c.kind eq 'native' {
+        my @words = native-argv($c, $rest);
+        $clear();
+        my @argv = |mission-argv(), '--plain', |@words;
+        $m.sheet-job = [ "/{$c.name}", @words.join(' '), start { my $p = run(|@argv, :out, :err); my $o = $p.out.slurp(:close); my $e = $p.err.slurp(:close); $o ~ $e } ];
+        $m.tell("reading /{$c.name}…");
+        return;
+    }
+    my %i = split-invocation($rest);
+    my $here = $m.on-agent ne '' ?? $m.on-agent !! ($m.selected.defined ?? $m.selected.name.lc !! '');
+    my ($agent, $why) = agent-for($c, %i<agent>, $here, agents-here());
+    with $why { $m.tell($why); return }
+    my $harness = '';
+    if %i<harness> ne '' {
+        my ($name, $no) = check-harness(%i<harness>);
+        with $no { $m.tell($no); return }
+        $harness = $name;
+    }
+    $clear();
+    $m.tell("starting $agent on /{$c.name}…");
+    my ($rd, $err) = launch-run($agent, render-command($c, %i<args>), :via('mission-control'), :$harness,
+        :want($c.requires.List), :skill($c.skills.List), :isolate($c.context eq 'isolated'));
+    with $err { $m.tell("not started: $_"); return }
+    $m.filter = 'all'; $m.scan;
+    $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
+    $m.tell("started $agent {$rd.short} on /{$c.name}" ~ ($c.requires ?? ", asking for {$c.requires.join(', ')}" !! '') ~ '; it keeps going when you leave');
 }
 
 sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
@@ -1384,7 +1507,10 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
             $cv.put($row, $c, fit($cr.tag, @w[2] - 1), 'dim');
             $c += @w[2];
         }
-        $c = $cv.put($row, $c, pad($cr.request, @w[3] - 1) ~ ' ', $sel ?? 'bold' !! '');
+        # a unit of an orchestration hangs under its plan
+        my $branch = do with $cr.orchestration { .<unit> eq 'plan' ?? '' !! (@crew[$i + 1].defined && @crew[$i + 1].group eq $cr.group ?? '├ ' !! '└ ') } // '';
+        $c = $cv.put($row, $c, $branch, 'dim') if $branch ne '';
+        $c = $cv.put($row, $c, pad($cr.request, @w[3] - 1 - text-width($branch)) ~ ' ', $sel ?? 'bold' !! '');
         # the lens: 321's brackets about the run's own mark, in the cells
         # either side of it, kept whether it is there or not
         my $sc = $cv.put($row, $c, $mark ~ ' ', $sel ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
@@ -1723,7 +1849,16 @@ sub choices-for(Model $m --> List) is export {
         when 'lost'     { $again, $look, $force }
         default {
             given $c.outcome {
-                when 'blocked'            { %( label => "Answer $n", type => '' ), $look, $again }
+                when 'blocked' {
+                    # it said what it needs: a person may run it again with that, and nothing else
+                    my %a = $c.asks;
+                    if %a<grant> || %a<skill> {
+                        my @more = (|@(%a<grant>), |@(%a<skill>));
+                        my $word = '/restart' ~ @(%a<grant>).map({ " --grant $_" }).join ~ @(%a<skill>).map({ " --skill $_" }).join;
+                        %( label => "Run it again with {@more.join(', ')}", word => $word ), %( label => "Answer $n", type => '' ), $look
+                    }
+                    else { %( label => "Answer $n", type => '' ), $look, $again }
+                }
                 when 'done' | 'no_change' { $look, %( label => "Ask $n for more", type => '' ), $again }
                 when 'stopped'            { $again, $look, $new }
                 default                   { $again, $look, ($forced ?? $force !! $new) }
@@ -1843,11 +1978,13 @@ sub do-action(Model $m, Str $key) is export {
             return unless $c.defined;
             with restart-refusal($c.rd) { $m.tell("not now: $_"); return }
             $m.pick-harness = '';
+            $m.pick-more = %();
             $m.confirm = [restart-question($c.rd), 'restart-now'];
             $m.mode = 'confirm';
         }
         when 'restart-now' {
-            my ($rd, $err) = restart-run($c.rd, :harness($m.pick-harness));
+            my ($rd, $err) = restart-run($c.rd, :harness($m.pick-harness), grant => @($m.pick-more<grant> // []), skill => @($m.pick-more<skill> // []));
+            $m.pick-more = %();
             with $err { $m.tell("not started: $_"); return }
             $m.filter = 'all';
             $m.scan;
@@ -1977,6 +2114,14 @@ sub run-line(Model $m, Str $line) is export {
     if $line.trim ~~ /^ '@' (\S+) \s+ \S / && agents-here().first({ .lc eq $0.Str.lc }) -> $name {
         $said = "/start $name " ~ $line.trim.split(/\s+/, 2)[1];
     }
+    # a slash command that is not a word of this screen
+    if $said.starts-with('/') && !$said.starts-with('//') {
+        my $word = $said.substr(1).words.head // '';
+        unless run-word($word) {
+            $m.commands = all-commands(home => $m.home, run-words => run-words())[0].List unless $m.commands;
+            with command-named($m.commands, $word) -> $c { return slash-run($m, $c, $said.trim.substr(1 + $word.chars).trim) }
+        }
+    }
     my %w = parse-run-line($said);
     with %w<error> { $m.tell($_); return }
     my $clear = { $m.input = ''; $m.cursor = 0 };
@@ -2034,7 +2179,8 @@ sub run-line(Model $m, Str $line) is export {
                 $harness = $name;
             }
             $m.pick-harness = $harness;
-            $m.confirm = [restart-question($c.rd, :$harness), 'restart-now'];
+            $m.pick-more = grant => [ |@(%w<grant> // []) ], skill => [ |@(%w<skill> // []) ];
+            $m.confirm = [restart-question($c.rd, :$harness, |$m.pick-more), 'restart-now'];
             $m.mode = 'confirm';
         }
         when 'attach' {
@@ -2140,6 +2286,14 @@ sub slash-hint(Model $m --> Str) {
     }
     return '' unless $t.starts-with('/') && !$t.starts-with('//');
     my $word = $t.substr(1).split(' ', 2)[0];
+    # the palette shows the commands; the line under says what the lens is on
+    if palette-open($m) {
+        my $p = palette($m)[$m.pick] // return "nothing here is like '/{$word}'; Esc closes   /help lists every word";
+        return "/{$p.name}" ~ ($p.hint ne '' ?? " {$p.hint}" !! '') ~ '   [↑↓] choose   [tab] complete   [enter] do it   [esc] close';
+    }
+    if !run-word($word) && $m.commands && command-named($m.commands, $word) -> $p {
+        return "/{$p.name}" ~ ($p.hint ne '' ?? " {$p.hint}" !! '') ~ "   {$p.description}   Enter does it";
+    }
     my @w = $t.contains(' ') ?? run-words().grep(*.name eq $word) !! run-words-starting($word);
     return "no word starts '/{$word}'; /help lists them" unless @w;
     return @w.map({ '/' ~ .name }).join('  ') ~ '   Tab completes' if @w > 1;
@@ -2223,11 +2377,18 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
             when 'left'  { $m.cursor-- if $m.cursor > 0 }
             when 'right' { $m.cursor++ if $m.cursor < $m.input.chars }
         }
+        # what is typed changed: the palette's lens goes back to the best,
+        # and a new '/' reads the commands again, so a file just written shows
+        unless $k.name eq 'left' | 'right' | 'home' | 'end' {
+            $m.pick = 0;
+            $m.commands = () if $m.input eq '/';
+        }
     }
     # the terminal's own interrupt still leaves; the runs keep going
     if $k.name eq 'ctrl-c' { $m.quit = True; return }
     # the help is over the work until a key is pressed; that key does nothing else
     if $m.help { $m.help = False; return }
+    if $m.sheet { $m.sheet = Nil; return }
     # a long thought is written in the person's own editor
     if $k.name eq 'ctrl-g' && $m.mode eq 'input' { $m.want-editor = True; return }
     given $k.name {
@@ -2302,7 +2463,8 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
         }
         default {   # input
             given $k.name {
-                when 'esc' { $m.mode = 'nav' }
+                # the palette closes, and what was typed with it; the lens stays on its run
+                when 'esc' { if palette-open($m) { $m.input = ''; $m.cursor = 0; $m.pick = 0 } else { $m.mode = 'nav' } }
                 when 'tab' {
                     # a word being typed after '/' is finished; otherwise the next run
                     my $t = $m.input;
@@ -2312,14 +2474,9 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                         my $head = $t.substr(0, $t.chars - $typed.chars);
                         type($head ~ @names[0] ~ ' ') if @names;
                     }
-                    elsif $t.starts-with('/') && !$t.starts-with('//') && !$t.contains(' ') {
-                        my @w = run-words-starting($t.substr(1));
-                        if @w == 1 { type("/{@w[0].name} ") }
-                        elsif @w > 1 {
-                            # as far as they agree
-                            my $common = @w.map(*.name).reduce(-> $a, $b { my $i = 0; $i++ while $i < $a.chars && $i < $b.chars && $a.substr($i, 1) eq $b.substr($i, 1); $a.substr(0, $i) });
-                            type("/$common");
-                        }
+                    elsif palette-open($m) {
+                        # the one the lens is on, ready for what it takes
+                        with palette($m)[$m.pick] { type("/{.name} "); $m.pick = 0 }
                     }
                     elsif $m.layout eq 'flow' { part(1) }
                     else { waiting() }
@@ -2328,8 +2485,15 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 # up from an empty prompt walks the 3 2 1, the nearest
                 # first, and past them is back on the lines; with words
                 # typed, the arrows read the conversation
-                when 'up'   { if $m.input eq '' { $m.mode = 'choice'; $m.lit = 1 } elsif $c.defined { $c.scroll += 1 } }
-                when 'down' { if $c.defined { $c.scroll = ($c.scroll - 1) max 0 } }
+                when 'up'   {
+                    if palette-open($m) { $m.pick++ if $m.pick < palette($m).end }
+                    elsif $m.input eq '' { $m.mode = 'choice'; $m.lit = 1 }
+                    elsif $c.defined { $c.scroll += 1 }
+                }
+                when 'down' {
+                    if palette-open($m) { $m.pick-- if $m.pick > 0 }
+                    elsif $c.defined { $c.scroll = ($c.scroll - 1) max 0 }
+                }
                 # in the field the arrows are the field's, typed on or not:
                 # the lens is here, and the runs hold still behind it
                 when 'left' | 'right' { edit() }
@@ -2338,6 +2502,17 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                     if $m.input.trim eq '' {
                         return $m.tell($c.defined ?? "type what {$c.display} {$c.short} should do, then [enter]" !! 'type /start <agent> <request...>, then [enter]');
                     }
+                    # in the palette Enter does the one the lens is on; one that
+                    # needs words is made ready for them instead
+                    # a word typed whole is done as it is
+                    if palette-open($m) && $m.input.substr(1) ne (palette($m)[$m.pick] // SlashCommand).?name && palette($m)[$m.pick] -> $p {
+                        $m.pick = 0;
+                        # on this screen a run left out is the one the lens is on
+                        my $needs = $p.hint.subst(/^ '<run>' \s*/, '');
+                        if $needs.starts-with('<') { type("/{$p.name} "); return $m.tell("/{$p.name} {$needs}: say it, then [enter]") }
+                        return run-line($m, '/' ~ $p.name);
+                    }
+                    $m.pick = 0;
                     run-line($m, $m.input);
                 }
                 # on an empty prompt a digit chooses; once typed on, it is a character
@@ -2483,6 +2658,7 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
         if $resized { $resized = False; $t.size; $t.invalidate; $dirty = True; $log.note("resize {$t.cols}x{$t.rows}") }
         for $m.crew -> $c { $dirty = True if $c.refresh }
         $dirty = True if $m.notice;
+        $dirty = True if sheet-ready($m);
         # a run started elsewhere shows within two seconds; a run started
         # here is scanned for at once
         if now.Num - $m.scanned > 2 { my $n = $m.crew.elems; $m.scan; $dirty = True if $m.crew.elems != $n }

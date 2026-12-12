@@ -28,7 +28,7 @@ sub run-words(--> List) is export {
     RunWord.new(name => 'hold',    usage => '<run>',            what => 'end its current step now and wait'),
     RunWord.new(name => 'resume',  usage => '<run>',            what => 'carry on a held run where it was'),
     RunWord.new(name => 'stop',    usage => '<run> [--force]',  what => 'ask a run to stop, and wait for its own word'),
-    RunWord.new(name => 'restart', usage => '<run> [--harness NAME]', what => "run an ended run's request again, with its own budget"),
+    RunWord.new(name => 'restart', usage => '<run> [--harness NAME] [--grant CAP] [--skill ID]', what => "run an ended run's request again, with its own budget"),
     RunWord.new(name => 'attach',  usage => '<run>',            what => 'open Mission Control on one run'),
     RunWord.new(name => 'find',    usage => '<words...>',       what => "find words in this run's conversation", :screen-only),
     RunWord.new(name => 'edit',    usage => '[words...]',       what => 'write what you are saying in your own editor ($EDITOR)', :screen-only),
@@ -54,7 +54,7 @@ sub run-words-starting(Str $prefix, Bool :$screen = True --> List) is export {
 #| force, yes, view; or error, saying what is wrong in one line.
 #| Also under the :parse tag, for a module that wants the parser alone.
 sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(:DEFAULT, :parse) {
-    my %r = verb => $verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [],
+    my %r = verb => $verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [], skill => [],
             force => False, yes => False, view => '', package => '', continue => '', json => False, brief => False;
     my $w = run-word($verb);
     return %( |%r, error => "'$verb' is not a run word" ) without $w;
@@ -139,6 +139,11 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
                 return err("'--harness' is not an option of $verb") unless $verb eq 'restart';
                 return err('--harness needs a name; 321 harness can lists them') unless @a;
                 %r<harness> = @a.shift;
+            }
+            when '--grant' | '--skill' {
+                return err("'$x' is not an option of $verb") unless $verb eq 'restart';
+                return err("$x needs a name") unless @a;
+                %r{$x.substr(2)}.push(@a.shift);
             }
             when .starts-with('--') { return err("'$x' is not an option of $verb") }
             default { @runs.push($x) }

@@ -1,0 +1,11 @@
+{
+  "type": "object", "additionalProperties": false, "required": ["status", "summary", "units"],
+  "properties": {
+    "status": { "type": "string", "enum": ["changed", "blocked"] },
+    "summary": { "type": "string" },
+    "blocked_on": { "type": "string" },
+    "units": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["id", "agent", "request"],
+      "properties": { "id": { "type": "string" }, "agent": { "type": "string" }, "request": { "type": "string" },
+        "after": { "type": "array", "items": { "type": "string" } }, "reviews": { "type": "string" } } } }
+  }
+}

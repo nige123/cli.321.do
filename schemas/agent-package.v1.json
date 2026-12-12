@@ -75,7 +75,8 @@
       }
     },
     "evaluations": { "type": "array", "items": { "$ref": "#/$defs/safeRelPath" } },
-    "curation": { "$ref": "#/$defs/safeRelPath", "description": "The agent's configuration of execution curation (curation.v1): the kinds of work it tells apart, the size class of model and the effort it asks for each, and the steps it may climb. It asks; the runtime decides. It names no vendor, grants nothing and moves no limit." }
+    "curation": { "$ref": "#/$defs/safeRelPath", "description": "The agent's configuration of execution curation (curation.v1): the kinds of work it tells apart, the size class of model and the effort it asks for each, and the steps it may climb. It asks; the runtime decides. It names no vendor, grants nothing and moves no limit." },
+    "delegates": { "type": "object", "additionalProperties": false, "description": "The agent answers with a plan of work for other agents, which 321 checks and runs. These bound the plan it may propose, under 321's own limits; they ask for nothing.", "properties": { "maxUnits": { "type": "integer", "minimum": 1 }, "maxConcurrent": { "type": "integer", "minimum": 1 }, "maxRetries": { "type": "integer", "minimum": 0 } } }
   },
   "$defs": {
     "safeRelPath": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\\\]+$", "description": "Relative, forward slashes, no . or .. segments, no absolute prefix, no backslash." },

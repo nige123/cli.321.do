@@ -263,12 +263,15 @@ sub unsafe-dir(Str $path --> Str) is export {
 #| the new one, never half of either.
 sub rename-into(Str $from, Str $to --> Bool) is export { c-rename($from, $to) == 0 }
 
+#| Where this program was, read as it began: a screen may change directory.
+my $PROGRAM-AT-START = $*PROGRAM.absolute.IO;
+
 #| The command that runs this same 321 build again: the compiled binary
 #| itself, or the source through the interpreter.  DO_321_BIN overrides.
 sub runtime-argv(--> List) is export {
     return (%*ENV<DO_321_BIN>,) if %*ENV<DO_321_BIN>;
     my $exe = $*EXECUTABLE;
-    my $prog = $*PROGRAM.absolute.IO;
+    my $prog = $PROGRAM-AT-START;
     # a compiled entry: 321 itself, or one beside it
     if $exe.basename ne 'rakupp' && $exe.basename ne 'raku' && $exe.basename ne 'rakudo' {
         my $sib = $exe.parent.add('321');
@@ -287,7 +290,7 @@ sub mission-argv(--> List) is export {
     return (%*ENV<DO_321_MC_BIN>,) if %*ENV<DO_321_MC_BIN>;
     my $exe = $*EXECUTABLE;
     return ($exe.Str,) if $exe.basename ne 'rakupp' && $exe.basename ne 'raku' && $exe.basename ne 'rakudo';
-    my $prog = $*PROGRAM.absolute.IO;
+    my $prog = $PROGRAM-AT-START;
     my $root = $prog.parent.parent;
     ($exe.Str, '-I', $root.add('lib').Str, $root.add('bin/321').Str);
 }

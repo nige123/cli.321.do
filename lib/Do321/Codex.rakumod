@@ -364,6 +364,7 @@ class Codex does Adapter is export {
         if $doc ~~ Associative {
             $out.summary = str-of($doc<summary>);
             $out.blocked-on = str-of($doc<blocked_on>);
+            $out.needs = needs-of($doc);
             $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
         }
         else { $out.summary = first-line(($said.tail // ''), 300) }

@@ -178,12 +178,13 @@ subtest 'words on the input line: the same words as at the shell' => {
     $mm.sel = $mm.crew.first({ .id eq $b.id }, :k);
     my sub say-line(Str $t) { handle-key($mm, Key.new(:name<char>, :text($_))) for $t.comb }
     say-line('/st');
-    ok render($mm, 36, 120).text.contains('/start  /steer  /stop'), 'a word begun lists what it could be';
+    my $pal = render($mm, 36, 120).text;
+    ok $pal.contains('/start') && $pal.contains('/steer') && $pal.contains('/stop'), 'a word begun lists, in the palette, what it could be' or diag $pal;
     handle-key($mm, Key.new(:name<tab>));
-    is $mm.input, '/st', 'Tab goes as far as they agree';
-    say-line('o');
+    is $mm.input, '/start ', 'Tab finishes the one the lens is on, the best first';
+    $mm.input = '/sto'; $mm.cursor = 4;
     handle-key($mm, Key.new(:name<tab>));
-    is $mm.input, '/stop ', 'and finishes the one it can only be';
+    is $mm.input, '/stop ', 'and the one it can only be';
     ok render($mm, 36, 120).text.contains('ask a run to stop'), 'whose use is shown before it is sent';
     handle-key($mm, Key.new(:name<enter>));
     is $mm.mode, 'confirm', '/stop asks first, as s does';

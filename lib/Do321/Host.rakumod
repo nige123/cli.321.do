@@ -31,7 +31,7 @@ use Do321::Fold;
 use Do321::Harnesses;
 use Do321::Resources;
 
-constant HOST-VERSION is export = '0.21.1';
+constant HOST-VERSION is export = '0.22.0';
 #| How long a delivered stop may take before the host signals the runtime.
 constant STOP-GRACE = 30;
 #| How long a stopped process gets between SIGTERM and SIGKILL.
@@ -50,7 +50,7 @@ constant EXIT-LOST is export = 6;
 #| gives one.  Returns (RunDir, error).
 sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
                Str :$via = 'mission-control', :%continues, RunDir :$follows, Str :$harness = '', Bool :$isolate = False,
-               :@with, :@grant --> List) is export {
+               :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '' --> List) is export {
     return (RunDir, 'say what the agent should do') if $request.trim eq '';
     # a follow-up goes on from a receipt: a run still going has none
     my $prev-bytes;
@@ -74,6 +74,8 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
     my $g = Do321::CLI::Global.new(:$trust-path, :$workspace);
     $g.with.push($_) for @with;
     $g.grant.push($_) for @grant;
+    $g.skill.push($_) for @skill;
+    $g.wants.push($_) for @want;
     my ($agent, $err) = load-agent-named($cfg, $g, $agent-name);
     return (RunDir, $err) with $err;
     my ($ws, $kind) = resolve-workspace($workspace);
@@ -92,13 +94,28 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
     # run past the agent's standing limit (policy.now) waits for a place:
     # the run's own host does the waiting, oldest first.  Nothing here
     # chooses between pieces of work.
-    my %queue = workspace => so($ws ne '' && !%isolation && writes($agent.manifest)),
-                limit => (($cfg.policy // {})<now> // 0).Int;
     my %wp = (try build-package($cfg, $agent, $g, $request, $ws, $kind, :$home, harness => $adapter)) // %();
     if $! {
         my $why = $!.message;
         drop-worktree(%isolation) if %isolation;
         return (RunDir, $why);
+    }
+    # What it was granted, not what its agent might be: a run that only
+    # reads never waits for the workspace.
+    my %queue = workspace => so($ws ne '' && !%isolation && writes-with(@(%wp<capabilities><granted> // []))),
+                limit => (($cfg.policy // {})<now> // 0).Int;
+    # A run another run delegated to is granted what it would be on its
+    # own and nothing that one may not hand on; it spends from what is
+    # left of the whole, by the time left to the whole.
+    with $ceiling {
+        my @over = @(%wp<capabilities><granted> // []).grep({ $_ ∉ @$ceiling });
+        if @over {
+            drop-worktree(%isolation) if %isolation;
+            return (RunDir, "$agent-name would be granted {@over.join(', ')}, which the run that delegates to it may not hand on");
+        }
+        %wp<capabilities><limits><maxUsd> = $max-usd.Num if $max-usd.defined && ((%wp<capabilities><limits><maxUsd> // Inf) > $max-usd);
+        my $own = (%wp<capabilities><limits><timeout> // '').Str;
+        %wp<capabilities><limits><timeout> = $timeout if $timeout ne '' && ($own eq '' || parse-duration($timeout) < parse-duration($own));
     }
     # A run with a worktree of its workspace gets one of every repository
     # it may change, so nothing it writes lands in a checkout a person or
@@ -157,7 +174,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
                    byline => byline-of(%m) },
         request => $request, workspace => $ws, grants => [ |@(%wp<capabilities><granted> // []) ],
         harness => { requested => $adapter }, isolation => (%isolation ?? %isolation !! Nil), queue => %queue,
-        with => [ |@with ], asked => [ |@grant ],
+        with => [ |@with ], asked => [ |@grant ], skills => [ |@skill ], orchestration => (%orchestration ?? %orchestration !! Nil),
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();
     write-atomic($rd.run-file, encode-json-pretty(%run) ~ "\n", :durable);
 
@@ -329,9 +346,7 @@ sub queue-reason(RunDir $r, @behind --> Str) is export {
 }
 
 #| Whether an agent can change files: one that can, holds its workspace.
-sub writes(%m --> Bool) {
-    so (|@(%m<capabilities><required> // []), |@(%m<capabilities><optional> // [])).first({ $_ eq 'repo.write' | 'files.write' | 'shell.run' });
-}
+sub writes-with(@grants --> Bool) { so @grants.first({ $_ eq 'repo.write' | 'files.write' | 'shell.run' }) }
 
 #| Whether an agent can touch files at all; one that cannot gets no
 #| workspace, as at the terminal.
@@ -654,20 +669,21 @@ sub restart-refusal(RunDir $r --> Str) is export {
 
 #| The question a person answers before a run's request is run again: what
 #| the old run did, and that the new one starts from nothing.
-sub restart-question(RunDir $r, Str :$harness = '' --> Str) is export {
+sub restart-question(RunDir $r, Str :$harness = '', :@grant, :@skill --> Str) is export {
     my %run = $r.run;
     my %rc = $r.receipt;
     my $files = @(%rc<evidence><filesChanged> // []).elems;
     my $tools = $r.events-file.e ?? fold($r.events-file.lines.map({ try parse-json($_) }).grep(Associative)).tools !! 0;
     my $who = "{%run<agent><displayName> // %run<agent><name> // 'the agent'} {$r.short}";
-    "Run {$who}'s request again{$harness ne '' ?? ' on ' ~ harness-name($harness) !! ''}? It changed {$files} file{$files == 1 ?? '' !! 's'} and ran {$tools} tool{$tools == 1 ?? '' !! 's'}; "
+    my $more = (|@grant.map({ "granted $_" }), |@skill.map({ "given the skill $_" })).join(', ');
+    "Run {$who}'s request again{$harness ne '' ?? ' on ' ~ harness-name($harness) !! ''}{$more ne '' ?? ", $more" !! ''}? It changed {$files} file{$files == 1 ?? '' !! 's'} and ran {$tools} tool{$tools == 1 ?? '' !! 's'}; "
         ~ "the new run has its own budget, and no approval carries over.";
 }
 
 #| A new run of an ended run's request: its own id, its own package, its
 #| own budget.  The old run and its receipt are untouched; the new one
 #| names the old one and the digest of the receipt it read.
-sub restart-run(RunDir $r, Str :$via = 'mission-control', Str :$harness = '' --> List) is export {
+sub restart-run(RunDir $r, Str :$via = 'mission-control', Str :$harness = '', :@grant, :@skill --> List) is export {
     with restart-refusal($r) { return (RunDir, $_) }
     my %run = $r.run;
     my %continues = runId => $r.id, receiptDigest => ($r.receipt-file.e ?? digest-bytes($r.receipt-file.slurp(:bin)) !! Nil);
@@ -677,7 +693,10 @@ sub restart-run(RunDir $r, Str :$via = 'mission-control', Str :$harness = '' -->
     my $ws = %iso ?? (%iso<of> // '') !! (%run<workspace> // '');
     my $h = $harness ne '' ?? $harness !! ((%run<harness> // {})<requested> // '');
     launch-run(%run<agent><name> // '', %run<request> // '', :workspace($ws), :$via, :%continues, :harness($h), :isolate(so %iso),
-        with => @(%run<with> // []).map(*.Str).List, grant => @(%run<asked> // []).map(*.Str).List);
+        with => @(%run<with> // []).map(*.Str).List,
+        # what a person adds here is theirs to grant, checked as any grant is
+        grant => (|@(%run<asked> // []).map(*.Str), |@grant).unique.List,
+        skill => (|@(%run<skills> // []).map(*.Str), |@skill).unique.List);
 }
 
 # ---------------------------------------------------------------- stopping

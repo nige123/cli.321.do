@@ -98,6 +98,10 @@ sub topics(--> List) is export {
       ['321 start <agent> <request...>', '321 start --package FILE [--workspace DIR] [--continue RECEIPT]'],
       'The run gets an id, a host process of its own and a budget, and goes on after this terminal closes. --harness asks for one harness; the run is refused if it cannot enforce what the agent needs. --isolate gives the run a git worktree of its own, so two runs can work in one repository. --package FILE hosts a work package something else issued, as it stands, under its packageId; --continue RECEIPT goes on from that receipt as a new run.',
       '321 start <agent> tidy the README', :shown('start <agent> <request...>')),
+    t('orchestration', RUNS-MORE, 'an agent that delegates plans; 321 checks it and runs it',
+      ['321 <agent that delegates> <objective...>', '321 orchestration [list|show|follow|stop|resume] [<id>]'],
+      'An agent whose package delegates (d1on) answers with a plan: units, each for one agent, in order or at once, with an independent review where it asks. The plan is refused whole if a unit is for an agent off its team or needs more than you could grant that agent yourself. Each unit is a run of its own, spending from what is left of the budget; stop stops every run under it.',
+      '321 d1on fix the failing test and have the fix checked', :shown('orchestration')),
     t('stop', RUNS-MORE, 'ask a run to stop, and wait for its own word',
       ['321 stop <run>', '321 stop <run> --force'],
       'Asks through the run\'s inbox and waits for the run to say it stopped. --force stops a run whose host is not answering, by process identity. A run is named by its id or the last three characters of it.',
@@ -147,6 +151,10 @@ sub topics(--> List) is export {
       ['321 skills [available] | install|show|rollback|remove PUBLISHER/NAME', '321 skills make NAME LESSON... | make NAME --from PATH | always ID [off]', '321 skills publish mine/NAME | draft AGENT | export ID DIR | check ID|DIR', '321 --skill PUBLISHER/NAME <agent> <request...>'],
       'Know-how a person wrote, in the open skill format. make keeps yours as mine/NAME, from a SKILL.md, a skill folder or this repository\'s kept lessons; always gives one to every run you start; publish sends it to the registry. It grants nothing.',
       '321 skills install acme/review'),
+    t('commands', LEARN, 'the slash commands here, where each comes from',
+      ['321 commands [list|show NAME|check [FILE...]]', '321 /NAME [@AGENT] [--harness H] [words...]'],
+      'Type / in Mission Control to find one. Native ones are 321 itself and call no model; agent ones are a request written once: review, test, security, explain, a .md file in .321/commands (this repository) or ~/.321/commands (yours), or an installed skill by its name. What a command requires is asked for as grants of the run: it grants nothing. A nearer one shadows a name; /builtin:review reaches the other.',
+      '321 /review src/'),
     t('registry', LEARN, 'the agent registry and your copy of it',
       ['321 registry [sync]', '321 registry token   (the token from standard input)', '321 registry use URL'],
       'Agents and skills are described at agents.321.do. sync reads what you may see, with your token when you have one, and keeps a copy; 321 works from the copy when the registry cannot be reached, and says how old it is. A failed sync keeps the copy there was. The registry never serves agent packages: those are pinned in the trust file. Needs curl.',
@@ -313,7 +321,8 @@ sub help-more(%ctx = %() --> Str) is export {
     my @l = '', "{icon()} 321 help more: runs, trust, deploying, harnesses, the tool", '';
     for topics().map(*.group).unique.grep({ $_ ne EVERY-DAY && $_ ne RUNS && $_ ne HOLD && $_ ne MACHINE && $_ ne LEARN }) -> $g {
         @l.push: $g;
-        @l.push: listing($_, 28, %ctx) for topics().grep({ .group eq $g });
+        # help itself is the screen being read, and the line under says how to ask
+        @l.push: listing($_, 28, %ctx) for topics().grep({ .group eq $g && .name ne 'help' });
         @l.push: '';
     }
     @l.push: '321 help COMMAND    more on one command, with an example';
@@ -455,6 +464,14 @@ sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Boo
             return $target ne ''
                 ?? next-text("nothing was deployed: executing on $target is not enabled on this machine (DP_EXECUTE)", "DP_EXECUTE=$target $invocation")
                 !! next-text('nothing was performed: that step is not enabled on this machine', '321 help deploy');
+        }
+        # it said what it needs: a person may run it again with that
+        my $n = (%r<evidence> // {})<needs> // {};
+        my @g = @($n<capabilities> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
+        my @s = @($n<skills> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
+        if (@g || @s) && $invocation.starts-with('321 ') {
+            my $flags = (|@g.map({ "--grant $_" }), |@s.map({ "--skill $_" })).join(' ');
+            return next-text("run it again with what it needs, if you grant it: {(|@g, |@s).join(', ')}", "321 $flags {$invocation.substr(4)}");
         }
         my $q = (%r<blockedOn> // '').Str;
         return next-text("answer it in a new request: $q", "$invocation <answer>") if $q ne '';

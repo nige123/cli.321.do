@@ -64,7 +64,7 @@ my sub ease(Num() $p --> Num) { my $q = ($p max 0e0) min 1e0; $q < 0.5e0 ?? 2e0 
 my sub lerp(Num() $a, Num() $b, Num() $p --> Int) { ($a + ($b - $a) * $p).round.Int }
 my sub part(Int $ms, Int $from, Int $to --> Num) { ((($ms - $from) / ($to - $from)).Num max 0e0) min 1e0 }
 
-my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ', '▪' => '*', '◧' => '?', '×' => 'x', '▏' => '|',
+my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ', '▪' => '*', '◧' => '?', '◆' => '@', '×' => 'x', '▏' => '|',
     '█' => '#', '▀' => '"', '▄' => '_', '▌' => '#', '▐' => '#', '▛' => '#', '▜' => '#', '▙' => '#', '▟' => '#',
     '▚' => '#', '▞' => '#', '▘' => "'", '▝' => "'", '▖' => '.', '▗' => '.';
 my sub glyphs(Str $s, Bool $ascii --> Str) { $ascii ?? $s.comb.map({ %ASCII{$_} // $_ }).join !! $s }
@@ -198,16 +198,26 @@ my constant @HARNESSES = 'Claude Code', 'Codex', 'Gemini', 'WildMunkAI';
 #| harness that agent sends it to, how long it is at work there, and
 #| whether it waits on the person a while.  The same every time.
 constant WORK-N is export(:TEST) = 24;
-my constant IN-TAKES = 450;      # from the top edge to the agent
-my constant SENT-TAKES = 350;    # from the agent to the harness
+my constant IN-TAKES = 400;      # from the top edge to the planner
+my constant PLAN-TAKES = 300;    # from the planner to the agent
+my constant SENT-TAKES = 300;    # from the agent to the harness
 my constant BACK-TAKES = 550;    # from the harness to the pile
+#| Work comes in as objectives, and the planner hands each to one agent,
+#| or splits it among two or three: most go to one, as they should.
+my constant @SPLITS = 1, 2, 1, 3, 1, 2;
+my constant @OBJECTIVE = do {
+    my @o; my ($k, $i) = 0, 0;
+    while $k < WORK-N { my $n = @SPLITS[$i % @SPLITS] min (WORK-N - $k); @o.push($i) for ^$n; $k += $n; $i++ }
+    @o.List;
+};
 sub work(Int $k --> Hash) is export(:TEST) {
     # it comes in slowly at first, then in a burst
-    my $in = 150 + (1950 * ($k / (WORK-N - 1)) ** 0.62e0).round.Int;
+    my $o = @OBJECTIVE[$k];
+    my $in = 150 + (1950 * ($o / @OBJECTIVE.tail) ** 0.62e0).round.Int;
     my $waits = $k % 6 == 4;
     my $long = 700 + ($k * 263) % 600 + ($waits ?? 300 !! 0);
-    my $at = $in + IN-TAKES + SENT-TAKES;
-    %( :$in, agent => ($k * 3) % 5, harness => ($k * 3 + $k div 4) % 4, :$long, :$waits,
+    my $at = $in + IN-TAKES + PLAN-TAKES + SENT-TAKES;
+    %( :$k, :$in, objective => $o, split => @OBJECTIVE.grep(* == $o).elems, agent => ($k * 3) % 5, harness => ($k * 3 + $k div 4) % 4, :$long, :$waits,
        :$at, done => $at + $long, home => $at + $long + BACK-TAKES );
 }
 
@@ -236,7 +246,7 @@ my sub brightened(Str $hex, Num() $k --> Str) {
 
 my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
     # a screen too small for the flow has the person's lens alone, waiting
-    if $cols < 60 || $rows < 21 {
+    if $cols < 60 || $rows < 23 {
         my ($y, $x) = ($rows div 2, $cols div 2);
         if $t >= 300 { put($y, $x - 1, '❮', 'now+bold'); put($y, $x, '▣', 'now'); put($y, $x + 1, '❯', 'now+bold') }
         return;
@@ -244,14 +254,21 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
     # top to bottom, an hourglass: the agents across the top, many; the
     # harnesses in the neck, few; what is done spreading out under them;
     # and the person's lens under that, where the field is on Mission Control
+    # Above the agents, the one that plans: work falls to it, and it hands
+    # each objective on, to one agent or split among a few.  It is named
+    # where an agent here delegates; nothing here knows one by name.
+    my $planner = @agents.first({ .<delegates> });
+    my @team = @agents.grep({ !.<delegates> }).List;
     my $na = 5;
-    my $y0 = (($rows - 21) div 2) max 0;
+    my $y0 = (($rows - 23) div 2) max 0;
     my $mid = $rows div 2;
-    my $ay = $y0 + 2;                         # the agents' marks; their names under
-    my $base = $y0 + 9;                       # the lowest run at a harness
-    my $hy = $y0 + 10;                        # the harnesses' names
-    my $py = $y0 + 13;                        # the pile, two rows
-    my $ly = $y0 + 16;                        # the person's lens
+    my $dy = $y0 + 2;                         # the planner
+    my $ay = $y0 + 5;                         # the agents' marks; their names under
+    my $base = $y0 + 12;                      # the lowest run at a harness
+    my $hy = $y0 + 13;                        # the harnesses' names
+    my $py = $y0 + 16;                        # the pile, two rows
+    my $ly = $y0 + 19;                        # the person's lens
+    my $dx = $cols div 2;
     my @ax = (^$na).map({ lerp($cols * 0.08, $cols * 0.92, $_ / ($na - 1)) });
     my @hx = (^@HARNESSES).map({ lerp($cols / 2 - 16.5, $cols / 2 + 16.5, $_ / (@HARNESSES - 1)) });
     my $per = 12;
@@ -261,20 +278,25 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
     my @w = (^WORK-N).map(&work);
     # where each lands in the pile: in the order it came home
     my %order;
-    for @w.sort(*.<home>).kv -> $n, %p { %order{%p<in>} = $n }
+    for @w.sort(*.<home>).kv -> $n, %p { %order{%p<k>} = $n }
     my $gone = ease(part($t, HOME, HERO - 100));
     my $deep = colour-depth() >= 8;
     # an agent's colour: its own where it has one, else the welcome's
-    my sub hue-of(Int $a --> Str) { (@agents[$a] // {})<hue> || @HUES[$a % @HUES] }
+    my sub hue-of(Int $a --> Str) { (@team[$a] // {})<hue> || @HUES[$a % @HUES] }
 
     unless $gone >= 1e0 {
         my $fade = $gone > 0e0;
         # the lanes: faint, the way work falls to each agent, and the way
         # from an agent to a harness lit, faintly, while work is on it
         if $deep && !$fade {
-            for ^$na -> $a { put($_, @ax[$a], '┆', faded('bold', 0.18e0)) for 0 ..^ ($ay - 1) }
+            put($_, $dx, '┆', faded('bold', 0.18e0)) for 0 ..^ ($dy - 1);
+            for ^$na -> $a { put($_, @ax[$a], '┆', faded('bold', 0.18e0)) for ($dy + 1) ..^ ($ay - 1) }
             for @w -> %p {
-                next unless $t >= %p<in> + IN-TAKES && $t < %p<at>;
+                next unless $t >= %p<in> + IN-TAKES && $t < %p<in> + IN-TAKES + PLAN-TAKES;
+                for 0, 1/5 ... 1 -> $q { put(lerp($dy + 1, $ay - 1, $q), lerp($dx, @ax[%p<agent>], $q), '·', faded(hue-of(%p<agent>), 0.22e0)) }
+            }
+            for @w -> %p {
+                next unless $t >= %p<in> + IN-TAKES + PLAN-TAKES && $t < %p<at>;
                 for 0, 1/6 ... 1 -> $q {
                     put(lerp($ay + 2, $base - 3, $q), lerp(@ax[%p<agent>], @hx[%p<harness>], $q), '·', faded(hue-of(%p<agent>), 0.22e0));
                 }
@@ -299,16 +321,22 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
         my sub at(%p, Int $tt --> List) {
             my $hue = hue-of(%p<agent>);
             my $ax = @ax[%p<agent>];
+            # an objective falls to the planner whole, then goes out in parts
             if $tt >= %p<in> && $tt < %p<in> + IN-TAKES {
-                return (lerp(0, $ay - 1, ease(part($tt, %p<in>, %p<in> + IN-TAKES))), $ax, '▪', 'bold');
+                return (lerp(0, $dy - 1, ease(part($tt, %p<in>, %p<in> + IN-TAKES))), $dx, '▪', 'bold');
             }
-            if $tt >= %p<in> + IN-TAKES && $tt < %p<at> {
-                my $q = ease(part($tt, %p<in> + IN-TAKES, %p<at>));
+            my $handed = %p<in> + IN-TAKES + PLAN-TAKES;
+            if $tt >= %p<in> + IN-TAKES && $tt < $handed {
+                my $q = ease(part($tt, %p<in> + IN-TAKES, $handed));
+                return (lerp($dy + 1, $ay - 1, $q), lerp($dx, $ax, $q), '▪', $hue);
+            }
+            if $tt >= $handed && $tt < %p<at> {
+                my $q = ease(part($tt, $handed, %p<at>));
                 return (lerp($ay + 2, $base - 3, $q), lerp($ax, @hx[%p<harness>], $q), '▣', $hue);
             }
             if $tt >= %p<done> && $tt < %p<home> {
                 my $q = ease(part($tt, %p<done>, %p<home>));
-                my ($sy, $sx) = slot(%order{%p<in>});
+                my ($sy, $sx) = slot(%order{%p<k>});
                 return (lerp($hy + 1, $sy, $q), lerp(@hx[%p<harness>], $sx, $q), '■', $hue);
             }
             ();
@@ -331,18 +359,32 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
         put(.[0], .[1], .[2], .[3]) for @heads;
         # the pile: what is done, in its agent's colour, where it landed
         for @w.grep({ $t >= .<home> }) -> %p {
-            my ($sy, $sx) = slot(%order{%p<in>});
+            my ($sy, $sx) = slot(%order{%p<k>});
             put($sy, $sx, '■', $fade ?? 'dim' !! hue-of(%p<agent>));
+        }
+        # the planner: lit while it holds an objective, and saying how it
+        # was split as it hands it on
+        {
+            my @now = @w.grep({ $t >= .<in> + IN-TAKES - 80 && $t < .<in> + IN-TAKES + PLAN-TAKES });
+            my $lit = so @now;
+            # a mark of its own: the brackets are the person's lens alone
+            put($dy, $dx, '◆', $fade ?? 'dim' !! $lit ?? 'bold+now' !! 'now');
+            my $who = $planner.defined ?? $planner<name> !! 'plans';
+            put($dy, $dx + 3, $who, $fade ?? 'dim' !! 'now');
+            if @now && !$fade {
+                my $n = @now[0]<split>;
+                put($dy, $dx + 4 + $who.chars, $n == 1 ?? '→ one agent' !! "→ $n agents", 'dim');
+            }
         }
         # the agents last, so what moves passes under them
         for ^$na -> $a {
             my $hue = hue-of($a);
-            my $held = @w.grep({ .<agent> == $a && $t >= .<in> + IN-TAKES && $t < .<done> }).elems;
+            my $held = @w.grep({ .<agent> == $a && $t >= .<in> + IN-TAKES + PLAN-TAKES && $t < .<done> }).elems;
             # the more it has in hand, the brighter it is
             my $glow = $deep ?? faded($hue, (0.55e0 + 0.15e0 * $held) min 1e0) !! $hue;
             put($ay, @ax[$a], '■', $fade ?? 'dim' !! $held >= 3 ?? "bold+$glow" !! $glow);
             put($ay, @ax[$a] + 2, "×$held", 'dim') if $held > 1 && !$fade;
-            my $name = (@agents[$a] // {})<name> // '';
+            my $name = (@team[$a] // {})<name> // '';
             put($ay + 1, @ax[$a] - ($name.chars div 2), $name, $fade ?? 'dim' !! $hue) if $name ne '';
         }
     }
@@ -359,10 +401,11 @@ my sub flow(Int $t, Int $rows, Int $cols, &put, &centre, &free, @agents) {
         put($y, $x + 1, '❯', $br);
         put($y + 1, $x - 1, 'you', 'dim') if $go == 0e0;
     }
-    my $say = $t < 1700 ?? 'Work comes in.'
-        !! $t < 3500 ?? 'Agents take it on, on the harness that can do it.'
+    my $say = $t < 1300 ?? 'Work comes in.'
+        !! $t < 2300 ?? ($planner.defined ?? "{$planner<name>} plans it: one agent, or a few at once." !! 'It is planned: one agent, or a few at once.')
+        !! $t < 3600 ?? 'Agents take it on, on the harness that can do it.'
         !! $t < HOME ?? 'The results come back to you.' !! '';
-    centre($y0 + 19, $say, 'dim') if $say ne '' && $t >= 300;
+    centre($y0 + 22, $say, 'dim') if $say ne '' && $t >= 300;
 }
 
 #| The frame of the welcome at $ms.  $still draws the brand alone.
@@ -507,14 +550,28 @@ sub welcome-agents(IO::Path $home --> List) is export {
     my $trust = doc($home.add('trust.json'));
     my @named = $trust ~~ Associative ?? ($trust<aliases> // {}).sort(*.key).map({ %( name => .key.Str, id => .value.Str ) }) !! ();
     my @all = |@named, |@reg.map({ %( name => (.<name> // '').Str, id => (.<id> // '').Str ) });
+    # whether an agent delegates is its package's word, read where the
+    # trust file says the package is
+    my sub delegates(Str $id --> Bool) {
+        return False unless $trust ~~ Associative && $id.contains('/');
+        my ($pub, $nm) = $id.split('/', 2);
+        my $path = ((($trust<publishers> // {}){$pub} // {})<packages> // {}){$nm}<path> // (($trust<local> // {}){$nm} // {})<path> // '';
+        return False if $path eq '';
+        my $m = doc($path.IO.add('agent.json'));
+        so $m ~~ Associative && $m<delegates> ~~ Associative;
+    }
     my %seen;
     my @out;
+    my $planner = False;
     for @all -> %a {
         next unless %a<name> ~~ / ^ <[\w .-]> ** 1..6 $ /;
         next if %seen{%a<id> || %a<name>}++;
         my $hue = %hue{%a<id>} // '';
-        @out.push(%( name => %a<name>, hue => ($hue ~~ / ^ '#' <xdigit> ** 6 $ / ?? $hue.lc !! '') ));
-        last if @out == 5;
+        my $d = delegates(%a<id>);
+        next if $d && $planner;
+        next if !$d && @out.grep({ !.<delegates> }) == 5;
+        $planner ||= $d;
+        @out.push(%( name => %a<name>, hue => ($hue ~~ / ^ '#' <xdigit> ** 6 $ / ?? $hue.lc !! ''), |($d ?? (delegates => True) !! ()) ));
     }
     @out.List;
 }

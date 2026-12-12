@@ -1,0 +1,21 @@
+{
+  "schema": "agent-package.v1",
+  "id": "example.test/planner",
+  "name": "planner",
+  "displayName": "Planner",
+  "version": "0.1.0",
+  "publisher": { "domain": "example.test", "url": "https://example.test/agents" },
+  "owner": { "legalName": "Example Test Publisher" },
+  "licence": { "spdx": "Apache-2.0" },
+  "provenance": { "source": "cli.321.do/testdata", "builtBy": "fixture" },
+  "identity": {
+    "role": "a planner used in tests: hands work to other agents",
+    "byline": "plans, and hands on"
+  },
+  "prompts": ["prompts/identity.md"],
+  "capabilities": { "required": ["model.text"], "optional": [], "denied": ["repo.write", "shell.run", "net.fetch", "deploy.invoke"] },
+  "harness": { "requires": ["structured_output"] },
+  "placement": { "allowed": ["client", "server"] },
+  "outputSchemas": { "default": "schemas/plan.json" },
+  "delegates": { "maxUnits": 4, "maxConcurrent": 2, "maxRetries": 1 }
+}

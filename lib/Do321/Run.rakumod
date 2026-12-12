@@ -102,6 +102,21 @@ class Options is export {
 
 # --------------------------------------------------------------- prompt
 
+#| The agent's result schema, with room for what it needs and was not
+#| given (`needs`): 321's own field, the same under every harness.
+#| A schema that is not an object of properties is left as it is.
+sub with-needs(Str $schema --> Str) is export {
+    return $schema if $schema eq '';
+    my $d = try parse-json($schema);
+    return $schema unless $d ~~ Associative && ($d<type> // '') eq 'object' && $d<properties> ~~ Associative;
+    return $schema if $d<properties><needs>:exists;
+    my %list = type => 'array', items => %( type => 'string' );
+    $d<properties><needs> = %( type => 'object', additionalProperties => False,
+        description => 'capabilities and skills you need and were not given; asking grants nothing',
+        properties => %( capabilities => %list, skills => %list ) );
+    encode-json($d);
+}
+
 #| What a model-driven adapter is told: the package's own identity and
 #| prompts, then the work.  Prompt text is not a security boundary; the
 #| grants are, and they were enforced before this rendered.
@@ -204,6 +219,20 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
                 !! "to read only. Change nothing in it.\n");
         }
     }
+    # A run that may delegate is told who it may hand work to and what
+    # they may be given.  It proposes; 321 checks every unit before any
+    # of them starts, so these words are for choosing, never authority.
+    with (%wp<capabilities> // {})<delegable> -> $d {
+        my @team = @((%wp<context> // {})<team> // []).grep(Associative);
+        $b ~= "\nYou may hand this work, or parts of it, to these agents, by name:\n";
+        $b ~= "- {.<agent>}" ~ ((.<role> // '') ne '' ?? ": {.<role>}" !! '') ~ (@(.<needs> // []) ?? " (needs {@(.<needs>).join(', ')})" !! '') ~ "\n" for @team;
+        $b ~= "- none\n" unless @team;
+        $b ~= "Between them they may be given: {@$d.join(', ') || 'nothing'}. An agent that needs more than that cannot be given the work.\n";
+        $b ~= "Answer with units: each an id, the agent, the request for it in full (it sees nothing else), "
+            ~ "after (the ids it must wait for; their results are given to it), and reviews (the id of a unit it checks, for an independent review). "
+            ~ "Use the fewest units that will do the work well: one agent alone when one is enough. Units with nothing between them run at once. "
+            ~ "Do none of the work yourself.\n";
+    }
     my @att = @(%wp<context><attachments> // []);
     if @att {
         $b ~= "\nAttachments:\n";
@@ -218,6 +247,7 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
         !! "\nWhen you're done, stop.\n";
     $b ~= "\nIf the instruction is ambiguous or you cannot proceed, do not guess: report status \"blocked\" and put the single question you need answered in blocked_on. Before asking, check whether what is already known answers it.\n";
     $b ~= "If nothing needs changing, report status \"no_change\" and say why in summary.\n";
+    $b ~= "If you find you need a capability you were not granted, or a skill you were not given, do not work around it: report status \"blocked\", say what it is for in blocked_on, and name each in needs (capabilities, skills). Asking grants nothing; a person decides.\n";
     # Said again at the end, where a model reads its closing instructions:
     # the preamble under "What governs this work" asked for the report once
     # already, and a run on 2026-10-25 changed files, wrote a summary with
@@ -784,6 +814,36 @@ class Session is export {
                 if %prev<agent><digest> ne '' && %prev<agent><digest> ne $!agent.digest;
         }
         ('', []);
+    }
+
+    #| For each thing an agent said it needs, what a person may do: a
+    #| capability its package accepts and policy allows may be granted to
+    #| a run again ('ask'); one it holds already is 'held'; any other is
+    #| 'refused', with why.  A skill may be given to a run again; whether
+    #| it fits that run's grants is checked then.  Nothing is widened here.
+    method needs-paths(%n --> Hash) {
+        my %caps = $!agent.manifest<capabilities> // {};
+        my @accepts = (|@(%caps<required> // []), |@(%caps<optional> // []));
+        my @denied = @(%caps<denied> // []);
+        my $ceiling = $!opts.policy<capabilityCeiling>;
+        my @known = capabilities();
+        my @c = @(%n<capabilities> // []).map(-> $c {
+            my ($path, $why) = do {
+                if $c ∉ @known                        { 'refused', 'it is not a capability 321 knows' }
+                elsif $c ∈ @!grants                   { 'held', 'the run was granted it' }
+                elsif $c ∈ @denied                    { 'refused', 'the package denies it' }
+                elsif $c ∉ @accepts                   { 'refused', 'the package does not accept it' }
+                elsif $ceiling.defined && $c ∉ @$ceiling { 'refused', 'local policy does not allow it' }
+                else                                  { 'ask', "a person may grant it to a run again: --grant $c" }
+            };
+            %( name => $c, :$path, :$why );
+        });
+        my @s = @(%n<skills> // []).map(-> $s {
+            $s ~~ /^ <[\w.-]>+ '/' <[\w.-]>+ $/
+                ?? %( name => $s, path => ($s ∈ @!skills.map({ .<id> // '' }) ?? 'held' !! 'ask'), why => ($s ∈ @!skills.map({ .<id> // '' }) ?? 'the run was given it' !! "a person may give it to a run again: --skill $s; it is checked against that run's grants then") )
+                !! %( name => $s, path => 'refused', why => 'it is not PUBLISHER/NAME' );
+        });
+        %( capabilities => [ |@c ], skills => [ |@s ] );
     }
 
     #| The caller's grants intersected with local policy and the package's
@@ -1463,7 +1523,7 @@ class Session is export {
         Spec.new(:package(%!wp), :agent($!agent), :attempt($n), :workspace(%!wp<workspace><path>),
             :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name), :skills(@!skills))),
             :@instructions, :grants(@!grants), :resources(@!resources), :skills(@!skills),
-            :%limits, :$session-ref, :output-schema($schema // ''), :procedure($!procedure), :captures(%!captures),
+            :%limits, :$session-ref, :output-schema(with-needs($schema // '')), :procedure($!procedure), :captures(%!captures),
             :overlay($overlay // Str), :model((%!plan<model> // '').Str), :model-provider((%!plan<provider> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), :confined(reach-workspace($!opts.policy<adapters> // {})),
             :readable(@($!opts.policy<adapters><readable> // [])), |self.hook-spec);
     }
@@ -1508,6 +1568,13 @@ class Session is export {
         %r<evidence><toolCalls> = [ |@(%r<evidence><toolCalls> // []), |$out.tool-calls ] if $out.tool-calls;
         with self.tool-failures { %r<evidence><toolFailures> = [ |$_ ] if .elems }
         %r<evidence><proposal> = $out.proposal if $out.proposal.defined;
+        # A plan of work is kept only from a run that was given something
+        # to delegate: anything else's is words, and no plan.
+        %r<evidence><delegation> = %( units => [ |$out.delegation ] )
+            if $out.delegation && ((%!wp<capabilities> // {})<delegable>:exists);
+        # What the agent said it needs and was not given.  Nothing is
+        # granted here: the receipt says, for each, what a person may do.
+        %r<evidence><needs> = self.needs-paths($out.needs) if $out.needs;
         if %!wp<workspace><kind> eq 'git' && %!wp<workspace><path> ne '' {
             my @files = ($!opts.list-changed-files // &git-changed-files)(%!wp<workspace><path>);
             %r<evidence><filesChanged> = [ |@files ] if @files;

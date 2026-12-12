@@ -1,0 +1,467 @@
+#| An orchestration: one objective, handed to an agent that delegates, and
+#| the work it proposes done by other agents, each in a run of its own.
+#|
+#| The agent that delegates decides; 321 holds it.  Its answer is a plan
+#| of units, each an agent, a request, the units it waits for and the one
+#| it reviews.  Before anything starts, 321 checks the plan against what
+#| that run was given to hand on: an agent outside its team, an agent
+#| that needs more than it may hand on, a unit waiting on itself, more
+#| units than it may propose, and the plan is refused whole.  Each unit is
+#| then an ordinary run launched as `321 start` launches one, granted what
+#| that agent would be on its own and nothing outside what may be handed
+#| on, spending from what is left of the whole.
+#|
+#| The orchestration has a host of its own, as a run does: a process in a
+#| session of its own that outlives the terminal, keeps its state on disk,
+#| and can be stopped, which stops every unit under it.  It ends with a
+#| receipt that names each unit's own receipt by its digest and says what
+#| it established and what it did not: a unit that says it is done is the
+#| agent's word unless a check of 321's decided it.
+unit module Do321::Orchestrate;
+
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Trust;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Host;
+
+constant SCHEMA-ORCHESTRATION is export = '321.orchestration.v1';
+constant SCHEMA-ORCHESTRATION-RECEIPT is export = 'orchestration-receipt.v1';
+
+# 321's own bounds, under whatever the agent's package asks for: a plan
+# never fans out past them.  One level only: an agent that delegates is
+# never on a team.
+constant MAX-UNITS is export = 8;
+constant MAX-CONCURRENT is export = 4;
+constant MAX-RETRIES is export = 2;
+constant POLL = 0.5;
+
+# what each unit is doing; a unit's run says the rest
+constant U-WAITING  is export = 'waiting';
+constant U-RUNNING  is export = 'running';
+constant U-DONE     is export = 'done';
+constant U-FAILED   is export = 'failed';
+constant U-SKIPPED  is export = 'skipped';     # what it waited for did not get done
+constant U-UNSTARTED is export = 'not started'; # stopped, out of budget or out of time first
+
+class Orch is export {
+    has IO::Path $.dir;
+    method id(--> Str)    { $!dir.basename }
+    method short(--> Str) { $!dir.basename.substr(*-3) }
+    method record-file    { $!dir.add('orchestration.json') }
+    method state-file     { $!dir.add('state.json') }
+    method receipt-file   { $!dir.add('receipt.json') }
+    method stop-file      { $!dir.add('stop') }
+    method host-file      { $!dir.add('host.json') }
+    method log-file       { $!dir.add('host.log') }
+    method record(--> Hash)  { (read-json-file(self.record-file) // {}).Hash }
+    method state(--> Hash)   { (read-json-file(self.state-file) // {}).Hash }
+    method receipt(--> Hash) { (read-json-file(self.receipt-file) // {}).Hash }
+}
+
+sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
+
+sub orchestrations-root(IO::Path $home = home-dir() --> IO::Path) is export { $home.add('orchestrations') }
+
+#| Every orchestration under the home, newest first.
+sub all-orchestrations(IO::Path $home = home-dir() --> List) is export {
+    my $root = orchestrations-root($home);
+    return () unless $root.d;
+    $root.dir.grep({ valid-run-id(.basename) && .d }).sort({ $^b.basename cmp $^a.basename }).map({ Orch.new(:dir($_)) }).List;
+}
+
+#| One named by a person: the whole id or an unambiguous ending of it.
+sub find-orchestration(Str $name, IO::Path $home = home-dir() --> List) is export {
+    my $n = $name.uc;
+    my @hit = all-orchestrations($home).grep({ .id eq $n || .id.ends-with($n) });
+    return (Orch, "no orchestration is called '$name'; 321 orchestration lists them") unless @hit;
+    return (Orch, "'$name' names {@hit.elems} orchestrations; give more of it") if @hit > 1;
+    (@hit[0], Str);
+}
+
+# ---------------------------------------------------------------- the plan
+
+#| What bounds a plan: the agent's own ask under 321's.
+sub plan-limits(%delegates --> Hash) is export {
+    %( maxUnits      => min(MAX-UNITS, (%delegates<maxUnits> // MAX-UNITS).Int),
+       maxConcurrent => min(MAX-CONCURRENT, (%delegates<maxConcurrent> // MAX-CONCURRENT).Int),
+       maxRetries    => min(MAX-RETRIES, (%delegates<maxRetries> // 1).Int) );
+}
+
+#| Every reason a plan cannot be run as proposed, in plain words; empty
+#| when it can.  @team is what the package said (agent, needs); nothing
+#| outside it is anyone's to hand work to.
+sub plan-problems(@units, :@team, :@delegable, :%limits --> List) is export {
+    my @why;
+    return ('the plan has no units',) unless @units;
+    @why.push("the plan has {@units.elems} units, and may have {%limits<maxUnits>}") if @units > %limits<maxUnits>;
+    my %seen;
+    for @units -> %u {
+        my $id = (%u<id> // '').Str;
+        if $id !~~ /^ <[a..z A..Z 0..9 _ -]> ** 1..40 $/ { @why.push("a unit's id '$id' is not a short name"); next }
+        @why.push("two units are called '$id'") if %seen{$id}++;
+    }
+    for @units -> %u {
+        my $id = (%u<id> // '').Str;
+        my $agent = (%u<agent> // '').Str;
+        my $m = @team.first({ (.<agent> // '') eq $agent });
+        if !$m.defined {
+            @why.push("'$id' is for '$agent', who is not on the team");
+        }
+        else {
+            my @over = @($m<needs> // []).grep({ !is-in($_, @delegable) });
+            @why.push("'$id' is for $agent, who needs {@over.join(', ')}, which may not be handed on") if @over;
+        }
+        @why.push("'$id' says nothing to do") if (%u<request> // '').trim eq '';
+        for @(%u<after> // []) -> $a {
+            @why.push("'$id' waits for '$a', which is not in the plan") unless %seen{$a};
+            @why.push("'$id' waits for itself") if $a eq $id;
+        }
+        with %u<reviews> -> $r {
+            @why.push("'$id' reviews '$r', which is not in the plan") unless %seen{$r};
+            @why.push("'$id' reviews itself") if $r eq $id;
+        }
+    }
+    @why.push('the units wait for each other in a circle') if !@why && cyclic(@units);
+    @why.List;
+}
+
+sub waits-for(%u --> List) { (|@(%u<after> // []), |(%u<reviews>.defined ?? (%u<reviews>,) !! ())).unique.List }
+
+sub cyclic(@units --> Bool) {
+    my %deps = @units.map({ .<id> => waits-for($_) });
+    my %state;   # 1 visiting, 2 done
+    my sub visit($n --> Bool) {
+        return False if (%state{$n} // 0) == 2;
+        return True if (%state{$n} // 0) == 1;
+        %state{$n} = 1;
+        for @(%deps{$n} // []) { return True if visit($_) }
+        %state{$n} = 2;
+        False;
+    }
+    so %deps.keys.first({ visit($_) }).defined;
+}
+
+# ---------------------------------------------------------------- starting
+
+#| Start an orchestration: the objective goes to the agent that delegates,
+#| and what it proposes is checked and run, all by a host of its own.
+#| Returns (Orch, error).
+sub start-orchestration(Str $agent, Str $objective, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
+                        Str :$via = '321', Str :$package = '' --> List) is export {
+    return (Orch, 'say what should be done') if $objective.trim eq '' && $package eq '';
+    private-umask();
+    my $o = try {
+        private-dir($home);
+        private-dir(orchestrations-root($home));
+        with weak-filesystem(orchestrations-root($home).Str) {
+            die "{orchestrations-root($home)} is on $_, and orchestrations need a local filesystem; set DO_321_HOME to a local directory" if $_ ne '';
+        }
+        my $d = orchestrations-root($home).add(new-ulid());
+        private-dir($d);
+        Orch.new(:dir($d));
+    };
+    return (Orch, $!.message) if $!;
+    write-atomic($o.record-file, encode-json-pretty(%(
+        schema => SCHEMA-ORCHESTRATION, orchestrationId => $o.id, agent => $agent, objective => $objective,
+        workspace => ($workspace ne '' ?? $workspace.IO.absolute.Str !! ''),
+        trust => ($trust-path ne '' ?? $trust-path.IO.absolute.Str !! ''),
+        package => ($package ne '' ?? $package.IO.absolute.Str !! ''),
+        launchedBy => { uid => my-uid(), via => $via }, launchedAt => stamp() )) ~ "\n", :durable);
+    write-atomic($o.state-file, encode-json-pretty(%( phase => 'planning', units => {} )) ~ "\n", :durable);
+    my $why = spawn($o);
+    return ($o, "the orchestration's host did not start: $why") with $why;
+    ($o, Str);
+}
+
+sub spawn(Orch $o --> Str) {
+    my $setsid = </usr/bin/setsid /bin/setsid>.first(*.IO.x) // return 'setsid is not installed';
+    $o.log-file.spurt('') unless $o.log-file.e;
+    $o.log-file.chmod(0o600);
+    my $p = Proc::Async.new('sh', '-c', 'exec "$1" -f "$@" </dev/null >>"$0" 2>&1', $o.log-file.Str, $setsid,
+                            |mission-argv(), 'orchestration', 'host', $o.dir.Str);
+    my $res = try await $p.start;
+    return "could not run setsid: {$!.message}" if $!;
+    return "setsid exited {$res.exitcode}" if $res.exitcode != 0;
+    Str;
+}
+
+#| Ask an orchestration to stop: its host stops every unit still going
+#| and starts no more.  Returns an error or Str.
+sub request-orchestration-stop(Orch $o, Str :$reason = 'stopped by a person' --> Str) is export {
+    return "it has already ended: {$o.receipt<status> // ''}" if $o.receipt-file.e;
+    write-atomic($o.stop-file, encode-json(%( reason => $reason, at => stamp() )) ~ "\n", :durable);
+    Str;
+}
+
+#| Whether the host is alive: its pid and start time still the process.
+sub orchestration-phase(Orch $o --> Str) is export {
+    return 'ended' if $o.receipt-file.e;
+    my %h = (read-json-file($o.host-file) // {}).Hash;
+    return 'starting' unless %h;
+    same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') ?? 'running' !! 'lost';
+}
+
+#| A host that died is started again on the same directory: what ended is
+#| kept, what was running is looked at again, nothing done is redone.
+sub resume-orchestration(Orch $o --> Str) is export {
+    my $p = orchestration-phase($o);
+    return 'it has ended' if $p eq 'ended';
+    return 'its host is running' if $p eq 'running';
+    spawn($o);
+}
+
+# ---------------------------------------------------------------- the host
+
+#| `321 orchestration host DIR`: be the host of one orchestration.
+sub orchestration-host(Str $dir --> Int) is export {
+    my $o = Orch.new(:dir($dir.IO));
+    return 2 unless $o.record-file.e;
+    return 0 if $o.receipt-file.e;
+    my %me = proc-stat(my-pid()) // {};
+    write-atomic($o.host-file, encode-json(%( pid => my-pid(), startTicks => (%me<start> // 0), bootId => boot-id(), startedAt => stamp() )) ~ "\n", :durable);
+    my %rec = $o.record;
+    my %st = $o.state;
+    my $home = $o.dir.parent.parent;
+    %*ENV<DO_321_TRUST> = %rec<trust> if (%rec<trust> // '') ne '';
+    my sub save() { write-atomic($o.state-file, encode-json-pretty(%st) ~ "\n", :durable) }
+    my sub note(Str $text) { %st<notes>.push(%( at => stamp(), :$text )); save() }
+    %st<notes> //= [];
+
+    # 1. the plan: from the agent that delegates, as a run of its own
+    unless (%st<planner> // '') ne '' {
+        my ($rd, $err) = (%rec<package> // '') ne ''
+            ?? launch-package(%rec<package>.IO, workspace => (%rec<workspace> // ''), :$home, via => 'orchestration')
+            !! launch-run(%rec<agent>, %rec<objective>, workspace => (%rec<workspace> // ''), :$home, via => 'orchestration',
+                          orchestration => %( id => $o.id, unit => 'plan' ));
+        with $err { return finish($o, %st, 'denied', "the plan could not be asked for: $err") }
+        %st<planner> = $rd.id;
+        %st<startedAt> = stamp();
+        save();
+    }
+    my $planner = run-dir(%st<planner>, $home);
+    my $asked = False;
+    until $planner.receipt-file.e {
+        if $o.stop-file.e && !$asked { try request-stop($planner, reason => 'the orchestration was stopped', client => 'orchestration'); $asked = True }
+        return finish($o, %st, 'failed', 'the plan was never made: its run was lost') if liveness($planner)<phase> eq 'lost';
+        sleep POLL;
+    }
+    my %pr = $planner.receipt;
+    my %wp = (read-json-file($planner.package-file) // {}).Hash;
+    %st<planReceipt> = %( runId => $planner.id, receiptId => (%pr<receiptId> // ''), receiptDigest => (%pr<receiptDigest> // ''),
+                          agent => ((%pr<agent> // {})<id> // ''), status => (%pr<status> // '') );
+    if (%pr<status> // '') ne 'completed' {
+        my $why = (%pr<blockedOn> // '') ne '' ?? %pr<blockedOn> !! (%pr<summary> // 'the plan was not made');
+        return finish($o, %st, (%pr<status> // 'failed') eq 'blocked' ?? 'blocked' !! (%pr<status> // 'failed'), $why);
+    }
+    my @units = @(((%pr<evidence> // {})<delegation> // {})<units> // []).grep(Associative).map(*.Hash);
+    my @delegable = @((%wp<capabilities> // {})<delegable> // []);
+    my @team = @((%wp<context> // {})<team> // []).grep(Associative);
+    my %limits = plan-limits(%( |((load-resolved-manifest(%pr<agent><id> // '') // {})<delegates> // {}) ));
+    my %wl = (%wp<capabilities> // {})<limits> // {};
+    %st<authority> = %( delegable => [ |@delegable ], team => [ @team.map(*<agent>) ], |%limits,
+                        |((%wl<maxUsd> // '') ne '' ?? (maxUsd => %wl<maxUsd>) !! ()), |((%wl<timeout> // '') ne '' ?? (timeout => %wl<timeout>) !! ()) );
+    with plan-problems(@units, :@team, :@delegable, :%limits) -> @why {
+        if @why {
+            %st<plan> = [ |@units ];
+            return finish($o, %st, 'denied', 'the plan was refused before anything started: ' ~ @why.join('; '));
+        }
+    }
+    unless %st<units> && %st<units>.elems {
+        %st<plan> = [ |@units ];
+        %st<units> = %( @units.map({ .<id> => %( status => U-WAITING, attempts => [] ) }) );
+        %st<phase> = 'working';
+        save();
+    }
+
+    # 2. the work: each unit when what it waits for is done
+    my $deadline = (%wl<timeout> // '') ne '' ?? DateTime.new(%st<startedAt>).Instant + parse-duration(%wl<timeout>) !! Inf;
+    my sub runs-of($id) { @(%st<units>{$id}<attempts>).map({ run-dir(.<runId>, $home) }) }
+    loop {
+        my @running = %st<plan>.grep({ %st<units>{.<id>}<status> eq U-RUNNING });
+        # what ended since last time
+        for @running -> %u {
+            my %s := %st<units>{%u<id>};
+            my $rd = run-dir(%s<attempts>[*-1]<runId>, $home);
+            my %l = liveness($rd);
+            next unless %l<phase> eq 'ended' | 'lost';
+            my %rc = $rd.receipt;
+            %s<attempts>[*-1]<status> = %l<phase> eq 'lost' ?? 'lost' !! (%rc<status> // 'unknown');
+            %s<attempts>[*-1]<receiptDigest> = %rc<receiptDigest> if %rc<receiptDigest>;
+            %s<attempts>[*-1]<cost> = %rc<cost> if %rc<cost>;
+            %s<attempts>[*-1]<harness> = (%rc<harness> // {})<name> if %rc<harness>;
+            %s<summary> = (%rc<summary> // '').Str;
+            # a run that found nothing to change has done what it was asked,
+            # a review most of all
+            if (%rc<status> // '') eq 'completed' | 'no_change' { %s<status> = U-DONE; note("{%u<id>} done ({%u<agent>}): {first-line(%s<summary>)}"); next }
+            # recovery: a run that failed is tried again, up to the limit; a
+            # run that was blocked, denied or stopped is an answer, not a fault
+            if (%rc<status> // 'failed') eq 'failed' && %s<attempts>.elems <= %st<authority><maxRetries> && !$o.stop-file.e {
+                note("{%u<id>} failed and is tried again: {first-line(%s<summary>)}");
+                %s<status> = U-WAITING;
+                next;
+            }
+            %s<status> = U-FAILED;
+            note("{%u<id>} ended {%s<attempts>[*-1]<status>}: {first-line(%s<summary>)}");
+        }
+        # what can no longer start
+        for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING }) -> %u {
+            if waits-for(%u).first({ %st<units>{$_}<status> eq U-FAILED | U-SKIPPED | U-UNSTARTED }) -> $d {
+                %st<units>{%u<id>}<status> = U-SKIPPED;
+                %st<units>{%u<id>}<why> = "'$d' did not get done";
+            }
+        }
+        my $spent = spent(%st, $home, $planner);
+        my $stop = $o.stop-file.e ?? ((read-json-file($o.stop-file) // {})<reason> // 'stopped') !! '';
+        %st<stoppedBy> = $stop if $stop ne '' && !%st<stoppedBy>;
+        $stop = 'the time allowed ran out' if $stop eq '' && now > $deadline;
+        $stop = "the budget of \${%st<authority><maxUsd>} is spent" if $stop eq '' && %st<authority><maxUsd>.defined && $spent >= %st<authority><maxUsd>;
+        if $stop ne '' {
+            for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING }) -> %u {
+                %st<units>{%u<id>}<status> = U-UNSTARTED;
+                %st<units>{%u<id>}<why> = $stop;
+            }
+            %st<stopping> = $stop;
+            for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-RUNNING }) -> %u {
+                my %s := %st<units>{%u<id>};
+                next if %s<attempts>[*-1]<stopAsked>;
+                try request-stop(run-dir(%s<attempts>[*-1]<runId>, $home), reason => "the orchestration: $stop", client => 'orchestration');
+                %s<attempts>[*-1]<stopAsked> = True;
+            }
+        }
+        # what can start now
+        my $free = %st<authority><maxConcurrent> - %st<plan>.grep({ %st<units>{.<id>}<status> eq U-RUNNING }).elems;
+        if $stop eq '' {
+            for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING && !waits-for($_).first({ %st<units>{$_}<status> ne U-DONE }).defined }) -> %u {
+                last if $free <= 0;
+                my $left = %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING | U-RUNNING }).elems || 1;
+                my $share = %st<authority><maxUsd>.defined ?? max(0, (%st<authority><maxUsd> - $spent) / $left) !! Nil;
+                my $tl = $deadline == Inf ?? '' !! max(1, ($deadline - now).Int) ~ 's';
+                my ($rd, $err) = launch-run(%u<agent>, request-for(%u, %st, $home), workspace => (%rec<workspace> // ''), :$home,
+                    via => 'orchestration', orchestration => %( id => $o.id, unit => %u<id> ),
+                    ceiling => [ |@(%st<authority><delegable>) ], max-usd => $share, timeout => $tl);
+                my %s := %st<units>{%u<id>};
+                with $err {
+                    %s<status> = U-FAILED;
+                    %s<why> = $err;
+                    note("{%u<id>} could not start: $err");
+                    next;
+                }
+                %s<attempts>.push(%( runId => $rd.id, startedAt => stamp() ));
+                %s<status> = U-RUNNING;
+                note("{%u<id>} started ({%u<agent>})");
+                $free--;
+            }
+        }
+        save();
+        last unless %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING | U-RUNNING });
+        sleep POLL;
+    }
+    my @st = %st<plan>.map({ %st<units>{.<id>}<status> });
+    my $status = %st<stoppedBy> ?? 'stopped' !! @st.first({ $_ ne U-DONE }).defined ?? 'failed' !! 'completed';
+    finish($o, %st, $status, '');
+}
+
+#| A summary's first line, short enough for a line of the screen.
+sub first-line(Str $s --> Str) {
+    my $l = ($s // '').lines.first(*.trim ne '') // '';
+    $l.chars > 140 ?? $l.substr(0, 139) ~ '…' !! $l;
+}
+
+sub load-resolved-manifest(Str $id --> Hash) {
+    my $cfg = try load-trust(default-trust-path());
+    return {} without $cfg;
+    my $a = try load-resolved($cfg.resolve($id));
+    $a.defined ?? $a.manifest !! {};
+}
+
+#| The request a unit's agent is given: its own, then what the units it
+#| waits for reported, as their words (it sees nothing else of them).
+sub request-for(%u, %st, IO::Path $home --> Str) {
+    my $t = %u<request>.Str;
+    my @before = waits-for(%u);
+    return $t unless @before;
+    $t ~= "\n\nThis follows other agents' work. What each reported, in its own words (check what matters; do not take it on trust):";
+    for @before -> $id {
+        my %p = %st<plan>.first({ .<id> eq $id }) // {};
+        my %s = %st<units>{$id} // {};
+        my %rc = %s<attempts> ?? run-dir(%s<attempts>[*-1]<runId>, $home).receipt !! {};
+        my @files = @(((%rc<evidence> // {})<filesChanged>) // []);
+        $t ~= "\n- $id, by {%p<agent> // '?'}: {(%s<summary> // 'no summary').trim}";
+        $t ~= " Files changed: {@files.head(20).join(', ')}." if @files;
+    }
+    with %u<reviews> -> $r {
+        $t ~= "\n\nYou are the independent review of '$r'. Judge the work itself, not its report of it; say what is wrong and what you could not check.";
+    }
+    $t;
+}
+
+#| What the orchestration has spent, as far as any run reported: the plan
+#| and every attempt.  A run that reported no cost adds nothing here, and
+#| the receipt says so.
+sub spent(%st, IO::Path $home, RunDir $planner --> Numeric) {
+    my $usd = ($planner.receipt<cost> // {})<usd> // 0;
+    for (%st<units> // {}).values -> %s {
+        for @(%s<attempts> // []) -> %a {
+            my %c = %a<cost> // (%a<runId> ?? (run-dir(%a<runId>, $home).receipt<cost> // {}) !! {});
+            $usd += (%c<usd> // 0);
+        }
+    }
+    $usd;
+}
+
+# ---------------------------------------------------------------- the receipt
+
+sub finish(Orch $o, %st, Str $status, Str $why --> Int) {
+    my $home = $o.dir.parent.parent;
+    my %rec = $o.record;
+    my @units;
+    my (@established, @not);
+    my ($usd, $unreported, $runs) = (0, 0, 0);
+    my sub count-cost(%c) {
+        $runs++;
+        if (%c<basis> // 'unreported') eq 'unreported' { $unreported++ } else { $usd += (%c<usd> // 0) }
+    }
+    with %st<planReceipt> { count-cost(run-dir(.<runId>, $home).receipt<cost> // {}) }
+    for @(%st<plan> // []) -> %p {
+        my %s = (%st<units> // {}){%p<id>} // {};
+        my @att = @(%s<attempts> // []).map(-> %a {
+            my %rc = run-dir(%a<runId>, $home).receipt;
+            count-cost(%rc<cost> // {}) if %rc;
+            %( runId => %a<runId>, status => (%rc<status> // %a<status> // 'unknown'),
+               |((%rc<receiptDigest> // '') ne '' ?? (receiptDigest => %rc<receiptDigest>) !! ()),
+               |((%rc<harness> // {})<name> ?? (harness => %rc<harness><name>) !! ()),
+               |(%rc<cost> ?? (cost => %rc<cost>) !! ()),
+               |(%rc<checks> ?? (checks => [ @(%rc<checks>).map({ %( name => .<name>, result => .<result> ) }) ]) !! ()) );
+        });
+        my $last = @att ?? run-dir(@att.tail<runId>, $home).receipt !! {};
+        my @checks = @($last<checks> // []);
+        my $checked = @checks.elems && !@checks.first({ (.<result> // '') ne 'passed' }).defined;
+        if (%s<status> // '') eq U-DONE {
+            @established.push("'{%p<id>}' ({%p<agent>}) completed, by its own receipt" ~ ($checked ?? ', and every check 321 ran on it passed' !! ''));
+            @not.push("whether '{%p<id>}' did what it was asked: its done conditions are the agent's word, and no check of 321's decided them") unless $checked;
+        }
+        @units.push(%( id => %p<id>, agent => %p<agent>, request => %p<request>, status => (%s<status> // U-WAITING),
+            |(%p<after> ?? (after => [ |@(%p<after>) ]) !! ()), |(%p<reviews> ?? (reviews => %p<reviews>) !! ()),
+            |((%s<why> // '') ne '' ?? (why => %s<why>) !! ()), |((%s<summary> // '') ne '' ?? (summary => %s<summary>) !! ()),
+            attempts => [ |@att ] ));
+    }
+    @not.push("what $unreported of $runs runs cost: their harness did not report it, so the budget held only what was reported") if $unreported;
+    @not.push('that the units\' work fits together: each was judged alone') if @units > 1 && $status eq 'completed';
+    my $done = @units.grep(*<status> eq U-DONE).elems;
+    my $summary = $why ne '' ?? $why
+        !! "{$done} of {@units.elems} unit{@units.elems == 1 ?? '' !! 's'} done" ~ ((%st<stopping> // '') ne '' ?? "; {%st<stopping>}" !! '');
+    my %r = schema => SCHEMA-ORCHESTRATION-RECEIPT, orchestrationId => $o.id, objective => (%rec<objective> // ''),
+        agent => (%rec<agent> // ''), startedAt => (%st<startedAt> // %rec<launchedAt> // stamp()), endedAt => stamp(),
+        :$status, :$summary,
+        |(%st<planReceipt> ?? (plan => %st<planReceipt>) !! ()),
+        |(%st<authority> ?? (authority => %st<authority>) !! ()),
+        units => @units, cost => %( usd => $usd, runs => $runs, unreported => $unreported, basis => ($unreported == $runs ?? 'unreported' !! 'harness') ),
+        established => @established, notEstablished => @not;
+    %r<receiptDigest> = digest-of(%r);
+    write-atomic($o.receipt-file, encode-json-pretty(%r) ~ "\n", :durable);
+    %st<phase> = 'ended';
+    write-atomic($o.state-file, encode-json-pretty(%st) ~ "\n", :durable);
+    0;
+}

@@ -506,6 +506,10 @@ sub validate-agent-manifest(%m --> Problems) is export {
         }
     }
     $c.vocab('harness.requires', @(%m<harness><requires> // []), features());
+    with %m<delegates> -> %d {
+        for <maxUnits maxConcurrent> -> $k { $c.add("delegates.$k", 'must be at least 1') if %d{$k}.defined && %d{$k} < 1 }
+        $c.add('delegates.maxRetries', 'must not be negative') if %d<maxRetries>.defined && %d<maxRetries> < 0;
+    }
     for (%m<harness><overlays> // {}).kv -> $name, $file {
         $c.add("harness.overlays.$name", 'must be a safe relative path') unless safe-rel-path($file);
     }
@@ -584,6 +588,8 @@ sub validate-work-package(%w --> Problems) is export {
         $c.add('capabilities.granted', 'is required (an empty list is allowed)');
     }
     $c.vocab('capabilities.granted', @(%w<capabilities><granted> // []), capabilities());
+    $c.vocab('capabilities.delegable', @(%w<capabilities><delegable> // []), capabilities());
+    for @((%w<context> // {})<team> // []).kv -> $i, %t { $c.require("context.team[$i].agent", %t<agent>) }
     my %l = %w<capabilities><limits> ~~ Associative ?? %w<capabilities><limits> !! {};
     $c.add('capabilities.limits.maxUsd', 'must not be negative') if (%l<maxUsd> // 0) < 0;
     $c.add('capabilities.limits.maxTurns', 'must not be negative') if (%l<maxTurns> // 0) < 0;

@@ -41,6 +41,7 @@ use Do321::Learn;
 use Do321::Recommend;
 use Do321::HarnessNotes;
 use Do321::Registry;
+use Do321::Slash;
 use Do321::Record;
 use Do321::Complete;
 use Do321::Models;
@@ -58,7 +59,7 @@ use Do321::RunDir;
 use Do321::Evidence;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.21.1';
+constant VERSION is export = '0.22.0';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -160,6 +161,8 @@ class Global {
     has @.with is rw;
     has @.done is rw;
     has @.grant is rw;
+    #| What a slash command requires: asked for, never given by it.
+    has @.wants is rw;
     has Bool $.non-interactive is rw = False;
     has Bool $.json-out is rw = False;
     #| --brief: one record per line for a tool, no title, no next step.
@@ -366,6 +369,12 @@ sub cli-run(Env $env is copy --> Int) {
     }
     # '321 status --help' is '321 help status'
     return cmd-help($env, [@rest[0]]) if is-in(@rest[0], RESERVED) && @rest.grep('--help' | '-h');
+    # '321 /review src/': a slash command, as Mission Control takes it
+    if @rest[0].starts-with('/') && @rest[0].chars > 1 {
+        my ($code, @to) = slash-to-words($env, $g, @rest[0].substr(1), @rest[1 .. *].join(' '));
+        return $code if $code.defined;
+        @rest = @to;
+    }
     given @rest[0] {
         when 'help' | '-h' | '--help' { return cmd-help($env, @rest[1 .. *]) }
         when 'version' | '--version' { return cmd-version($env, $g) }
@@ -403,10 +412,147 @@ sub cli-run(Env $env is copy --> Int) {
         when 'hold'     { return cmd-mission($env, $g, @rest) }
         when 'resume'   { return cmd-mission($env, $g, @rest) }
         when 'host'     { return cmd-mission($env, $g, @rest) }
+        when 'orchestration' { return cmd-mission($env, $g, @rest) }
+        when 'commands' { return cmd-commands($env, $g, @rest[1 .. *]) }
         # A controller by name.  Another controller is one more line here.
         when 'iz4'      { return cmd-controller($env, $g, 'iz4', @rest[1 .. *]) }
     }
     cmd-agent($env, $g, @rest[0], @rest[1 .. *]);
+}
+
+# ------------------------------------------------------------- commands
+
+my sub commands-here(Env $env, Global $g --> List) {
+    my ($ws) = resolve-workspace($g.workspace);
+    all-commands(home => home-of($env), from => ($ws ne '' ?? $ws.IO !! $*CWD));
+}
+
+my sub agent-names(Env $env --> List) {
+    my $cfg = try trust-of($env);
+    $cfg.defined ?? $cfg.configured.map({ .alias ne '' ?? .alias !! .id.Str }).List !! ();
+}
+
+#| A slash command as the words of 321 it comes to.  Returns (exit code)
+#| when it was answered here, or (Nil, words...) to go on with.  A native
+#| command is 321's own words; an agent command is a run of an agent,
+#| given the command's skills and asking for what it requires, which the
+#| trust file grants or refuses as for any request.
+sub slash-to-words(Env $env, Global $g, Str $typed, Str $rest --> List) {
+    my ($all) = commands-here($env, $g);
+    my $c = command-named(@$all, $typed);
+    without $c {
+        my @near = find-commands(@$all, $typed).head(3).map({ '/' ~ .name });
+        $env.stderr.say("{glyph('no')} 321: no command is called /$typed" ~ (@near ?? "; did you mean {@near.join(' or ')}?" !! ''));
+        $env.stderr.say(next-text('see the commands here', '321 commands'));
+        return (EXIT-USAGE,);
+    }
+    if $c.kind eq 'native' {
+        return (cmd-commands($env, $g, []),) if $c.name eq 'help';
+        return (Nil, |native-argv($c, $rest)) if $c.argv;
+        $env.stderr.say("{glyph('no')} 321: /{$c.name} is a word of Mission Control; on the command line it is 321 {$c.name}");
+        return (EXIT-USAGE,);
+    }
+    my %i = split-invocation($rest);
+    my ($agent, $why) = agent-for($c, %i<agent>, '', agent-names($env));
+    with $why { $env.stderr.say("{glyph('no')} 321 /{$c.name}: $why"); return (EXIT-USAGE,) }
+    # whether it can hold the run to its grants is the runtime's to say; whether it is one is said here
+    if %i<harness> ne '' {
+        my $h = %i<harness>.lc ~~ /^ 'claude' ['-'? 'code']? $/ ?? 'claude_code' !! %i<harness>.lc;
+        without $env.adapters.get($h) {
+            $env.stderr.say("{glyph('no')} 321 /{$c.name}: no harness is called '{%i<harness>}'");
+            $env.stderr.say(next-text('see the harnesses here', '321 harness can'));
+            return (EXIT-USAGE,);
+        }
+        $g.adapter = $h;
+    }
+    $g.wants.push($_) for $c.requires;
+    $g.skill.push($_) for $c.skills;
+    (Nil, $agent, render-command($c, %i<args>));
+}
+
+#| The slash commands here: what each is, where it comes from, and any
+#| file that is not one, with why.
+sub cmd-commands(Env $env, Global $g, @args --> Int) {
+    my @a = @args.grep({ !.starts-with('--') });
+    my $json = $g.json-out || is-in('--json', @args);
+    my ($all, $bad) = commands-here($env, $g);
+    my @all = @$all;
+    my $w = $env.stdout;
+    given @a[0] // 'list' {
+        when 'list' {
+            my @show = @all.grep({ .user });
+            if $json {
+                $w.say(encode-json(%( schema => '321.commands.v1',
+                    commands => @all.map({ %( name => .name, kind => .kind, scope => .scope, description => .description,
+                        hint => .hint, agent => .agent, skills => [ |.skills ], requires => [ |.requires ], invocation => .invocation,
+                        context => .context, shadowed => .shadowed, |(.path ne '' ?? (path => .path) !! ()) ) }).Array,
+                    problems => $bad.map({ %( path => .[0], problem => .[1] ) }).Array )));
+                return $bad.elems ?? 1 !! 0;
+            }
+            if $g.brief {
+                $w.say(.full ~ "	" ~ .kind ~ "	" ~ (.shadowed ?? 'shadowed' !! 'used') ~ "	" ~ .description) for @show;
+                return $bad.elems ?? 1 !! 0;
+            }
+            my @l = header('commands', "{@show.grep(!*.shadowed).elems} here; type / in Mission Control"), '';
+            for <native project personal builtin skill> -> $s {
+                my @in = @show.grep({ .scope eq $s });
+                next unless @in;
+                @l.push({ native => '321 itself, no model', project => 'this repository (.321/commands)', personal => 'yours (~/.321/commands)',
+                          builtin => 'agent commands 321 brings', skill => 'installed skills, by name' }{$s});
+                for @in -> $c {
+                    my $n = '/' ~ ($c.shadowed ?? $c.full !! $c.name);
+                    @l.push(sprintf('  %-22s %s', $n, $c.description ~ ($c.shadowed ?? '  (a nearer one has the name)' !! '')));
+                }
+                @l.push('');
+            }
+            for @$bad -> $b { @l.push("{glyph('no')} {$b[0]}: {$b[1]}") }
+            @l.push('') if @$bad;
+            @l.push(next-text('write one for this repository as a .md file in .321/commands, then check it', '321 commands check'));
+            learn-say($env, @l);
+            return $bad.elems ?? 1 !! 0;
+        }
+        when 'show' {
+            return usage-error($env, 'commands', 'say which: 321 commands show NAME') unless @a > 1;
+            my $c = command-named(@all, @a[1].subst(/^ '/'/, ''));
+            without $c { $env.stderr.say("{glyph('no')} 321 commands: no command is called /{@a[1]}"); return EXIT-USAGE }
+            if $json {
+                $w.say(encode-json(%( name => $c.name, kind => $c.kind, scope => $c.scope, description => $c.description, hint => $c.hint,
+                    agent => $c.agent, skills => [ |$c.skills ], requires => [ |$c.requires ], invocation => $c.invocation,
+                    context => $c.context, body => $c.body, words => [ |$c.argv ] )));
+                return 0;
+            }
+            my @l = header("/{$c.name}", $c.description), '';
+            @l.append: row-lines('from', $c.scope ~ ($c.path ne '' ?? ", {$c.path}" !! ''));
+            if $c.kind eq 'native' {
+                @l.append: row-lines('does', $c.argv ?? "321 {$c.argv.join(' ')}, with no model" !! 'a word of Mission Control');
+            }
+            else {
+                @l.append: row-lines('agent', $c.agent ne '' ?? $c.agent !! 'the one in front of you, or @NAME');
+                @l.append: row-lines('skills', $c.skills ?? $c.skills.join(', ') !! 'none');
+                @l.append: row-lines('requires', $c.requires ?? $c.requires.join(', ') ~ '; asked for as grants, never given by the command' !! 'nothing beyond the agent\'s own');
+                @l.append: row-lines('asks', $c.body.lines.head // '');
+            }
+            @l.push('');
+            @l.push(next-text('try it', "321 /{$c.name}" ~ ($c.hint ne '' ?? " {$c.hint}" !! '')));
+            learn-say($env, @l);
+            return 0;
+        }
+        when 'check' {
+            my @files = @a > 1 ?? @a[1 .. *].map(*.IO) !! (project-commands-dir($*CWD), personal-commands-dir(home-of($env))).grep(*.defined).grep(*.d).map({ .dir(test => / '.md' $ /).sort }).flat;
+            my $fail = 0;
+            for @files -> $f {
+                my @p = $f.d ?? ('it is a folder; name the files',) !! command-problems((try $f.slurp) // '', file => $f.Str);
+                my $native = NATIVE.first({ .<name> eq $f.basename.subst(/ '.md' $/, '') });
+                @p.push("/{$native<name>} is 321's own; this is reached only as /project:{$native<name>} or /personal:{$native<name>}") if $native && !@p;
+                $fail++ if @p && !$native;
+                if $g.brief { $w.say((@p ?? 'invalid' !! 'valid') ~ "	" ~ $f.Str ~ "	" ~ @p.join('; ')); next }
+                $w.say(@p ?? "{glyph('no')} {$f.Str}: {@p.join('; ')}" !! "{glyph('yes')} {$f.Str}");
+            }
+            $w.say('no command files here: .321/commands in this repository, or ~/.321/commands') unless @files || $g.brief;
+            return $fail ?? 1 !! 0;
+        }
+        default { return usage-error($env, 'commands', "it is list, show or check, not '$_'") }
+    }
 }
 
 # ----------------------------------------------------------------- help
@@ -3501,6 +3647,14 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
             unless is-in($c, @optional);
         @grants.push($c);
     }
+    # what a slash command requires: held already, granted where the
+    # package allows it, refused otherwise; the command adds nothing
+    for $g.wants -> $c {
+        next if is-in($c, @grants);
+        X::Do321::Usage.new(message => "the command requires $c, which {%m<displayName> // $agent.id} may not be given (required: {@grants.join(', ')}; optional: {@optional.join(', ')})").throw
+            unless is-in($c, @optional);
+        @grants.push($c);
+    }
     with $cfg.policy<capabilityCeiling> -> $ceiling {
         for @grants -> $c {
             X::Do321::Usage.new(message => "local policy does not allow $c (policy.capabilityCeiling in {$cfg.path})").throw unless is-in($c, @$ceiling);
@@ -3609,6 +3763,14 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         with $only { @carried = $narrowed ?? @carried.grep({ $_ ∈ @$only }) !! @$only; $narrowed = True }
     }
     %wp<context><providers> = [ |@carried.unique.sort ] if $narrowed;
+    # An agent that delegates is given what it may hand on and to whom:
+    # what this person could give each agent by asking it directly, and
+    # no more (team-of).  Its own grants are unchanged.
+    if %m<delegates> ~~ Associative {
+        my ($team, $delegable) = team-of($cfg, $agent.id);
+        %wp<capabilities><delegable> = [ |@$delegable ];
+        %wp<context><team> = [ |@$team ];
+    }
     my $ps = validate-work-package(%wp);
     X::Do321::Usage.new(message => $ps.Str).throw if $ps;
     if $learn {
@@ -3620,6 +3782,30 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         else { try record-applied($home, %wp<packageId>, agent => $agent.id, :$place, :$harness) }
     }
     %wp;
+}
+
+#| The agents a delegating agent may hand work to, and what they may be
+#| given: each configured agent but those that delegate themselves (one
+#| level, never a chain), and of those only the ones whose required
+#| capabilities local policy allows, so that what it may hand on is what
+#| this person could grant by asking each agent directly.  Returns
+#| (team, delegable).
+sub team-of(Config $cfg, $self-id --> List) is export {
+    my $ceiling = ($cfg.policy // {})<capabilityCeiling>;
+    my (@team, @caps);
+    for $cfg.configured -> $r {
+        next if $r.id.Str eq $self-id.Str;
+        my $a = try load-resolved($cfg.resolve($r.alias ne '' ?? $r.alias !! $r.id.Str));
+        next without $a;
+        my %m = $a.manifest;
+        next if %m<delegates> ~~ Associative;
+        my @need = @((%m<capabilities> // {})<required> // []);
+        next if $ceiling.defined && @need.first({ !is-in($_, @$ceiling) }).defined;
+        @team.push(%( agent => ($r.alias ne '' ?? $r.alias !! $r.id.Str), role => ((%m<identity> // {})<byline> // (%m<identity> // {})<role> // '').Str,
+                      needs => [ |@need ] ));
+        @caps.append(@need);
+    }
+    (@team.List, @caps.unique.List);
 }
 
 sub local-directive(Str $package-id, Int $seq, Str $kind, Str $text, Str $reason, Str $issuer --> Hash) {
@@ -3727,6 +3913,10 @@ sub render-receipt($w, %r, IO::Path $run-dir, Str :$invocation = '', Str :$prefi
         with %r<denied> { detail($_) for @(.<details> // []) }
     }
     row('blocked on:', %r<blockedOn>) if %r<blockedOn> ne '';
+    # what it said it needs: never granted by asking; each says what a person may do
+    for (|@((%r<evidence><needs> // {})<capabilities> // []), |@((%r<evidence><needs> // {})<skills> // [])) -> %n {
+        row('needs:', "{%n<name>}: {%n<why>}");
+    }
     for @(%r<conditions> // []).kv -> $i, %c {
         $w.say("  {%c<met> ?? glyph('yes') !! glyph('no')} {$i + 1}. {%c<proof>}");
     }
@@ -3811,6 +4001,9 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
         $env.stderr.say($cfg.configured.elems ?? next-text('see who is configured here', '321 agents') !! next-text('configure an agent first', '321 help trust'));
         return EXIT-DENIED;
     }
+    # An agent that delegates is not run here: its answer is a plan, which
+    # an orchestration of its own checks and runs.
+    return cmd-mission($env, $g, ['orchestrate', $name, |@words]) if $agent.manifest<delegates> ~~ Associative && $request ne '';
     # Only a name that resolves is asked what it should do; an unknown
     # name was answered above, so no '321 status status' is ever suggested.
     if $request eq '' {

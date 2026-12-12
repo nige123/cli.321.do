@@ -22,6 +22,12 @@
 #   FAKE_CLAUDE_STATUS      changed (default) | no_change | blocked
 #   FAKE_CLAUDE_TOOL_ERROR  when set, a Bash tool call whose result is an
 #                           error with this text, before the result
+#   FAKE_CLAUDE_UNITS       a JSON array of units, answered as a plan only
+#   FAKE_CLAUDE_NEEDS       a JSON object of needs ({"capabilities":[...],"skills":[...]}), said once the prompt says how
+#                           when the prompt offers agents to hand work to
+#   FAKE_CLAUDE_COST        the total_cost_usd it reports (default 0.0)
+#   FAKE_CLAUDE_FAIL_ONCE   a path: the first invocation that finds it absent
+#                           creates it and exits 1 with no result
 set -u
 if [ "${1:-}" = "--version" ]; then echo "fake-claude 0.0.1"; exit 0; fi
 resume=""; prompt=""
@@ -40,6 +46,8 @@ session=${resume:-fake-session-$$}
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
 printf '{"type":"assistant","message":{"content":[{"type":"text","text":"working on it %s"}]}}\n' "${FAKE_CLAUDE_SAY:-}"
 mode=${FAKE_CLAUDE_MODE:-complete}
+# FAKE_CLAUDE_HANG_WORK: hang, except when asked for a plan
+if [ -n "${FAKE_CLAUDE_HANG_WORK:-}" ] && [[ "$prompt" != *"You may hand this work"* ]]; then mode=hang; fi
 if [ "$mode" = "hang" ] || { [ "$mode" = "hang-until-resumed" ] && [ -z "$resume" ]; }; then
   trap 'exit 143' TERM
   while :; do sleep 0.05; done
@@ -65,7 +73,15 @@ for ((c=1; c<=n; c++)); do
   conds="$conds{\"met\":true,\"proof\":\"fake claude: condition $c asserted by the stand-in\"}"
 done
 status=${FAKE_CLAUDE_STATUS:-changed}
+# FAKE_CLAUDE_WORK_STATUS: the status of work, never of a plan
+if [ -n "${FAKE_CLAUDE_WORK_STATUS:-}" ] && [[ "$prompt" != *"You may hand this work"* ]]; then status=$FAKE_CLAUDE_WORK_STATUS; fi
+if [ -n "${FAKE_CLAUDE_FAIL_ONCE:-}" ] && [ ! -e "$FAKE_CLAUDE_FAIL_ONCE" ] && [[ "$prompt" != *"You may hand this work"* ]]; then
+  : > "$FAKE_CLAUDE_FAIL_ONCE"; echo "fake claude: failing once" >&2; exit 1
+fi
+units=""
+if [ -n "${FAKE_CLAUDE_UNITS:-}" ] && [[ "$prompt" == *"You may hand this work"* ]]; then units=",\"units\":$FAKE_CLAUDE_UNITS"; fi
+if [ -n "${FAKE_CLAUDE_NEEDS:-}" ] && [[ "$prompt" == *"name each in needs"* ]]; then units="$units,\"needs\":$FAKE_CLAUDE_NEEDS"; fi
 # The prompt excerpt lets a test prove which instructions this attempt saw.
 excerpt=$(printf '%s' "$prompt" | tail -c 120 | tr '\n"\\' '   ')
-printf '{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"%s","total_cost_usd":0.0,"num_turns":1,"structured_output":{"status":"%s","summary":"fake claude finished (%s)%s","conditions":[%s]}}\n' "$session" "$status" "$excerpt" "${FAKE_CLAUDE_SAY:+ $FAKE_CLAUDE_SAY}" "$conds"
+printf '{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"%s","total_cost_usd":%s,"num_turns":1,"structured_output":{"status":"%s","summary":"fake claude finished (%s)%s","conditions":[%s]%s}}\n' "$session" "${FAKE_CLAUDE_COST:-0.0}" "$status" "$excerpt" "${FAKE_CLAUDE_SAY:+ $FAKE_CLAUDE_SAY}" "$conds" "$units"
 exit 0

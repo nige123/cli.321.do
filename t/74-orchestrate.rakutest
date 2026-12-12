@@ -1,0 +1,191 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Host;
+use Do321::Orchestrate;
+
+if $*KERNEL.name eq 'darwin' {
+    plan :skip-all('orchestrations are hosted like runs, on Linux for now');
+    exit 0;
+}
+
+# An agent that delegates answers with a plan; 321 checks it against what
+# that run may hand on and runs each unit as a run of its own, under one
+# host that can be stopped as a whole.  Against the stand-in harness: no
+# model is called.
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+my %pkgs = helper => fixture('example.test/helper'), planner => fixture('example.test/planner');
+sub write-trust(%policy = {}) {
+    $trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+        publishers => { 'example.test' => { packages => %( %pkgs.map({ .key => %( path => .value.Str, version => (.key eq 'helper' ?? '1.2.0' !! '0.1.0'),
+            digest => compute(.value)[0], trust => LEVEL-DEVELOPMENT ) }) ) } },
+        aliases => { helper => 'example.test/helper', planner => 'example.test/planner' },
+        |(%policy ?? (policy => %policy) !! ()) }));
+}
+write-trust();
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str,
+    DO_321_CLAUDE_BINARY => repo-root().add('testdata/fakeclaude/claude').Str,
+    DO_321_IZ4 => '/nonexistent/iz4', DP_BIN => '', DP_EXECUTE => '', DO_321_BRIEF => '';
+%*ENV{.key} = .value for %env;
+
+sub mc(*@args --> List) {
+    my @cmd = %*ENV<DO_321_MC_TEST_BIN> ?? (%*ENV<DO_321_MC_TEST_BIN>,)
+        !! ($*EXECUTABLE.Str, '-I', repo-root().add('lib').Str, repo-root().add('bin/321').Str);
+    my $p = run |@cmd, |@args, :out, :err, :cwd($home.Str);
+    ($p.exitcode, $p.out.slurp(:close), $p.err.slurp(:close));
+}
+sub wait-for(&cond, Num $secs = 60e0 --> Bool) {
+    my $end = now + $secs;
+    while now < $end { return True if cond(); sleep 0.2 }
+    False;
+}
+sub units(**@u) { encode-json([ @u ]) }
+sub orchestrate(Str $objective --> Orch) {
+    my ($rc, $out, $err) = mc('--brief', 'planner', $objective);
+    is $rc, 0, "started: $objective" or diag $err;
+    my ($o) = find-orchestration($out.split("\t")[0], $home);
+    $o;
+}
+my @orchs;
+END { for @orchs -> $o { try request-orchestration-stop($o); for all-runs($home) -> $r { try force-stop($r) if liveness($r)<phase> ne 'ended' } } }
+
+subtest 'a plan is checked whole before anything starts' => {
+    my @team = %( agent => 'helper', needs => ['repo.read'] ), %( agent => 'writer', needs => ['repo.write'] );
+    my %limits = plan-limits({ maxUnits => 3 });
+    my sub p(**@u) { plan-problems(@u, :@team, delegable => ['repo.read'], :%limits) }
+    is-deeply p(%( id => 'a', agent => 'helper', request => 'read it' )), (), 'one unit for an agent on the team is fine';
+    ok p(%( id => 'a', agent => 'nobody', request => 'x' )).first(*.contains('not on the team')), 'an agent off the team is refused';
+    ok p(%( id => 'a', agent => 'writer', request => 'x' )).first(*.contains('may not be handed on')), 'an agent needing more than may be handed on is refused';
+    ok p(%( id => 'a', agent => 'helper', request => 'x', after => ['b'] ), %( id => 'b', agent => 'helper', request => 'y', after => ['a'] ))
+        .first(*.contains('circle') | *.contains('not in the plan')), 'units waiting on each other are refused';
+    ok p(%( id => 'a', agent => 'helper', request => 'x', reviews => 'a' )).first(*.contains('reviews itself')), 'a unit reviewing itself is refused';
+    ok p(|(1..4).map({ %( id => "u$_", agent => 'helper', request => 'x' ) })).first(*.contains('may have 3')), 'more units than allowed are refused';
+    ok p().first(*.contains('no units')), 'an empty plan is refused';
+    is plan-limits({ maxUnits => 99, maxConcurrent => 99, maxRetries => 99 })<maxUnits>, MAX-UNITS, '321\'s own bound holds over the package\'s ask';
+}
+
+subtest 'a plan of three: one after another, then an independent review' => {
+    temp %*ENV<FAKE_CLAUDE_UNITS> = units(
+        %( id => 'find', agent => 'helper', request => 'find the flaky test' ),
+        %( id => 'fix', agent => 'helper', request => 'fix it', after => ['find'] ),
+        %( id => 'check', agent => 'helper', request => 'check the fix', reviews => 'fix' ));
+    my $o = orchestrate('make the suite reliable');
+    @orchs.push($o);
+    ok wait-for({ $o.receipt-file.e }), 'it ends' or diag $o.log-file.slurp;
+    my %r = $o.receipt;
+    is %r<schema>, SCHEMA-ORCHESTRATION-RECEIPT, 'with an orchestration receipt';
+    is %r<status>, 'completed', 'completed' or diag %r<summary>;
+    is %r<receiptDigest>, digest-of(%r.grep(*.key ne 'receiptDigest').Hash), 'its digest is over the rest of it';
+    is %r<units>.map(*<status>).join(','), 'done,done,done', 'every unit done';
+    my %plan = run-dir(%r<plan><runId>, $home).receipt;
+    is %r<plan><receiptDigest>, %plan<receiptDigest>, 'the plan\'s receipt is named by its digest';
+    is-deeply %plan<evidence><delegation><units>.map(*<id>).List, <find fix check>, 'which keeps the plan as it was proposed';
+    my %pwp = parse-json(run-dir(%r<plan><runId>, $home).package-file.slurp);
+    is-deeply @(%pwp<capabilities><granted>).List, ('model.text',), 'the planner itself is granted only what it needs';
+    is-deeply @(%pwp<capabilities><delegable>).List, ('repo.read',), 'and may hand on what the team needs, no more';
+    is-deeply %pwp<context><team>.map(*<agent>).List, ('helper',), 'its team leaves out every agent that delegates';
+    my @starts;
+    for @(%r<units>) -> %u {
+        my $rd = run-dir(%u<attempts>[0]<runId>, $home);
+        is %u<attempts>[0]<receiptDigest>, $rd.receipt<receiptDigest>, "'{%u<id>}' names its run's receipt by digest";
+        is-deeply $rd.run<orchestration>, %( id => $o.id, unit => %u<id> ), "and that run says whose it is";
+        ok so(@($rd.run<grants>).all ∈ @(%pwp<capabilities><delegable>)), "and holds nothing that may not be handed on";
+        @starts.push($rd.receipt<startedAt>);
+    }
+    my $fix = run-dir(%r<units>[1]<attempts>[0]<runId>, $home);
+    ok $fix.run<request>.contains('find, by helper'), 'the unit that waits is told what the one before it reported';
+    ok run-dir(%r<units>[2]<attempts>[0]<runId>, $home).run<request>.contains('independent review of \'fix\''), 'the reviewer is told what it reviews';
+    ok @starts[1] ge run-dir(%r<units>[0]<attempts>[0]<runId>, $home).receipt<endedAt>, 'and did not start until it ended';
+    ok %r<notEstablished>.first(*.contains("the agent's word")), 'a unit\'s own word is said to be no more than that';
+    ok %r<notEstablished>.first(*.contains('fits together')), 'and nothing claims the units\' work fits together';
+}
+
+subtest 'a plan that asks for an agent off the team is refused, and nothing starts' => {
+    temp %*ENV<FAKE_CLAUDE_UNITS> = units(%( id => 'again', agent => 'planner', request => 'plan it again' ));
+    my $runs = all-runs($home).elems;
+    my $o = orchestrate('delegate around the rule');
+    @orchs.push($o);
+    ok wait-for({ $o.receipt-file.e }), 'it ends';
+    is $o.receipt<status>, 'denied', 'denied';
+    ok $o.receipt<summary>.contains('not on the team'), 'and says why';
+    is all-runs($home).elems, $runs + 1, 'only the plan was ever run';
+}
+
+subtest 'a failed unit is tried again, within the limit' => {
+    my $flag = $home.add('failed-once');
+    temp %*ENV<FAKE_CLAUDE_FAIL_ONCE> = $flag.Str;
+    temp %*ENV<FAKE_CLAUDE_UNITS> = units(%( id => 'flaky', agent => 'helper', request => 'try it' ));
+    my $o = orchestrate('a unit that fails once');
+    @orchs.push($o);
+    ok wait-for({ $o.receipt-file.e }), 'it ends';
+    my %u = $o.receipt<units>[0];
+    is %u<attempts>.map(*<status>).join(','), 'failed,completed', 'failed, then completed on a second attempt';
+    is $o.receipt<status>, 'completed', 'and the orchestration completed';
+}
+
+subtest 'a unit that finds nothing to change has done what it was asked' => {
+    temp %*ENV<FAKE_CLAUDE_WORK_STATUS> = 'no_change';
+    temp %*ENV<FAKE_CLAUDE_UNITS> = units(%( id => 'look', agent => 'helper', request => 'check it' ));
+    my $o = orchestrate('a review that changes nothing');
+    @orchs.push($o);
+    ok wait-for({ $o.receipt-file.e }), 'it ends';
+    is $o.receipt<units>[0]<status>, 'done', 'done';
+    is $o.receipt<status>, 'completed', 'and so is the orchestration';
+}
+
+subtest 'two at once, and stopping the orchestration stops them both' => {
+    temp %*ENV<FAKE_CLAUDE_HANG_WORK> = '1';
+    temp %*ENV<FAKE_CLAUDE_UNITS> = units(
+        %( id => 'left', agent => 'helper', request => 'read the left half' ),
+        %( id => 'right', agent => 'helper', request => 'read the right half' ),
+        %( id => 'join', agent => 'helper', request => 'join them', after => ['left', 'right'] ));
+    my $o = orchestrate('two halves');
+    @orchs.push($o);
+    ok wait-for({ ($o.state<units> // {}).values.grep(*<status> eq 'running').elems == 2 }), 'both independent units run at once';
+    my @rd = <left right>.map({ run-dir($o.state<units>{$_}<attempts>[0]<runId>, $home) });
+    ok wait-for({ !@rd.first({ liveness($_)<phase> ne 'running' }).defined }), 'each in a run of its own' or diag @rd.map({ liveness($_)<phase> }).join(',');
+    my ($rc, $out, $err) = mc('orchestration', 'stop', $o.short);
+    ok wait-for({ $o.receipt-file.e }), 'it ends' or diag "$out\n$err";
+    is $o.receipt<status>, 'stopped', 'stopped';
+    is @rd.map({ .receipt<status> // '' }).join(','), 'stopped,stopped', 'and so is every unit under it';
+    is $o.receipt<units>[2]<status>, 'not started', 'what waited for them never started';
+    nok all-runs($home).grep({ liveness($_)<phase> eq 'running' }), 'nothing is left running';
+}
+
+subtest 'the budget is the whole orchestration\'s' => {
+    write-trust(%( limits => %( maxUsd => 1.5 ) ));
+    LEAVE write-trust();
+    temp %*ENV<FAKE_CLAUDE_COST> = '1.0';
+    temp %*ENV<FAKE_CLAUDE_UNITS> = units(
+        %( id => 'first', agent => 'helper', request => 'one' ),
+        %( id => 'second', agent => 'helper', request => 'two', after => ['first'] ));
+    my $o = orchestrate('spend it');
+    @orchs.push($o);
+    ok wait-for({ $o.receipt-file.e }), 'it ends';
+    my %r = $o.receipt;
+    is %r<authority><maxUsd>, 1.5, 'the plan\'s limit is the whole\'s';
+    my $first = run-dir(%r<units>[0]<attempts>[0]<runId>, $home);
+    ok parse-json($first.package-file.slurp)<capabilities><limits><maxUsd> <= 0.25, 'the first unit is given a share of what was left';
+    nok %r<units>[1]<attempts>.elems, 'the second never started';
+    isnt %r<status>, 'completed', 'and the orchestration did not complete';
+}
+
+subtest 'the commands read it back' => {
+    my ($rc, $out, $err) = mc('orchestration', '--json');
+    is $rc, 0, 'list --json' or diag $err;
+    ok parse-json($out)<orchestrations>.elems >= 4, 'lists them';
+    ($rc, $out, $err) = mc('orchestration', 'show', @orchs[0].short);
+    is $rc, 0, 'show' or diag $err;
+    ok $out.contains('result:') && $out.contains('completed'), 'says how it ended' or diag $out;
+}
+
+done-testing;

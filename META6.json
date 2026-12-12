@@ -1,7 +1,7 @@
 {
   "meta-version": "1",
   "name": "Do321",
-  "version": "0.21.1",
+  "version": "0.22.0",
   "auth": "zef:nige123",
   "api": "1",
   "raku": "6.d",
@@ -59,6 +59,8 @@
     "Do321::Learn": "lib/Do321/Learn.rakumod",
     "Do321::Look": "lib/Do321/Look.rakumod",
     "Do321::Mission": "lib/Do321/Mission.rakumod",
+    "Do321::Orchestrate": "lib/Do321/Orchestrate.rakumod",
+    "Do321::Slash": "lib/Do321/Slash.rakumod",
     "Do321::Models": "lib/Do321/Models.rakumod",
     "Do321::Palette": "lib/Do321/Palette.rakumod",
     "Do321::Pi": "lib/Do321/Pi.rakumod",

@@ -70,6 +70,26 @@ subtest 'work in, through agents and harnesses, results back to the person' => {
     ok $mid.line(12).contains('❮▣❯') && !$mid.text.contains('Codex'), 'then the person\'s lens comes to the middle, and the rest goes' or diag $mid.text;
 }
 
+subtest 'work is planned before agents take it on' => {
+    my $f = welcome-frame(900, 24, 80);
+    my @l = $f.text.lines;
+    my $plan = @l.first({ .contains('◆') }, :k);
+    my $agents = @l.first({ .comb('■') >= 5 }, :k);
+    ok $plan.defined && $plan < $agents, 'what plans the work is above the agents' or diag $f.text;
+    ok @l[$plan].contains('plans'), 'and, with no agent here that delegates, is named by what it does, never by a name';
+    ok (^WORK-N).map({ work($_)<split> }).max > 1, 'an objective is sometimes split among agents';
+    ok (^WORK-N).map({ work($_)<split> }).grep(1) > WORK-N / 4, 'and often handed to one, as it should be';
+    ok (500, 600 ... 2300).map({ welcome-frame($_, 24, 80).text }).first(*.contains('agents')).defined, 'it says how it split one';
+    my $home = temp-dir();
+    my $pkg = $home.add('p');
+    $pkg.mkdir;
+    $pkg.add('agent.json').spurt('{"delegates": {}}');
+    $home.add('trust.json').spurt(qq[\{"publishers": \{"x.test": \{"packages": \{"plnr": \{"path": "$pkg"\}\}\}\}, "aliases": \{"plnr": "x.test/plnr", "bob": "x.test/bob"\}\}]);
+    my @a = welcome-agents($home);
+    ok @a.first({ .<name> eq 'plnr' && .<delegates> }).defined, 'an agent whose package delegates is the one that plans';
+    ok welcome-frame(900, 24, 80, agents => @a).text.lines.first(*.contains('◆')).contains('plnr'), 'and is named by its own name';
+}
+
 subtest 'the brand, and the person by name' => {
     my $cv = welcome-frame(NAMED + 100, 24, 80, name => 'sam');
     ok $cv.text ~~ / <[▀▄█▌▐]> /, 'the mark drawn large';

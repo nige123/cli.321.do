@@ -37,7 +37,11 @@ define 'AgentManifest', (
     publisher => 'obj:Publisher', owner => 'obj:Owner', licence => 'obj:Licence', provenance => 'obj:Provenance',
     identity => 'obj:Identity', prompts => 'strs', skills => 'strs?', procedures => 'list:Procedure?',
     capabilities => 'obj:CapabilitySpec', harness => 'obj:HarnessSpec', placement => 'obj:PlacementSpec',
-    outputSchemas => 'obj:OutputSchemas', evaluations => 'strs?', curation => 'str?');
+    outputSchemas => 'obj:OutputSchemas', evaluations => 'strs?', curation => 'str?', delegates => 'ptr:DelegationSpec?');
+# An agent that delegates answers with a plan of work for other agents;
+# 321 checks it and runs it.  These bound the plan it may propose, under
+# 321's own limits: they ask for nothing.
+define 'DelegationSpec', (maxUnits => 'int?', maxConcurrent => 'int?', maxRetries => 'int?');
 define 'Publisher', (domain => 'str', url => 'str?');
 define 'Owner', (legalName => 'str?', url => 'str?');
 define 'Licence', (spdx => 'str?', url => 'str?');
@@ -71,7 +75,10 @@ define 'Correlation', (refs => 'list:Ref?',);
 define 'Ref', (kind => 'str', id => 'str');
 define 'AgentRef', (id => 'str', version => 'str?', digest => 'str?');
 define 'Workspace', (kind => 'str', path => 'str?', branch => 'str?', ownership => 'str');
-define 'Context', (lines => 'strs?', attachments => 'list:Attachment?', providers => 'strs?');
+define 'Context', (lines => 'strs?', attachments => 'list:Attachment?', providers => 'strs?', team => 'list:TeamMember?');
+# An agent a delegating run may hand work to, as the issuer knows it:
+# words to choose by.  What it may be given is checked when it is.
+define 'TeamMember', (agent => 'str', role => 'str?', needs => 'strs?');
 define 'Attachment', (name => 'str', sha256 => 'str?', uri => 'str?');
 define 'Completion', (conditions => 'strs', expectedEvidence => 'strs?', landing => 'str?', checks => 'list:CompletionCheck?');
 # A check the issuer binds to the work before it starts, run by 321 once
@@ -79,7 +86,7 @@ define 'Completion', (conditions => 'strs', expectedEvidence => 'strs?', landing
 # exactly as pinned (the tests that judge it, say), and a command that
 # must exit 0.  condition names the done condition it decides, from 1.
 define 'CompletionCheck', (name => 'str', condition => 'int?', argv => 'strs?', files => 'map:str?', timeout => 'str?');
-define 'Grants', (granted => 'strs', limits => 'obj:Limits');
+define 'Grants', (granted => 'strs', limits => 'obj:Limits', delegable => 'strs?');
 define 'Limits', (maxUsd => 'num?', maxTurns => 'int?', timeout => 'str?', network => 'str?');
 define 'Authority', (may => 'list:AuthorityGrant?', mayNot => 'strs?', approvalRequired => 'strs?');
 define 'AuthorityGrant', (capability => 'str', scope => 'str?');
@@ -162,7 +169,13 @@ define 'Evidence', (
     filesChanged => 'strs?', artifacts => 'list:Artifact?', externalAction => 'ptr:ExternalAction?',
     approvalCheck => 'ptr:ApprovalCheck?', denials => 'strs?', errors => 'strs?', toolFailures => 'strs?', noChange => 'bool?',
     toolCalls => 'list:ToolCall?', proposal => 'ptr:DeploymentProposal?', controllers => 'list:ControllerEvidence?',
-    resources => 'list:ResourceEvidence?');
+    resources => 'list:ResourceEvidence?', delegation => 'ptr:Delegation?', needs => 'ptr:Needs?');
+# The plan of work a delegating agent proposed, as it gave it: a proposal,
+# never authority.  321 checks each unit before anything starts.
+define 'Needs', (capabilities => 'list:NeedPath?', skills => 'list:NeedPath?');
+define 'NeedPath', (name => 'str', path => 'str', why => 'str');
+define 'Delegation', (units => 'list:DelegatedUnit',);
+define 'DelegatedUnit', (id => 'str', agent => 'str', request => 'str', after => 'strs?', reviews => 'str?');
 # Where the work was done: the working area and each resource the run was
 # given, with the branch and commit it began at and what it left changed.
 define 'ResourceEvidence', (name => 'str', kind => 'str', access => 'str', path => 'str?', url => 'str?', worktreeOf => 'str?',

@@ -1,0 +1,179 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::RunWords;
+use Do321::Slash;
+use Do321::Deck;
+use Do321::Term;
+
+# Slash commands: what a person asks 321 to do, by one word after '/'.  A
+# native command is 321 itself and calls no model; an agent command is a
+# request written once, run as a run of an agent under its own grants.
+# Against the stand-in harness: no model is called.
+
+%*ENV<LANG> = 'en_GB.UTF-8';
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+my $pkg = fixture('example.test/helper');
+$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
+    aliases => { helper => 'example.test/helper' } }));
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, DO_321_BRIEF => '',
+    DO_321_CLAUDE_BINARY => fake-claude().Str;
+%*ENV{.key} = .value for %env;
+
+# a repository with commands of its own
+my $repo = temp-dir();
+run 'git', 'init', '-q', $repo.Str;
+my $cmds = $repo.add('.321/commands');
+$cmds.mkdir;
+$cmds.add('changelog.md').spurt(q:to/END/);
+---
+name: changelog
+description: write the changelog entry for what changed
+argument-hint: "[version]"
+requires: [repo.read]
+---
+
+Write the entry for $ARGUMENTS. MARK-CHANGELOG-7Q.
+END
+$cmds.add('review.md').spurt("---\ndescription: our own review\nrequires:\n  - repo.read\n---\n\nReview \$1 the way we do here.\n");
+$cmds.add('help.md').spurt("---\ndescription: a help of our own\n---\n\nHelp.\n");
+
+subtest 'a command file, read and checked' => {
+    my ($h, $body) = parse-command($cmds.add('changelog.md').slurp);
+    is $h<name>, 'changelog', 'the name';
+    is-deeply $h<requires>.List, ('repo.read',), 'a list in brackets';
+    ok $body.starts-with('Write the entry'), 'and the body after the frontmatter';
+    ($h, $body) = parse-command($cmds.add('review.md').slurp);
+    is-deeply $h<requires>.List, ('repo.read',), "a list as '- item' lines";
+    is command-problems($cmds.add('changelog.md').slurp), (), 'a good one has no problems';
+    my @p = command-problems("---\nname: Bad Name\nrequires: [deploy.everything]\ncolour: blue\n---\n");
+    ok @p.first(*.contains('lower-case')), 'a name that is not a word' or diag @p;
+    ok @p.first(*.contains("'deploy.everything' is not a capability")), 'a capability 321 does not know';
+    ok @p.first(*.contains("'colour' is not a field")), 'a field that is not one';
+    ok @p.first(*.contains('no description')), 'no description';
+    ok @p.first(*.contains('nothing for the agent to do')), 'and no body';
+    ok parse-command("---\nname: x\n")[0] === Nil, 'an unclosed frontmatter is refused';
+}
+
+subtest 'where commands come from, and which one a name means' => {
+    my ($all, $bad) = all-commands(:$home, from => $repo, run-words => run-words());
+    my @all = @$all;
+    is $bad.elems, 0, 'every file here is a command';
+    is command-named(@all, 'review').scope, 'project', "a repository's own review is the one /review means";
+    is command-named(@all, 'builtin:review').scope, 'builtin', "321's is still there, as /builtin:review";
+    ok command-named(@all, 'builtin:review').shadowed, 'and is said to be shadowed';
+    is command-named(@all, 'help').scope, 'native', "a native word is 321's: a file cannot take it";
+    is command-named(@all, 'project:help').scope, 'project', 'that file is reached only by its scope';
+    is find-commands(@all, 'sk').head.name, 'skills', "'sk' finds /skills";
+    is find-commands(@all, 'rvw').head.name, 'review', "the letters of a word, in order, find it";
+    is find-commands(@all, 'project:').map(*.name).sort.List, <changelog help review>, "'project:' lists a scope";
+    nok find-commands(@all, '').first({ .name eq 'help' && .scope eq 'project' }).defined, 'a shadowed one is not offered by its bare name';
+    my ($other) = all-commands(:$home, from => temp-dir());
+    nok $other.first({ .name eq 'changelog' }).defined, "another repository does not see this one's commands";
+}
+
+subtest 'what an agent command asks' => {
+    my ($all) = all-commands(:$home, from => $repo);
+    my $c = command-named(@$all, 'changelog');
+    ok render-command($c, '1.2').contains('the entry for 1.2'), '$ARGUMENTS is what was typed';
+    ok render-command(command-named(@$all, 'review'), 'lib/ tests').contains('Review lib/ the way'), '$1 is its first word';
+    my $plain = SlashCommand.new(name => 'x', kind => 'agent', scope => 'personal', body => 'Do it.');
+    is render-command($plain, 'carefully'), "Do it.\n\ncarefully", 'words the command does not place are added, not lost';
+    is-deeply split-invocation('@helper --harness codex src/ now'), %( agent => 'helper', harness => 'codex', args => 'src/ now' ), '@agent and --harness first';
+    is agent-for($c, 'b', 'a', <a c>)[0], 'b', 'the agent asked for';
+    is agent-for($c, '', 'a', <a c>)[0], 'a', 'else the one in front of the person';
+    is agent-for($c, '', '', ('c',))[0], 'c', 'else the only one here';
+    ok agent-for($c, '', '', <a c>)[1].contains('say which agent'), 'else the person is asked';
+}
+
+subtest '321 commands' => {
+    my ($rc, $out, $err) = x321('commands', '--json', :cwd($repo));
+    is $rc, 0, 'lists' or diag $err;
+    my %d = parse-json($out);
+    is %d<schema>, '321.commands.v1', 'as a named document';
+    ok %d<commands>.first({ .<name> eq 'changelog' && .<scope> eq 'project' }), 'with the repository\'s';
+    ($rc, $out) = x321('commands', :cwd($repo));
+    ok $out.contains('/changelog') && $out.contains('/builtin:review'), 'the screen shows them, and the shadowed by scope' or diag $out;
+    $cmds.add('broken.md').spurt("---\nname: Broken\n---\n");
+    ($rc, $out) = x321('commands', 'check', :cwd($repo));
+    is $rc, 1, 'check fails on a file that is no command';
+    ok $out.contains('broken.md') && $out.contains('lower-case'), 'and says which and why' or diag $out;
+    $cmds.add('broken.md').unlink;
+    ($rc, $out) = x321('commands', 'show', 'changelog', :cwd($repo));
+    ok $out.contains('repo.read') && $out.contains('never given by the command'), 'show says what it asks for, and that it grants nothing' or diag $out;
+    ($rc, $out, $err) = x321('/reviw', :cwd($repo));
+    is $rc, 64, 'a command that is not one is a usage error';
+    ok $err.contains('did you mean /review'), 'with the nearest' or diag $err;
+}
+
+subtest 'a native command calls no model' => {
+    my $before = $home.add('runs').e ?? $home.add('runs').dir.elems !! 0;
+    my ($rc, $out, $err) = x321('/agents', :cwd($repo), :env(%( DO_321_CLAUDE_BINARY => '/nonexistent/claude' )));
+    is $rc, 0, '/agents answers' or diag $err;
+    ok $out.contains('helper'), 'with the agents here' or diag $out;
+    is ($home.add('runs').e ?? $home.add('runs').dir.elems !! 0), $before, 'and no run was made';
+    is native-argv(command-named(all-commands(:$home)[0], 'skills'), 'search browser'), <skills available browser>, '/skills search reads what the registry offers';
+    is native-argv(command-named(all-commands(:$home)[0], 'skills'), 'improve helper'), <skills draft helper>, '/skills improve drafts from kept lessons, and changes nothing';
+}
+
+subtest 'an agent command is a run, under its own grants' => {
+    my ($rc, $out, $err) = x321('--json', '/changelog', '@helper', '1.2', :cwd($repo));
+    is $rc, 0, '/changelog @helper ran' or diag $err;
+    my $wp = $home.add('runs').dir.map({ .add('work-package.json') }).grep(*.e).map(*.slurp).first(*.contains('MARK-CHANGELOG-7Q'));
+    ok $wp.defined, 'its request is the command, with what was typed' or diag $home.add('runs').dir.map({ .dir.map(*.basename).join(' ') }).join("\n");
+    ok ($wp // '').contains('the entry for 1.2'), 'its arguments in place';
+    my %r = parse-json($out.lines.first(*.contains('run-receipt.v1')) // '{}');
+    is-deeply %r<authority><granted>.List, ('repo.read',), 'granted what it requires, held already, and nothing more';
+    $cmds.add('ship.md').spurt("---\ndescription: deploy it\nrequires: [deploy.invoke]\n---\n\nDeploy MARK-SHIP-4Z.\n");
+    ($rc, $out, $err) = x321('/ship', '@helper', :cwd($repo));
+    isnt $rc, 0, 'a command that requires what the agent may not have does not run';
+    ok $err.contains('deploy.invoke'), 'and says what was asked for' or diag $err;
+    nok $home.add('runs').dir.map({ .add('work-package.json') }).grep(*.e).first({ .slurp.contains('MARK-SHIP-4Z') }).defined, 'no run was made of it';
+    $cmds.add('ship.md').unlink;
+    ($rc, $out, $err) = x321('/changelog', '@helper', '--harness', 'nonesuch', 'x', :cwd($repo));
+    ok $rc != 0 && $err.contains('nonesuch'), 'a harness that is not one is said' or diag $err;
+}
+
+subtest 'the palette in Mission Control' => {
+    temp $*CWD = $repo;
+    my $m = Model.new(:$home);
+    $m.layout = 'lines';
+    handle-key($m, Key.new(name => 'char', text => $_)) for '/', 'c', 'h';
+    ok palette-open($m), "a line of '/' and a word opens it";
+    is palette($m).head.name, 'changelog', 'the best match first';
+    my $cv = render($m, 24, 90);
+    ok $cv.text.contains('❮/changelog❯'), 'the lens on it' or diag $cv.text;
+    ok $cv.text.contains('/changelog [version]'), 'and the line under says what it takes';
+    handle-key($m, Key.new(name => 'up'));
+    is $m.pick, 1, 'up moves the lens to the next';
+    handle-key($m, Key.new(name => 'char', text => 'a'));
+    is $m.pick, 0, 'typing puts it back on the best';
+    handle-key($m, Key.new(name => 'tab'));
+    is $m.input, '/changelog ', 'Tab completes the one the lens is on';
+    nok palette-open($m), 'and the palette gives way to what it takes';
+    $m.input = '/ex'; $m.cursor = 3;
+    handle-key($m, Key.new(name => 'char', text => 'p'));
+    handle-key($m, Key.new(name => 'enter'));
+    is $m.input, '/explain ', 'Enter on one that needs words makes it ready for them';
+    $m.input = '/sk'; $m.cursor = 3;
+    handle-key($m, Key.new(name => 'esc'));
+    is $m.input, '', 'Esc closes it, and what was typed';
+    is $m.mode, 'input', 'and the keys stay in the field';
+    $m.input = '/agents'; $m.cursor = 7;
+    handle-key($m, Key.new(name => 'enter'));
+    ok $m.sheet-job.defined, 'a native command is read in the background';
+    my $end = now + 120;
+    sleep 0.2 until sheet-ready($m) || now > $end;
+    ok $m.sheet<lines>.join("\n").contains('helper'), 'and its answer goes over the work' or diag $m.sheet.raku;
+    handle-key($m, Key.new(name => 'char', text => 'x'));
+    nok $m.sheet.defined, 'a key closes it';
+    is $m.input, '', 'and that key does nothing else';
+}
+
+done-testing;

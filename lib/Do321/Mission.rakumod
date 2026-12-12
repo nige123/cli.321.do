@@ -17,6 +17,7 @@ use Do321::Deck;
 use Do321::Term;
 use Do321::Harnesses;
 use Do321::RunWords;
+use Do321::Orchestrate;
 
 constant EXIT-OK      = 0;
 constant EXIT-STOPPED = 3;
@@ -144,6 +145,8 @@ sub mc-main(@argv --> Int) is export {
         when 'resume' { return cmd-control(%o, 'resume', @rest[1 .. *]) }
         when 'steer'  { return cmd-control(%o, 'steer', @rest[1 .. *]) }
         when 'harnesses' { return cmd-harnesses(%o) }
+        when 'orchestrate'   { return cmd-orchestrate(%o, @rest[1], @rest[2 .. *]) }
+        when 'orchestration' { return cmd-orchestration(%o, @rest[1 .. *]) }
     }
     usage("'{@rest[0]}' is not a Mission Control word");
 }
@@ -214,14 +217,16 @@ sub cmd-restart(%o, @args --> Int) {
         with $why { note "$ME: $why"; return EXIT-USAGE }
         $h = $name;
     }
-    my $q = restart-question($old, :harness($h));
+    my @grant = @(%w<grant> // []);
+    my @skill = @(%w<skill> // []);
+    my $q = restart-question($old, :harness($h), :@grant, :@skill);
     unless %o<yes> {
         return usage("$q Add --yes to start it") unless $*IN.t && $*OUT.t && !%o<json> && !%o<brief>;
         print "$q  y/N ";
         my $a = $*IN.get // '';
         unless $a.trim.lc eq 'y' | 'yes' { say 'nothing was started'; return EXIT-OK }
     }
-    my ($r, $why) = restart-run($old, :via('321 restart'), :harness($h));
+    my ($r, $why) = restart-run($old, :via('321 restart'), :harness($h), :@grant, :@skill);
     with $why { note "$ME: $why"; return $r.defined ?? EXIT-INTERNAL !! 5 }
     say-started(%o, $r, 'restart');
 }
@@ -412,4 +417,136 @@ sub cmd-harnesses(%o --> Int) {
     say '';
     say next-text('run an agent on one', "$ME start --harness {(@h.first(*<ready>) // @h[0] // {})<name> // 'NAME'} <agent> <request...>");
     EXIT-OK;
+}
+
+# ---------------------------------------------------------------- orchestration
+
+#| `321 <agent that delegates> <objective>`: the objective goes to that
+#| agent, and what it proposes is checked and run by a host of its own.
+#| On a terminal the screen follows it; Ctrl-C leaves it running.
+sub cmd-orchestrate(%o, Str $agent, @words --> Int) {
+    my $objective = @words.join(' ').trim;
+    return usage("what should $agent see done? Give it after the name") if $objective eq '';
+    my $ws = %o<workspace> ne '' ?? %o<workspace> !! $*CWD.Str;
+    my ($o, $err) = start-orchestration($agent, $objective, workspace => $ws, trust-path => (%*ENV<DO_321_TRUST> // ''), via => '321');
+    with $err { note "$ME: $err"; return EXIT-INTERNAL }
+    if %o<json> { say encode-json(%( orchestrationId => $o.id, dir => $o.dir.Str, phase => 'planning' )); return EXIT-OK }
+    if %o<brief> { say record-line($o.id, 'planning', $o.dir.Str); return EXIT-OK }
+    say title($agent, $objective);
+    say '';
+    .say for row-lines('orchestration:', "{$o.id}, keeps going when you close this terminal");
+    .say for row-lines('stop it:', "$ME orchestration stop {$o.short}, which stops every agent under it");
+    say '';
+    follow($o);
+}
+
+#| Print each step as the host records it, then the end.
+sub follow(Orch $o --> Int) {
+    my $seen = 0;
+    my $planned = False;
+    loop {
+        my %st = $o.state;
+        if !$planned && %st<plan> {
+            $planned = True;
+            say "  plan: {%st<plan>.elems} unit{%st<plan>.elems == 1 ?? '' !! 's'}";
+            for @(%st<plan>) -> %u {
+                my @w = waits-for-words(%u);
+                say sprintf('    %-12s %-8s%s', %u<id>, %u<agent>, @w ?? "  after {@w.join(', ')}" !! '');
+            }
+        }
+        my @n = @(%st<notes> // []);
+        say "  {.<text>}" for @n[$seen .. *];
+        $seen = @n.elems;
+        last if $o.receipt-file.e;
+        if orchestration-phase($o) eq 'lost' {
+            note "$ME: its host is gone; $ME orchestration resume {$o.short} starts it again";
+            return EXIT-INTERNAL;
+        }
+        sleep 0.5;
+    }
+    my %r = $o.receipt;
+    say '';
+    .say for show-receipt($o, %r);
+    %r<status> eq 'completed' ?? EXIT-OK !! %r<status> eq 'stopped' ?? EXIT-STOPPED !! 5;
+}
+
+sub waits-for-words(%u --> List) { (|@(%u<after> // []), |(%u<reviews> ?? ("reviews {%u<reviews>}",) !! ())).List }
+
+sub mark(Str $status --> Str) {
+    %( done => '✓', failed => '✗', skipped => '-', 'not started' => '○', running => '◒', waiting => '○' ){$status} // '?'
+}
+
+sub show-receipt(Orch $o, %r --> List) {
+    my @l;
+    @l.push: |row-lines('result:', "{%r<status>}, {%r<summary>}");
+    for @(%r<units> // []) -> %u {
+        my $a = (%u<attempts> // []).elems;
+        my $run = $a ?? %u<attempts>[*-1]<runId>.substr(*-3) !! '';
+        @l.push: sprintf('  %s %-12s %-8s %s%s', mark(%u<status>), %u<id>, %u<agent>, %u<status>,
+                         ($run ne '' ?? "  run $run" ~ ($a > 1 ?? ", attempt $a" !! '') !! '') ~ ((%u<why> // '') ne '' ?? "  ({%u<why>})" !! ''));
+    }
+    my %c = %r<cost> // {};
+    @l.push: '';
+    @l.push: |row-lines('cost:', (%c<unreported> // 0) == (%c<runs> // 0) ?? 'not reported by any harness'
+        !! sprintf('$%.2f across %d runs', %c<usd> // 0, %c<runs> // 0) ~ ((%c<unreported> // 0) ?? ", {%c<unreported>} not reported" !! ''));
+    @l.push: |row-lines('established:', $_) for @(%r<established> // []).head(4);
+    @l.push: |row-lines('not established:', $_) for @(%r<notEstablished> // []).head(4);
+    @l.push: |row-lines('receipt:', $o.receipt-file.Str);
+    @l.List;
+}
+
+sub cmd-orchestration(%o, @args --> Int) {
+    my @w = @args.grep({ $_ ne '--json' && $_ ne '--brief' });
+    %o<json> ||= so @args.first('--json');
+    %o<brief> ||= so @args.first('--brief');
+    given @w[0] // 'list' {
+        when 'list' {
+            my @all = all-orchestrations();
+            if %o<json> {
+                say encode-json(%( schema => '321.orchestrations.v1', orchestrations => [ @all.map({ %( id => .id, phase => orchestration-phase($_),
+                    status => (.receipt<status> // Nil), agent => (.record<agent> // ''), objective => (.record<objective> // '') ) }) ] ));
+                return EXIT-OK;
+            }
+            if %o<brief> { say record-line(.id, orchestration-phase($_), (.receipt<status> // ''), (.record<agent> // ''), (.record<objective> // '')) for @all; return EXIT-OK }
+            say title('orchestration', @all ?? "{@all.elems} here" !! 'none yet');
+            say '';
+            for @all.head(20) -> $o {
+                my $p = orchestration-phase($o);
+                say sprintf('  %s  %-10s %-6s %s', $o.short, $p eq 'ended' ?? ($o.receipt<status> // 'ended') !! $p, ($o.record<agent> // ''), ($o.record<objective> // '').substr(0, 60));
+            }
+            say '' if @all;
+            say next-text(@all ?? 'read one' !! 'start one with an agent that delegates', @all ?? "$ME orchestration show {@all[0].short}" !! "$ME d1on <what should be done>");
+            return EXIT-OK;
+        }
+        when 'host' { return @w == 2 ?? orchestration-host(@w[1]) !! usage('orchestration host takes one directory') }
+        when 'show' | 'stop' | 'resume' | 'follow' {
+            my $verb = $_;
+            return usage("$ME orchestration $verb takes one orchestration") unless @w == 2;
+            my ($o, $err) = find-orchestration(@w[1]);
+            with $err { return usage($_) }
+            if $verb eq 'stop' {
+                with request-orchestration-stop($o) { note "$ME: $_"; return EXIT-OK }
+                say title('orchestration stop', "{$o.short} stops, and every agent under it");
+                return %o<json> || %o<brief> ?? EXIT-OK !! follow($o);
+            }
+            if $verb eq 'resume' {
+                with resume-orchestration($o) { note "$ME: $_"; return EXIT-USAGE }
+                say title('orchestration resume', "{$o.short} carries on where it was");
+                return EXIT-OK;
+            }
+            return follow($o) if $verb eq 'follow';
+            if %o<json> { say encode-json($o.receipt-file.e ?? $o.receipt !! %( state => $o.state, record => $o.record )); return EXIT-OK }
+            say title('orchestration', "{$o.short}, {$o.record<objective> // ''}");
+            say '';
+            if $o.receipt-file.e { .say for show-receipt($o, $o.receipt); return EXIT-OK }
+            my %st = $o.state;
+            .say for row-lines('now:', orchestration-phase($o) eq 'lost' ?? "its host is gone; $ME orchestration resume {$o.short}" !! (%st<phase> // 'planning'));
+            for @(%st<plan> // []) -> %u {
+                my %s = (%st<units> // {}){%u<id>} // {};
+                say sprintf('  %s %-12s %-8s %s', mark(%s<status> // 'waiting'), %u<id>, %u<agent>, %s<status> // 'waiting');
+            }
+            return EXIT-OK;
+        }
+        default { return usage("'{@w[0]}' is not a word of $ME orchestration: list, show, follow, stop, resume") }
+    }
 }
