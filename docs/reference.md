@@ -505,9 +505,11 @@ digest (a file that changed or went makes the check `tampered`, and its
 command is not run), then runs the command inside a confinement of its
 own: bwrap with no network, the machine read-only, the person's home and
 321's home hidden, a private `/tmp`, and the workspace the one writable
-place. A command runs only where the run was granted `shell.run`; where
-it was not, or there is no bwrap, the check is `not_run`, which is never
-a pass. A condition with a check is decided by it, whatever the agent
+place. A command runs only where the run was granted `shell.run`. A package
+whose checks 321 cannot run here (no `shell.run`, no bwrap, a pin outside
+the workspace, a condition the package does not have) is refused before
+anything starts, as any requirement that cannot be held is. A check that
+could not be started at all is `not_run`, which is never a pass. A condition with a check is decided by it, whatever the agent
 answered; any check that did not pass ends the run `blocked`. The checks
 travel in the package, so the receipt's `packageDigest` binds them too.
 

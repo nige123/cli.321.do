@@ -103,7 +103,7 @@ sub evidence-sections(%e --> List) is export {
     section('HAPPENED', [
         ('status', $status, $status eq 'completed' | 'no_change' ?? 'ok' !! $status eq 'blocked' ?? 'wait' !! 'bad'),
         ((%r<summary> // '') ne '' ?? ("$who said", clip((%r<summary>).subst(/\s+/, ' ', :g), 240), 'dim') !! Any),
-        ((%r<reasons> // []) ?? ('because', @(%r<reasons>).map({ $_ ~~ Associative ?? (.<why> // .<reason> // .<code> // '') !! $_ }).join('; '), 'wait') !! Any),
+        ((%r<reasons> // []) ?? ('because', @(%r<reasons> // []).map({ $_ ~~ Associative ?? (.<why> // .<reason> // .<code> // '') !! $_ }).join('; '), 'wait') !! Any),
     ]);
     my %plan = %r<plan> // {};
     my %h = %r<harness> // {};
@@ -116,7 +116,7 @@ sub evidence-sections(%e --> List) is export {
         (@because ?? ('chosen', @because.head.Str ~ (@over ?? "; {@over.elems} passed over" !! ''), 'dim') !! Any),
         ((%plan<evidence> // {}) ~~ Associative && (%plan<evidence><comparable> // 0) > 0
             ?? ('on evidence', "{%plan<evidence><comparable>} comparable runs, {%plan<evidence><judged> // 0} judged, {%plan<evidence><accepted> // 0} accepted: {%plan<evidence><basis> // ''}", 'dim') !! Any),
-        ((%r<attempts> // []) > 1 ?? ('attempts', "{@(%r<attempts>).elems}", 'wait') !! Any),
+        ((%r<attempts> // []) > 1 ?? ('attempts', "{@(%r<attempts> // []).elems}", 'wait') !! Any),
     ]);
     my @files = @((%r<evidence> // {})<filesChanged> // []);
     # the runtime sees the workspace, not the hand: what changed there
@@ -161,7 +161,7 @@ sub evidence-sections(%e --> List) is export {
     my @not = @g.grep({ (.<status> // '') ne 'enforced' });
     section('AUTHORITY', [
         ('granted', @(%a<granted> // []).join(', ') || 'nothing', ''),
-        ((%a<requested> // []) && @(%a<requested>).sort ne @(%a<granted> // []).sort ?? ('asked for', @(%a<requested>).join(', '), 'wait') !! Any),
+        ((%a<requested> // []) && @(%a<requested> // []).sort ne @(%a<granted> // []).sort ?? ('asked for', @(%a<requested> // []).join(', '), 'wait') !! Any),
         (@held ?? ('held to', @held.map({ "{.<name>} by {.<by> // 'harness'}" }).join(', '), 'dim') !! Any),
         (@not ?? ('not held', @not.map({ .<name> }).join(', '), 'wait') !! Any),
     ]);
@@ -176,16 +176,16 @@ sub evidence-sections(%e --> List) is export {
     ]);
     my %l = %e<lessons> // {};
     section('LESSONS', [
-        (@(%l<applied> // []) ?? ('given', "{@(%l<applied>).elems} as advice: " ~ @(%l<applied>).join(', '), '') !! Any),
-        (@(%l<proposed> // []) ?? ('learnt', @(%l<proposed>).map({ "{.<text>} ({.<state>})" }).join('; '), '') !! Any),
+        (@(%l<applied> // []) ?? ('given', "{@(%l<applied> // []).elems} as advice: " ~ @(%l<applied> // []).join(', '), '') !! Any),
+        (@(%l<proposed> // []) ?? ('learnt', @(%l<proposed> // []).map({ "{.<text>} ({.<state>})" }).join('; '), '') !! Any),
     ]);
     with %e<outcome> -> %o {
         section('SAID SINCE', [
             ((%o<cause> // '') ne '' ?? ('cause', "the {%o<cause>}" ~ ((%o<cause>) (elem) NOT-THE-AGENT ?? ': not the agent\'s, so it teaches the agent nothing' !! ''), 'dim') !! Any),
             ('outcome', "{%o<outcome>}, said by {%o<by> || 'someone unnamed'} ({%o<judgeKind>})" ~ ((%o<at> // '') ne '' ?? ", {%o<at>.substr(0, 10)}" !! ''), (%o<outcome> // '') eq 'accepted' ?? 'ok' !! (%o<outcome> // '') eq 'rejected' ?? 'bad' !! 'wait'),
             ((%o<note> // '') ne '' ?? ('why', %o<note>, 'dim') !! Any),
-            ((%o<judge> ~~ Associative) && (%o<judge><met> // []) ?? ('met', @(%o<judge><met>).join('; '), 'ok') !! Any),
-            ((%o<judge> ~~ Associative) && (%o<judge><unmet> // []) ?? ('not met', @(%o<judge><unmet>).join('; '), 'wait') !! Any),
+            ((%o<judge> ~~ Associative) && (%o<judge><met> // []) ?? ('met', @(%o<judge><met> // []).join('; '), 'ok') !! Any),
+            ((%o<judge> ~~ Associative) && (%o<judge><unmet> // []) ?? ('not met', @(%o<judge><unmet> // []).join('; '), 'wait') !! Any),
             ((%o<judge> ~~ Associative) && (%o<judge><rework> // '') ne '' ?? ('rework', %o<judge><rework>, 'wait') !! Any),
             ('', 'kept beside the receipt; the receipt is unchanged', 'dim'),
         ]) if %o;

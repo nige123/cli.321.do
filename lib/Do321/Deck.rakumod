@@ -1463,7 +1463,7 @@ sub evidence-rows(Crew $c --> List) is export {
     # what the run was started knowing, and what has been said of it since
     my %ap = runs-applied($c.rd.dir.parent.parent){$c.id} // {};
     @r.push(['place', %ap<place>, '']) if (%ap<place> // '') ne '';
-    @r.push(['lessons', @(%ap<lessons>).join(', ') ~ ', given as advice', '']) if @(%ap<lessons> // []);
+    @r.push(['lessons', @(%ap<lessons> // []).join(', ') ~ ', given as advice', '']) if @(%ap<lessons> // []);
     if $c.phase eq 'ended' {
         my %oc = run-outcomes($c.rd.dir.parent.parent){$c.id} // {};
         @r.push(['outcome', (%oc<outcome> // '') ne '' ?? "{%oc<outcome>}, said by {%oc<by> // '?'}" !! 'not yet said: 321 outcome ' ~ $c.short ~ ' accepted', (%oc<outcome> // '') ne '' ?? '' !! 'dim']);
@@ -1837,7 +1837,7 @@ sub do-action(Model $m, Str $key) is export {
         when 'force-now' {
             my $rd = $c.rd;
             $m.tell("force stop of {$c.name} {$c.short} in progress");
-            start { my %f = force-stop($rd); $m.tell(%f<done> ?? "force stopped {$c.short}: {+@(%f<signalled>)} processes signalled" !! "not needed: {%f<why>}") }
+            start { my %f = force-stop($rd); $m.tell(%f<done> ?? "force stopped {$c.short}: {+@(%f<signalled> // [])} processes signalled" !! "not needed: {%f<why>}") }
         }
         when 'restart' {
             return unless $c.defined;

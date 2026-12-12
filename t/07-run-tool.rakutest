@@ -239,7 +239,7 @@ sub approved-plan(Registry $reg --> List) {
     ok %r<summary>.contains('alpha.web@live is already at 0f94b03') && %r<summary>.contains('nothing to do'), 'and says so' or diag %r<summary>;
     is %r<attempts>[0]<endReason>, 'already_deployed', 'with the reason on the attempt';
     is $ex.calls.elems, 0, 'nothing executes';
-    ok !%r<evidence><externalAction>.defined && !@(%r<evidence><errors>), 'no action, no error';
+    ok !%r<evidence><externalAction>.defined && !(%r<evidence><errors> // []).elems, 'no action, no error' or diag "{%r<evidence><externalAction>.raku} {%r<evidence><errors>.raku}";
 }
 
 {

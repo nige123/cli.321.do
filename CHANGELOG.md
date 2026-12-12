@@ -8,13 +8,24 @@ calling program will notice. Why a choice was made is in
 
 ### Added
 
-- A work package may bind checks to its work before it starts: `completion.checks`, each a name, the done condition it decides, files pinned to their digest, and a command that must exit 0. 321 runs them after the agent has stopped, never the agent, and records each on the receipt under `checks` by `runtime`: `passed`, `failed`, `tampered` (a pinned file changed or went, and its command was not run) or `not_run` (never a pass). A command runs only where the run was granted `shell.run`, and only inside a confinement 321 builds with bwrap: no network, the person's home hidden, the workspace the one writable place. A condition with a check is decided by the check, whatever the agent answered; a check that did not pass blocks the run. The agent's own answers stay on the receipt as given.
+- A work package may bind checks to its work before it starts: `completion.checks`, each a name, the done condition it decides, files pinned to their digest, and a command that must exit 0. 321 runs them after the agent has stopped, never the agent, and records each on the receipt under `checks` by `runtime`: `passed`, `failed`, `tampered` (a pinned file changed or went, and its command was not run) or `not_run` (never a pass). A command runs only where the run was granted `shell.run`, and only inside a confinement 321 builds with bwrap: no network, the person's home hidden, the workspace the one writable place. A package whose checks cannot be run here is refused before anything starts. A condition with a check is decided by the check, whatever the agent answered; a check that did not pass blocks the run. The agent's own answers stay on the receipt as given.
 - `321 receipt show` lists each bound check, says a condition's answer is the agent's, and says so again under NOT ESTABLISHED when no check decided any condition.
 
 ### Fixed
 
 - `321 run` refuses a pinned skill whose requirement the package is not granted, as the people-facing route already did (found by the IZ4 Core Test, ST04-004; the fix had been left on a branch).
 - An outcome the agent gave its own run (`--judge self`) no longer counts: it moves no lesson, no harness recommendation and no plan, proposes no lesson from its words or steers, and does not displace a person's word said before it. It is still kept and shown.
+
+## 0.21.1, 2026-12-11
+
+### Changed
+
+- Built with Raku++ 5.12.0, locally and in CI (CI was on 5.8.0).
+
+### Fixed
+
+- A list a document leaves out is read as empty everywhere. Raku++ 5.12.0 reads a missing one as Rakudo does, as one undefined item, which would have shown a harness whose flags all checked out as one to look at, and the like.
+- A regex that names a hyphenated list is written so Raku++ 5.12.0 parses it (ash/rakupp#324).
 
 ## 0.21.0, 2026-12-10
 

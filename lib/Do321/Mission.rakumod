@@ -238,7 +238,7 @@ sub cmd-stop(%o, @args --> Int) {
     if %o<force> {
         my %f = force-stop($r);
         unless %f<done> { say-result(%o, $r, 'unchanged', %f<why>); return EXIT-OK }
-        my $n = @(%f<signalled>).elems;
+        my $n = @(%f<signalled> // []).elems;
         my $what = %f<receipt> ?? 'it had already written its receipt' !! 'recorded as lost in ended.json, with what was signalled';
         say-result(%o, $r, 'stopped by force', "{$n} process{$n == 1 ?? '' !! 'es'} signalled; $what", :signalled(%f<signalled>));
         return EXIT-STOPPED;

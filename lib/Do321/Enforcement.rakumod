@@ -156,7 +156,7 @@ sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $work
         %s<action> = 'failed';
         %s<mode>   = $advisory ?? 'advisory' !! 'full';
         %s<error>  = "{$controller.name} cannot be driven here ({%found<reason>}), so nothing was wired and nothing was changed."
-            ~ (@(%s<legacy>) ?? " The hooks an earlier {$controller.name} wrote are untouched and still active." !! '')
+            ~ (@(%s<legacy> // []) ?? " The hooks an earlier {$controller.name} wrote are untouched and still active." !! '')
             ~ " Make {$controller.name} drivable, then install again.";
         return %s;
     }
@@ -209,7 +209,7 @@ sub status-lines(%s --> List) is export {
     @l.push("Project: {%s<controller>.uc} " ~ (%s<available> ?? 'enabled' !! 'present, not driven') ~ " ({%s<subject>})");
     @l.push("Harness: {%s<harness>}" ~ (%s<detected> ?? '' !! ' (not detected)'));
     @l.push('');
-    for @(%s<controls>) -> %c {
+    for @(%s<controls> // []) -> %c {
         next unless %c<wanted> || is-in(%c<control>, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT, CTRL-HUMAN-APPROVAL]);
         my $say = %c<control> eq CTRL-HUMAN-APPROVAL && %c<harness> ne STRENGTH-NONE
                 ?? (%c<state> eq 'through the guards' ?? 'yes (a guard asks the person at the session)' !! 'not installed')
@@ -222,15 +222,15 @@ sub status-lines(%s --> List) is export {
         @l.push(sprintf('%-24s %s', %c<label>, $say));
     }
     @l.push('');
-    @l.push("Effective enforcement: {%s<headline>}" ~ (%s<levels> ?? " ({@(%s<levels>).join(', ')})" !! ''));
+    @l.push("Effective enforcement: {%s<headline>}" ~ (%s<levels> ?? " ({@(%s<levels> // []).join(', ')})" !! ''));
     @l.push("Checks run: {exercised-row(%s<exercised>)}") if %s<exercised>;
     if @(%s<legacy> // []) {
         @l.push("Managed by: legacy {%s<controller>.uc} wiring (its own hook commands in {%s<wiring>}; still active, left as it is)");
-        @l.push("Legacy wiring: {%s<legacyMode> // 'advisory'} (" ~ @(%s<legacy>).map({ legacy-does($_) }).join('; ') ~ ')');
+        @l.push("Legacy wiring: {%s<legacyMode> // 'advisory'} (" ~ @(%s<legacy> // []).map({ legacy-does($_) }).join('; ') ~ ')');
         @l.push("Migration: 321 {%s<controller>} install adopts it: each old command is replaced by 321's, once");
     }
     elsif (%s<managedBy> // '') eq '321' { @l.push('Managed by: 321') }
-    if %s<warnings> { @l.push(''); @l.push('Warning:'); @l.push("  $_") for @(%s<warnings>) }
+    if %s<warnings> { @l.push(''); @l.push('Warning:'); @l.push("  $_") for @(%s<warnings> // []) }
     @l.List;
 }
 

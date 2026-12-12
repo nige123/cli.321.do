@@ -158,7 +158,7 @@ sub profile-evidence(@runs, Str $profile, Str $basis --> Hash) is export {
 sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$model = '', Str :$effort = '',
            :$max-usd = 0, :@work, Str :$agent = '', Str :$place = '', :@skills --> Want) is export {
     my %profiles = %(%c<profiles>);
-    my @order = @(%c<order>);
+    my @order = @(%c<order> // []);
     my (@reasons, @overrides);
     my ($type, $from, $word) = task-of(%c, $objective, $task);
     my $rule = @(%c<tasks> // []).first({ .<type> eq $type });
@@ -229,5 +229,5 @@ sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$
     my @ladder = $model ne '' ?? () !! @order[(rank($chosen) + 1) .. *].map({ %( profile => $_, tier => %profiles{$_}<tier>, effort => (%profiles{$_}<effort> // '') ) });
     Want.new(task => $type, task-from => $from, profile => $chosen, tier => %profiles{$chosen}<tier>, effort => $ask-effort,
         :@ladder, max-escalations => ($model ne '' ?? 0 !! (%c<maxEscalations> // 0)), :$model, :@reasons, :@overrides, :@skills, evidence => %ev,
-        escalate-on => (@(%c<escalateOn> // []) ?? @(%c<escalateOn>).map(*.Str).List !! ('harness_failure',)));
+        escalate-on => (@(%c<escalateOn> // []) ?? @(%c<escalateOn> // []).map(*.Str).List !! ('harness_failure',)));
 }

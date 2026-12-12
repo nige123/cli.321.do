@@ -48,7 +48,7 @@ sub skill-frontmatter(Str $name, Str $description --> Str) is export {
 #| finds it: an installed skill by its id, or a folder.  Empty when valid.
 sub check-skill(IO::Path $home, Str $what --> List) is export {
     my %l = check-skill-layers($home, $what);
-    (|@(%l<format>), |@(%l<bundle>)).List;
+    (|@(%l<format> // []), |@(%l<bundle> // [])).List;
 }
 
 #| The same check with its findings kept apart, since they are different

@@ -94,7 +94,7 @@ class Config is export {
             trust-error("policy.standingApprovals[$i]: action must be \"deploy\"") unless %sa<action> eq 'deploy';
             trust-error("policy.standingApprovals[$i]: approvedBy names the person approving") if (%sa<approvedBy> // '').trim eq '';
             trust-error("policy.standingApprovals[$i]: targets must list at least one service\@target") unless @(%sa<targets> // []);
-            for @(%sa<targets>) -> $t {
+            for @(%sa<targets> // []) -> $t {
                 trust-error("policy.standingApprovals[$i]: \"$t\" is not service\@target (either side may be *)")
                     unless $t ~~ m:P5/^(\*|[a-z0-9][a-z0-9.-]*)@(\*|[a-z0-9][a-z0-9_-]*)$/;
             }
@@ -343,7 +343,7 @@ sub validate-package(IO() $root --> List) is export {
 
 sub load-prompts(IO::Path $root, %m --> Hash) {
     my %p;
-    %p{$_} = read-inside($root, $_) for @(%m<prompts>);
+    %p{$_} = read-inside($root, $_) for @(%m<prompts> // []);
     %p;
 }
 

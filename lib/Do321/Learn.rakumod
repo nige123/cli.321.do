@@ -170,7 +170,7 @@ sub store-serves(%store, Str $place --> Bool) is export {
     return False if $place eq '';
     my $here = real-path($place);
     return True if $here eq real-path(%store<path>.Str);
-    so @(%store<places>).first(-> $p { $p.ends-with('/') ?? ($here ~ '/').starts-with(real-path($p) ~ '/') !! real-path($p) eq $here });
+    so @(%store<places> // []).first(-> $p { $p.ends-with('/') ?? ($here ~ '/').starts-with(real-path($p) ~ '/') !! real-path($p) eq $here });
 }
 
 #| The providers knowledge may go to when it is drawn from these stores:
@@ -181,7 +181,7 @@ sub stores-providers(@stores) is export {
     my @limited = @stores.grep({ .<providers>:exists });
     return Nil unless @limited;
     my @allowed = @(@limited[0]<providers>);
-    for @limited.skip(1) -> %s { @allowed = @allowed.grep({ $_ ∈ @(%s<providers>) }) }
+    for @limited.skip(1) -> %s { @allowed = @allowed.grep({ $_ ∈ @(%s<providers> // []) }) }
     @allowed.unique.sort.List;
 }
 
@@ -391,7 +391,7 @@ sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', S
     # what the judge said, as it said it: which conditions were met and
     # which not, and the rework it asks for; kept, never read as proof
     my %j = %judge.grep({ .value.defined && .value ne '' && !(.value ~~ Positional && !.value) });
-    %o<judge> = %( |%j, |(%j<met> ?? (met => [ @(%j<met>) ]) !! ()), |(%j<unmet> ?? (unmet => [ @(%j<unmet>) ]) !! ()) ) if %j;
+    %o<judge> = %( |%j, |(%j<met> ?? (met => [ @(%j<met> // []) ]) !! ()), |(%j<unmet> ?? (unmet => [ @(%j<unmet> // []) ]) !! ()) ) if %j;
     my @s = @steers.map(*.Str.trim.subst(/\s+/, ' ', :g)).grep(* ne '');
     my $said = so(@steers || $answered.defined || $steered.defined);
     %o<steers> = @s.Array if $said;

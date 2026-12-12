@@ -1623,6 +1623,27 @@ class Runner is export {
         $s.receipt<authority><policyDigest> = digest-of($opts.policy) if $opts.policy;
         return $s.deny($reason2, @$details2) if $reason2 ne '';
         $s.grants = @$grants;
+        # A check the issuer bound to the work is part of what it asked: one
+        # 321 cannot run here is a refusal before anything starts, never a
+        # run that ends on the agent's word with the check quietly skipped.
+        with @((%wp<completion> // {})<checks> // []).grep(Associative) -> @cks {
+            my $n = @((%wp<completion> // {})<conditions> // []).elems;
+            my @why;
+            @why.push('checks are run in the workspace, and this package has none') if @cks && ((%wp<workspace> // {})<path> // '') eq '';
+            for @cks -> %c {
+                my $name = (%c<name> // '').Str;
+                my $c = (%c<condition> // 0).Int;
+                @why.push("the check '$name' decides condition $c, and the package has $n") if $c > $n;
+                @why.push("the check '$name' pins '{.key}', which is not a path inside the workspace") for (%c<files> // {}).grep({ !safe-rel-path(.key.Str) });
+                my @argv = @(%c<argv> // []);
+                @why.push("the check '$name' names no files and no command") unless @argv || (%c<files> // {});
+                next unless @argv;
+                @why.push("the check '$name' runs a command, and the run is not granted shell.run: a check does nothing the run could not")
+                    unless is-in(CAP-SHELL-RUN, @$grants);
+                @why.push("the check '$name' runs a command, and this machine has no bwrap to confine it") unless on-path('bwrap');
+            }
+            return $s.deny('the package binds checks 321 cannot run here', [ |@why.unique ]) if @why;
+        }
         # A package says which resources; this machine says where they
         # are.  One that is not here is a refusal, never a guess.
         my @refs = @(%wp<resources> // []).grep(Associative);

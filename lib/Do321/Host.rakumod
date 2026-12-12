@@ -31,7 +31,7 @@ use Do321::Fold;
 use Do321::Harnesses;
 use Do321::Resources;
 
-constant HOST-VERSION is export = '0.21.0';
+constant HOST-VERSION is export = '0.21.1';
 #| How long a delivered stop may take before the host signals the runtime.
 constant STOP-GRACE = 30;
 #| How long a stopped process gets between SIGTERM and SIGKILL.
@@ -155,7 +155,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
         follows => ($follows.defined ?? %( runId => $follows.id, receiptDigest => digest-bytes($prev-bytes) ) !! Nil),
         agent => { id => $agent.id, name => $agent-name, version => (%m<version> // ''), displayName => (%m<displayName> // $agent-name),
                    byline => byline-of(%m) },
-        request => $request, workspace => $ws, grants => [ |@(%wp<capabilities><granted>) ],
+        request => $request, workspace => $ws, grants => [ |@(%wp<capabilities><granted> // []) ],
         harness => { requested => $adapter }, isolation => (%isolation ?? %isolation !! Nil), queue => %queue,
         with => [ |@with ], asked => [ |@grant ],
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();

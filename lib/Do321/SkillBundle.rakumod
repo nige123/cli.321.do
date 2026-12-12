@@ -261,7 +261,7 @@ my sub write-tree(IO::Path $root, @files) {
 sub install-bundle(IO::Path $home, %manifest, %contents --> Str) is export {
     with manifest-problems(%manifest) -> @p { fail-with("the bundle's manifest is not sound: {@p.join('; ')}") if @p }
     my @files;
-    for @(%manifest<files>) -> $f {
+    for @(%manifest<files> // []) -> $f {
         my $b = %contents{$f<path>};
         fail-with("the file {$f<path>} named in the manifest was not sent") unless $b ~~ Blob;
         fail-with("{$f<path>} is {$b.elems} bytes, and the manifest says {$f<size>}: not installed") unless $b.elems == $f<size>;
@@ -395,5 +395,5 @@ sub read-archive($doc --> List) is export {
 #| A bundle as an archive document, to send.
 sub write-archive(%manifest, %contents --> Hash) is export {
     %( schema => SCHEMA-SKILL-ARCHIVE, manifest => %manifest,
-       files => [ @(%manifest<files>).map({ %( path => .<path>, content => base64-encode(%contents{.<path>}), executable => so(.<executable>) ) }) ] );
+       files => [ @(%manifest<files> // []).map({ %( path => .<path>, content => base64-encode(%contents{.<path>}), executable => so(.<executable>) ) }) ] );
 }

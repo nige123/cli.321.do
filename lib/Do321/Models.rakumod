@@ -153,7 +153,7 @@ sub connector-problems(%c --> List) is export {
 
 sub models-of(%c, Str $source --> List) {
     my $as-of = ((%c<pricing> // {})<asOf> // '').Str;
-    @(%c<models>).map(-> $m {
+    @(%c<models> // []).map(-> $m {
         my $pr = $m<price>;
         Model.new(provider => %c<provider>, access => %c<access>, id => ($m<id> // '').Str, alias => ($m<alias> // '').Str,
             tier => $m<tier>, context-tokens => (($m<contextTokens> // 0) ~~ Int ?? ($m<contextTokens> // 0) !! 0),

@@ -58,7 +58,7 @@ use Do321::RunDir;
 use Do321::Evidence;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.21.0';
+constant VERSION is export = '0.21.1';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -715,7 +715,7 @@ sub cmd-status(Env $env, Global $g, @args --> Int) {
     $w.say('');
     my sub row(Str $k, Str $v) { $w.say(sprintf('%-13s %s', $k, $v)) }
     row('here:', $here);
-    my @agents = @(%ctx<agents>);
+    my @agents = @(%ctx<agents> // []);
     row('agents:', @agents
         ?? "{@agents.elems} configured ({trim-to(@agents.join(', '), 40)}); trust: {$cfg.path}"
         !! (%ctx<trust-exists> ?? "none configured in {$cfg.path}" !! 'none; no trust file yet'));
@@ -1568,7 +1568,7 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
             @l.push: '' if @ls;
             for @stores -> %s {
                 @l.append: row-lines("{%s<name>}:", "a knowledge store this repository may draw on, kept in {%s<path>.subst(($*HOME // '').Str, '~')}"
-                    ~ ((%s<providers>:exists) ?? "; a run told its lessons is placed only on {@(%s<providers>).join(', ') || 'no provider'}" !! ''));
+                    ~ ((%s<providers>:exists) ?? "; a run told its lessons is placed only on {@(%s<providers> // []).join(', ') || 'no provider'}" !! ''));
             }
             @l.push: '' if @stores;
             # enough kept lessons for one agent to make a skill worth writing
@@ -1660,10 +1660,10 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) {
                         |row-lines('who may be told:', lesson-access(%l, %policy)),
                         |row-lines('kept in:', in-repo(%l<file>)),
                         |row-lines('came from:', (%p<from> eq 'outcome' | 'steer' ?? (%p<from> eq 'steer' ?? 'what a person had to tell run ' !! 'what was said of run ') ~ "{%p<runId>} ({%p<outcome>}" ~ ((%p<harness> // '') ne '' ?? ", run on {%p<harness>}" ~ ((%p<model> // '') ne '' ?? " {%p<model>}" !! '') !! '') ~ ')' !! %p<from> eq 'run' ?? "run {%p<runId>}" !! 'a person') ~ ", {%p<by> // '?'}, {%p<at> // '?'}"),
-                        |(@(%l<skills> // []) ?? row-lines('in skill:', @(%l<skills>).join(', ')) !! ()),
+                        |(@(%l<skills> // []) ?? row-lines('in skill:', @(%l<skills> // []).join(', ')) !! ()),
                         |row-lines('evidence:', verdict(%c)),
                         |row-lines('the runs say:', judge-lesson(%l, @work)<why>),
-                        |(@(%l<history> // []) ?? row-lines('decided:', @(%l<history>).map({ "{.<state>} by {.<by> // 'a person'}, {.<at>}" ~ ((.<why> // '') ne '' ?? ": {.<why>}" !! '') }).join('; ')) !! ()),
+                        |(@(%l<history> // []) ?? row-lines('decided:', @(%l<history> // []).map({ "{.<state>} by {.<by> // 'a person'}, {.<at>}" ~ ((.<why> // '') ne '' ?? ": {.<why>}" !! '') }).join('; ')) !! ()),
                         |row-lines('mind:', 'the runs are not a controlled trial: other things may differ between them'), '',
                         next-text('yours to say', "321 lessons keep {%l<id>}    or    321 lessons revert {%l<id>}")]);
                     return 0;
@@ -1858,7 +1858,7 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
         $env.stderr.say(next-text($advice, $cmd));
         EXIT-FAILED;
     }
-    my sub asks(%m --> Str) { @(%m<requires> // []) ?? @(%m<requires>).join(', ') ~ ' (it works only where the run is granted these; it grants none)' !! 'nothing beyond the run\'s own grants' }
+    my sub asks(%m --> Str) { @(%m<requires> // []) ?? @(%m<requires> // []).join(', ') ~ ' (it works only where the run is granted these; it grants none)' !! 'nothing beyond the run\'s own grants' }
     given $sub {
         when 'list' {
             my @s = installed-skills($home);
@@ -1905,7 +1905,7 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
             if $g.brief { $w.say(brief-line(%m<id>, %m<version>, $what, %m<digest>)); return 0 }
             learn-say($env, [header('skills install', "{%m<id>} $what"), '', |row-lines('skill:', "{%m<id>} version {%m<version>}"),
                 |row-lines('from:', %m<source>), |row-lines('checked:', "its text matches the digest the registry gave ({%m<digest>.substr(0, 19)}…)"),
-                |(@(%m<previous>) && $what eq 'updated' ?? row-lines('kept:', "version {@(%m<previous>).tail}, which it replaced; 321 skills rollback {%m<id>} puts it back") !! ()),
+                |(@(%m<previous> // []) && $what eq 'updated' ?? row-lines('kept:', "version {@(%m<previous> // []).tail}, which it replaced; 321 skills rollback {%m<id>} puts it back") !! ()),
                 |row-lines('it asks for:', asks(%m)), '',
                 next-text('give it to a run; it adds no permission', "321 --skill {%m<id>} <agent> <request...>")]);
             return 0;
@@ -1926,9 +1926,9 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
                         |row-lines('from:', "{%m<source>}, installed {age-text(%m<installedAt>)}" ~ ((%p<createdBy> // '') ne '' ?? "; made by {%p<createdBy>}" !! '')
                             ~ (%p<adoptedFrom> ~~ Associative ?? "; adopted from {%p<adoptedFrom><id>} v{%p<adoptedFrom><version>}" !! '')),
                         |row-lines('digest:', %m<digest>),
-                        |row-lines('harnesses:', @(%m<harnesses>) ?? @(%m<harnesses>).join(', ') ~ ', by its publisher\'s word' !! 'not stated'),
+                        |row-lines('harnesses:', @(%m<harnesses> // []) ?? @(%m<harnesses> // []).join(', ') ~ ', by its publisher\'s word' !! 'not stated'),
                         |row-lines('it asks for:', asks(%m)),
-                        |row-lines('kept:', @(%m<previous>) ?? "earlier versions {@(%m<previous>).join(', ')}" !! 'no earlier version'), '',
+                        |row-lines('kept:', @(%m<previous> // []) ?? "earlier versions {@(%m<previous> // []).join(', ')}" !! 'no earlier version'), '',
                         next-text('read its words', skill-dir($home, %m<id>).add('SKILL.md').Str.subst(($*HOME // '').Str, '~'))]);
                     return 0;
                 }
@@ -2514,7 +2514,7 @@ sub cmd-doctor(Env $env, Global $g, @args --> Int) {
         # What each harness can do at each control, in the one vocabulary:
         # enforces (an answer can stop the thing), advises (text reaches the
         # model and nothing more) or none.
-        for @(%d<adapters>) -> %rec {
+        for @(%d<adapters> // []) -> %rec {
             my $a = $env.adapters.get(%rec<name>);
             next unless $a.defined && $a.controls.elems > 0;
             %rec<controls> = %( controls().map({ $_ => control-strength($a.controls, $_) }) );
@@ -2757,7 +2757,7 @@ sub cmd-models(Env $env, Global $g, @args --> Int) {
     for $env.adapters.all.grep({ @(.manifest<providers> // []) }) -> $a {
         my %m = $a.manifest;
         my $d = $a.detect;
-        my @reach = models-for(@$models, @(%m<providers>)).grep({ .access eq %m<access> });
+        my @reach = models-for(@$models, @(%m<providers> // [])).grep({ .access eq %m<access> });
         @rows.push(%( harness => $a.name, available => $d.available, version => $d.version, reason => $d.reason,
             access => %m<access>, efforts => [ |@(%m<efforts> // []) ], reportsUsd => so %m<reports><usd>, reportsTokens => so %m<reports><tokens>,
             spendCap => so %m<spend-cap>,
@@ -2769,14 +2769,14 @@ sub cmd-models(Env $env, Global $g, @args --> Int) {
     if $g.brief {
         for @rows -> %r {
             $w.say(brief-line('harness', %r<harness>, (%r<available> ?? 'ready' !! 'not here'), %r<version>, %r<reason>));
-            $w.say(brief-line('model', %r<harness>, .<name>, .<tier>, (.<priceIn> // '?'), (.<priceOut> // '?'), .<id>)) for @(%r<models>);
+            $w.say(brief-line('model', %r<harness>, .<name>, .<tier>, (.<priceIn> // '?'), (.<priceOut> // '?'), .<id>)) for @(%r<models> // []);
         }
         return 0;
     }
     my @l = header('models', 'what a harness here can be asked for'), '';
     for @rows -> %r {
         @l.push: "  {harness-label(%r<harness>)}" ~ (%r<version> ne '' ?? " {bare-version(%r<version>)}" !! '') ~ (%r<available> ?? '' !! "   not here: {%r<reason>}");
-        for @(%r<models>) -> %m {
+        for @(%r<models> // []) -> %m {
             my $price = %m<priceIn>.defined ?? sprintf('$%.2f in, $%.2f out per million tokens', %m<priceIn>, %m<priceOut>) !! 'price not recorded';
             @l.push: sprintf('    %-9s %-7s %s', %m<name>, %m<tier>, $price);
         }
@@ -2858,7 +2858,7 @@ sub cmd-harness-recommend(Env $env, Global $g, @args --> Int) {
     my $home = home-of($env);
     my %wp = (try build-package($cfg, $agent, $g, $request, $workspace, $kind, :$home, :!learn)) // %();
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
-    my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted>));
+    my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted> // []));
     # what may have the work is settled first, by the grants and by policy
     my ($ok, $rejections) = $env.adapters.qualifying(@reqs, package-policy($cfg.policy<adapters> // {}, %wp));
     my @may = @$ok.grep({ .detect.available }).map(*.name);
@@ -2881,7 +2881,7 @@ sub cmd-harness-recommend(Env $env, Global $g, @args --> Int) {
     @l.append: row-lines('run it on:', harness-label(%r<pick>));
     @l.append: row-lines('why:', %r<why>);
     @l.push: '';
-    for @(%r<harnesses>) -> %e {
+    for @(%r<harnesses> // []) -> %e {
         my $said = %e<judged> == 0 ?? (%e<runs> == 0 ?? 'no runs of this agent' !! many-of(%e<runs>, 'run') ~ ', none judged')
             !! "%e<accepted> of %e<judged> judged accepted" ~ (%e<corrected> ?? ", %e<corrected> corrected" !! '') ~ (%e<rejected> ?? ", %e<rejected> rejected" !! '')
                ~ (%e<runs> > %e<judged> ?? "; {%e<runs> - %e<judged>} not judged" !! '');
@@ -2916,7 +2916,7 @@ sub cmd-choose(Env $env, Global $g, @args --> Int) {
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
     my $want = try want-for($home, $agent, %wp, $g.asked);
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
-    my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted>));
+    my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted> // []));
     my ($chosen, $plan, $rejections) = pin-plan($env.adapters, @reqs, package-policy($cfg.policy<adapters> // {}, %wp), $g.adapter, $want, models-here($home));
     my $w = $env.stdout;
     without $chosen {
@@ -2935,7 +2935,7 @@ sub cmd-choose(Env $env, Global $g, @args --> Int) {
     @l.append: row-lines('would run on:', plan-words(%p) ~ profile-note(%p));
     @l.append: row-lines('harness:', harness-label(%p<harness>) ~ ((%p<harnessVersion> // '') ne '' ?? " {bare-version(%p<harnessVersion>)}" !! ''));
     @l.append: row-lines('why:', $_) for @(%p<reasons> // []);
-    @l.append: row-lines('set by you:', @(%p<overrides>).join(', ')) if @(%p<overrides> // []);
+    @l.append: row-lines('set by you:', @(%p<overrides> // []).join(', ')) if @(%p<overrides> // []);
     with %p<evidence> -> %e {
         if %e<usdRuns> > 0 {
             @l.append: row-lines('earlier:', sprintf('about %s and %s a run, over %s that reported a cost', usd-words(%e<medianUsd>), duration-words(%e<medianSeconds>), many-of(%e<usdRuns>, 'comparable run')));
@@ -2983,8 +2983,8 @@ sub cmd-harness-versions(Env $env, Global $g, @args --> Int) {
             %c<held> = (%k<binary> // '') ne '' && (%k<binary> // '').IO.f;
             # only what its help has stopped naming since the promotion is news
             my %known = @(%k<undocumented> // []).map({ $_ => True });
-            %c<changed> = [ @(%c<undocumented>).grep({ %c<promoted> eq '' || !%known{$_} }) ];
-            %c<verdict> = !%c<available> ?? 'not ready' !! @(%c<changed>) ?? 'look' !! %c<promoted> eq '' ?? 'fits, not promoted'
+            %c<changed> = [ @(%c<undocumented> // []).grep({ %c<promoted> eq '' || !%known{$_} }) ];
+            %c<verdict> = !%c<available> ?? 'not ready' !! @(%c<changed> // []) ?? 'look' !! %c<promoted> eq '' ?? 'fits, not promoted'
                 !! %c<promoted> eq %c<installed> ?? 'fits, promoted' !! 'fits, newer than promoted';
             %c;
         });
@@ -2994,8 +2994,8 @@ sub cmd-harness-versions(Env $env, Global $g, @args --> Int) {
         for @rows -> %r {
             my $mark = %r<verdict>.starts-with('fits') ?? glyph('yes') !! %r<verdict> eq 'look' ?? glyph('unknown') !! glyph('no');
             @l.push: "  $mark {harness-label(%r<harness>)} {%r<installed>}".trim-trailing ~ (%r<available> ?? '' !! "   {%r<reason>}");
-            @l.push: '      ' ~ (@(%r<flags>) ?? "{@(%r<flags>).grep(*<documented>).elems} of {@(%r<flags>).elems} flags 321 passes are in its help" !! 'its help could not be read') if %r<available> || @(%r<flags>);
-            @l.push: "      not in its help: {@(%r<changed>).join(', ')} (a run may still take it; try one before promoting)" if @(%r<changed>);
+            @l.push: '      ' ~ (@(%r<flags> // []) ?? "{@(%r<flags> // []).grep(*<documented>).elems} of {@(%r<flags> // []).elems} flags 321 passes are in its help" !! 'its help could not be read') if %r<available> || @(%r<flags> // []);
+            @l.push: "      not in its help: {@(%r<changed> // []).join(', ')} (a run may still take it; try one before promoting)" if @(%r<changed> // []);
             @l.push: '      promoted: ' ~ (%r<promoted> eq '' ?? 'none yet' !! %r<promoted> ~ (%r<held> ?? ', and 321 runs that one' !! %r<promoted> eq %r<installed> ?? '' !! ', which is not what is installed now')
                 ~ (%r<previous> ne '' ?? "; before it {%r<previous>}" !! ''));
             @l.push: "      kept on disk: {%r<beside>.keys.sort.join(', ')}" if %r<beside>.elems > 1;
@@ -3021,7 +3021,7 @@ sub cmd-harness-versions(Env $env, Global $g, @args --> Int) {
             $env.stderr.say("321: {$ad.name} $version is not on this machine; installed is {%c<installed>}" ~ (%c<beside> ?? ", kept: {%c<beside>.keys.sort.join(', ')}" !! ''));
             return EXIT-FAILED;
         }
-        %now = promote($home, $ad.name, $version, $binary, undocumented => @(%c<undocumented>));
+        %now = promote($home, $ad.name, $version, $binary, undocumented => @(%c<undocumented> // []));
     }
     else {
         %now = (try roll-back($home, $ad.name)) // %();
@@ -3098,7 +3098,7 @@ sub cmd-controller(Env $env, Global $g, Str $name, @args --> Int) {
             my $did = $sub eq 'status' || !%s<applies> ?? ''
                 !! %s<action> ~ (%s<action> eq 'unchanged' | 'removed' | 'failed' ?? '' !! (%s<wiring> ne '' ?? " ({%s<wiring>})" !! '')) ~ '; ';
             $w.say(sprintf('  %-2s%-*s  %s%s', (unreached(%s) ?? '?' !! ''), $wide, %s<harness>, $did, verdict(%s)));
-            $w.say(sprintf('  %-2s%-*s  adopted the wiring an earlier %s wrote (%s): its commands are replaced by 321\'s', '', $wide, '', $name, @(%s<adopted>).map({ control-label($_) }).join(', ')))
+            $w.say(sprintf('  %-2s%-*s  adopted the wiring an earlier %s wrote (%s): its commands are replaced by 321\'s', '', $wide, '', $name, @(%s<adopted> // []).map({ control-label($_) }).join(', ')))
                 if (%s<action> // '') eq 'adopted';
             $w.say(sprintf('  %-2s%-*s  ! %s', '', $wide, '', %s<error>)) if (%s<error> // '') ne '';
             if $verbose { $w.say(''); $w.say($_) for status-lines(%s) }
@@ -3359,7 +3359,7 @@ sub cmd-hooks(Env $env, Global $g, @args --> Int) {
             $env.stdout.say($head);
             $env.stdout.say("  {%r<settings>}");
             for EVENTS -> $e { $env.stdout.say("  {$e}: {%r<events>{$e}}") }
-            $env.stdout.say("  enforced: {@(%r<enforced>).join(', ') || 'nothing'}; advisory: {@(%r<advisory>).join(', ') || 'nothing'}");
+            $env.stdout.say("  enforced: {@(%r<enforced> // []).join(', ') || 'nothing'}; advisory: {@(%r<advisory> // []).join(', ') || 'nothing'}");
             $env.stdout.say("  ! {%r<error>}") with %r<error>;
         }
     }
@@ -3767,12 +3767,12 @@ sub render-receipt($w, %r, IO::Path $run-dir, Str :$invocation = '', Str :$prefi
             if $verbose {
                 row('harness:', harness-label(%p<harness>) ~ ((%p<harnessVersion> // '') ne '' ?? " {bare-version(%p<harnessVersion>)}" !! ''));
                 row('why:', $_) for @(%p<reasons> // []);
-                row('set by you:', @(%p<overrides>).join(', ')) if @(%p<overrides> // []);
+                row('set by you:', @(%p<overrides> // []).join(', ')) if @(%p<overrides> // []);
                 row('not used:', "{.<harness>}: {.<why>}") for @(%p<considered> // []);
             }
         }
     }
-    my $attempts = @(%r<attempts>).elems;
+    my $attempts = @(%r<attempts> // []).elems;
     my $spent = usd-words(%r<cost><usd>) ~ ', ' ~ many-of(%r<cost><turns>.Int, 'turn') ~ ', ' ~ many-of($attempts, 'attempt');
     given %r<cost><basis> {
         when COST-NONE { row('cost:', 'none (no model was used)') if $verbose }
@@ -3857,7 +3857,7 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
     # trust label, the warnings, the grants and how to steer are --verbose.
     # It goes to standard error so a pipe on standard output gets the run
     # alone; on a terminal it is dressed like every other 321 screen.
-    my @grants = @(%wp<capabilities><granted>);
+    my @grants = @(%wp<capabilities><granted> // []);
     # The title, then a byline: a page says who wrote it, a run says who is
     # answering.  The identity is the publisher's domain and the agent's name;
     # the version stands beside it and is never part of it

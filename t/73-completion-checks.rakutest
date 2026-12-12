@@ -104,16 +104,22 @@ subtest 'a check decides its condition both ways: work done but understated is m
     nok %r<conditions>[0]<met>, 'and the answer it gave is still on the receipt';
 }
 
-subtest 'a check is never more than the run: without shell.run its command is not run, and that is no pass' => {
+subtest 'a check 321 cannot run is a refusal before anything starts, never a run that ends on the agent\'s word' => {
     my $ws = workspace();
     my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'] ), ], granted => [CAP-REPO-READ, CAP-REPO-WRITE]);
     my %r = go(%wp, says-done());
     check-receipt(%r);
-    is %r<checks>[0]<result>, CHECK-NOT-RUN, 'not run';
-    ok %r<checks>[0]<reason>.contains('shell.run'), 'and it says why';
-    ok @(%r<uncertain>).grep(*.contains("check 'acceptance' was not run")), 'the receipt says the check was not run';
-    ok @(%r<uncertain>).grep(*.contains("the agent's own; 321 did not check them")), 'and that every answer is the agent\'s own';
-    is %r<status>, STATUS-COMPLETED, 'the run ends on the agent\'s word, as one with no check does, and says that is what it is';
+    is %r<status>, STATUS-DENIED, 'without shell.run the run is denied';
+    ok %r<denied><details>.join.contains('not granted shell.run'), 'saying a check does nothing the run could not' or diag %r<denied>.raku;
+    nok %r<checks>, 'and nothing was run';
+    nok $ws.add('state/job.txt').slurp.contains('nine of nine'), 'nor did the agent start';
+
+    %wp = pkg($ws, [ %( name => 'acceptance', condition => 3, argv => ['sh', 'tests/accept.sh'] ), ]);
+    is go(%wp, says-done())<status>, STATUS-DENIED, 'a check that decides a condition the package does not have is refused';
+    %wp = pkg($ws, [ %( name => 'escape', files => %( '../outside' => 'sha256:' ~ '0' x 64 ) ), ]);
+    is go(%wp, says-done())<status>, STATUS-DENIED, 'so is one that pins a path outside the workspace';
+    %wp = pkg($ws, [ %( name => 'empty' ), ]);
+    is go(%wp, says-done())<status>, STATUS-DENIED, 'and one that checks nothing';
 }
 
 subtest 'pinned files alone need no command, and still catch a rewrite' => {

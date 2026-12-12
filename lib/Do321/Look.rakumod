@@ -114,7 +114,10 @@ my constant @LAST-WORDS = <completed no_change blocked failed denied stopped val
 
 #| After a mark: a run's last word in bold, the rest as it is.
 my sub verdict(Str $s --> Str) {
-    $s ~~ / ^ (\h) (@LAST-WORDS | 'no change') (':' .*)? $ /
+    # named without a hyphen inside the regex: Raku++ 5.12.0 cannot parse
+    # one there (ash/rakupp#324)
+    my @last = @LAST-WORDS;
+    $s ~~ / ^ (\h) (@last | 'no change') (':' .*)? $ /
         ?? "{$0}{BOLD}{$1}{OFF}{emphasise(~($2 // ''))}"
         !! emphasise($s)
 }

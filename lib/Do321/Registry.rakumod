@@ -225,8 +225,8 @@ sub skill-needs($meta, Str $text --> Hash) is export {
 #| requirement that is no capability 321 knows, since a need that cannot
 #| be read cannot be shown to be met.
 sub skill-needs-refusal(Str $id, %needs, @grants, @known --> Str) is export {
-    if @(%needs<requires>).first({ $_ !(elem) @known }) -> $c { return "$id requires $c, which is not a capability this 321 knows" }
-    my @lacking = @(%needs<requires>).grep({ $_ !(elem) @grants });
+    if @(%needs<requires> // []).first({ $_ !(elem) @known }) -> $c { return "$id requires $c, which is not a capability this 321 knows" }
+    my @lacking = @(%needs<requires> // []).grep({ $_ !(elem) @grants });
     @lacking ?? "$id requires {@lacking.join(', ')}, which this run is not granted" !! '';
 }
 
