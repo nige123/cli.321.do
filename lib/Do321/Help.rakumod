@@ -95,7 +95,7 @@ sub topics(--> List) is export {
       '321 alone at a terminal opens it too; in a pipe it prints this help. Mission Control: a line an agent, the 3 2 1 (what to do about the run under the cursor; Enter does the first) and a prompt to speak to it. Runs keep going when you close it. The first time it opens a welcome plays; any key ends it, and welcome plays it again. In a pipe, 321 start, 321 stop and --brief do the same work.',
       '321 tui'),
     t('start', RUNS-MORE, 'start a run that keeps going when you leave',
-      ['321 start <agent> <request...>', '321 start --package FILE [--workspace DIR] [--continue RECEIPT]'],
+      ['321 start <agent> <request...>', '321 start --package FILE [--signature FILE] [--continue RECEIPT]'],
       'The run gets an id, a host process of its own and a budget, and goes on after this terminal closes. --harness asks for one harness; the run is refused if it cannot enforce what the agent needs. --isolate gives the run a git worktree of its own, so two runs can work in one repository. --package FILE hosts a work package something else issued, as it stands, under its packageId; --continue RECEIPT goes on from that receipt as a new run.',
       '321 start <agent> tidy the README', :shown('start <agent> <request...>')),
     t('orchestration', RUNS-MORE, 'an agent that delegates plans; 321 checks it and runs it',
@@ -154,6 +154,11 @@ sub topics(--> List) is export {
       ['321 trails show ADDRESS[#PART]', '321 trails record RUN [--step ADDRESS]', '321 trails add FILE|- | find WORDS | related ADDRESS | check', '321 trails sweep [TRACK]'],
       'Written once, never changed. #summary, #digest or #handoff gives as little as is needed. A trail is its writer\'s word: it grants nothing. sweep makes a digest of a track (NAME/digest/N), each item naming its trails; a run takes it in place of the trails it covers.',
       '321 trails record 3by --step paydance/2'),
+
+    t('issuers', LEARN, 'work systems whose signed work joins Terrain here',
+      ['321 issuers [list]', '321 issuers trust NAME --key KEY --link-kind KIND --place DIR', '321 issuers refresh NAME --from FILE|-', '321 issuers key|suspend|resume|forget NAME ...'],
+      'Trusted once, its signed work joins a track of its own here. It grants nothing; a signature that fails is refused. refresh takes its key list: a signed revocation holds for good, an endorsed key waits for your --accept.',
+      '321 issuers trust api.123.do --key <base64> --link-kind track --place any'),
 
     t('resources', 'Agents and trust', 'other repositories and files a run can be given',
       ['321 resources [add NAME PATH [--url ADDRESS] | remove NAME]', '321 --with NAME[:write] <agent> <request...>'],
