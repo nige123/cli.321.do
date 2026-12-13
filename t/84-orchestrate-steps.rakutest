@@ -1,0 +1,99 @@
+# An orchestration on a step: the plan is made knowing the step's horizon,
+# each unit is a step of its own on the same track, waiting on the step and
+# on the units it follows, each leaves its trail, and the orchestration's
+# end is a trail on the step linked to theirs.  Against the stand-in
+# harness: no model is called.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::RunDir;
+use Do321::Host;
+use Do321::Orchestrate;
+use Do321::Tracks;
+
+if $*KERNEL.name eq 'darwin' {
+    plan :skip-all('orchestrations are hosted like runs, on Linux for now');
+    exit 0;
+}
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $repo = temp-dir().add('shop');
+$repo.mkdir;
+run('git', '-C', $repo.Str, 'init', '-q', :out, :err).so;
+my $trust = $home.add('trust.json');
+my %pkgs = helper => fixture('example.test/helper'), planner => fixture('example.test/planner');
+$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => %( %pkgs.map({ .key => %( path => .value.Str, version => (.key eq 'helper' ?? '1.2.0' !! '0.1.0'),
+        digest => compute(.value)[0], trust => LEVEL-DEVELOPMENT ) }) ) } },
+    aliases => { helper => 'example.test/helper', planner => 'example.test/planner' } }));
+my $log = temp-dir().add('claude.log');
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str,
+    DO_321_CLAUDE_BINARY => repo-root().add('testdata/fakeclaude/claude').Str, FAKE_CLAUDE_LOG => $log.Str,
+    DO_321_IZ4 => '/nonexistent/iz4', DP_BIN => '', DP_EXECUTE => '', DO_321_BRIEF => '';
+%*ENV{.key} = .value for %env;
+
+sub mc(*@args --> List) {
+    my $p = run $*EXECUTABLE.Str, '-I', repo-root().add('lib').Str, repo-root().add('bin/321').Str, |@args, :out, :err, :cwd($home.Str);
+    ($p.exitcode, $p.out.slurp(:close), $p.err.slurp(:close));
+}
+sub wait-for(&cond, Num $secs = 90e0 --> Bool) {
+    my $end = now + $secs;
+    while now < $end { return True if cond(); sleep 0.2 }
+    False;
+}
+my @orchs;
+END { for @orchs -> $o { try request-orchestration-stop($o); for all-runs($home) -> $r { try force-stop($r) if liveness($r)<phase> ne 'ended' } } }
+
+my $place = $repo.Str;
+new-track($place, 'suite', :title('make the suite reliable'));
+new-step($place, 'suite', 'make the suite reliable');
+add-trail($place, 'suite', 1, %( headline => 'The flaky test is t/09, under load only', findings => [%( text => 'passes alone', basis => 'evidence' ),] ));
+
+subtest 'an orchestration on a step: units become steps, each leaves a trail, and the end links them' => {
+    temp %*ENV<FAKE_CLAUDE_UNITS> = encode-json([
+        %( id => 'find', agent => 'helper', request => 'find the flaky test' ),
+        %( id => 'fix', agent => 'helper', request => 'fix it', after => ['find'] ) ]);
+    my ($rc, $out, $err) = mc('--brief', '--workspace', $place, '--step', 'suite/1', 'planner', 'make the suite reliable');
+    is $rc, 0, 'started' or diag $err;
+    my ($o) = find-orchestration($out.split("\t")[0], $home);
+    @orchs.push($o);
+    ok wait-for({ $o.receipt-file.e }), 'it ends' or diag $o.log-file.slurp;
+    is $o.receipt<status>, 'completed', 'completed' or diag $o.receipt<summary>;
+    is $o.record<step>, 'local/track/suite/1', 'the orchestration says which step it is on';
+    ok $log.slurp.lines.first({ .contains('DONE suite/1/1') }), 'the planner was told the step\'s horizon';
+    my @s = steps($place, 'suite');
+    is @s.elems, 3, 'each unit is a step of its own';
+    is @s[1]<objective>, 'find for helper: find the flaky test', 'named for its unit, its agent and its request';
+    is-deeply @s[1]<after>.List, (1,), 'the first waits on the step';
+    is-deeply @s[2]<after>.List, (1, 2), 'the second on the step and on the unit it follows';
+    is trails($place, 'suite', 2).elems, 1, 'the first unit left its trail on its step';
+    is trails($place, 'suite', 3).elems, 1, 'and so did the second';
+    my $fix = run-dir($o.receipt<units>[1]<attempts>[0]<runId>, $home);
+    ok $fix.run<request>.contains('among what you already know'), 'the unit that waits is pointed at its horizon';
+    nok $fix.run<request>.contains('find, by helper:'), 'not given the summary a second time';
+    my @t = trails($place, 'suite', 1);
+    is @t.elems, 3, 'the step has its first trail, the plan\'s and the orchestration\'s';
+    ok @t[1]<run><runId>, 'the plan\'s trail names its run';
+    my %end = @t[2];
+    ok %end<headline>.starts-with('orchestration completed'), 'the end says what it came to';
+    is %end<by><kind>, 'runtime', 'in the runtime\'s words';
+    is %end<links>.map(*<rel>).unique.join, 'derived_from', 'linked to each unit\'s trail';
+    is-deeply %end<links>.map(*<to>).sort.List, (|trails($place, 'suite', 2), |trails($place, 'suite', 3)).map(*<id>).sort.List, 'exactly those';
+    is %end<run><receiptDigest>, $o.receipt<receiptDigest>, 'and names the orchestration receipt by digest';
+    nok pending($place), 'nothing is left in flight';
+    nok $home.add('steps').dir.elems, 'and no pointer is left in the home';
+};
+
+subtest 'a step that is not there is refused before anything starts' => {
+    my $before = all-runs($home).elems;
+    my ($rc, $out, $err) = mc('--workspace', $place, '--step', 'suite/9', 'planner', 'anything');
+    isnt $rc, 0, 'refused';
+    ok $err.contains('no step'), 'with the reason';
+    is all-runs($home).elems, $before, 'and nothing ran';
+};
+
+done-testing;

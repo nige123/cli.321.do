@@ -25,6 +25,8 @@ use Do321::Trust;
 use Do321::Sys;
 use Do321::RunDir;
 use Do321::Host;
+use Do321::Learn;
+use Do321::Tracks;
 
 constant SCHEMA-ORCHESTRATION is export = '321.orchestration.v1';
 constant SCHEMA-ORCHESTRATION-RECEIPT is export = 'orchestration-receipt.v1';
@@ -149,8 +151,18 @@ sub cyclic(@units --> Bool) {
 #| and what it proposes is checked and run, all by a host of its own.
 #| Returns (Orch, error).
 sub start-orchestration(Str $agent, Str $objective, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
-                        Str :$via = '321', Str :$package = '' --> List) is export {
+                        Str :$via = '321', Str :$package = '', Str :$step = '' --> List) is export {
     return (Orch, 'say what should be done') if $objective.trim eq '' && $package eq '';
+    # On a step, the plan is made knowing the step's horizon, each unit is
+    # a step of its own on the same track, and the end is a trail on it.
+    my $on-step = '';
+    if $step ne '' {
+        my $place = place-of($workspace ne '' ?? $workspace.IO.absolute.Str !! '');
+        my %r = resolve($place, $step);
+        return (Orch, "--step $step: %r<error>") if %r<error>;
+        return (Orch, "--step $step: %r<address> is a %r<kind>, not a step") unless %r<kind> eq 'step';
+        $on-step = %r<address>;
+    }
     private-umask();
     my $o = try {
         private-dir($home);
@@ -168,6 +180,7 @@ sub start-orchestration(Str $agent, Str $objective, Str :$workspace = '', Str :$
         workspace => ($workspace ne '' ?? $workspace.IO.absolute.Str !! ''),
         trust => ($trust-path ne '' ?? $trust-path.IO.absolute.Str !! ''),
         package => ($package ne '' ?? $package.IO.absolute.Str !! ''),
+        |($on-step ne '' ?? (step => $on-step) !! ()),
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => stamp() )) ~ "\n", :durable);
     write-atomic($o.state-file, encode-json-pretty(%( phase => 'planning', units => {} )) ~ "\n", :durable);
     my $why = spawn($o);
@@ -234,7 +247,7 @@ sub orchestration-host(Str $dir --> Int) is export {
         my ($rd, $err) = (%rec<package> // '') ne ''
             ?? launch-package(%rec<package>.IO, workspace => (%rec<workspace> // ''), :$home, via => 'orchestration')
             !! launch-run(%rec<agent>, %rec<objective>, workspace => (%rec<workspace> // ''), :$home, via => 'orchestration',
-                          orchestration => %( id => $o.id, unit => 'plan' ));
+                          orchestration => %( id => $o.id, unit => 'plan' ), step => (%rec<step> // ''));
         with $err { return finish($o, %st, 'denied', "the plan could not be asked for: $err") }
         %st<planner> = $rd.id;
         %st<startedAt> = stamp();
@@ -272,6 +285,30 @@ sub orchestration-host(Str $dir --> Int) is export {
         %st<plan> = [ |@units ];
         %st<units> = %( @units.map({ .<id> => %( status => U-WAITING, attempts => [] ) }) );
         %st<phase> = 'working';
+        save();
+    }
+    # on a step: each unit a step of its own, after the step and after
+    # the units it waits for, made once, in an order that lets each name
+    # the steps before it
+    if (%rec<step> // '') ne '' && !%st<unitSteps> {
+        my $place = place-of(%rec<workspace> // '');
+        my %parent = resolve($place, %rec<step>, current => %());
+        my %made;
+        my @todo = @(%st<plan>);
+        while @todo {
+            my $i = @todo.first({ waits-for($_).all ∈ %made.keys }, :k) // last;
+            my %u = @todo.splice($i, 1)[0];
+            my $req = %u<request>.Str.lines.first(*.trim ne '') // %u<request>.Str;
+            $req = $req.substr(0, 199) ~ '…' if $req.chars > 200;
+            my %s = (try new-step($place, %parent<track><name>, "%u<id> for %u<agent>: $req",
+                after => (%parent<step><n>.Int, |waits-for(%u).map({ %made{$_}<n> })))) // do {
+                note("the units could not be made steps of {%rec<step>}: {$!.message}");
+                last;
+            };
+            %made{%u<id>} = %s;
+        }
+        %st<unitSteps> = %( %made.map({ .key => .value<address> }) );
+        note("each unit is a step of {%rec<step>}'s track: {%st<unitSteps>.values.sort.join(', ')}") if %made;
         save();
     }
 
@@ -338,9 +375,10 @@ sub orchestration-host(Str $dir --> Int) is export {
                 my $left = %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING | U-RUNNING }).elems || 1;
                 my $share = %st<authority><maxUsd>.defined ?? max(0, (%st<authority><maxUsd> - $spent) / $left) !! Nil;
                 my $tl = $deadline == Inf ?? '' !! max(1, ($deadline - now).Int) ~ 's';
-                my ($rd, $err) = launch-run(%u<agent>, request-for(%u, %st, $home), workspace => (%rec<workspace> // ''), :$home,
+                my $unit-step = ((%st<unitSteps> // {}){%u<id>} // '');
+                my ($rd, $err) = launch-run(%u<agent>, request-for(%u, %st, $home, :on-steps($unit-step ne '')), workspace => (%rec<workspace> // ''), :$home,
                     via => 'orchestration', orchestration => %( id => $o.id, unit => %u<id> ),
-                    ceiling => [ |@(%st<authority><delegable>) ], max-usd => $share, timeout => $tl);
+                    ceiling => [ |@(%st<authority><delegable>) ], max-usd => $share, timeout => $tl, step => $unit-step);
                 my %s := %st<units>{%u<id>};
                 with $err {
                     %s<status> = U-FAILED;
@@ -378,10 +416,16 @@ sub load-resolved-manifest(Str $id --> Hash) {
 
 #| The request a unit's agent is given: its own, then what the units it
 #| waits for reported, as their words (it sees nothing else of them).
-sub request-for(%u, %st, IO::Path $home --> Str) {
+sub request-for(%u, %st, IO::Path $home, Bool :$on-steps = False --> Str) {
     my $t = %u<request>.Str;
     my @before = waits-for(%u);
     return $t unless @before;
+    # on steps, what the units before it left is in its horizon, as trails
+    if $on-steps {
+        $t ~= "\n\nThis follows other agents' work ({@before.join(', ')}): what each left is among what you already know, as its trail. Check what matters; do not take it on trust.";
+        $t ~= "\n\nYou are the independent review of '$_'. Judge the work itself, not its report of it; say what is wrong and what you could not check." with %u<reviews>;
+        return $t;
+    }
     $t ~= "\n\nThis follows other agents' work. What each reported, in its own words (check what matters; do not take it on trust):";
     for @before -> $id {
         my %p = %st<plan>.first({ .<id> eq $id }) // {};
@@ -461,7 +505,35 @@ sub finish(Orch $o, %st, Str $status, Str $why --> Int) {
         established => @established, notEstablished => @not;
     %r<receiptDigest> = digest-of(%r);
     write-atomic($o.receipt-file, encode-json-pretty(%r) ~ "\n", :durable);
+    try leave-orchestration-trail(%rec, %st, %r);
     %st<phase> = 'ended';
     write-atomic($o.state-file, encode-json-pretty(%st) ~ "\n", :durable);
     0;
+}
+
+#| On a step, the orchestration's end is a trail there: what it came to,
+#| in the runtime's words from its receipt, linked to the trail each unit
+#| left, so the step's horizon reaches the whole of it in one hop.  What
+#| the units found stays on their own trails; nothing is copied up.
+sub leave-orchestration-trail(%rec, %st, %r) {
+    return if (%rec<step> // '') eq '';
+    my $place = place-of(%rec<workspace> // '');
+    my %at = resolve($place, %rec<step>, current => %());
+    return if %at<error> || %at<kind> ne 'step';
+    my @links;
+    my @lines;
+    for @(%r<units>) -> %u {
+        my $addr = (%st<unitSteps> // {}){%u<id>} // '';
+        my %s = $addr ne '' ?? resolve($place, $addr, current => %()) !! %();
+        my @t = (%s<kind> // '') eq 'step' ?? trails($place, %s<track><name>, %s<step><n>.Int) !! ();
+        @links.push(%( rel => 'derived_from', to => @t[*-1]<id> )) if @t;
+        @lines.push("%u<id> (%u<agent>): %u<status>" ~ ($addr ne '' ?? ", {$addr.subst('local/track/', '')}" !! ''));
+    }
+    add-trail($place, %at<track><name>, %at<step><n>.Int, %(
+        headline => "orchestration %r<status>: %r<summary>", summary => @lines.join("\n"),
+        status => %r<status>, by => %( kind => 'runtime', name => '321' ), agent => %rec<agent> // '',
+        run => %( orchestrationId => %r<orchestrationId>, receiptDigest => %r<receiptDigest> ),
+        intention => %( objective => (%rec<objective> // '').substr(0, 400) ),
+        unresolved => [ @(%r<notEstablished> // []) ],
+        links => @links ));
 }

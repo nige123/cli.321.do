@@ -285,6 +285,7 @@ sub cmd-mission(Env $env, Global $g, @words --> Int) {
     }
     my @argv = |($g.trust-path ne '' ?? ('--trust', $g.trust-path) !! ()),
                |($g.workspace ne '' ?? ('--workspace', $g.workspace) !! ()),
+               |($g.step ne '' ?? ('--step', $g.step) !! ()),
                |($g.brief ?? ('--brief',) !! ()), |($g.json-out ?? ('--json',) !! ()), |@words;
     MISSION(@argv);
 }
@@ -3794,9 +3795,12 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
     # goes in as more of what is already known, and the run is asked to end
     # with a trail.  It grants nothing and moves no limit.
     my %handoff;
+    my $step-place = '';
     if $g.step ne '' {
-        X::Do321::Usage.new(message => "--step {$g.step}: a track lives in a repository, and this run works in none").throw if $place eq '';
-        %handoff = compile-handoff($place, $g.step, named => $g.recall.List);
+        # an agent that touches no files acts on a step of the place it was asked in
+        $step-place = $place || place-of(resolve-workspace($g.workspace)[0]);
+        X::Do321::Usage.new(message => "--step {$g.step}: a track lives in a repository, and this run works in none").throw if $step-place eq '';
+        %handoff = compile-handoff($step-place, $g.step, named => $g.recall.List);
         X::Do321::Usage.new(message => "--step {$g.step}: %handoff<error>").throw if %handoff<error>;
         X::Do321::Usage.new(message => "--recall: {%handoff<manifest><problems>.join('; ')}").throw
             if %handoff<manifest><problems>.first({ !.contains('has left no trail yet') });
@@ -3815,7 +3819,7 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
     my $ps = validate-work-package(%wp);
     X::Do321::Usage.new(message => $ps.Str).throw if $ps;
     # only a run that will happen is marked in flight on its step
-    stage-handoff($place, %wp<packageId>, %handoff) if %handoff && $learn;
+    stage-handoff($step-place, %wp<packageId>, %handoff, :$home) if %handoff && $learn;
     if $learn {
         # What a run was told is relied on afterwards (a project's pins are
         # checked against its skills), so that is written or the run does
@@ -4157,7 +4161,7 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
     $live.stop;
     %receipt = sign-receipt-if-keyed(%receipt, home-of($env));
     try $run-dir.add('receipt.json').spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
-    my $trail = (try leave-step-trail(%receipt, %wp)) // '';
+    my $trail = (try leave-step-trail(%receipt, %wp, home => home-of($env))) // '';
     with %receipt<evidence><proposal> { try $run-dir.add('proposal.json').spurt(to-pretty('DeploymentProposal', $_) ~ "\n") }
     if $g.json-out { $out.say(to-wire('RunReceipt', %receipt)) }
     # the receipt's record, last: the verdict word first, then what a caller

@@ -1,8 +1,8 @@
 # 0007: Tracks and Action Trails, kept in the place the work is done
 
-Status: slices 1 to 4 built, 2026-12-13: tracks, trails, the Careometer
-and the Action Compiler. N1ON planning, scheduling and Sweep are not
-built. What is open is listed at the end.
+Status: slices 1 to 5 built, 2026-12-13: tracks, trails, the Careometer,
+the Action Compiler and orchestration on a step. Scheduling and Sweep are
+not built. What is open is listed at the end.
 
 ## Context
 
@@ -115,11 +115,34 @@ Evidence: `t/83-handoff.rakutest`, through the real CLI and the fake
 Claude Code harness. On a run in the demo repository, compiling a
 two-trail horizon took 3 ms.
 
+## Orchestration on a step (slice 5)
+
+An agent that delegates (n1on, by its package's `delegates`, never by its
+name) given `--step` works through 0006's orchestration, unchanged in what
+it checks and grants:
+
+- The plan is asked for knowing the step's horizon. It leaves its trail
+  on the step like any run. A planner touches no files, so it has no
+  workspace. The step's place is the repository it was asked in, and a
+  pointer in the home (`~/.321/steps/PACKAGE`, a path and nothing else)
+  lets the run's end find it. The pointer is removed when the run ends.
+- Once the plan is accepted, each unit becomes a step of its own on the
+  same track. It waits on the step and on the units it follows, so its
+  horizon carries what they left. Its request then points there instead
+  of repeating their summaries.
+- Each unit runs as an ordinary run on its step and leaves its trail.
+- The orchestration's end is a trail on the step in the runtime's words.
+  It names the orchestration receipt by digest and links (`derived_from`)
+  each unit's trail. What the units found stays on their own trails.
+- A step that is not there refuses the orchestration before anything
+  runs.
+
+Evidence: `t/84-orchestrate-steps.rakutest`.
+
 ## What is open
 
-1. **N1ON** (slice 5), built on `0006-orchestration.md`, which already
-   checks and runs a delegating agent's plan. Its units would each act on
-   a step.
+1. **N1ON's own judgement** stays in its package (agents.321.do): when to
+   divide work, and which units. 321 knows no planner by name.
 2. **Scheduling, worktrees and leases** (slice 6). `321 start --isolate`
    and the workspace queue exist; a wake mechanism does not. A run
    restarted with `321 restart` does not yet keep its `--step`.

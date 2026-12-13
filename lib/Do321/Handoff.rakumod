@@ -77,22 +77,34 @@ my sub many(Int $n, Str $w --> Str) { "$n $w" ~ ($n == 1 ?? '' !! 's') }
 #| Keep a compiled handoff and mark its action in flight, for the package
 #| that carries it.  The handoff's text and manifest go to the place's
 #| objects; what is pending names both.
-sub stage-handoff(Str $place, Str $package-id, %compiled --> Hash) is export {
+#| Where a step's place is, by package id, kept in the home: a run whose
+#| agent touches no files has no workspace, yet acts on a step all the
+#| same.  It holds a path and nothing the place keeps.
+my sub pointer(IO::Path $home, Str $package-id --> IO::Path) { $home.add('steps').add($package-id) }
+
+sub stage-handoff(Str $place, Str $package-id, %compiled, IO::Path :$home --> Hash) is export {
     my %m = %( |%compiled<manifest>, packageId => $package-id );
     my $handoff = put-object($place, %compiled<text>.encode);
     my $manifest = put-object($place, encode-json-pretty(%m).encode);
     my %p = packageId => $package-id, step => %m<step>, compiled => %m<compiled>, :$handoff, :$manifest;
     add-pending($place, %p);
+    with $home { .add('steps').mkdir; pointer($_, $package-id).spurt($place) }
     %p;
 }
 
 #| Where a run ended that was compiled for a step, leave its trail there.
 #| Anything else is left alone.  Returns the trail's address, or '' when
 #| the run was for no step here; never throws into the run's own end.
-sub leave-step-trail(%receipt, %wp --> Str) is export(:DEFAULT, :hook) {
+sub leave-step-trail(%receipt, %wp, IO::Path :$home --> Str) is export(:DEFAULT, :hook) {
+    my $id = ~(%wp<packageId> // %receipt<packageId> // '');
+    return '' unless $id ~~ /^ <[0..9A..Z]> ** 26 $/;
     my $place = place-of(~(%wp<workspace><path> // ''));
+    with $home {
+        my $ptr = pointer($_, $id);
+        if $ptr.e { $place = $ptr.slurp.trim if $place eq ''; $ptr.unlink }
+    }
     return '' if $place eq '';
-    my %p = take-pending($place, ~(%wp<packageId> // %receipt<packageId> // '')) // return '';
+    my %p = take-pending($place, $id) // return '';
     my %r = resolve($place, %p<step>, current => %());
     return '' if %r<error> || %r<kind> ne 'step';
     my %in = trail-from-receipt(%receipt, %wp);

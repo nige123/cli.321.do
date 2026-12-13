@@ -93,6 +93,7 @@ sub mc-main(@argv --> Int) is export {
             when '--workspace' { return usage('--workspace needs a directory') if $i + 1 >= @args; %o<workspace> = @args[++$i] }
             when '--harness'   { return usage('--harness needs a name; 321 harness can lists them') if $i + 1 >= @args; %o<harness> = @args[++$i] }
             when '--isolate'   { %o<isolate> = True }
+            when '--step'      { return usage('--step needs a step: TRACK/STEP') if $i + 1 >= @args; %o<step> = @args[++$i] }
             default            { @rest.append(@args[$i .. *]); last }
         }
         $i++;
@@ -167,7 +168,7 @@ sub cmd-start(%o, @args --> Int) {
     my ($r, $err) = %w<package> ne ''
         ?? launch-package(%w<package>.IO, :workspace($ws), :continue(%w<continue>), :$harness)
         !! launch-run(%w<agent>, %w<words>, :workspace($ws), :via('321 start'), :$harness, :isolate(%w<isolate> || %o<isolate>), with => @(%w<with> // []).List, grant => @(%w<grant> // []).List,
-            step => %w<step> // '', recall => @(%w<recall> // []).List);
+            step => (%w<step> || %o<step> // ''), recall => @(%w<recall> // []).List);
     with $err { note "$ME: $err"; return $r.defined ?? EXIT-INTERNAL !! 5 }
     say-started(%o, $r, 'start');
 }
@@ -429,7 +430,7 @@ sub cmd-orchestrate(%o, Str $agent, @words --> Int) {
     my $objective = @words.join(' ').trim;
     return usage("what should $agent see done? Give it after the name") if $objective eq '';
     my $ws = %o<workspace> ne '' ?? %o<workspace> !! $*CWD.Str;
-    my ($o, $err) = start-orchestration($agent, $objective, workspace => $ws, trust-path => (%*ENV<DO_321_TRUST> // ''), via => '321');
+    my ($o, $err) = start-orchestration($agent, $objective, workspace => $ws, trust-path => (%*ENV<DO_321_TRUST> // ''), via => '321', step => (%o<step> // ''));
     with $err { note "$ME: $err"; return EXIT-INTERNAL }
     if %o<json> { say encode-json(%( orchestrationId => $o.id, dir => $o.dir.Str, phase => 'planning' )); return EXIT-OK }
     if %o<brief> { say record-line($o.id, 'planning', $o.dir.Str); return EXIT-OK }

@@ -355,7 +355,7 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
         with $! { try $opts.stderr.say("321: receipt file: {.message}") }
     }
     # a run compiled for a step leaves its trail there, whoever hosts it
-    try leave-step-trail(%receipt, %$wp) if $wp ~~ Associative;
+    try leave-step-trail(%receipt, %$wp, home => ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO) if $wp ~~ Associative;
     trace('serve: draining');
     unless $out.drain(DRAIN-TIMEOUT) {
         try $opts.stderr.say('321: stdout did not drain; the receipt was still written to --receipt if given');

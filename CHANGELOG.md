@@ -23,6 +23,10 @@ calling program will notice. Why a choice was made is in
   summary with a trail block, and when it ends its trail is left on the
   step, with the handoff and a manifest of what was chosen and why.
   `321 tracks horizon STEP` shows that choice without running anything.
+- An agent that delegates, given `--step`, plans knowing the step's
+  horizon. Each unit of its plan becomes a step on the same track, waiting
+  on the step and on the units it follows, and leaves its trail there. The
+  orchestration's end is a trail on the step, linked to each unit's.
 
 ## 0.22.0, 2026-12-12
 
