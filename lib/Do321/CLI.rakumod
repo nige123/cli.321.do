@@ -38,6 +38,7 @@ use Do321::Look;
 use Do321::Screens;
 use Do321::History :read;
 use Do321::Learn;
+use Do321::TrackCmds;
 use Do321::Recommend;
 use Do321::HarnessNotes;
 use Do321::Registry;
@@ -389,6 +390,8 @@ sub cli-run(Env $env is copy --> Int) {
         when 'value'    { return cmd-value($env, $g, @rest[1 .. *]) }
         when 'outcome'  { return cmd-outcome($env, $g, @rest[1 .. *]) }
         when 'lessons'  { return cmd-lessons($env, $g, @rest[1 .. *]) }
+        when 'tracks'   { return cmd-tracks($env, $g, @rest[1 .. *]) }
+        when 'trails'   { return cmd-trails($env, $g, @rest[1 .. *]) }
         when 'resources' { return cmd-resources($env, $g, @rest[1 .. *]) }
         when 'skills'   { return cmd-skills($env, $g, @rest[1 .. *]) }
         when 'registry' { return cmd-registry($env, $g, @rest[1 .. *]) }
@@ -1650,6 +1653,23 @@ sub cmd-resources(Env $env, Global $g, @args --> Int) {
 #| `321 lessons`: what agents have learnt in this repository.  Add one,
 #| see whether it helps, keep it or revert it.  A lesson is a file in the
 #| repository it was learnt in, and is told to work there and nowhere else.
+#| `321 tracks` and `321 trails`: agent work in this repository, step by
+#| step, and what each action left.  The screens are Do321::TrackCmds.
+my sub track-flags(Global $g, @args --> List) {
+    my @a = @args.grep({ $_ ne '--plain' });
+    my $json = $g.json-out || so @a.first('--json');
+    my $brief = $g.brief || so @a.first('--brief');
+    (@a.grep({ $_ ne '--json' && $_ ne '--brief' }).Array, $json, $brief);
+}
+sub cmd-tracks(Env $env, Global $g, @args --> Int) {
+    my ($a, $json, $brief) = track-flags($g, @args);
+    tracks-command($env, place-here($g), @$a, :$json, :$brief);
+}
+sub cmd-trails(Env $env, Global $g, @args --> Int) {
+    my ($a, $json, $brief) = track-flags($g, @args);
+    trails-command($env, place-here($g), home-of($env), @$a, :$json, :$brief);
+}
+
 sub cmd-lessons(Env $env, Global $g, @args --> Int) {
     my $home = home-of($env);
     my @a = @args.grep({ $_ ne '--plain' });

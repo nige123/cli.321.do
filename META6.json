@@ -57,6 +57,8 @@
     "Do321::JSON": "lib/Do321/JSON.rakumod",
     "Do321::Keys": "lib/Do321/Keys.rakumod",
     "Do321::Learn": "lib/Do321/Learn.rakumod",
+    "Do321::TrackCmds": "lib/Do321/TrackCmds.rakumod",
+    "Do321::Tracks": "lib/Do321/Tracks.rakumod",
     "Do321::Look": "lib/Do321/Look.rakumod",
     "Do321::Mission": "lib/Do321/Mission.rakumod",
     "Do321::Orchestrate": "lib/Do321/Orchestrate.rakumod",

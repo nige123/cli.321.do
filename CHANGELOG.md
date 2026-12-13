@@ -4,6 +4,19 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Added
+
+- `321 tracks` and `321 trails`: agent work in this repository, step by
+  step, and what each action left. A track (`local/track/NAME`) has
+  numbered steps, and each step has trails (`NAME/STEP/TRAIL`), kept under
+  `.321/tracks` and written once. `321 trails show ADDRESS#summary` gives
+  one part; `find` searches by words; `related` follows typed links;
+  `check` says whether everything is as written. `321 trails record RUN`
+  leaves a trail from a run's receipt, which it refers to by digest.
+  Their `--brief` records are pinned by t/82-tracks-cli.rakutest. Why: `docs/decisions/0007-tracks-and-trails.md`.
+
 ## 0.22.0, 2026-12-12
 
 ### Added

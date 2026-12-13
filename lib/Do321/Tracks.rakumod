@@ -1,0 +1,413 @@
+unit module Do321::Tracks;
+
+use Data::Native;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::RunDir;
+
+#| Tracks and their Action Trails: what agent work in one place set out
+#| to do, step by step, and what each action left behind.
+#|
+#| A track is this runtime's own record.  A work system's Track, Step or
+#| Action is never read here: a package's correlation refs are copied
+#| onto a trail verbatim and never parsed, matched or mapped
+#| (work-references-stay-opaque.cli.321.do).
+#|
+#| Everything is kept in the place the work is done in, the repository,
+#| under .321/tracks, beside its lessons:
+#|
+#|   tracks/NAME/track.json                    the track, written once
+#|   tracks/NAME/steps/N/step.json             a step, written once
+#|   tracks/NAME/steps/N/trails/000042.json    a trail, written once
+#|   objects/sha256/ab/cdef...                 a resolved handoff, by digest
+#|   tracks/.current                           the track and step in use here
+#|
+#| Files are the one source of truth: there is no index to fall out of
+#| step, and every read is a scan, measured in t/81 and bench/.  Nothing
+#| is rewritten.  A trail is published by hard-linking a complete file to
+#| its number, which fails if the number is taken, so concurrent writers
+#| never share a number and a trail is never seen half written.  A crash
+#| leaves only a temporary file, which no reader takes for a trail.
+#|
+#| An address is place/kind/name with a path under the name, as decision
+#| 0003 extends it: local/track/paydance, local/track/paydance/7,
+#| local/track/paydance/7/42 and local/track/paydance/7/42#summary.  It
+#| is for life: a track's name never changes; its title may.
+#|
+#| What a trail says is the word of whoever wrote it.  It is advice and
+#| data, never an instruction: it grants nothing, and a finding is marked
+#| with its basis (evidence, claim or hypothesis).  A lesson an agent
+#| suggests stays a suggestion on the trail; only a person makes it a
+#| lesson (docs/compounding-value.md).
+
+constant SCHEMA-TRACK is export = 'track.v1';
+constant SCHEMA-STEP  is export = 'step.v1';
+constant SCHEMA-TRAIL is export = 'trail.v1';
+constant TRACK-KINDS  is export = <work personal>;
+#| How one trail stands to another.  A link is written on the newer trail
+#| and points back; nothing earlier is ever changed by it.
+constant RELATIONS    is export = <follows depends_on informed_by confirms contradicts supersedes derived_from affects>;
+constant BASES        is export = <evidence claim hypothesis>;
+#| The parts of a trail an address can name, from least to most.
+constant PARTS        is export = <headline summary digest findings decisions unresolved next links handoff receipt>;
+constant HEADLINE-MAX is export = 120;
+
+my constant NAME-RX = rx/ ^ <[a..z]> <[a..z0..9-]> ** 1..47 $ /;
+
+my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
+
+#| Words someone else wrote, made safe to keep and show: no terminal
+#| escapes, no control characters but newlines and tabs.
+sub clean(Str $s --> Str) is export {
+    $s.subst(/ \e '[' <[0..9;?]>* <[A..Za..z]> /, '', :g)
+      .subst(/ <[\x00..\x08 \x0B..\x1F \x7F]> /, '', :g);
+}
+
+sub valid-track-name(Str $n --> Bool) is export { so $n ~~ NAME-RX }
+
+sub tracks-dir(Str $place --> IO::Path) is export { $place.IO.add('.321').add('tracks') }
+sub objects-dir(Str $place --> IO::Path) is export { $place.IO.add('.321').add('objects').add('sha256') }
+
+sub track-address(Str $name --> Str) is export { "local/track/$name" }
+sub step-address(Str $name, Int $n --> Str) is export { "local/track/$name/$n" }
+sub trail-address(Str $name, Int $n, Int $m --> Str) is export { "local/track/$name/$n/$m" }
+
+my sub read-doc(IO::Path $f) {
+    return Nil unless $f.e;
+    my $d = try parse-json($f.slurp);
+    $d ~~ Associative ?? $d !! Nil;
+}
+
+#| Publish a whole file at a path that must not exist yet.  True when it
+#| was published, False when the path was already taken.
+my sub publish-new(IO::Path $final, Str $text --> Bool) {
+    $final.parent.mkdir unless $final.parent.d;
+    my $tmp = $final.parent.add('.tmp-' ~ new-ulid());
+    my $h = $tmp.open(:w);
+    $h.print($text);
+    $h.close;
+    my $ok = so try { $tmp.link($final.Str); True };
+    $tmp.unlink;
+    $ok;
+}
+
+# ------------------------------------------------------------------ objects
+
+#| Keep a blob by its digest; the same bytes are kept once.
+sub put-object(Str $place, Blob $b --> Str) is export {
+    my $d = sha256-hex($b);
+    my $f = objects-dir($place).add($d.substr(0, 2)).add($d.substr(2));
+    return "sha256:$d" if $f.e;
+    $f.parent.mkdir unless $f.parent.d;
+    my $tmp = $f.parent.add('.tmp-' ~ new-ulid());
+    $tmp.spurt($b);
+    try $tmp.link($f.Str);
+    $tmp.unlink;
+    "sha256:$d";
+}
+
+#| A blob by its digest, only when its bytes still hash to it.
+sub get-object(Str $place, Str $ref --> Blob) is export {
+    return Blob without $ref;
+    my $d = $ref.subst(/^ 'sha256:' /, '');
+    return Blob unless $d ~~ /^ <[0..9a..f]> ** 64 $/;
+    my $f = objects-dir($place).add($d.substr(0, 2)).add($d.substr(2));
+    return Blob unless $f.e;
+    my $b = $f.slurp(:bin);
+    sha256-hex($b) eq $d ?? $b !! Blob;
+}
+
+# ------------------------------------------------------------------- tracks
+
+sub tracks(Str $place --> List) is export {
+    return () if $place eq '' || !tracks-dir($place).d;
+    tracks-dir($place).dir.grep(*.d).sort.map({ read-doc(.add('track.json')) // Empty }).List;
+}
+
+sub track(Str $place, Str $name) is export {
+    return Nil if $place eq '' || !valid-track-name($name);
+    read-doc(tracks-dir($place).add($name).add('track.json'));
+}
+
+#| Start a track.  Fails with the reason when the name is not a label or
+#| is already a track's: a name is for life and is never given again.
+sub new-track(Str $place, Str $name, Str :$kind = 'work', Str :$agent = '', Str :$title = '', :@refs) is export {
+    return fail("a track lives in a repository, and this directory is in none") if $place eq '';
+    return fail("'$name' is not a track name: lower-case letters, digits and hyphens, starting with a letter, 2 to 48") unless valid-track-name($name);
+    return fail("a track is $(TRACK-KINDS.join(' or ')), not '$kind'") unless $kind eq any(TRACK-KINDS);
+    return fail("a personal track names the agent it is for") if $kind eq 'personal' && $agent eq '';
+    my %t = schema => SCHEMA-TRACK, id => new-ulid(), name => $name, address => track-address($name),
+            kind => $kind, title => clean($title), created => stamp(),
+            |($agent ne '' ?? (agent => $agent) !! ()),
+            |(@refs ?? (correlation => [@refs]) !! ());
+    my $dir = tracks-dir($place).add($name);
+    return fail("'$name' is already a track here, as {track-address($name)}") unless publish-new($dir.add('track.json'), encode-json-pretty(%t) ~ "\n");
+    %t;
+}
+
+# -------------------------------------------------------------------- steps
+
+my sub steps-dir(Str $place, Str $name --> IO::Path) { tracks-dir($place).add($name).add('steps') }
+
+sub steps(Str $place, Str $name --> List) is export {
+    my $d = steps-dir($place, $name);
+    return () unless $d.d;
+    $d.dir.grep({ .d && .basename ~~ /^ \d+ $/ }).sort(*.basename.Int)
+      .map({ read-doc(.add('step.json')) // Empty }).List;
+}
+
+sub step(Str $place, Str $name, Int $n) is export {
+    read-doc(steps-dir($place, $name).add(~$n).add('step.json'));
+}
+
+#| Add the next step to a track, numbered after the last.  Two writers at
+#| once get two numbers.
+sub new-step(Str $place, Str $name, Str $objective, :$after) is export {
+    my @after = ($after // ()).flat;
+    my %t = track($place, $name) // return fail("there is no track called '$name' here");
+    return fail("a step says what it is for") if $objective.trim eq '';
+    my $n = (steps($place, $name).map(*<n>).max max 0) + 1;
+    loop {
+        my %s = schema => SCHEMA-STEP, id => new-ulid(), track => %t<id>, n => $n,
+                address => step-address($name, $n), objective => clean($objective.trim), created => stamp(),
+                |(@after ?? (after => [@after.map(*.Int)]) !! ());
+        return %s if publish-new(steps-dir($place, $name).add(~$n).add('step.json'), encode-json-pretty(%s) ~ "\n");
+        $n++;
+    }
+}
+
+# ------------------------------------------------------------------- trails
+
+my sub trails-dir(Str $place, Str $name, Int $n --> IO::Path) { steps-dir($place, $name).add(~$n).add('trails') }
+
+sub trails(Str $place, Str $name, Int $n --> List) is export {
+    my $d = trails-dir($place, $name, $n);
+    return () unless $d.d;
+    $d.dir(test => /^ \d ** 6 '.json' $/).sort.map({ read-doc($_) // Empty }).List;
+}
+
+#| Every trail in the place, oldest first within each step.
+sub all-trails(Str $place --> List) is export {
+    tracks($place).map(-> %t { steps($place, %t<name>).map(-> %s { |trails($place, %t<name>, %s<n>) }) }).flat.List;
+}
+
+#| A list as written, where one item may have come without its list.
+my sub list-of($v --> List) { $v ~~ Associative ?? ($v,) !! $v ~~ Positional ?? @$v.List !! () }
+
+my sub str-list($v --> Array) {
+    return [] without $v;
+    [ ($v ~~ Positional ?? @$v !! ($v,)).map({ clean(~$_).trim }).grep(* ne '') ];
+}
+
+#| A trail as written, checked and made safe.  What it says stays the
+#| writer's word: the runtime adds only where it is, when, and the links
+#| it could resolve.  Fails with every reason at once.
+sub shape-trail(%in, Str $place --> Hash) is export {
+    my @why;
+    my $headline = clean(~(%in<headline> // '')).lines.head // '';
+    $headline = $headline.trim;
+    @why.push('a trail has a headline') if $headline eq '';
+    $headline = $headline.substr(0, HEADLINE-MAX - 1) ~ '…' if $headline.chars > HEADLINE-MAX;
+    my @findings;
+    for list-of(%in<findings>) -> $f {
+        my %f = $f ~~ Associative ?? %$f !! %( text => ~$f );
+        my $basis = %f<basis> // 'claim';
+        @why.push("a finding's basis is $(BASES.join(', ')), not '$basis'") unless $basis eq any(BASES);
+        my $text = clean(~(%f<text> // '')).trim;
+        @findings.push(%( :$text, :$basis, |(%f<evidence> ?? (evidence => str-list(%f<evidence>)) !! ()) )) if $text ne '';
+    }
+    my @links;
+    for list-of(%in<links>) -> $l {
+        next unless $l ~~ Associative;
+        my $rel = ~($l<rel> // '');
+        @why.push("a link is $(RELATIONS.join(', ')), not '$rel'") unless $rel eq any(RELATIONS);
+        my %to = resolve($place, ~($l<to> // ''));
+        if %to<error> { @why.push("a $rel link: %to<error>"); next }
+        if %to<kind> ne 'trail' { @why.push("a $rel link points at a trail, not a %to<kind> (%to<address>)"); next }
+        @links.push(%( :$rel, to => %to<trail><id>, address => %to<address> ));
+    }
+    my %by = %in<by> ~~ Associative ?? %( kind => ~(%in<by><kind> // 'unstated'), name => clean(~(%in<by><name> // '')) ) !! %( kind => 'unstated' );
+    @why.push("a trail is written by an agent, a person or the runtime, not '%by<kind>'") unless %by<kind> eq any(<agent person runtime unstated>);
+    return %( error => @why.join('; ') ) if @why;
+    %( :$headline, summary => clean(~(%in<summary> // '')).trim, status => clean(~(%in<status> // 'recorded')),
+       findings => @findings, decisions => str-list(%in<decisions>), unresolved => str-list(%in<unresolved>),
+       affects => str-list(%in<affects>), next => str-list(%in<next>),
+       suggestedLessons => str-list(%in<suggestedLessons>), links => @links, :%by,
+       |(%in<agent> ?? (agent => clean(~%in<agent>)) !! ()),
+       |(%in<intention> ~~ Associative ?? (intention => %in<intention>) !! ()),
+       |(%in<run> ~~ Associative ?? (run => %in<run>) !! ()),
+       |(%in<correlation> ?? (correlation => %in<correlation>) !! ()),
+       |(%in<handoff> ?? (handoff => ~%in<handoff>) !! ()),
+       |(%in<evidence> ?? (evidence => str-list(%in<evidence>)) !! ()) );
+}
+
+#| Publish a trail on a step.  It takes the next number there and is
+#| never written again.
+sub add-trail(Str $place, Str $name, Int $n, %in) is export {
+    step($place, $name, $n) // return fail("there is no step {step-address($name, $n)} here");
+    my %t = track($place, $name);
+    my %shaped = shape-trail(%in, $place);
+    return fail(%shaped<error>) if %shaped<error>;
+    my $td = trails-dir($place, $name, $n);
+    my $m = (($td.d ?? $td.dir(test => /^ \d ** 6 '.json' $/).map(*.basename.substr(0, 6).Int).max !! 0) max 0) + 1;
+    loop {
+        my %doc = schema => SCHEMA-TRAIL, id => new-ulid(), address => trail-address($name, $n, $m),
+                  track => %t<id>, step => $n, seq => $m, recorded => stamp(), |%shaped;
+        return %doc if publish-new(trails-dir($place, $name, $n).add(sprintf('%06d.json', $m)), encode-json-pretty(%doc) ~ "\n");
+        $m++;
+    }
+}
+
+#| A trail from what a run left: its receipt says what happened, and the
+#| package what was asked.  The receipt is referred to by digest, never
+#| copied: it stays where runs are kept.  The summary is the receipt's,
+#| so it is the runtime's word on the run.
+sub trail-from-run(RunDir $r, %extra = %() --> Hash) is export {
+    my %rc = $r.receipt;
+    return %( error => "run {$r.id} has no receipt yet: a trail is left once it ends" ) unless %rc;
+    my %wp = (try read-doc($r.dir.add('work-package.json'))) // %();
+    my $summary = clean(~(%rc<summary> // ''));
+    my %in = headline => ($summary.lines.first(*.trim ne '') // "run {$r.id} {%rc<status> // 'ended'}"),
+             summary => $summary, status => ~(%rc<status> // 'ended'),
+             by => %( kind => 'runtime', name => '321' ),
+             agent => ~(%rc<agent><id> // %rc<agent><name> // ''),
+             run => %( runId => $r.id, receiptId => %rc<receiptId> // '', receiptDigest => %rc<receiptDigest> // '',
+                       packageId => %rc<packageId> // '' ),
+             intention => %( objective => clean(~(%wp<objective> // '')).substr(0, 400), packageId => %rc<packageId> // '' ),
+             |(%rc<correlation> ?? (correlation => %rc<correlation>) !! ()),
+             |%extra;
+    %in;
+}
+
+# ---------------------------------------------------------------- addresses
+
+#| The track and step this place is working in, as `321 tracks use` set it.
+sub current(Str $place --> Hash) is export {
+    return %() if $place eq '';
+    read-doc(tracks-dir($place).add('.current')) // %();
+}
+
+sub set-current(Str $place, Str $name, Int $step = 0) is export {
+    tracks-dir($place).mkdir;
+    write-atomic(tracks-dir($place).add('.current'), encode-json(%( track => $name, |($step ?? (step => $step) !! ()) )) ~ "\n");
+}
+
+#| What an address names, or why it names nothing.  Never a guess: a form
+#| that could mean two things here is refused with both.
+#|
+#|   local/track/NAME[/N[/M]][#part]   the whole address
+#|   NAME[/N[/M]][#part]               a track named here
+#|   N, N/M [#part]                    under the current track or step
+#|   a trail's id                      that trail, wherever it is
+sub resolve(Str $place, Str $address, Hash :$current = current($place) --> Hash) is export {
+    return %( error => 'a track lives in a repository, and this directory is in none' ) if $place eq '';
+    my ($path, $part) = $address.trim.split('#', 2);
+    $part //= '';
+    return %( error => "'#$part' is not a part of a trail: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(PARTS);
+    return %( error => 'no address given' ) if $path eq '';
+    if $path ~~ /^ <[0..9 A..H J K M N P..T V..Z]> ** 26 $/ {
+        my %t = all-trails($place).first({ .<id> eq $path }) // return %( error => "no trail here has the id $path" );
+        return %( kind => 'trail', trail => %t, address => %t<address>, :$part );
+    }
+    my @p = $path.split('/');
+    @p = @p[2..*] if @p >= 3 && @p[0] eq 'local' && @p[1] eq 'track';
+    return %( error => "'$path' is not an address here: tracks are local/track/NAME" ) if @p[0] ~~ /^ <[a..z]>+ $/ && @p >= 3 && @p[0] ne 'local' && @p[1] eq 'track';
+    my ($name, $n, $m);
+    if @p[0] ~~ /^ \d+ $/ {
+        my $cur = $current<track> // return %( error => "'$path' is relative, and no track is in use here: say which, as NAME/$path" );
+        return %( error => "'$path' has too many parts for a relative address" ) if @p > 2;
+        $name = $cur;
+        if @p == 2 { ($n, $m) = @p[0].Int, @p[1].Int }
+        elsif $current<step> { ($n, $m) = $current<step>.Int, @p[0].Int }
+        else { $n = @p[0].Int }
+    }
+    else {
+        $name = @p[0];
+        return %( error => "'$path' has too many parts: a trail is NAME/STEP/TRAIL" ) if @p > 3;
+        return %( error => "'{@p[1]}' is not a step number" ) if @p >= 2 && @p[1] !~~ /^ \d+ $/;
+        return %( error => "'{@p[2]}' is not a trail number" ) if @p == 3 && @p[2] !~~ /^ \d+ $/;
+        $n = @p[1].Int if @p >= 2;
+        $m = @p[2].Int if @p == 3;
+    }
+    my %t = track($place, $name) // return %( error => "there is no track called '$name' here" );
+    return %( kind => 'track', track => %t, address => track-address($name), :$part ) without $n;
+    my %s = step($place, $name, $n) // return %( error => "there is no step {step-address($name, $n)} here" );
+    return %( kind => 'step', track => %t, step => %s, address => step-address($name, $n), :$part ) without $m;
+    my $f = trails-dir($place, $name, $n).add(sprintf('%06d.json', $m));
+    my %tr = read-doc($f) // return %( error => "there is no trail {trail-address($name, $n, $m)} here" );
+    %( kind => 'trail', track => %t, step => %s, trail => %tr, address => trail-address($name, $n, $m), :$part );
+}
+
+# ---------------------------------------------------------------- retrieval
+
+#| One part of a trail, as little as was asked for.  The digest is the
+#| structured part without the prose; the handoff is the resolved text.
+sub trail-part(Str $place, %t, Str $part) is export {
+    given $part {
+        when 'headline' { %t<headline> }
+        when 'summary'  { %t<summary> ne '' ?? %t<summary> !! %t<headline> }
+        when 'digest'   { %( %t<findings decisions unresolved affects next links>:p.grep(*.value) ) }
+        when 'handoff'  { my $b = get-object($place, %t<handoff> // Str); $b.defined ?? $b.decode !! Nil }
+        when 'receipt'  { %t<run> // Nil }
+        default         { %t{$part} }
+    }
+}
+
+#| Trails that say something about these words, most mentions first.  A
+#| plain scan: a trail says what it is about in its own words.
+sub find-trails(Str $place, Str $text, Int :$limit = 20 --> List) is export {
+    my @words = $text.lc.words.grep(*.chars > 1);
+    return () unless @words;
+    all-trails($place).map(-> %t {
+        my $hay = (%t<headline>, %t<summary>, |%t<findings>.map(*<text>), |%t<decisions>, |%t<unresolved>, |%t<affects>).join("\n").lc;
+        my $hits = [+] @words.map({ +$hay.indices($_) });
+        @words.map({ $hay.contains($_) }).all ?? %( trail => %t, :$hits ) !! Empty;
+    }).sort({ -.<hits>, .<trail><recorded> }).head($limit).map(*<trail>).List;
+}
+
+#| How a trail stands to the others: what it points at, and what points
+#| at it, with the relation.  Either way the link was written by the
+#| newer trail.
+sub related(Str $place, %t --> List) is export {
+    my @all = all-trails($place);
+    my %by-id = @all.map({ .<id> => $_ });
+    my @out;
+    for @(%t<links> // []) -> %l {
+        @out.push(%( way => 'to', rel => %l<rel>, trail => %by-id{%l<to>} // %( id => %l<to>, address => %l<address>, missing => True ) ));
+    }
+    for @all -> %o {
+        for @(%o<links> // []).grep({ .<to> eq %t<id> }) -> %l {
+            @out.push(%( way => 'from', rel => %l<rel>, trail => %o ));
+        }
+    }
+    @out.List;
+}
+
+#| Is everything here as it was written?  Each trail where its address
+#| says, each link to a trail that is here, each handoff still hashing to
+#| its digest, and no write left half done.  Reports; changes nothing.
+sub check-tracks(Str $place --> List) is export {
+    my @found;
+    my %ids;
+    for tracks($place) -> %t {
+        for steps($place, %t<name>) -> %s {
+            my $d = trails-dir($place, %t<name>, %s<n>);
+            next unless $d.d;
+            for $d.dir -> $f {
+                if $f.basename.starts-with('.tmp-') { @found.push("a write was left half done: {$f.relative($place)}"); next }
+                next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
+                my %tr = read-doc($f) // do { @found.push("not a trail: {$f.relative($place)}"); next };
+                my $want = trail-address(%t<name>, %s<n>, $f.basename.substr(0, 6).Int);
+                @found.push("{$f.relative($place)} says it is %tr<address>") if %tr<address> ne $want;
+                @found.push("$want: its handoff no longer matches {%tr<handoff>}") if %tr<handoff> && !get-object($place, %tr<handoff>).defined;
+                %ids{%tr<id>} = $want;
+            }
+        }
+    }
+    for all-trails($place) -> %tr {
+        for @(%tr<links> // []) -> %l {
+            @found.push("%tr<address>: its %l<rel> link points at a trail that is not here (%l<address>)") unless %ids{%l<to>}:exists;
+        }
+    }
+    @found.List;
+}

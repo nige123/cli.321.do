@@ -142,6 +142,15 @@ sub topics(--> List) is export {
       'Advice learnt doing work here, kept under .321/lessons and told only to runs here. --to keeps it in a knowledge store policy names, for the places its owner listed. Confidential to its owner; grants nothing. show says who may be told and if it helps. add also takes --skill, --expires, --from.',
       '321 lessons add --agent helper run the tests with prove -j4'),
 
+    t('tracks', LEARN, 'agent work in this repository, step by step',
+      ['321 tracks [show ADDRESS]', '321 tracks new NAME [--title WORDS] [--personal AGENT]', '321 tracks step TRACK <what it is for...>', '321 tracks use ADDRESS'],
+      'Each step of a track is numbered, and each action leaves a trail on its step. Kept under .321/tracks here and nowhere else. An address is for life: local/track/NAME/STEP/TRAIL, NAME/STEP/TRAIL, or a number under what is in use.',
+      '321 tracks new paydance --title "invoice validation"'),
+    t('trails', LEARN, 'what each action left, recalled by address or words',
+      ['321 trails show ADDRESS[#PART]', '321 trails record RUN [--step ADDRESS]', '321 trails add FILE|- | find WORDS | related ADDRESS | check'],
+      'Written once, never changed. #summary, #digest or #handoff gives as little as is needed. record leaves one from a run\'s receipt, referred to by digest. A trail is its writer\'s word: it grants nothing.',
+      '321 trails record 3by --step paydance/2'),
+
     t('resources', 'Agents and trust', 'other repositories and files a run can be given',
       ['321 resources [add NAME PATH [--url ADDRESS] | remove NAME]', '321 --with NAME[:write] <agent> <request...>'],
       'What a run is given besides its own directory. A resource has a name; where it is on this machine stays in ~/.321/resources.json. A run gets those named with --with and no others, to read, or NAME:write to change. With 321 start --isolate each one it may change is a worktree of its own. The receipt records where the work was done. Not a sandbox.',

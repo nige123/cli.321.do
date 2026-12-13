@@ -75,6 +75,14 @@ to its scope. It is told only to work in that scope. Going wider is a
 person making a skill of it. Harness notes are a separate thing and
 come only from documentation, probes and benchmarks.
 
+**Tracks and trails.** What agent work in a repository set out to do,
+step by step, and what each action left: `local/track/NAME/STEP/TRAIL`,
+kept under `.321/tracks` in that repository, written once and recalled
+by address, by typed link or by words. A trail is its writer's word and
+grants nothing; a run's receipt is referred to by digest, not copied. A
+work system's references ride on it verbatim. See
+`decisions/0007-tracks-and-trails.md`.
+
 **Evidence.** The receipt binds the package digest, the agent digest,
 the plan, each attempt, tool calls, files changed, external actions,
 approvals, controllers and cost. It now also carries `authority`:
@@ -121,8 +129,9 @@ harness. `advisory`: the agent is told and nothing is stopped.
   says which promises tests checked and which are left to a person; it
   cannot yet say a promise was enforced as the run went, because no
   promise names the rule that would enforce it.
-- **Memory** beyond lessons and a continued session is not a thing an
-  agent carries.
+- **Memory** beyond lessons, trails and a continued session is not a
+  thing an agent carries. Trails are kept and recalled, but nothing yet
+  compiles them into what a run is told (0007, slices 3 and 4).
 - **Lessons made from a run are not on that run's receipt.** The
   receipt is sealed first; the lesson's provenance names the run.
 - **Cross-harness learning** stops at the scoreboard a person reads.
