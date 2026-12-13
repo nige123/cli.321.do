@@ -1,0 +1,57 @@
+# The offline measurement of what an agent is told of earlier work
+# (Do321::MindBench): it scores what it says it scores, gives the same
+# answer twice, and keeps every arm to the same budget.  The last
+# subtest pins what Sweep is for, so a change that loses it is seen.
+# No model is called.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::MindBench;
+
+subtest 'the scorer counts what it says it counts' => {
+    my $place = temp-dir().add('s');
+    $place.mkdir;
+    my %facts = decision => ['use pence'], open => ['who approves?'], stale => ['old rule'],
+                contradiction => [ ['it is safe', 'it is not safe', 'x/1/1', 'x/2/1'], ], unrelated => ['guide page'];
+    my %all = score-context($place.Str, "use pence\nwho approves?\nold rule (superseded)\nx/2/1 contradicts x/1/1: it is not safe, it is safe", %facts);
+    is %all<decision><told>, 1, 'a fact in the context is told';
+    is %all<open><lost>, 0, 'and not lost';
+    is %all<stale-as-standing>, 0, 'an overturned rule said to be superseded is not stale';
+    is %all<contradiction><marked>, 1, 'a disagreement named as one is marked';
+    my %none = score-context($place.Str, "old rule\nguide page 3", %facts);
+    is %none<decision><lost>, 1, 'a fact not there is lost';
+    is %none<stale-as-standing>, 1, 'an overturned rule told plainly is stale';
+    is %none<contradiction><marked>, 0, 'a disagreement not told is not marked';
+    is %none<unrelated-share>, 0.5, 'and unrelated lines are counted';
+};
+
+my $root = temp-dir().add('bench');
+$root.mkdir;
+my @rows = SCENARIOS.keys.sort.map({ |run-scenario($_, $root.add('one'), budget => 1200) });
+
+subtest 'every scenario, every arm, the same budget' => {
+    is @rows.elems, SCENARIOS.elems * ARMS.elems, 'a row for each';
+    ok @rows.map(*<budget>).unique.elems == 1, 'one budget for all';
+    is @rows.map(*<tokenBasis>).unique.join, 'estimate: characters / 4', 'tokens said to be an estimate';
+    for @rows.grep(*<arm> eq 'A') { ok .<tokens> <= .<budget>, "A keeps to the budget in {.<scenario>}" }
+    my $report = mind-report(@rows);
+    ok $report.contains('no model called') && $report.contains('told+reachable/planted'), 'the report says what it is';
+};
+
+subtest 'the same answer twice' => {
+    my @again = SCENARIOS.keys.sort.map({ |run-scenario($_, $root.add('two'), budget => 1200) });
+    is-deeply @again.map({ (.<scenario>, .<arm>, .<tokens>, .<score>) }).List,
+              @rows.map({ (.<scenario>, .<arm>, .<tokens>, .<score>) }).List, 'scores and tokens do not move';
+};
+
+subtest 'what Sweep is for, on a long history' => {
+    my %c = @rows.first({ .<scenario> eq 'long-lived' && .<arm> eq 'C' })<score>;
+    my %b = @rows.first({ .<scenario> eq 'long-lived' && .<arm> eq 'B' })<score>;
+    is %c<decision><lost>, 0, 'with the digest, no standing decision is lost';
+    is %c<contradiction><marked>, 1, 'the disagreement is told as one';
+    is %c<stale-as-standing>, 0, 'nothing overturned is told as standing';
+    ok %b<decision><lost> > 0, 'without a sweep the horizon loses old decisions (a known limit, see docs/mindspace-measurement.md)';
+};
+
+done-testing;

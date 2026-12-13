@@ -197,7 +197,15 @@ sub all-trails(Str $place --> List) is export {
 }
 
 #| A list as written, where one item may have come without its list.
-my sub list-of($v --> List) { $v ~~ Associative ?? ($v,) !! $v ~~ Positional ?? @$v.List !! () }
+#| One item or a list of them.  A list of nothing but pairs is one item
+#| whose fields were flattened (in Raku, [ %h ] is the pairs of %h): read
+#| as one, so no field of it is dropped in silence.
+my sub list-of($v --> List) {
+    return ($v,) if $v ~~ Associative;
+    return () unless $v ~~ Positional;
+    return (%(@$v),) if @$v && @$v.all ~~ Pair;
+    @$v.List;
+}
 
 my sub str-list($v --> Array) {
     return [] without $v;
@@ -231,6 +239,14 @@ sub shape-trail(%in, Str $place --> Hash) is export {
         if %to<kind> ne 'trail' { @why.push("a $rel link points at a trail, not a %to<kind> (%to<address>)"); next }
         @links.push(%( :$rel, to => %to<trail><id>, address => %to<address> ));
     }
+    # the digests it names (Sweep's), by address: what a run on a step it
+    # is waited on by is told whole
+    my @digests;
+    for str-list(%in<digests>) -> $a {
+        my %d = resolve($place, $a);
+        if %d<error> || %d<kind> ne 'digest' { @why.push("a digest it names: {%d<error> // "$a is a %d<kind>, not a digest"}"); next }
+        @digests.push(%d<address>);
+    }
     my %by = %in<by> ~~ Associative ?? %( kind => ~(%in<by><kind> // 'unstated'), name => clean(~(%in<by><name> // '')) ) !! %( kind => 'unstated' );
     @why.push("a trail is written by an agent, a person or the runtime, not '%by<kind>'") unless %by<kind> eq any(<agent person runtime unstated>);
     return %( error => @why.join('; ') ) if @why;
@@ -238,6 +254,7 @@ sub shape-trail(%in, Str $place --> Hash) is export {
        findings => @findings, decisions => str-list(%in<decisions>), unresolved => str-list(%in<unresolved>),
        affects => str-list(%in<affects>), next => str-list(%in<next>),
        suggestedLessons => str-list(%in<suggestedLessons>), links => @links, :%by,
+       |(@digests ?? (digests => @digests) !! ()),
        |(%in<agent> ?? (agent => clean(~%in<agent>)) !! ()),
        |(%in<intention> ~~ Associative ?? (intention => %in<intention>) !! ()),
        |(%in<run> ~~ Associative ?? (run => %in<run>) !! ()),

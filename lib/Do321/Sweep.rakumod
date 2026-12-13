@@ -99,7 +99,7 @@ sub sweep-track(Str $place, Str $name --> Hash) is export {
     my @newest = @trails.sort(*<recorded>).reverse;
     my @live = @newest.grep({ !%superseded-by{.<id>} });
     my @decisions = gather(@live.map(-> %o { |%o<decisions>.map({ ($_, %o<address>, %()) }) }));
-    my @findings = gather(@live.map(-> %o { |%o<findings>.map({ (.<text>, %o<address>, %( basis => .<basis> )) }) }))
+    my @findings = gather(@live.map(-> %o { |%o<findings>.map({ (.<text>, %o<address>, %( basis => .<basis>, |(.<evidence> ?? (evidence => .<evidence>.Array) !! ()) )) }) }))
         .sort({ BASES.first(* eq .<basis>, :k) // 9 }).Array;
     my @step-states;
     my @open;
@@ -155,6 +155,7 @@ sub sweep(Str $place, Str :$track = '' --> List) is export {
 #| A digest as a run reads it.  At the summary level each list is cut to
 #| a few, newest first, and says how many more there are and where.
 sub digest-text(%d, Str $level = 'summary' --> Str) is export {
+    return digest-full(%d) if $level eq 'full';
     my $s = "%d<headline> (covers {%d<coversCount>} trails to {%d<span><to>})";
     return "$s [runtime's digest of the trails' words]" if $level eq 'headline';
     my $at = short(%d<address>);
@@ -172,6 +173,24 @@ sub digest-text(%d, Str $level = 'summary' --> Str) is export {
     @bits.push("Superseded: {%d<superseded>.elems} trails, at $at#superseded") if %d<superseded>;
     @bits.push("Suggested lessons (not adopted): {%d<suggested>.elems}, at $at#suggested") if %d<suggested>;
     ($s, |@bits).join('. ').subst(/\s+/, ' ', :g) ~ " [runtime's digest of the trails' words]";
+}
+
+#| A digest whole, every item with the trails it came from: what a run
+#| that must judge the digest itself (n1on's review) is told.
+sub digest-full(%d --> Str) is export {
+    my @l = "%d<headline> (covers {%d<coversCount>} trails to {%d<span><to>}) [runtime's digest of the trails' words]";
+    my sub from(@f) { @f.map(&short).join(', ') }
+    @l.push("Step {short(.<step>)} {.<status>}: {.<headline>}") for @(%d<steps> // []);
+    @l.push("Decided: $_<text> ({from(.<from>)})") for @(%d<decisions> // []);
+    for @(%d<findings> // []) -> %f {
+        my $ev = %f<evidence> ?? ': ' ~ %f<evidence>.join(', ') !! '';
+        @l.push("Found (%f<basis>$ev): %f<text> ({from(%f<from>)})");
+    }
+    @l.push("Open: $_<text> ({from(.<from>)})") for @(%d<open> // []);
+    @l.push("Contradiction: {short(.<trail>)} ({.<says>}) contradicts {short(.<contradicts>)} ({.<said>})") for @(%d<contradictions> // []);
+    @l.push("Superseded: {short(.<trail>)} ({.<headline>}) by {from(.<by>)}") for @(%d<superseded> // []);
+    @l.push("Suggested lesson, not adopted: $_<text> ({from(.<from>)})") for @(%d<suggested> // []);
+    @l.join("\n");
 }
 
 #| Is every digest here what it says: each where its address says, each

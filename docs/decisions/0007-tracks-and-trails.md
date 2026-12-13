@@ -253,6 +253,112 @@ Evidence: `t/87-sweep.rakutest`.
 This shows retrieval cost, not better work: measurement (below) is
 where that is tested.
 
+## Mission Control: the tracks view
+
+A fourth view in Mission Control (`/view mind`, `t`) shows the tracks
+in sight, their steps and where each stands, and the Horizon of Care of
+the step under the lens with the IZ4 diamond at its centre. `Enter`
+explains the horizon and `o` opens the step's last trail. See
+`docs/mission-control.md`; tested in `t/88-mind.rakutest`, drawn
+without a terminal.
+
+## A review is told the digests it reviews
+
+n1on's review on a real step was told only the sweep trail's headline,
+and rightly answered blocked: it has no tool to open a digest. Fixed:
+
+- A trail may name digests (`digests`, checked to be there). A sweep
+  run from a step names the digests it made.
+- The Careometer takes a digest named by a trail it takes, and
+  `--recall` takes a digest as it takes a trail.
+- A digest the action must have (named, or named by a trail on a step
+  it waits on) is told whole (`full`: every item with its trails) when
+  it fits the budget, shorter when it does not, and is never left out.
+- A track's own digest is left out when every trail it covers is
+  already taken itself.
+
+## Reliability, checked again
+
+- **Trail before receipt.** A hosted run wrote its receipt and then its
+  trail. An orchestration that saw a unit's receipt could read the
+  step before its trail was there: t/84 failed under load, not alone.
+  The trail is now written first, and t/84 checks the order for every
+  unit (it fails on the old order).
+- **A failed start takes its action back.** The action compiled for a
+  step was staged before the run started; when the start failed (a
+  policy, a grant, the host) it stayed "in flight" and the next
+  horizon named it as work in hand.
+- **Mandatory understanding has a ceiling.** Everything from a step it
+  waits on, and everything named, is kept whatever the budget, at its
+  shortest. Past the budget the horizon says so; past eight times the
+  budget nothing is compiled and the action is refused with the
+  remedy. Making only a waited step's latest trail mandatory was tried
+  and rejected: it drops the findings of its earlier trails.
+
+## Measured, and changed by measuring
+
+`bench/mindspace.raku` gives the same made-up histories to three arms
+(conventional context, horizon, horizon after a sweep) and scores what
+reaches the context. See `docs/mindspace-measurement.md`. It found:
+
+- Sweep is what makes a long history usable: without it a step's
+  horizon loses decisions many steps back. With it, all planted facts
+  are told in a tenth of the tokens conventional context needs.
+- On a short history the horizon costs more than telling everything.
+- Every trail of a waited-on step was mandatory, routine ones included,
+  and line reasons went uncounted: horizons ran to three times the
+  budget. A waited-on step's trails that decided, found or asked
+  something, or did not complete, and its latest, stay mandatory; the
+  rest are ranked after the digest as headlines. The budget counts the
+  whole line.
+
+The end-to-end test (`t/92-end-to-end.rakutest`) found two more:
+
+- A step was told only the steps it waits on directly, so a question
+  the first step left open never reached the third, which had to answer
+  it. A horizon now follows what it waits on all the way back: what was
+  decided, found or left open there is taken, optional, nearest first,
+  and the digest stands in for what it covers.
+- A trail that did not complete was told by its headline alone, so a
+  retry did not know it was one. Its text now begins with how it ended,
+  `(interrupted)` and the like.
+- And a foreground run made the runs directory with the person's umask:
+  under 002 it was group-writable, and a later `321 start` refused it.
+  It is made private now, as a hosted start makes it.
+
+## Work issued elsewhere joins by a link (slice 8)
+
+Ruled 2026-12-13: a work system supplies the work and its authority, 321
+the working understanding, and IZ4 governs both. The old line, "a
+package a work system issued is run as issued and teaches nothing here",
+became: issued packages participate in local Mindspace only through an
+authorised relationship; retrieved understanding may inform execution
+but never expand authority.
+
+- **The link.** `<place>/.321/work-links.json`: a work reference
+  (`KIND:ID`, opaque, compared whole, of no work system more than
+  another) tied to a track, active or suspended, with who made it.
+  `321 tracks link | links | unlink | suspend | resume`. An integration
+  acting for the person (123's worker on their machine) makes one the
+  same way.
+- **The join.** At `321 start --package`, a package whose references
+  match one active link gets a new step on that track (after its
+  latest), the step's horizon compiled then, and staged as in flight.
+  References linked to two tracks join neither, and the run says why.
+- **Beside, never in.** The horizon goes to the runtime as a file of
+  its own (`told.json`, `321 run --told`), and the prompt tells it after
+  everything the package says, as not part of the task and changing
+  none of its objective, authority or done conditions. The package file
+  is the package as issued; its digest is unchanged.
+- **The receipt.** `told`: the step and the handoff's digest. The trail
+  on that step names the package. What was told, and what the trail
+  says, stay in the place.
+
+Tested in `t/91-work-links.rakutest` with issued packages, through
+the host and the fake harness: unlinked, linked, a second package of
+the same work told what the first decided, suspended, unlinked again,
+ambiguous, and references compared whole.
+
 ## What is open
 
 1. **N1ON's own judgement** stays in its package (agents.321.do): when to

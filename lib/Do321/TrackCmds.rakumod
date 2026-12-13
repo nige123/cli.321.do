@@ -10,6 +10,7 @@ use Do321::Handoff;
 use Do321::Schedule;
 use Do321::Sweep;
 use Do321::Sys;
+use Do321::WorkLinks;
 
 #| The words `321 tracks` and `321 trails`: the screens over Do321::Tracks.
 #| The place is the repository the command is typed in; outside one there
@@ -48,8 +49,8 @@ sub tracks-command($env, Str $place, @args, Bool :$json = False, Bool :$brief = 
     my $o = Out.new(w => $env.stdout, e => $env.stderr, :$json, :$brief);
     my @a = @args.Array;
     my $sub = @a ?? @a.shift !! 'list';
-    return $o.fail('tracks', "it is list, new, step, use, show, horizon, due, wake, hold or release, not '$sub'", 'see what each does', '321 help tracks')
-        unless $sub eq any(<list new step use show horizon due wake hold release>);
+    return $o.fail('tracks', "it is list, new, step, use, show, horizon, due, wake, hold, release, link, links, unlink, suspend or resume, not '$sub'", 'see what each does', '321 help tracks')
+        unless $sub eq any(<list new step use show horizon due wake hold release link links unlink suspend resume>);
     return $o.fail('tracks', 'a track lives in a repository, and this directory is in none',
         'work from inside the repository, or name it', '321 --workspace <repo> tracks') if $place eq '' && $sub ne 'list' | 'wake';
     given $sub {
@@ -62,7 +63,62 @@ sub tracks-command($env, Str $place, @args, Bool :$json = False, Bool :$brief = 
         when 'use'  { use-cmd($o, $place, @a) }
         when 'show' { show-cmd($o, $place, @a) }
         when 'horizon' { horizon-cmd($o, $place, @a) }
+        when 'links'   { links-cmd($o, $place) }
+        when 'link'    { link-cmd($o, $place, @a) }
+        when 'unlink' | 'suspend' | 'resume' { unlink-cmd($o, $place, $sub, @a) }
     }
+}
+
+#| Issued work joins this place's tracks only through these links: a
+#| work system's reference (KIND:ID, opaque) tied to a track by a person.
+my sub links-cmd(Out $o, Str $place --> Int) {
+    my @l = work-links($place);
+    if $o.json { $o.doc(%( schema => SCHEMA-WORK-LINKS, links => @l.Array )); return 0 }
+    if $o.brief { $o.say(brief-line(ref-words(.<ref>), .<track>, .<state>, .<at>)) for @l; return 0 }
+    $o.say(header('tracks links', @l ?? many-of(@l.elems, 'link') !! "none in {place-name($place)}"), '');
+    unless @l {
+        $o.say('Work issued elsewhere runs as issued and is told nothing of this place. Linking its reference to a track',
+               'lets it run on a step there, told what earlier work found, beside the package; it grants nothing.', '',
+               next-text('link one', '321 tracks link TRACK KIND:ID'));
+        return 0;
+    }
+    my $w = @l.map({ ref-words(.<ref>).chars }).max;
+    for @l -> %l {
+        $o.say("  {%l<state> eq 'active' ?? glyph('yes') !! '◫'} {ref-words(%l<ref>).fmt("%-{$w}s")}  {%l<track>}  {%l<state>}, since {%l<at>}");
+    }
+    $o.say('', next-text('stop one joining, keeping it', '321 tracks suspend KIND:ID'));
+    0;
+}
+
+my sub link-cmd(Out $o, Str $place, @a --> Int) {
+    my ($track, $ref) = @a[0] // '', @a[1] // '';
+    return $o.fail('tracks link', 'say the track and the work reference', 'for example', '321 tracks link pay 123.do:track/abc') if $track eq '' || $ref eq '';
+    my %r = parse-ref($ref);
+    return $o.fail('tracks link', %r<error>) if %r<error>;
+    my %l = link-work($place, $track, %r, by => %*ENV<USER> // '', via => 'a person');
+    return $o.fail('tracks link', %l<error>, 'see the tracks here', '321 tracks') if %l<error>;
+    if $o.brief || $o.json { $o.say(brief-line(ref-words(%r), $track, 'active')); return 0 }
+    $o.say(header('tracks link', "{ref-words(%r)} → $track"), '',
+        "{glyph('yes')} Linked. Work issued with this reference now runs on a new step of $track, told what earlier work",
+        'there found, beside the package and never in it. It grants nothing; its receipt names the step, not what it was told.',
+        |(%l<was> ?? ('', "It was linked to %l<was> before.") !! ()), '',
+        next-text('see the links here', '321 tracks links'));
+    0;
+}
+
+my sub unlink-cmd(Out $o, Str $place, Str $how, @a --> Int) {
+    my $ref = @a[0] // return $o.fail("tracks $how", 'say the work reference', 'for example', "321 tracks $how 123.do:track/abc");
+    my %r = parse-ref($ref);
+    return $o.fail("tracks $how", %r<error>) if %r<error>;
+    my %res = $how eq 'unlink' ?? unlink-work($place, %r) !! set-link-state($place, %r, $how eq 'suspend' ?? 'suspended' !! 'active');
+    return $o.fail("tracks $how", %res<error>, 'see the links here', '321 tracks links') if %res<error>;
+    if $o.brief || $o.json { $o.say(brief-line(ref-words(%r), $how)); return 0 }
+    $o.say(header("tracks $how", ref-words(%r)), '', glyph('yes') ~ ' ' ~ do given $how {
+        when 'unlink'  { 'Unlinked. Work issued with it runs as issued, told nothing of this place. Its trails stay where they are.' }
+        when 'suspend' { 'Suspended. Work issued with it is told nothing here until you resume it; the link is kept.' }
+        default        { 'Resumed. Work issued with it runs on its track again.' }
+    }, '');
+    0;
 }
 
 #| What a run on a step would be told now, and why: the Careometer's
@@ -261,8 +317,11 @@ my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
                 # Sweep is the runtime's own work: no agent, no model, a trail all the same
                 my @r = sweep($p, track => (%run<sweep> eq 'all' | '' ?? '' !! %run<sweep>));
                 my @made = @r.grep(*<address>);
+                my @same = @r.grep(*<unchanged>);
                 my %t = (try add-trail($p, $name, $n, %( headline => @made ?? "swept: {many-of(@made.elems, 'digest')} made" !! 'swept: nothing new',
-                    summary => @r.map({ .<address> ?? "{.<address>}: {.<headline>}" !! "{.<track>}: {.<why> // .<error>}" }).join("\n"),
+                    summary => (|@made.map({ "{.<address>}: {.<headline>}" }), |@r.grep(*<error>).map({ "{.<track>}: {.<error>}" }),
+                                |(@same ?? ("{many-of(@same.elems, 'track')} had nothing new to consolidate",) !! ())).join("\n"),
+                    digests => @made.map(*<address>).Array,
                     status => (@r.first(*<error>) ?? 'failed' !! @made ?? 'completed' !! 'no_change'), by => %( kind => 'runtime', name => '321 sweep' ) ))) // %();
                 my %what = %t ?? %( swept => @made.map(*<address>).Array, trail => %t<address>, started => DateTime.now.utc.Str.subst(/\.\d+/, '') )
                                 !! %( error => 'the sweep left no trail' );

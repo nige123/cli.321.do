@@ -107,7 +107,7 @@ subtest 'a thousand actions: the horizon takes the digest, not the trails' => {
     my $ms = ((now - $t0) * 1000).round;
     diag "swept 1000 trails in $ms ms";
     my %after = horizon($big, 'now/1', :budget(1200));
-    my @dg = %after<done>.grep(*<why> eq 'digest');
+    my @dg = %after<done>.grep({ .<kind> });
     is @dg.elems, 1, 'the digest is taken';
     ok %after<omitted>.first({ .<why>.contains('in the digest') }), 'the trails it covers are left out, saying where they are';
     is %after<done>.grep(*<why> eq 'words').elems, 0, 'none of them is taken one by one';
@@ -122,6 +122,52 @@ subtest 'a thousand actions: the horizon takes the digest, not the trails' => {
     is @dg[0]<covers>, 1000, 'the digest stands for all thousand trails';
     ok $took-before < 1000, "without it, the horizon could take $took-before of them one by one";
     ok %after<tokens> <= %before<tokens>, 'and the digest costs no more than they did';
+};
+
+subtest 'a review after a sweep is told each digest it made, whole' => {
+    my $r = repo('review');
+    new-track($r, 'auth');
+    new-step($r, 'auth', 'sign-in');
+    add-trail($r, 'auth', 1, %( headline => 'passkeys work', status => 'completed', decisions => ['passkeys first', 'no SMS codes'],
+        findings => [ %( text => 'SMS codes are phished', basis => 'claim' ) ], unresolved => ['recovery when a device is lost'] ));
+    new-track($r, 'n1on', :kind<personal>, :agent<n1on>);
+    new-step($r, 'n1on', 'sweep');
+    my @made = sweep($r, :track<auth>).grep(*<address>);
+    add-trail($r, 'n1on', 1, %( headline => 'swept: 1 digest made', status => 'completed', by => %( kind => 'runtime', name => '321 sweep' ),
+        digests => @made.map(*<address>).Array ));
+    new-step($r, 'n1on', 'review the digests', :after(1));
+    my %h = horizon($r, 'n1on/2', :budget(1200));
+    my %d = %h<done>.first({ .<kind> }) // %();
+    is %d<address>, 'local/track/auth/digest/1', 'the digest the sweep named is taken';
+    ok %d<mandatory>, 'as something it must have, since the step waits on the sweep';
+    is %d<level>, 'full', 'told whole';
+    ok %d<text>.contains('Decided: no SMS codes (auth/1/1)') && %d<text>.contains('Open: recovery when a device is lost'), 'every item, with its trail';
+    ok %d<text>.contains('Found (claim): SMS codes are phished'), 'a finding with its basis';
+    my %tight = horizon($r, 'n1on/2', :budget(10));
+    ok %tight<done>.first({ .<kind> }), 'over the budget it is still taken, shorter, never left out';
+    my %named = horizon($r, 'n1on/1', named => ['auth/digest/1']);
+    ok %named<done>.first({ .<kind> && .<why> eq 'named' }), 'a digest can be named for an action, as a trail can';
+    is %named<problems>.elems, 0, 'with no complaint';
+    ok add-trail($r, 'n1on', 1, %( headline => 'x', digests => ['auth/digest/9'] )).exception.message.contains('no digest'), 'a trail cannot name a digest that is not there';
+};
+
+subtest 'what a step must have never goes past the budget in silence, nor without limit' => {
+    use Do321::Handoff;
+    my $r = repo('wide');
+    new-track($r, 'big');
+    new-step($r, 'big', 'a lot of work');
+    add-trail($r, 'big', 1, %( headline => "change $_", status => 'completed', decisions => ["choice $_"] )) for 1..300;
+    add-trail($r, 'big', 1, %( headline => "routine $_", status => 'completed' )) for 1..20;
+    new-step($r, 'big', 'what comes after', :after(1));
+    my %h = horizon($r, 'big/2', :budget(1000));
+    is %h<done>.grep(*<mandatory>).elems, 301, 'every trail of the step it waits on that decided something is kept, and what it came to';
+    ok %h<omitted>.first({ .<why>.contains('routine') }), 'a routine one is ranked, and may be left out';
+    ok %h<mandatoryTokens> > 1000, 'together past the budget';
+    ok %h<problems>.first(*.contains('over the budget')), 'which is said, not hidden';
+    nok %h<error>, 'within eight times the budget, it is still compiled';
+    %h = horizon($r, 'big/2', :budget(50));
+    ok %h<error>.contains('past 8 times the budget') && %h<error>.contains('sweep'), 'far past it, nothing is compiled, and it says what to do';
+    ok compile-handoff($r, 'big/2', :budget(50))<error>, 'the action is refused with the reason';
 };
 
 # ---- a sweep on a step, at a wake, through the real CLI --------------------

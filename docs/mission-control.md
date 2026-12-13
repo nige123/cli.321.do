@@ -386,6 +386,40 @@ flow`, `/view lines` and `/view table` go straight there;
 `DO_321_VIEW=lines` or `DO_321_VIEW=table` opens on that view. Below 80
 columns the crew is one line, as before.
 
+## Tracks and their horizons
+
+`t` cycles to the fourth view, or `/view mind` goes straight to it, and
+`DO_321_VIEW=mind` opens on it. It shows the understanding agents work
+in, not the runs:
+
+- **At the left, the tracks in sight**: those of the repository the
+  screen was opened in, of every place with something scheduled, and of
+  places where runs on a step are working. A personal track is `◇`
+  (whose it is), a work track `◆` (its title, and its latest digest).
+  Under each track are its steps, each with a mark and a word from
+  evidence: `▣` in hand (an action compiled for it has not ended, with
+  the agent), `□` due or with no trail yet, `◷` scheduled, `◫` waiting
+  on a step or held, `■` done, `⊠` failed or interrupted.
+- **At the right, the Horizon of Care of the step under the lens**, with
+  the IZ4 diamond `◈` at its centre:
+  - IZ4: the promises it works under, told whole on every run;
+  - DONE: the trails and digests it takes in, why each, and the tokens
+    (said to be an estimate);
+  - NOW: the action in hand on it, and what else is in flight here;
+  - NEXT: what waits on it and what was left open, marked as to
+    understand, not to do unless asked;
+  - what was left out, and why in a word (a digest, superseded, the
+    budget).
+
+  On a narrow screen the horizon sits under the list.
+- **Keys:** `↑↓` walk the steps. `Enter` shows why each trail was taken
+  or left out (`321 tracks horizon`), and `o` the trail the step last
+  left (`321 trails show`), over the work, with no model.
+
+The view reads the files again at most every two seconds, and computes
+a horizon only for the step under the lens. Nothing on it is made up:
+it is what the tracks, trails, digests, claims and pending actions say.
+
 ## Waiting its turn
 
 A run that cannot start yet is accepted and waits: phase `queued`. Two

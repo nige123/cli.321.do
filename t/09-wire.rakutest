@@ -166,17 +166,26 @@ for (STATUS-COMPLETED, 0, STATUS-NO-CHANGE, 0, STATUS-BLOCKED, 2, STATUS-STOPPED
     my %env = %*ENV, |script-env(@steps);
     # Under Raku++ a Proc's stdin write blocks until the child exits, so the
     # runtime is driven through Proc::Async; its stdout goes through a shell
-    # pipeline whose reader stays away for four seconds, so the buffer fills
-    # and the writer blocks, which is the situation the stop must survive.
+    # pipeline whose reader stays away until the stop is sent, so the
+    # buffer fills and the writer blocks, which is the situation the stop
+    # must survive.  The stop goes once the runtime says it is coalescing,
+    # not after a guess at how long that takes (it failed under load).
+    my $trace = $dir.add('trace');
+    my $go = $dir.add('go');
+    %env<DO_321_TRACE> = $trace.Str;
     my sub q(Str $s) { "'" ~ $s.subst("'", "'\\''", :g) ~ "'" }
     my @cmd = |runtime-command().map(*.Str), 'run', '--package', '-', '--package-dir', $helper.Str, '--adapter', 'fake', '--receipt', $receipt.Str;
-    my $shell = @cmd.map(&q).join(' ') ~ " | (sleep 4; cat > {q($outfile.Str)}); exit " ~ Q[${PIPESTATUS[0]}];
+    my $shell = @cmd.map(&q).join(' ') ~ " | (while [ ! -e {q($go.Str)} ]; do sleep 0.1; done; cat > {q($outfile.Str)}); exit " ~ Q[${PIPESTATUS[0]}];
     my $proc = Proc::Async.new(|spawn-argv('bash', ['-c', $shell], %env), :w);
     $proc.stdout.tap({ }); $proc.stderr.tap({ });
     my $started = $proc.start;
     await $proc.print(to-wire('WorkPackage', %wp) ~ "\n");
-    sleep 2.5;   # the runtime is up and blocked on its full stdout by now
+    my $deadline = now + 60;
+    sleep 0.05 until ($trace.e && $trace.slurp.contains('coalescing')) || now > $deadline;
+    ok $trace.slurp.contains('coalescing'), 'the runtime is blocked on its full stdout';
     await $proc.print(directive-line(%wp<packageId>, 7, DIRECTIVE-STOP, 'stop now'));
+    sleep 0.5;
+    $go.spurt('');
     my $result = try await $started;
     is $result.defined ?? $result.exitcode !! -1, EXIT-STOPPED, 'exit 3';
     ok $receipt.f, 'the receipt file is written even when stdout is slow';

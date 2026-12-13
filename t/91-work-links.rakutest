@@ -1,0 +1,146 @@
+# Work issued elsewhere joins this place's tracks only through a link a
+# person made: a work reference (KIND:ID, opaque) tied to a local track.
+# A linked package runs on a new step there, is told that step's horizon
+# beside the package (the package is kept byte for byte and its digest
+# is of it as issued), leaves its trail there, and its receipt names the
+# step and the handoff's digest, never what was told.  Granted exactly
+# what the package grants.  Unlinked, suspended or ambiguous: told
+# nothing of the place.  Against the fake harness; no model is called.
+#
+# Tests of the promises work-package-immutable.cli.321.do,
+# authority-is-intersection.cli.321.do and confidential-learning.cli.321.do.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Tracks;
+use Do321::WorkLinks;
+
+if $*KERNEL.name eq 'darwin' { plan :skip-all('hosted runs are on Linux for now'); exit 0 }
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+my $pkg = fixture('example.test/helper');
+$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
+    aliases => { helper => 'example.test/helper' } }));
+my $log = $home.add('claude.log');
+my $say = '\n```trail\n{\"headline\":\"Partial refunds added, in pence\",\"decisions\":[\"a partial refund is its own ledger line\"]}\n```';
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, FAKE_CLAUDE_MODE => 'complete', FAKE_CLAUDE_LOG => $log.Str,
+    FAKE_CLAUDE_SAY => $say, DO_321_CLAUDE_BINARY => fake-claude().Str, DO_321_IZ4 => '/nonexistent/iz4', DO_321_BRIEF => '';
+%*ENV{.key} = .value for %env;
+
+my $place = temp-dir().add('shop');
+$place.mkdir;
+run('git', '-C', $place.Str, 'init', '-q', :out, :err).so;
+my $p = $place.Str;
+new-track($p, 'pay', :title('payments'));
+new-step($p, 'pay', 'refunds');
+add-trail($p, 'pay', 1, %( headline => 'Money is integer pence', status => 'completed', decisions => ['amounts are integer pence'],
+    by => %( kind => 'agent', name => 'b1ll' ) ));
+
+sub mc(*@args --> List) {
+    my $q = run $*EXECUTABLE.Str, '-I', repo-root().add('lib').Str, repo-root().add('bin/321').Str, |@args, :out, :err, :cwd($p);
+    ($q.exitcode, $q.out.slurp(:close), $q.err.slurp(:close));
+}
+sub wait-for(&cond, Num $secs = 60e0 --> Bool) {
+    my $end = now + $secs;
+    while now < $end { return True if cond(); sleep 0.2 }
+    False;
+}
+my sub issue(Str $objective, @refs --> IO::Path) {
+    my $id = new-ulid();
+    my $f = $home.add("$id.json");
+    $f.spurt(encode-json(%( schema => SCHEMA-WORK-PACKAGE, packageId => $id, issuer => %( kind => 'work-system', id => 'elsewhere' ),
+        issuedAt => now-stamp(), correlation => %( refs => @refs.Array ),
+        agent => %( id => 'example.test/helper', version => '1.2.0', digest => compute($pkg)[0] ),
+        placement => PLACEMENT-CLIENT, workspace => %( kind => 'git', ownership => 'caller', path => $p ), objective => $objective,
+        context => %( lines => ['the issuer says: partial refunds are wanted'] ), completion => %( conditions => ['it ran'] ),
+        capabilities => %( granted => [CAP-REPO-READ], limits => %() ), authority => %() )) ~ "\n");
+    $f;
+}
+my sub run-it(IO::Path $f --> Hash) {
+    $log.spurt('');
+    my ($rc, $out, $err) = mc('--json', 'start', '--package', $f.Str);
+    die "start failed: $err" unless $rc == 0;
+    my $r = run-dir(parse-json($out)<runId>, $home);
+    wait-for({ $r.receipt-file.e }) or die "no receipt: {$r.dir}";
+    %( r => $r, receipt => parse-json($r.receipt-file.slurp), told => $log.slurp, run => $r.run );
+}
+my %ref = kind => 'work', id => 'pay-42';
+
+subtest 'unlinked, a package is told nothing of the place' => {
+    my %x = run-it(issue('add partial refunds', [%ref,]));
+    is %x<receipt><status>, 'completed', 'it runs as issued' or diag %x<receipt><summary>;
+    nok %x<told>.contains('integer pence'), 'told nothing of the track';
+    nok %x<receipt><told>, 'its receipt names no step';
+    is steps($p, 'pay').elems, 1, 'and no step is made';
+};
+
+subtest 'linked, it runs on a step there, told beside the package' => {
+    my ($rc, $out, $err) = mc('tracks', 'link', 'pay', 'work:pay-42');
+    is $rc, 0, 'a person links the reference to the track' or diag $err;
+    ok $out.contains('grants nothing'), 'and is told what that means';
+    my $f = issue('add partial refunds', [%ref,]);
+    my %x = run-it($f);
+    is %x<receipt><status>, 'completed', 'it runs' or diag %x<receipt><summary>;
+    is %x<receipt><told><step>, 'local/track/pay/2', 'on a new step of the linked track, named on the receipt';
+    ok %x<receipt><told><handoffDigest>.starts-with('sha256:'), 'with the digest of what it was told';
+    ok %x<told>.contains('amounts are integer pence'), 'the agent is told what earlier work decided';
+    my $t = %x<told>;
+    ok $t.index('the issuer says') < $t.index('not part of it'), 'below what the package says';
+    ok $t.contains('never changes the objective, the authority or the done conditions'), 'and told it changes none of them';
+    is %x<r>.package-file.slurp, $f.slurp, 'the package is kept byte for byte';
+    is %x<receipt><packageDigest>, digest-string(canonicalize-json($f.slurp.encode)), 'its digest is of it as issued';
+    is-deeply %x<receipt><authority><granted>, [CAP-REPO-READ], 'granted exactly what it grants';
+    my @t = trails($p, 'pay', 2);
+    is @t.elems, 1, 'it left its trail on the step';
+    is @t[0]<headline>, 'Partial refunds added, in pence', 'in its own words';
+    is @t[0]<run><packageId>, parse-json($f.slurp)<packageId>, 'naming the package';
+    nok %x<r>.receipt-file.slurp.contains('integer pence'), 'what it was told is not in the receipt';
+};
+
+subtest 'the next package of the same work knows what this one did' => {
+    my %x = run-it(issue('make refunds idempotent', [%ref,]));
+    is %x<receipt><told><step>, 'local/track/pay/3', 'a step after the last';
+    ok %x<told>.contains('a partial refund is its own ledger line'), 'told what the run before it decided';
+};
+
+subtest 'suspended, unlinked or ambiguous: told nothing' => {
+    my $rc = mc('tracks', 'suspend', 'work:pay-42')[0];
+    is $rc, 0, 'a person suspends the link';
+    my %x = run-it(issue('anything', [%ref,]));
+    nok %x<receipt><told>, 'suspended: no step';
+    nok %x<told>.contains('integer pence'), 'and nothing told';
+    mc('tracks', 'resume', 'work:pay-42');
+    new-track($p, 'docs');
+    link-work($p, 'docs', %( kind => 'work', id => 'docs-1' ));
+    %x = run-it(issue('both', [%ref, %( kind => 'work', id => 'docs-1' )]));
+    nok %x<receipt><told>, 'references linked to two tracks join neither';
+    ok %x<run><notTold>.contains('more than one track'), 'and the run says why';
+    $rc = mc('tracks', 'unlink', 'work:pay-42')[0];
+    is $rc, 0, 'a person unlinks it';
+    %x = run-it(issue('after', [%ref,]));
+    nok %x<receipt><told>, 'unlinked: told nothing';
+    my ($rc2, $out) = mc('--brief', 'tracks', 'links');
+    is $out.lines.elems, 1, 'one link is left';
+    ok $out.contains("work:docs-1\tdocs\tactive"), 'and the list says which';
+};
+
+subtest 'a reference is opaque, and compared whole' => {
+    my %r = parse-ref('123.do:track/abc:with:colons');
+    is %r<kind>, '123.do', 'its kind, as the issuer says it';
+    is %r<id>, 'track/abc:with:colons', 'and the rest, unread';
+    ok parse-ref('no-colon')<error>, 'without a kind it is refused';
+    link-work($p, 'pay', %( kind => 'work', id => 'pay-4' ));
+    nok joined-track($p, [%( kind => 'work', id => 'pay-42' )])<track>, 'pay-42 is not pay-4';
+    nok joined-track($p, [%( kind => 'Work', id => 'pay-4' )])<track>, 'nor is a kind in other letters';
+};
+
+done-testing;

@@ -30,6 +30,7 @@ use Do321::Evidence;
 use Do321::Welcome;
 use Do321::Palette;
 use Do321::Slash;
+use Do321::Mind;
 
 #| A control with no acknowledgement in this long is called unconfirmed.
 constant ACK-TIMEOUT = 5;
@@ -194,7 +195,8 @@ class Model is export {
     has Bool $.evidence is rw = False;    # on tracklines: the run's evidence beside its conversation, when asked for
     has Bool $.help is rw = False;        # the words and keys of this screen, over the work, until a key is pressed
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
-    has Str $.layout is rw = 'table';     # table | lines | flow: a row a run, a trackline an agent, or the flow
+    has Str $.layout is rw = 'table';     # table | lines | flow | mind: a row a run, a trackline an agent, the flow, or the tracks and their horizons
+    has $.mind is rw;                     # the tracks view, when it has been opened (Do321::Mind)
     has Str $.on-agent is rw = '';        # in the flow: the lens on an agent, not a run
     has Str $.on-harness is rw = '';      # in the flow: the lens on a harness
     has @.commands is rw;                 # the slash commands, read again each time '/' begins a line
@@ -426,6 +428,7 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     my $strip = $cols < 80 || $rows < 22;
     my $lines = !$strip && $m.layout eq 'lines';
     my $flow = !$strip && $m.layout eq 'flow';
+    my $mindv = !$strip && $m.layout eq 'mind';
     my $rail = !$strip && !$lines && !$flow && $cols >= 150;
     my @all = $m.crew;
     my @crew = $m.visible;
@@ -487,7 +490,7 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
         # the line under the header is blue while the arrows are on the runs
         $cv.put(1, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
         $row = 2;
-        if $flow { }   # drawn with the conversation, below, once the field's room is known
+        if $flow || $mindv { }   # drawn below, once the field's room is known
         elsif $lines { $row = draw-tracks($cv, $m, @crew, $row, $rows, $w, $empty, :panel(?$pw), :screen($cols)) }
         elsif !$rail { $row = draw-deck($cv, $m, @crew, $row, $rows, $cols, $empty) }
     }
@@ -503,7 +506,12 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     my $ch = choice-rows($m, $rows, $cols);
     my $foot = $rows - 2 - $status - $ih - $ch;
     my $sc = $m.selected;
-    if $flow && !@all {
+    if $mindv {
+        $m.mind //= MindView.new(home => $m.home);
+        $m.mind.refresh($m.crew.map(*.run).List);
+        draw-mind($cv, $m.mind, $row, $foot, $cols, :nav($m.mode eq 'nav'));
+    }
+    elsif $flow && !@all {
         $cv.put($row + 1, 2, $_, 'dim', :max($cols - 3)) for wrap($empty, $cols - 3)[0];
     }
     elsif $flow && $cols >= 120 {
@@ -717,7 +725,8 @@ sub help-lines(--> List) is export {
         ('word', 'PgUp  ', 'and PgDn: read back through the conversation'),
         ('word', 'Ctrl-G', 'write a long thought in your own editor'),
         ('dim', 'On the runs:'),
-        ('word', 'n v t ', 'a new run, which runs show, the flow, lines or a table'),
+        ('word', 'n v t ', 'a new run, which runs show, the flow, lines, a table or the tracks'),
+        ('word', '↵ o   ', 'on the tracks: why each trail was taken for a step, and the trail it left'),
         ('word', 'e q   ', 'a run\'s evidence, leave'),
         ('', ''),
         ('dim', 'Any key closes this.   more: 321 help tui'),
@@ -797,6 +806,20 @@ sub draw-sheet(Canvas $cv, Model $m, Int $top, Int $bottom, Int $cols) {
     @l = @l.head($room - 1) if $cut;
     $cv.put($top + $_, 1, @l[$_], '', :max($cols - 2)) for ^@l;
     $cv.put($bottom - 1, 1, 'Any key closes this.' ~ ($cut ?? "   all of it: 321 {$m.sheet<words>}" !! ''), 'dim', :max($cols - 2));
+}
+
+#| In the tracks view, the step under the lens explained in full: why
+#| each trail was taken or left out (321 tracks horizon), or the trail it
+#| last left (321 trails show).  Read as any native command is, with no
+#| model, and shown over the work.
+sub mind-sheet(Model $m, Str $what) is export {
+    my $v = $m.mind // return;
+    my @words = $what eq 'trail' ?? mind-trail-words($v) !! mind-why-words($v);
+    unless @words { $m.tell($what eq 'trail' ?? 'this step has left no trail yet' !! 'the lens is on no step'); return }
+    my @argv = |mission-argv(), '--plain', |@words;
+    my $title = $what eq 'trail' ?? 'its trail' !! 'why';
+    $m.sheet-job = [ $title, @words.join(' '), start { my $p = run(|@argv, :out, :err); my $o = $p.out.slurp(:close); my $e = $p.err.slurp(:close); $o ~ $e } ];
+    $m.tell("reading {$title}…");
 }
 
 #| A native command's answer has come: it goes over the work.
@@ -1736,6 +1759,9 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
             # about three, with their verbs, as 123 has it; the rest are
             # under [h] and /help
             # in the flow, what the lens is on says what can be done
+            if $m.layout eq 'mind' {
+                return ($to, keys('[↑↓] steps', '[enter] why each was taken', '[o] its trail', '[t] next view', '[h] more'));
+            }
             if $m.layout eq 'flow' && !$m.zoom {
                 return ($to, keys('[←→↑↓] move', '[enter] ' ~ ($m.only ne '' ?? 'every agent' !! 'only its runs'), '[tab] next part', '[h] more')) if $m.on-agent ne '';
                 return ($to, keys('[←→↑↓] move', '[tab] next part', '[h] more')) if $m.on-harness ne '';
@@ -2010,6 +2036,7 @@ sub set-layout(Model $m, Str $layout) is export {
     $m.tell(do given $layout {
         when 'flow'  { 'the flow: agents, harnesses at work, done   the arrows walk it all' }
         when 'lines' { 'a line for each agent: done, now, next   ←→ through time   ↑↓ between agents   /view flow, /view table' }
+        when 'mind'  { 'tracks and steps, and the horizon of the step under the lens   [enter] why   [o] its trail   /view flow' }
         default      { 'a row for each run   /view flow, /view lines' }
     });
 }
@@ -2197,7 +2224,7 @@ sub run-line(Model $m, Str $line) is export {
         when 'view' {
             $clear();
             if %w<view> eq '' { cycle-filter($m) }
-            elsif %w<view> eq 'flow' | 'lines' | 'table' { set-layout($m, %w<view>) }
+            elsif %w<view> eq 'flow' | 'lines' | 'table' | 'mind' { set-layout($m, %w<view>) }
             elsif %w<view> eq 'evidence' { show-evidence($m) }
             else {
                 my $keep = $m.selected;
@@ -2328,6 +2355,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
     }
     my sub line(Int $d) {
         return flow-go($m, flow-step($m, $d < 0 ?? 'up' !! 'down')) if $m.layout eq 'flow';
+        if $m.layout eq 'mind' { .move($d) with $m.mind; return }
         return move($d) unless $m.layout eq 'lines' && $c.defined;
         my @v = $m.visible;
         my %z = $m.zones;
@@ -2343,6 +2371,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
     my sub down() {
         # in the flow, down from the lowest run in its part is the prompt
         if $m.layout eq 'flow' { my $to = flow-step($m, 'down'); if $to ne '' { flow-go($m, $to) } else { $m.mode = 'input' }; return }
+        if $m.layout eq 'mind' { $m.mode = 'input' unless $m.mind.defined && $m.mind.move(1); return }
         return line(1) unless $m.layout eq 'lines' && $c.defined;
         if $m.zoom || $c.name eq $m.visible.map(*.name).unique.tail { $m.mode = 'input' } else { line(1) }
     }
@@ -2419,7 +2448,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                 when 'shift-tab' { if $m.layout eq 'flow' { part(-1) } else { move(-1, :cycle) } }
                 # Enter does the first thing offered, as on 123's line.
                 # Esc comes back out a level; at the top it stays.
-                when 'enter' { do-choice($m, 1) }
+                when 'enter' { if $m.layout eq 'mind' { mind-sheet($m, 'why') } else { do-choice($m, 1) } }
                 when 'esc' { if $m.only ne '' { my $was = $m.only; $m.only = ''; $m.tell("every agent's runs again, not {$was}'s alone") } elsif $m.zoom { $m.zoom = False } else { $m.tell('[↓] to say something   [q] leaves; every run keeps going') } }
                 when 'char' {
                     # the digits choose; there are no letter keys for what
@@ -2431,7 +2460,8 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                         when '/' { type('/') }
                         when 'v' { cycle-filter($m) }
                         when 'e' { show-evidence($m) }
-                        when 't' { set-layout($m, %( flow => 'lines', lines => 'table', table => 'flow' ){$m.layout} // 'flow') }
+                        when 't' { set-layout($m, %( flow => 'lines', lines => 'table', table => 'mind', mind => 'flow' ){$m.layout} // 'flow') }
+                        when 'o' { mind-sheet($m, 'trail') if $m.layout eq 'mind' }
                         when 'q' { $m.quit = True }
                         when 'i' { $m.mode = 'input' }
                         when 'k' { line(-1) }
@@ -2558,7 +2588,7 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
     # the flow: what is next, the agents, the harnesses, what is done.
     # DO_321_VIEW=lines or table opens on a trackline an agent, or a row a run.
     my $want = (%*ENV<DO_321_VIEW> // '').lc;
-    $m.layout = $want eq 'table' | 'lines' ?? $want !! 'flow';
+    $m.layout = $want eq 'table' | 'lines' | 'mind' ?? $want !! 'flow';
     # the cursor opens on work in hand, else on the newest thing
     $m.sel = $m.visible.first(*.active, :k) // ($m.layout eq 'table' ?? 0 !! ($m.visible.end max 0));
     if $focus ne '' { $m.sel = $m.visible.first({ .id eq $focus }, :k) // 0 }

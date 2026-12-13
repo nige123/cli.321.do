@@ -504,8 +504,9 @@ sub finish(Orch $o, %st, Str $status, Str $why --> Int) {
         units => @units, cost => %( usd => $usd, runs => $runs, unreported => $unreported, basis => ($unreported == $runs ?? 'unreported' !! 'harness') ),
         established => @established, notEstablished => @not;
     %r<receiptDigest> = digest-of(%r);
-    write-atomic($o.receipt-file, encode-json-pretty(%r) ~ "\n", :durable);
+    # the trail first: whatever waits on the receipt then finds it there
     try leave-orchestration-trail(%rec, %st, %r);
+    write-atomic($o.receipt-file, encode-json-pretty(%r) ~ "\n", :durable);
     %st<phase> = 'ended';
     write-atomic($o.state-file, encode-json-pretty(%st) ~ "\n", :durable);
     0;

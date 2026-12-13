@@ -129,4 +129,17 @@ subtest 'a run that dies on a step still leaves its trail there' => {
     nok $out.contains('recovered'), 'recorded once';
 };
 
+subtest 'a start that fails takes back what it compiled for the step' => {
+    use Do321::Handoff;
+    new-step($repo.Str, 'ops', 'never runs');
+    my %c = compile-handoff($repo.Str, 'ops/3');
+    my %wp = packageId => '01JYYYYYYYYYYYYYYYYYYYYYYY', workspace => %( path => $repo.Str );
+    stage-handoff($repo.Str, %wp<packageId>, %c, :$home);
+    ok pending($repo.Str).first({ .<packageId> eq %wp<packageId> }), 'compiled: in flight';
+    unstage-handoff(%wp, :$home);
+    nok pending($repo.Str).first({ .<packageId> eq %wp<packageId> }), 'its start failed: no longer in flight';
+    nok $home.add('steps').add(%wp<packageId>).e, 'and no pointer is left';
+    is trails($repo.Str, 'ops', 3).elems, 0, 'and nothing on the step says it ran';
+};
+
 done-testing;

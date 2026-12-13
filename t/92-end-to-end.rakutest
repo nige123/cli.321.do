@@ -1,0 +1,176 @@
+# One piece of work, end to end, as a person and agents do it: duplicate
+# invoices.  A person starts a track; an agent on one harness finds the
+# cause and leaves a trail; another harness does the next step told what
+# the first decided; a run is killed outright and recovered at the next
+# wake; Sweep consolidates the track; the view makes it plain; and work
+# issued elsewhere, linked by the person, is told the same.  The IZ4 of
+# the repository is named in every horizon.  What understanding survives
+# is the point: it outlives the agent, the harness and the conversation.
+# Fake harnesses throughout; no model is called.  An orchestration on a
+# step is proved in t/84, and the measurement in t/90.
+#
+# Tests of the promises authority-is-intersection.cli.321.do,
+# work-package-immutable.cli.321.do and confidential-learning.cli.321.do.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Host;
+use Do321::Tracks;
+use Do321::Sweep;
+use Do321::Handoff;
+use Do321::Deck;
+
+if $*KERNEL.name eq 'darwin' { plan :skip-all('hosted runs are on Linux for now'); exit 0 }
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+my $pkg = fixture('example.test/helper');
+$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
+    aliases => { helper => 'example.test/helper' } }));
+my $claude-log = $home.add('claude.log');
+my $codex-prompt = $home.add('codex.prompt');
+my %base = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, DO_321_IZ4 => '/nonexistent/iz4', DO_321_BRIEF => '',
+    DO_321_CLAUDE_BINARY => fake-claude().Str, FAKE_CLAUDE_LOG => $claude-log.Str, FAKE_CLAUDE_MODE => 'complete',
+    DO_321_CODEX_BINARY => repo-root().add('testdata/fakecodex/codex').Str, FAKE_CODEX_MODE => 'structured', FAKE_CODEX_PROMPT => $codex-prompt.Str;
+%*ENV{.key} = .value for %base;
+
+my $repo = temp-dir().add('ledger');
+$repo.mkdir;
+run('git', '-C', $repo.Str, 'init', '-q', :out, :err).so;
+$repo.add('IZ4').spurt("IZ4 ledger\n");
+my $p = $repo.Str;
+
+sub mc(*@args, :%env --> List) {
+    temp %*ENV;
+    %*ENV{.key} = .value for %env;
+    # the work may run commands in the repository: codex reads files only that way
+    my @g = @args.first(* eq any(<tracks start --json>)) && !@args.first(* eq '--step') ?? () !! ('--grant', 'shell.run');
+    my $q = run $*EXECUTABLE.Str, '-I', repo-root().add('lib').Str, repo-root().add('bin/321').Str, '--workspace', $p, |@g, |@args, :out, :err, :cwd($p);
+    ($q.exitcode, $q.out.slurp(:close), $q.err.slurp(:close));
+}
+sub wait-for(&cond, Num $secs = 60e0 --> Bool) {
+    my $end = now + $secs;
+    while now < $end { return True if cond(); sleep 0.2 }
+    False;
+}
+my sub trail-block(%t --> Str) { "\n```trail\n{encode-json(%t)}\n```" }
+# fake claude takes its words as they go into a JSON string
+my sub claude-say(%t --> Str) { encode-json(trail-block(%t)).substr(1, *-1) }
+# fake codex puts them in a JSON string inside a JSON string
+my sub codex-say(%t --> Str) { encode-json(encode-json(trail-block(%t)).substr(1, *-1)).substr(1, *-1) }
+
+subtest 'a person starts the work on a track' => {
+    is mc('tracks', 'new', 'invoices', '--title', 'no duplicate invoices')[0], 0, 'a track';
+    is mc('tracks', 'step', 'invoices', 'find why duplicate invoices get through')[0], 0, 'a step to find the cause';
+    is mc('tracks', 'step', 'invoices', 'stop duplicates at the database', '--after', '1')[0], 0, 'one to fix it, after';
+    is mc('tracks', 'step', 'invoices', 'backfill the old duplicates', '--after', '2')[0], 0, 'and one to clean up, after that';
+    is steps($p, 'invoices').elems, 3, 'three steps';
+};
+
+subtest 'an agent on claude_code finds the cause and leaves a trail' => {
+    my ($rc, $out, $err) = mc('--adapter', 'claude_code', '--step', 'invoices/1', 'helper', 'find why duplicates get through',
+        env => %( FAKE_CLAUDE_SAY => claude-say(%( headline => 'Two web submissions in one millisecond both pass the check',
+            findings => [ %( text => 'the app-level duplicate check is racy', basis => 'evidence', evidence => ['logs/dupes-0412.txt'] ), ],
+            decisions => ['enforce uniqueness with a database constraint on (customer, number)'],
+            unresolved => ['what to do with the 312 duplicates already stored'] )) ));
+    is $rc, 0, 'it completes' or diag "$out\n$err";
+    my @t = trails($p, 'invoices', 1);
+    is @t.elems, 1, 'one trail on the step';
+    is @t[0]<by><kind>, 'agent', 'in the agent\'s word';
+    is @t[0]<findings>[0]<basis>, 'evidence', 'the finding with its basis';
+    ok $claude-log.slurp.contains('IZ4') || compile-handoff($p, 'invoices/1')<manifest><iz4><present>, 'the repository keeps an IZ4, and the handoff names it';
+};
+
+subtest 'codex does the next step, told what claude_code decided' => {
+    my ($rc, $out, $err) = mc('--adapter', 'codex', '--step', 'invoices/2', 'helper', 'add the constraint',
+        env => %( FAKE_CODEX_SAY => codex-say(%( headline => 'Unique constraint on (customer, number) added',
+            decisions => ['a second insert of the same invoice now fails with a clear error'] )) ));
+    is $rc, 0, 'it completes on another harness' or diag "$out\n$err";
+    my $told = $codex-prompt.slurp;
+    ok $told.contains('enforce uniqueness with a database constraint'), 'told the decision the other harness\'s run made';
+    ok $told.contains('logs/dupes-0412.txt'), 'and where its evidence is';
+    ok $told.contains('NEXT invoices/3'), 'and what comes after, as not its to do';
+    my @t = trails($p, 'invoices', 2);
+    is @t.elems, 1, 'it left its trail too';
+    is @t[0]<headline>, 'Unique constraint on (customer, number) added', 'in its own words';
+    my $rd = run-dir(@t[0]<run><packageId>, $home);
+    is parse-json($rd.receipt-file.slurp)<harness><adapter>, 'codex', 'and its receipt says which harness did it';
+};
+
+subtest 'a run killed outright is recovered at the next wake, and the step goes on' => {
+    my ($rc, $out, $err) = mc('--brief', 'start', '--step', 'invoices/3', 'helper', 'backfill them',
+        env => %( FAKE_CLAUDE_MODE => 'hang' ));
+    is $rc, 0, 'a hosted run on the third step' or diag $err;
+    my $r = run-dir($out.split("\t")[0], $home);
+    wait-for({ $r.host<runtimePid> }, 30e0);
+    my %h = $r.host;
+    send-signal(%h<pid>.Int, SIGKILL);
+    send-signal(%h<runtimePid>.Int, SIGKILL) if %h<runtimePid>;
+    wait-for({ liveness($r)<phase> eq 'lost' }, 15e0);
+    ($rc, $out) = mc('--brief', 'tracks', 'wake');
+    ok $out.lines.first(*.starts-with("recovered\tlocal/track/invoices/3")), 'the wake records what happened' or diag $out;
+    is trails($p, 'invoices', 3)[0]<status>, 'interrupted', 'as interrupted, in the runtime\'s word';
+    ($rc, $out, $err) = mc('--adapter', 'claude_code', '--step', 'invoices/3', 'helper', 'backfill them',
+        env => %( FAKE_CLAUDE_SAY => claude-say(%( headline => '312 duplicates merged into their first invoice',
+            decisions => ['merge each duplicate into the earliest invoice of its number'] )) ));
+    is $rc, 0, 'run again' or diag $err;
+    diag mc('tracks', 'horizon', 'invoices/3')[1] if %*ENV<E2E_DEBUG>;
+    my $told = $claude-log.slurp;
+    ok $told.contains('interrupted'), 'told the first attempt was interrupted';
+    ok $told.contains('312 duplicates already stored'), 'and the question the first step left open';
+};
+
+subtest 'Sweep consolidates the track; nothing is lost' => {
+    my %d = sweep-track($p, 'invoices');
+    ok %d<address>, 'a digest';
+    is %d<decisions>.elems, 3, 'every decision, one from each step';
+    ok %d<decisions>.first({ .<text>.contains('database constraint') })<from>[0].contains('invoices/1'), 'each naming the trail it came from';
+    new-step($p, 'invoices', 'report the fix to finance');
+    my %c = compile-handoff($p, 'invoices/4');
+    ok %c<lines>.first(*.contains('digest')), 'a new step, waiting on nothing, is told the digest';
+    ok %c<text>.contains('enforce uniqueness with a database constraint'), 'and through it the first decision';
+};
+
+subtest 'Mission Control makes it plain' => {
+    my $m = Model.new(:$home);
+    $m.layout = 'mind';
+    $m.mode = 'nav';
+    my $*CWD = $repo;
+    my $t = render($m, 40, 140).text;
+    ok $t.contains('◆ invoices') && $t.contains('no duplicate invoices'), 'the track';
+    ok $t.contains('■ 3 done'), 'what is done, at a glance';
+    ok $t.contains('◈ IZ4') && $t.contains("the project's promises"), 'the IZ4 at the centre of the horizon';
+    ok $t.contains('invoices/digest/1'), 'and the digest';
+};
+
+subtest 'work issued elsewhere, once linked, is told the same' => {
+    is mc('tracks', 'link', 'invoices', 'work:INV-7')[0], 0, 'the person links the work reference';
+    my $id = new-ulid();
+    my $f = $home.add("$id.json");
+    $f.spurt(encode-json(%( schema => SCHEMA-WORK-PACKAGE, packageId => $id, issuer => %( kind => 'work-system', id => 'elsewhere' ),
+        issuedAt => now-stamp(), correlation => %( refs => [ %( kind => 'work', id => 'INV-7' ), ] ),
+        agent => %( id => 'example.test/helper', version => '1.2.0', digest => compute($pkg)[0] ),
+        placement => PLACEMENT-CLIENT, workspace => %( kind => 'git', ownership => 'caller', path => $p ), objective => 'stop credit notes duplicating too',
+        context => %( lines => [] ), completion => %( conditions => ['it ran'] ),
+        capabilities => %( granted => [CAP-REPO-READ], limits => %() ), authority => %() )) ~ "\n");
+    $claude-log.spurt('');
+    my ($rc, $out, $err) = mc('--json', 'start', '--package', $f.Str);
+    is $rc, 0, 'started as issued' or diag $err;
+    my $r = run-dir($id, $home);
+    ok wait-for({ $r.receipt-file.e }), 'it ends';
+    my %rc = parse-json($r.receipt-file.slurp);
+    ok %rc<told><step>.starts-with('local/track/invoices/'), 'on a step of the linked track';
+    ok $claude-log.slurp.contains('enforce uniqueness with a database constraint'), 'told what the track learnt';
+    is-deeply %rc<authority><granted>, [CAP-REPO-READ], 'granted only what the package grants';
+    is $r.package-file.slurp, $f.slurp, 'the package as issued';
+};
+
+done-testing;

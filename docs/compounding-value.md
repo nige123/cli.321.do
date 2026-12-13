@@ -65,6 +65,28 @@ What a person wants an agent to do everywhere is not a lesson. It is a
 skill they wrote, kept as one: `321 skills always mine/NAME` gives it to
 every run they start.
 
+## Work issued elsewhere
+
+A work system (123.do, or any other) supplies the work and its
+authority; 321 supplies the working understanding of the place the work
+is done in; IZ4 governs both.
+
+Issued packages participate in local Mindspace only through an
+authorised relationship. Retrieved understanding may inform execution
+but never expand authority.
+
+The relationship is a link a person makes (`321 tracks link TRACK
+KIND:ID`), or an integration acting for them: the work reference, opaque
+and compared whole, tied to a local track. A package carrying a linked
+reference runs on a new step of that track, is told the step's horizon
+beside the package (never in it: the package stays byte for byte as
+issued, and its objective, authority and done conditions with it), and
+leaves its trail there. Its receipt names the step and the digest of
+what it was told, not what was told. A package with no link, or whose
+link is suspended, is told nothing of the place. It teaches no lesson
+here either way. The design and its tests: `docs/decisions/0007-tracks-and-trails.md`,
+`t/91-work-links.rakutest`.
+
 ## An agent's own skills, and the harness it is on
 
 An agent has skills: the ones its package ships. They come with the agent

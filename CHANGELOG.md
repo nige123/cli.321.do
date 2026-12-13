@@ -49,6 +49,54 @@ calling program will notice. Why a choice was made is in
   `restart` and scheduled steps. An agent that delegates, asked so, runs
   once and plans nothing. The work package's `outputSchema` is now
   honoured.
+- Mission Control has a tracks view (`/view mind`, `t`): tracks and
+  steps with where each stands, and the Horizon of Care of the step
+  under the lens, IZ4 at its centre. `Enter` says why each trail was
+  taken; `o` opens its trail.
+- A step waiting on a sweep is told the digests it made, whole: a trail
+  can name digests, `--recall` takes one, and a digest the action must
+  have is never left out.
+- What a step must have is never past its budget in silence: the
+  horizon says so, and past eight times the budget the action is
+  refused with what to do (name fewer trails, or sweep).
+- A run on a step writes its trail before its receipt, so whatever
+  waits on the receipt finds the trail there (an orchestration under
+  load did not).
+- A start that fails after its action was compiled takes the action
+  back: the step no longer looks in flight.
+- The runner check in t/53 skips where tools/ is absent, as in the
+  package raku.land carries.
+- t/09's stop under a full stdout waits for the runtime to say it is
+  coalescing, instead of a fixed sleep that failed under load.
+- An orchestration and a foreground run on a step also write the trail
+  before the receipt.
+- The tracks view says at a glance what is done, in hand, next and
+  waiting on you, opens on what needs you, and says what it asks.
+- What earlier work is told: a waited-on step's routine trails are
+  ranked after the track's digest, as headlines; a digest is told whole
+  when it fits; a trail's line says what it contradicts or supersedes
+  and where a finding's evidence is; the budget counts the whole line.
+- A finding written as `[ %h ]` keeps its basis (the hash was read as
+  two findings, and the basis lost).
+- Work issued elsewhere joins a track only through a link a person
+  makes: `321 tracks link TRACK KIND:ID` (and `links`, `unlink`,
+  `suspend`, `resume`). A package carrying a linked reference runs on a
+  new step there, is told that step's horizon beside the package (kept
+  byte for byte as issued), and leaves its trail there; its receipt has
+  `told` (the step and the handoff's digest), never what was told. An
+  unlinked package is told nothing of the place.
+- A step's horizon follows what it waits on all the way back, so a
+  question an earlier step left open reaches the step that settles it;
+  a trail that did not complete says how it ended.
+- A foreground run makes the runs directory private: under a
+  group-writable umask a later `321 start` refused it.
+- `t/92-end-to-end.rakutest`: one piece of work across claude_code and
+  codex, a run killed and recovered, a sweep, the tracks view, and a
+  linked issued package.
+- `bench/mindspace.raku` measures, without a model, what reaches an
+  agent's context three ways (conventional, horizon, horizon after a
+  sweep): docs/mindspace-measurement.md has the results, the negatives,
+  and a costed plan for paid runs.
 
 ## 0.22.0, 2026-12-12
 

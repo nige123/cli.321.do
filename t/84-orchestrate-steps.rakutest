@@ -84,6 +84,15 @@ subtest 'an orchestration on a step: units become steps, each leaves a trail, an
     is %end<links>.map(*<rel>).unique.join, 'derived_from', 'linked to each unit\'s trail';
     is-deeply %end<links>.map(*<to>).sort.List, (|trails($place, 'suite', 2), |trails($place, 'suite', 3)).map(*<id>).sort.List, 'exactly those';
     is %end<run><receiptDigest>, $o.receipt<receiptDigest>, 'and names the orchestration receipt by digest';
+    ok tracks-dir($place).add('suite').add('steps').add('1').add('trails').add('000003.json').modified <= $o.receipt-file.modified,
+        'its trail was written before its receipt';
+    # whatever waits on a unit's receipt finds its trail already there
+    for @($o.receipt<units>) -> %u {
+        my $rd = run-dir(%u<attempts>[*-1]<runId>, $home);
+        my $n = $rd.run<step>.split('/')[*-1].Int;
+        my $tf = tracks-dir($place).add('suite').add('steps').add(~$n).add('trails').add('000001.json');
+        ok $tf.modified <= $rd.receipt-file.modified, "unit %u<id>: its trail was written before its receipt";
+    }
     nok pending($place), 'nothing is left in flight';
     nok $home.add('steps').dir.elems, 'and no pointer is left in the home';
 };

@@ -74,6 +74,7 @@ class WireOptions is export {
     has Str $.continue-from = '';       # path of the terminal receipt this run continues
     has Str $.follows-from = '';        # path of the terminal receipt whose conversation this run goes on from
     has Bool $.stop-first = False;      # a stop is on its way: attempt nothing before it
+    has Str $.told-path = '';           # what this place's tracks tell a linked issued package, beside it
     has $.stdin;                        # a LineSource
     has $.stdout;                       # an IO::Handle
     has $.stderr;                       # an IO::Handle
@@ -192,7 +193,9 @@ class Writer does CoalescingSink is export {
         return if $!mu.protect({ $!closed });
         my %frame = type => 'RunEvent', doc => %e;
         if is-in(%e<kind>, [EVENT-PROGRESS, EVENT-TOOL-CALL, EVENT-TOOL-RESULT, EVENT-COST]) {
-            $!mu.protect({ $!dropped++ }) unless $!box.try-send(%frame);
+            unless $!box.try-send(%frame) {
+                trace('writer: buffer full, coalescing') if $!mu.protect({ $!dropped++ }) == 0;
+            }
         }
         else { $!box.send(%frame) }
     }
@@ -304,6 +307,14 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
         if $! { $out.frame('ProtocolError', protocol-error('continue_unreadable', $!.message)); return EXIT-MALFORMED }
         %run-opts<continue> = $prev;
     }
+    if $opts.told-path ne '' {
+        my $t = try parse-json($opts.told-path.IO.slurp);
+        if $! || $t !~~ Associative || ($t<schema> // '') ne 'told.v1' {
+            $out.frame('ProtocolError', protocol-error('told_unreadable', "{$opts.told-path} is not what a linked package is told"));
+            return EXIT-MALFORMED;
+        }
+        %run-opts<told> = $t;
+    }
     if $opts.follows-from ne '' {
         my $prev = try read-receipt($opts.follows-from);
         if $! { $out.frame('ProtocolError', protocol-error('follows_unreadable', $!.message)); return EXIT-MALFORMED }
@@ -350,12 +361,14 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
     $run-ctx.cancel;
     %receipt = sign-receipt-if-keyed(%receipt, ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO);
     trace('serve: run ended ' ~ %receipt<status>);
+    # A run compiled for a step leaves its trail there, whoever hosts it,
+    # and before its receipt is seen: whatever waits on the receipt (an
+    # orchestration, a wake, a person) then finds the trail already there.
+    try leave-step-trail(%receipt, %$wp, home => ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO) if $wp ~~ Associative;
     if $opts.receipt-path ne '' {
         try $opts.receipt-path.IO.spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
         with $! { try $opts.stderr.say("321: receipt file: {.message}") }
     }
-    # a run compiled for a step leaves its trail there, whoever hosts it
-    try leave-step-trail(%receipt, %$wp, home => ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO) if $wp ~~ Associative;
     trace('serve: draining');
     unless $out.drain(DRAIN-TIMEOUT) {
         try $opts.stderr.say('321: stdout did not drain; the receipt was still written to --receipt if given');

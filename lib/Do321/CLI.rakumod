@@ -952,6 +952,7 @@ sub cmd-run(Env $env, Global $g, @args --> Int) {
                 when '--effort'      { %asked<effort> = need() }
                 when '--continue'    { %o<continue-from> = need() }
                 when '--follows'     { %o<follows-from> = need() }
+                when '--told'        { %o<told-path> = need() }
                 when '--stop-first'  { %o<stop-first> = True }
                 default { X::Do321::Usage.new(message => "unknown option $name for run").throw }
             }
@@ -3807,7 +3808,7 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         %handoff = compile-handoff($step-place, $g.step, named => $g.recall.List);
         X::Do321::Usage.new(message => "--step {$g.step}: %handoff<error>").throw if %handoff<error>;
         X::Do321::Usage.new(message => "--recall: {%handoff<manifest><problems>.join('; ')}").throw
-            if %handoff<manifest><problems>.first({ !.contains('has left no trail yet') });
+            if %handoff<manifest><problems>.first({ !.contains('has left no trail yet') && !.contains('over the budget') });
         %wp<context><lines> = [ |@(%wp<context><lines> // []), |%handoff<lines> ];
         %wp<instructions> = ((%wp<instructions> // '') ne '' ?? "{%wp<instructions>}\n\n" !! '') ~ %handoff<instruction>;
     }
@@ -4099,7 +4100,10 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
 
     my $home = home-of($env);
     my $run-dir = $home.add('runs').add(%wp<packageId>);
-    try { mkdir-p($run-dir); $run-dir.chmod(0o700) };
+    # the runs directory is made private as a hosted start makes it, so a
+    # foreground run under a group-writable umask leaves none a later
+    # start must refuse
+    try { private-dir($home.add('runs')); mkdir-p($run-dir); $run-dir.chmod(0o700) };
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-INTERNAL }
     my $raw-package = to-wire('WorkPackage', %wp);
     try $run-dir.add('work-package.json').spurt($raw-package ~ "\n");
@@ -4173,8 +4177,9 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
     $ctx.cancel;
     $live.stop;
     %receipt = sign-receipt-if-keyed(%receipt, home-of($env));
-    try $run-dir.add('receipt.json').spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
+    # the trail before the receipt file, as a hosted run does
     my $trail = (try leave-step-trail(%receipt, %wp, home => home-of($env))) // '';
+    try $run-dir.add('receipt.json').spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
     with %receipt<evidence><proposal> { try $run-dir.add('proposal.json').spurt(to-pretty('DeploymentProposal', $_) ~ "\n") }
     if $g.json-out { $out.say(to-wire('RunReceipt', %receipt)) }
     # the receipt's record, last: the verdict word first, then what a caller

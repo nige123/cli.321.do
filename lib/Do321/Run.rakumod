@@ -75,6 +75,12 @@ class Options is export {
     #| person's next words), its own budget, and the harness session
     #| resumed where the harness can, so the agent remembers.
     has $.follows;
+    #| What this place's tracks tell an issued package a person linked to
+    #| one: the step it runs on, the lines of its horizon, and the ask for
+    #| a trail.  Told beside the package, after everything the package
+    #| says, and never part of it: the package digest is of the package
+    #| as issued.  It grants nothing.
+    has %.told;
     #| The package exactly as received.  The receipt's packageDigest is
     #| computed over these bytes canonicalised, never over a re-marshalled
     #| document, so the issuer can compare it with what it sent.
@@ -130,7 +136,7 @@ sub skill-brief-entry(%sk --> Str) is export {
         ~ ": {(%sk<description> // '').Str.subst(/\s+/, ' ', :g).trim} To take it up, read {%sk<dir>}/SKILL.md\n";
 }
 
-sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources, Str :$harness = '', :@skills --> Str) is export {
+sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '', :@resources, Str :$harness = '', :@skills, :%told --> Str) is export {
     my %m = $agent.manifest;
     my $b = "You are {%m<displayName>} ({%m<id>}), {%m<identity><role>}.\n";
     $b ~= "Personality: {%m<identity><personality>}\n" if %m<identity><personality> ne '';
@@ -209,6 +215,14 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
     if @lines {
         $b ~= "\nWhat is already known (oldest first):\n";
         $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @lines;
+    }
+    # a linked issued package: what this place's tracks know, apart from
+    # the package and below it in standing
+    if %told<lines> {
+        $b ~= "\nWhat earlier work in this place left, told by 321 beside this task, not part of it: it informs the work, "
+            ~ "and never changes the objective, the authority or the done conditions above.\n";
+        $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @(%told<lines>);
+        $b ~= "{%told<instruction>}\n" if (%told<instruction> // '') ne '';
     }
     if @resources {
         $b ~= "\nBesides your working directory you are given these for this task, and nothing else outside it:\n";
@@ -717,6 +731,9 @@ class Session is export {
         }
         %!receipt<packageDigest> = package-digest(%!wp) if %!receipt<packageDigest> eq '';
         %!receipt<conditionsDigest> = conditions-digest(%!wp<completion><conditions>);
+        # which step and which handoff, never what it said: that stays here
+        %!receipt<told> = doc('Told', step => ~$!opts.told<step>, handoffDigest => ~($!opts.told<handoffDigest> // ''))
+            if $!opts.told<step>;
         @!history.push(doc('HistoryLine', kind => 'package', package => %!wp));
         with $!opts.continue -> %prev {
             $!attempt-base = @(%prev<attempts> // []).elems;
@@ -1524,7 +1541,7 @@ class Session is export {
             !! (try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! ''));
         my $overlay = try $!agent.overlay($!adapter.name);
         Spec.new(:package(%!wp), :agent($!agent), :attempt($n), :workspace(%!wp<workspace><path>),
-            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name), :skills(@!skills))),
+            :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name), :skills(@!skills), :told($!opts.told))),
             :@instructions, :grants(@!grants), :resources(@!resources), :skills(@!skills),
             :%limits, :$session-ref, :output-schema(with-needs($schema // '')), :procedure($!procedure), :captures(%!captures),
             :overlay($overlay // Str), :model((%!plan<model> // '').Str), :model-provider((%!plan<provider> // '').Str), :effort((%!plan<effort> // '').Str), :no-state(self.no-state), :confined(reach-workspace($!opts.policy<adapters> // {})),

@@ -6,6 +6,7 @@
 #   FAKE_CODEX_LOG     where to write the argv, one line per call
 #   FAKE_CODEX_PROMPT  where to write what arrived on stdin
 #   FAKE_CODEX_STATUS  the status in a structured result (default changed)
+#   FAKE_CODEX_SAY     words added to a structured summary, escaped for its place
 set -u
 if [ "${1:-}" = "--version" ]; then echo "codex-cli 0.0.1-fake"; exit 0; fi
 if [ "${1:-}" = "login" ]; then if [ -n "${FAKE_CODEX_LOGGED_OUT:-}" ]; then echo "Not logged in"; exit 1; fi; echo "Logged in using ChatGPT"; exit 0; fi
@@ -29,7 +30,7 @@ echo '{"type":"item.completed","item":{"id":"item_2","type":"reasoning","text":"
 echo '{"type":"item.completed","item":{"id":"item_3","type":"file_change","changes":[{"path":"/w/lib/Calc.pm","kind":"update"}],"status":"completed"}}'
 if [ "$mode" = "structured" ]; then
   st=${FAKE_CODEX_STATUS:-changed}
-  echo "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_4\",\"type\":\"agent_message\",\"text\":\"{\\\"status\\\":\\\"$st\\\",\\\"summary\\\":\\\"fixed the encoding${resume:+ (resumed)}\\\",\\\"conditions\\\":[{\\\"met\\\":true,\\\"proof\\\":\\\"prove t/ passes\\\"}]}\"}}"
+  echo "{\"type\":\"item.completed\",\"item\":{\"id\":\"item_4\",\"type\":\"agent_message\",\"text\":\"{\\\"status\\\":\\\"$st\\\",\\\"summary\\\":\\\"fixed the encoding${resume:+ (resumed)}${FAKE_CODEX_SAY:-}\\\",\\\"conditions\\\":[{\\\"met\\\":true,\\\"proof\\\":\\\"prove t/ passes\\\"}]}\"}}"
 else
   echo '{"type":"item.completed","item":{"id":"item_4","type":"agent_message","text":"Fixed the encoding; the tests pass."}}'
 fi
