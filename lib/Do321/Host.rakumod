@@ -260,13 +260,14 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
     # a package that comes signed is what its signature says, or nothing: one
     # that does not hold is refused, never run as if it had come unsigned.  An
     # issuer trusted with signatures required refuses one that comes without.
-    my (%issuer, $unsigned);
+    my (%issuer, $unsigned, $key-id);
     if %sig {
         my %s = signed-by($home, digest-string(canonicalize-json($raw.encode)), %sig, %wp);
         if %s<refuse> {
             return (RunDir, "its signature was checked and is refused: {%s<why>}. Nothing was run.");
         }
         %issuer = %s<issuer> // %();
+        $key-id = %s<keyId> // '';
         $unsigned = %s<why> // '';
     }
     elsif requires-signature($home, %wp) {
@@ -301,7 +302,7 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
         grants => [ |@((%wp<capabilities> // {})<granted> // []) ],
         harness => { requested => $adapter }, isolation => Nil,
         issuer => %wp<issuer>, refs => [ |@((%wp<correlation> // {})<refs> // []) ],
-        |(%sig ?? (signedBy => (%issuer ?? %( name => %issuer<name>, keyId => %issuer<keyId> ) !! Nil)) !! ()),
+        |(%sig ?? (signedBy => (%issuer ?? %( name => %issuer<name>, keyId => $key-id ) !! Nil)) !! ()),
         |(%told<step> ?? (step => %told<step>, told => %( step => %told<step>, track => %told<track>, handoffDigest => %told<handoffDigest> // '' )) !! ()),
         |(%told<why> ?? (notTold => %told<why>) !! ()),
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();

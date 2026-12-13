@@ -256,6 +256,7 @@ subtest 'rotation: a key the issuer endorses is offered, and trusted only when a
     is $rc, 0, 'the person accepts it' or diag $err;
     %x = run-it($g, :sig(rotor-sign($g, $kbp)));
     is %x<receipt><told><step>.split('/')[0..2].join('/'), $made.split('/')[0..2].join('/'), 'and work signed with it joins the same track';
+    is-deeply %x<run><signedBy>, %( name => 'rotor', keyId => key-id($kb) ), 'its run names the key that verified it';
     my $h = issue('still the first key', [%rotor-ref,], :by('rotor'));
     ok run-it($h, :sig(rotor-sign($h, $kap)))<receipt><told>, 'the old key verifies beside it until revoked';
 };
