@@ -67,6 +67,7 @@ class Control is export {
     has &.rejected = -> $, $ {};
     has &.saw-tool = -> $, $ {};          # saw-tool(tool, input): a tool call as the harness reported it, whole, for what 321 watches for
     has &.approval;                       # approval(action, target, params) -> (ApprovalCheck, error or Str)
+    has &.delivered = -> $, $ {};         # delivered(kind, Str|Blob): material 321 put before the harness (provenance: hashed, never kept)
 }
 
 #| What one attempt produced.
@@ -1584,6 +1585,7 @@ class ClaudeCode does Adapter is export {
             $out.errors.push("claude_code: process did not start: {$!.message}");
             return $out;
         }
+        $ctl.delivered.('stdin', $spec.prompt);
         try { await $proc.print($spec.prompt); $proc.close-stdin };
         my $done = Promise.new;
         start { my $r = try await $started; $done.keep($r // Any) }

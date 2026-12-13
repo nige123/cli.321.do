@@ -1,5 +1,5 @@
 # The offline measurement of what an agent is told of earlier work
-# (Do321::MindBench): it scores what it says it scores, gives the same
+# (Do321::TerrainBench): it scores what it says it scores, gives the same
 # answer twice, and keeps every arm to the same budget.  The last
 # subtest pins what Sweep is for, so a change that loses it is seen.
 # No model is called.
@@ -7,7 +7,7 @@ use v6.d;
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
-use Do321::MindBench;
+use Do321::TerrainBench;
 
 subtest 'the scorer counts what it says it counts' => {
     my $place = temp-dir().add('s');
@@ -35,7 +35,7 @@ subtest 'every scenario, every arm, the same budget' => {
     ok @rows.map(*<budget>).unique.elems == 1, 'one budget for all';
     is @rows.map(*<tokenBasis>).unique.join, 'estimate: characters / 4', 'tokens said to be an estimate';
     for @rows.grep(*<arm> eq 'A') { ok .<tokens> <= .<budget>, "A keeps to the budget in {.<scenario>}" }
-    my $report = mind-report(@rows);
+    my $report = terrain-report(@rows);
     ok $report.contains('no model called') && $report.contains('told+reachable/planted'), 'the report says what it is';
 };
 
@@ -51,7 +51,7 @@ subtest 'what Sweep is for, on a long history' => {
     is %c<decision><lost>, 0, 'with the digest, no standing decision is lost';
     is %c<contradiction><marked>, 1, 'the disagreement is told as one';
     is %c<stale-as-standing>, 0, 'nothing overturned is told as standing';
-    ok %b<decision><lost> > 0, 'without a sweep the horizon loses old decisions (a known limit, see docs/mindspace-measurement.md)';
+    ok %b<decision><lost> > 0, 'without a sweep the horizon loses old decisions (a known limit, see docs/terrain-measurement.md)';
 };
 
 done-testing;

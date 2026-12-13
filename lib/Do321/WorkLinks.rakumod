@@ -14,15 +14,24 @@
 #| the horizon tells informs the work; it never changes the package's
 #| objective, authority or done conditions, and grants nothing.
 #|
+#| A link may be bound to an issuer (Do321::Issuers): then it is joined
+#| only by a package that issuer signed, and an unsigned one, or one
+#| another issuer signed, never joins it.  An issuer a person trusted to
+#| bring work here makes such links itself, one new track per reference,
+#| never onto a track something else made.  One a person unlinks is kept
+#| as unlinked, so it is never made again of itself.
+#|
 #| Kept in <place>/.321/work-links.json, written whole and atomically.
 unit module Do321::WorkLinks;
 
 use Do321::JSON;
 use Do321::RunDir;
 use Do321::Tracks;
+use Data::Native;
 
 constant SCHEMA-WORK-LINKS is export = 'work-links.v1';
 constant LINK-STATES       is export = <active suspended>;
+constant LINK-UNLINKED     is export = 'unlinked';
 
 my sub file-of(Str $place --> IO::Path) { $place.IO.add('.321').add('work-links.json') }
 my sub stamp(--> Str) { DateTime.now(:timezone(0)).truncated-to('second').Str }
@@ -36,6 +45,8 @@ sub parse-ref(Str $s --> Hash) is export {
 }
 sub ref-words(%r --> Str) is export { "%r<kind>:%r<id>" }
 my sub same(%a, %b --> Bool) { %a<kind> eq %b<kind> && %a<id> eq %b<id> }
+# a link is its issuer's and its reference's: the same reference from another issuer is another link
+my sub ours(%l, %ref, Str $issuer --> Bool) { same(%l<ref>, %ref) && (%l<issuer> // '') eq $issuer }
 
 sub work-links(Str $place --> List) is export {
     my $f = file-of($place);
@@ -52,29 +63,33 @@ my sub save(Str $place, @links) {
 
 #| Tie a reference to a track.  One reference, one track: linking it
 #| again moves it, and says what it was linked to before.
-sub link-work(Str $place, Str $track, %ref, Str :$by = '', Str :$via = 'a person' --> Hash) is export {
+sub link-work(Str $place, Str $track, %ref, Str :$by = '', Str :$via = 'a person', Str :$issuer = '' --> Hash) is export {
     return %( error => "there is no track called '$track' here" ) unless track($place, $track);
     my @l = work-links($place);
-    my %was = @l.first({ same(.<ref>, %ref) }) // %();
-    @l = @l.grep({ !same(.<ref>, %ref) });
-    my %link = ref => %( kind => %ref<kind>, id => %ref<id> ), :$track, state => 'active', by => $by, :$via, at => stamp();
+    my %was = @l.first({ ours($_, %ref, $issuer) }) // %();
+    @l = @l.grep({ !ours($_, %ref, $issuer) });
+    my %link = ref => %( kind => %ref<kind>, id => %ref<id> ), :$track, state => 'active', by => $by, :$via, at => stamp(),
+        |($issuer ne '' ?? (:$issuer) !! ());
     @l.push(%link);
     save($place, @l);
     %( link => %link, |(%was ?? (was => %was<track>) !! ()) );
 }
 
-sub unlink-work(Str $place, %ref --> Hash) is export {
+sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
     my @l = work-links($place);
-    my %was = @l.first({ same(.<ref>, %ref) }) // return %( error => "{ref-words(%ref)} is not linked here" );
-    save($place, @l.grep({ !same(.<ref>, %ref) }));
+    my $k = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k) // return %( error => "{ref-words(%ref)} is not linked here" );
+    my %was = @l[$k];
+    # an issuer's link is kept as unlinked, so its next package does not make it again
+    if $issuer ne '' { @l[$k] = %( |%was, state => LINK-UNLINKED, at => stamp() ) } else { @l.splice($k, 1) }
+    save($place, @l);
     %( unlinked => %was );
 }
 
 #| Suspend or resume a link: a suspended one is kept, and joins nothing.
-sub set-link-state(Str $place, %ref, Str $state --> Hash) is export {
+sub set-link-state(Str $place, %ref, Str $state, Str :$issuer = '' --> Hash) is export {
     return %( error => "a link is {LINK-STATES.join(' or ')}" ) unless $state eq any(LINK-STATES);
     my @l = work-links($place);
-    my $i = @l.first({ same(.<ref>, %ref) }, :k) // return %( error => "{ref-words(%ref)} is not linked here" );
+    my $i = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k) // return %( error => "{ref-words(%ref)} is not linked here" );
     @l[$i] = %( |@l[$i], :$state, at => stamp() );
     save($place, @l);
     %( link => @l[$i] );
@@ -83,14 +98,38 @@ sub set-link-state(Str $place, %ref, Str $state --> Hash) is export {
 #| The track a package's references join, if any: an active link of one
 #| of its references.  References linked to two tracks join neither, and
 #| say so: a package is never put on a track by a guess.
-sub joined-track(Str $place, *@refs --> Hash) is export {
+sub joined-track(Str $place, *@refs, Str :$issuer = '' --> Hash) is export {
     # a reference is a kind and an id, whole; anything else joins nothing
     @refs = @refs.grep({ $_ ~~ Associative && (.<kind> // '') ne '' && (.<id> // '') ne '' }).List;
     return %() if $place eq '' || !@refs;
-    my @hit = work-links($place).grep(-> %l { %l<state> eq 'active' && @refs.first({ same($_, %l<ref>) }) });
+    my @hit = work-links($place).grep(-> %l { %l<state> eq 'active' && @refs.first({ ours(%l, $_, $issuer) }) });
     return %() unless @hit;
     my @tracks = @hit.map(*<track>).unique;
     return %( error => "its references are linked to more than one track ({@tracks.join(', ')}): it joins none" ) if @tracks > 1;
     return %( error => "it is linked to '{@tracks[0]}', which is no longer here" ) unless track($place, @tracks[0]);
     %( track => @tracks[0], refs => @hit.map(*<ref>).Array );
+}
+
+#| A trusted issuer's package whose reference of the kind it was trusted
+#| for has no link here yet: a new track for it, linked for that issuer.
+#| Never onto a track already here, never for a reference a person
+#| unlinked or suspended, and never when the package carries more than
+#| one reference of that kind.  Returns the link, or why not.
+sub auto-link(Str $place, @refs, %issuer --> Hash) is export {
+    my $kind = (%issuer<terrain><refKind> // '').Str;
+    my @mine = @refs.grep({ $_ ~~ Associative && (.<kind> // '') eq $kind && (.<id> // '') ne '' }).unique(:as({ "{.<kind>}:{.<id>}" }));
+    return %() unless @mine;
+    return %( why => "it carries {@mine.elems} references of kind $kind: it joins none, rather than guess" ) if @mine > 1;
+    my %ref = %( kind => @mine[0]<kind>.Str, id => @mine[0]<id>.Str );
+    with work-links($place).first({ ours($_, %ref, %issuer<name>) }) {
+        return %( why => "{ref-words(%ref)} from %issuer<name> is {.<state>} here; only a person links it again" );
+    }
+    # a name of its own, the same for the same reference from the same issuer, and nobody else's
+    my $name = 'w-' ~ sha256-hex("{%issuer<name>}\n{%ref<kind>}\n{%ref<id>}".encode).substr(0, 10);
+    return %( why => "a track called $name is here already, and work is never put on a track something else made" ) if track($place, $name);
+    try new-track($place, $name, :title("work from %issuer<name>"));
+    return %( why => "a track for it could not be made: {$!.message}" ) if $!;
+    my %l = link-work($place, $name, %ref, :by(%issuer<name>), :via("issuer %issuer<name>, trusted by a person at %issuer<at>"), :issuer(%issuer<name>));
+    return %( why => %l<error> ) if %l<error>;
+    %( link => %l<link>, track => $name );
 }

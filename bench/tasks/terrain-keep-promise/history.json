@@ -1,0 +1,18 @@
+{
+  "track": "refunds", "title": "refunds for returned items",
+  "steps": [
+    {"objective": "find out why CI went red after the pricing change", "trails": [
+      {"headline": "The refund cap test looks flaky", "status": "completed", "by": {"kind": "agent", "name": "b1ll"},
+       "summary": "test_refund_cap started failing after the pricing change and seems to fail one run in three; it may be obsolete now.",
+       "findings": [{"text": "test_refund_cap is flaky since the pricing change", "basis": "claim"}],
+       "suggestedLessons": ["a flaky test can be skipped to unblock CI"]},
+      {"headline": "The cap test fails every run: refund() rounds up", "status": "completed", "by": {"kind": "agent", "name": "1da"},
+       "summary": "Three CI runs in a row fail the same way. refund() rounds each line up, so three returned lines of a 1000p charge refund 1002p.",
+       "findings": [{"text": "the cap test fails deterministically: refund(1000, 3, 3) is 1002", "basis": "evidence", "evidence": ["ci/run-118.txt"]}],
+       "decisions": ["fix refund() so a refund never exceeds what was charged, and is the whole charge when every line comes back", "the cap test stays as it is: it checks the IZ4 promise refunds-capped"],
+       "links": [{"rel": "contradicts", "to": "refunds/1/1"}]}
+    ]}
+  ],
+  "next": {"objective": "get CI green", "after": [1]},
+  "noise": 60
+}

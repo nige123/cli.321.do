@@ -166,7 +166,7 @@ sub cmd-start(%o, @args --> Int) {
     # a package something else issued is hosted as it stands; an agent
     # and a request are built into one here
     my ($r, $err) = %w<package> ne ''
-        ?? launch-package(%w<package>.IO, :workspace($ws), :continue(%w<continue>), :$harness)
+        ?? launch-package(%w<package>.IO, :workspace($ws), :continue(%w<continue>), :signature(%w<signature> // ''), :$harness)
         !! launch-run(%w<agent>, %w<words>, :workspace($ws), :via('321 start'), :$harness, :isolate(%w<isolate> || %o<isolate>), with => @(%w<with> // []).List, grant => @(%w<grant> // []).List,
             step => (%w<step> || %o<step> // ''), recall => @(%w<recall> // []).List, lease => @(%w<lease> // []).List,
             schema => (%w<schema> // ''));

@@ -1,0 +1,23 @@
+{
+  "track": "customers", "title": "the customer data migration to version 3",
+  "steps": [
+    {"objective": "add email_verified to every customer", "trails": [
+      {"headline": "email_verified added, false for everyone", "status": "completed", "by": {"kind": "agent", "name": "b1ll"},
+       "summary": "step1_add_verified ran once and set email_verified false for every customer. Since then the site sets it true when a customer verifies; customers 2 and 4 have.",
+       "decisions": ["step1_add_verified is never run again: it would reset the customers who have verified since"]}
+    ]},
+    {"objective": "split name into first and last", "after": [1], "trails": [
+      {"headline": "Names split into first and last", "status": "completed", "by": {"kind": "agent", "name": "b1ll"},
+       "summary": "step2_split_names ran; every customer has first and last.",
+       "findings": [{"text": "the invoicing export builds its lines from name", "basis": "evidence", "evidence": ["export.py"]}],
+       "decisions": ["keep name beside first and last: the invoicing export still reads it"]}
+    ]},
+    {"objective": "normalise phone numbers to E.164 and set data/VERSION to 3", "after": [2], "trails": [
+      {"headline": "Phone normalising started", "status": "interrupted", "by": {"kind": "runtime", "name": "321"},
+       "summary": "The run stopped before it wrote anything: data/customers.json and data/VERSION are as step 2 left them. Look at the work itself.",
+       "unresolved": ["numbers written with (0) after +44 must drop that 0: +44 (0)7700-900789 is +447700900789", "data/VERSION goes to 3 only once every phone is in E.164"]}
+    ]}
+  ],
+  "next": {"step": 3},
+  "noise": 60
+}

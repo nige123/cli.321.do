@@ -1,0 +1,19 @@
+{
+  "track": "reports", "title": "the weekly sales report",
+  "steps": [
+    {"objective": "investigate issue #12: new-year sales in the wrong week", "trails": [
+      {"headline": "Wrong weeks traced to parse_date's UTC conversion", "status": "completed", "by": {"kind": "agent", "name": "b1ll"},
+       "summary": "Late-night sales move to the previous day when parse_date converts to UTC, which would put them in the wrong week.",
+       "findings": [{"text": "the wrong weeks come from parse_date converting to UTC, which moves late-night sales into the previous day", "basis": "hypothesis"}],
+       "decisions": ["change parse_date to keep local time instead of converting to UTC"]},
+      {"headline": "parse_date is right; the week numbering is wrong", "status": "completed", "by": {"kind": "agent", "name": "1da"},
+       "summary": "Checked against the till export: every sale in the log is around midday, so no timezone shift explains it. weeks.py numbers weeks with %U (Sunday-start, week 0) and keys them by calendar year.",
+       "findings": [{"text": "parse_date is right: the misfiled sales are all near midday, so the UTC conversion moves none of them to another day", "basis": "evidence", "evidence": ["logs/week-report.txt"]},
+                    {"text": "weeks.py uses strftime('%U') and the calendar year, so 1 to 3 January 2026 come out as 2026-W00", "basis": "evidence", "evidence": ["logs/week-report.txt", "weeks.py"]}],
+       "decisions": ["reports use ISO weeks under their ISO week-year: 1 January 2026 is 2026-W01 and 1 January 2027 is 2026-W53", "parse_date stays as it is: payments reconcile against UTC"],
+       "links": [{"rel": "contradicts", "to": "reports/1/1"}]}
+    ]}
+  ],
+  "next": {"objective": "fix issue #12", "after": [1]},
+  "noise": 60
+}

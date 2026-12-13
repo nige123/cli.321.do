@@ -386,11 +386,11 @@ flow`, `/view lines` and `/view table` go straight there;
 `DO_321_VIEW=lines` or `DO_321_VIEW=table` opens on that view. Below 80
 columns the crew is one line, as before.
 
-## Tracks and their horizons
+## The terrain: tracks and their horizons
 
-`t` cycles to the fourth view, or `/view mind` goes straight to it, and
-`DO_321_VIEW=mind` opens on it. It shows the understanding agents work
-in, not the runs:
+`t` cycles to the fourth view, or `/view terrain` goes straight to it,
+and `DO_321_VIEW=terrain` opens on it (`mind`, its first name, still
+works for both). It shows the terrain agents work in, not the runs:
 
 - **At the left, the tracks in sight**: those of the repository the
   screen was opened in, of every place with something scheduled, and of

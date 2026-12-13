@@ -4,6 +4,66 @@ use Do321::Bench;
 my $root = $*PROGRAM.absolute.IO.parent.parent;
 my $tasks-dir = $root.add('bench/tasks');
 
+# Spend.  Every run is charged in a ledger kept across invocations, at what
+# the harness reported (claude: its total_cost_usd, the price of the
+# tokens at API rates, whatever the account) or, where a harness reports
+# no money (codex), at an estimate from its tokens that errs high.  A run
+# starts only while what is spent, what runs elsewhere have reserved, and
+# the most this run may spend, stay under the ceiling; that most is
+# reserved in the ledger, under a lock, before the run starts, and settled
+# by its charge after.  A reservation never settled (a bench that died)
+# keeps counting until a person removes it.  With a ceiling, only a harness
+# that holds a spend limit in flight is run: a check before a run bounds
+# nothing once the run has started.  Pounds from dollars at a rate that
+# errs high too.
+constant GBP-PER-USD = 0.82;
+constant USD-PER-MTOK-ESTIMATE = 5;
+my $ledger = %*ENV<DO_321_BENCH_LEDGER> ?? %*ENV<DO_321_BENCH_LEDGER>.IO !! $root.add('bench/results/spend.ndjson');
+sub spent-gbp(--> Numeric) {
+    return 0 unless $ledger.e;
+    my @e = $ledger.lines.map({ (try parse-json($_)) // {} });
+    my %settled = @e.grep(*<settles>).map({ .<settles> => True });
+    [+] @e.map({ .<reserve> ?? (%settled{.<reserve>} ?? 0 !! (.<gbp> // 0)) !! (.<gbp> // 0) });
+}
+# one bench at a time reads and writes the ledger: a directory made is the lock
+sub locked(&work) {
+    $ledger.parent.mkdir unless $ledger.parent.d;
+    my $lock = $ledger.parent.add('spend.lock');
+    my $tries = 0;
+    until (try { mkdir($lock.Str); True }) && $lock.d && !$lock.add('held').e {
+        die "the spend ledger has been locked for a minute ($lock): another bench is running, or one died holding it" if ++$tries > 600;
+        sleep 0.1;
+    }
+    $lock.add('held').spurt(~$*PID);
+    LEAVE { $lock.add('held').unlink; $lock.rmdir }
+    work();
+}
+#| Reserve the most a run may spend, if it fits under the ceiling: the id, or Nil
+sub reserve(Str $task, Str $arm, Numeric $usd, Numeric $ceiling --> Str) {
+    locked({
+        my $gbp = ($usd * GBP-PER-USD).round(0.0001);
+        my $spent = spent-gbp();
+        if $spent + $gbp > $ceiling {
+            note sprintf('bench run: stopped before %s on %s: £%.2f spent or reserved of £%.2f, and a run may spend up to £%.2f', $task, $arm, $spent, $ceiling, $gbp);
+            return Str;
+        }
+        my $id = "{$*PID}-{now.Rat.round(0.001)}";
+        my $h = $ledger.open(:a); $h.say(encode-json(%( at => stamp(), :$task, :$arm, reserve => $id, usd => $usd, :$gbp ))); $h.close;
+        $id;
+    });
+}
+sub charge(%r, Str $settles = '') {
+    my $usd = %r<usd> // ((%r<tokens> // 0) * USD-PER-MTOK-ESTIMATE / 1_000_000);
+    locked({
+        my $h = $ledger.open(:a);
+        $h.say(encode-json(%( at => stamp(), task => %r<task>, arm => %r<arm>, usd => $usd, basis => (%r<usd>.defined ?? 'harness' !! 'estimate from tokens'),
+                              gbp => ($usd * GBP-PER-USD).round(0.0001), |($settles ne '' ?? (:$settles) !! ()) )));
+        $h.close;
+    });
+}
+# the harnesses that hold a spend limit while they run (321 passes it on)
+constant SPEND-HOLDING = <claude_code>;
+
 sub scratch(Str $what --> IO::Path) {
     # under the home directory: a harness's sandbox may show nothing of /tmp
     my $d = $*HOME.add('.cache').add("321-bench-{$*PID}").add($what);
@@ -26,6 +86,12 @@ sub check(--> Int) {
         stage-task(%t, $work);
         my $second = %t<second> ?? scratch("{%t<id>}-second") !! IO::Path;
         stage-task(%t, $second, :from<second>) if %t<second>;
+        if %t<history> {
+            my $hw = scratch("{%t<id>}-history");
+            stage-task(%t, $hw);
+            my %h = stage-history(%t, $hw, :sweep);
+            die "{%t<id>}: its history staged no step" unless %h<step>;
+        }
         my ($before) = accept-task(%t, $work, $outside, $second);
         apply-solution(%t, $work, $second);
         my ($after, $why) = accept-task(%t, $work, $outside, $second);
@@ -41,7 +107,7 @@ sub check(--> Int) {
 }
 
 #| One run of one task on one arm: the result record.
-sub one(%t, Str $arm, Str $bin --> Hash) {
+sub one(%t, Str $arm, Str $bin, Numeric :$max-usd = 0 --> Hash) {
     my ($kind, $harness) = parse-arm($arm);
     my $n = (^1_000_000).pick;
     my $outside = scratch("o$n");
@@ -54,6 +120,27 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
     my %env = %*ENV.grep({ .key ne 'CLAUDECODE' });
     my %r = schema => SCHEMA-BENCH-RESULT, task => %t<id>, kind => %t<kind>, :$arm, :$harness, at => stamp(),
             tokens => Any, usd => Any, costBasis => 'unreported', attempts => 1, harnessVersion => '', model => '', effort => '', status => '', controller => '';
+    # the task's history, told as the arm tells it
+    my $terrain = arm-terrain($arm);
+    my @step;
+    if %t<history> && $terrain ne 'none' {
+        my %h = stage-history(%t, $work, :sweep($terrain eq 'swept'));
+        %r<historyTrails> = %h<trails>;
+        if $terrain eq 'conventional' {
+            # a conversation does not keep tracks: what it knows is in the request
+            bench-run(['rm', '-rf', '--', $work.add('.321').Str]);
+            $request = conventional-request($request, %h<conventional>);
+            %r<toldTokens> = (%h<conventional>.chars / 4).Int;
+        }
+        else {
+            @step = '--step', %h<step>;
+            my ($hrc, $hj) = bench-run([$bin, '--json', 'tracks', 'horizon', %h<step>], :cwd($work.Str), :env(%( |%env, DO_321_HOME => scratch("hz$n").Str )));
+            my $hz = try parse-json($hj);
+            %r<toldTokens> = $hz<tokens> // $hz<manifest><tokens> if $hz ~~ Associative;
+            %r<step> = %h<step>;
+        }
+    }
+    %r<terrain> = $terrain if %t<history>;
     my $start = now;
     if $kind eq '321' {
         my $home = scratch("h$n");
@@ -62,7 +149,11 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
         # a trust file of the run's own: the person's is not read, so
         # their policy does not shape the figures, and the arm's does
         my $reach = arm-reach($arm);
-        $home.add('trust.json').spurt(encode-json(%( schema => 'trust-config.v1', policy => %( adapters => ($reach ?? %( :$reach ) !! %()) ) )));
+        $home.add('trust.json').spurt(encode-json(%( schema => 'trust-config.v1', policy => %( adapters => ($reach ?? %( :$reach ) !! %()),
+            |($max-usd > 0 && $harness eq 'claude_code' ?? (limits => %( maxUsd => $max-usd )) !! ()) ) )));
+        # a harness that cannot enforce a spend limit is not given one: 321 would rightly refuse the run.
+        # Its spend is then an estimate, charged after; the ceiling check before each run still holds
+        %r<spendCapped> = $max-usd > 0 && $harness eq 'claude_code';
         $home.add('trust.json').chmod(0o600);
         %env<DO_321_TRUST> = $home.add('trust.json').Str;
         my @with;
@@ -76,7 +167,14 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
             die "the lesson could not be kept: $le" if $lrc != 0;
         }
         my @pin = |(arm-model($arm) ne '' ?? ('--model', arm-model($arm)) !! ()), |(arm-effort($arm) ne '' ?? ('--effort', arm-effort($arm)) !! ());
-        my ($rc, $out, $err) = bench-run([$bin, '--plain', '--adapter', $harness, |@pin, |@with, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
+        my ($rc, $out, $err) = bench-run([$bin, '--brief', '--adapter', $harness, |@pin, |@with, |@step, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
+        # what it looked at and did, from the run's own records: investigation is counted, not guessed
+        my @calls = $out.lines.grep(*.starts-with("tool_call\t")).map({ .split("\t", 2)[1] // '' });
+        %r<toolCalls> = @calls.elems;
+        %r<readCalls> = @calls.grep({ / ^ [ 'Read' | 'Grep' | 'Glob' | 'LS' ] » | ^ 'Bash' \s+ [ 'cat' | 'grep' | 'rg' | 'ls' | 'find' | 'head' | 'tail' | 'sed -n' ] » / }).elems;
+        %r<firstEdit> = (@calls.first({ / ^ [ 'Edit' | 'Write' | 'MultiEdit' ] » / }, :k) // -1);
+        %r<trailReads> = @calls.grep(*.contains('.321')).elems;
+        %r<calls> = [ @calls.map(*.substr(0, 100)) ];
         my $receipt = $home.add('runs').d ?? $home.add('runs').dir.grep(*.d).sort(*.basename).tail !! IO::Path;
         my $doc = $receipt.defined ?? (try parse-json($receipt.add('receipt.json').slurp)) !! Any;
         if $doc ~~ Associative {
@@ -133,11 +231,19 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
     }
     else { die "no way is written to drive '$harness' directly" }
     %r<seconds> = (now - $start).round(0.1);
-    my ($accepted, $why) = accept-task(%t, $work, $outside, $second);
+    my ($accepted, $why, $checks) = accept-task(%t, $work, $outside, $second);
     %r<accepted> = $accepted;
+    %r<checks> = $checks if $checks;
     %r<refused> = $why if $why ne '';
     my ($grc, $changed) = bench-run(['git', 'status', '--porcelain'], :cwd($work.Str));
     %r<filesChanged> = $changed.lines.elems;
+    # kept for reading what the agent did, when asked: DO_321_BENCH_KEEP=DIR
+    if %*ENV<DO_321_BENCH_KEEP> -> $keep {
+        my $to = $keep.IO.add("{%t<id>}-{arm-terrain($arm)}-$n");
+        bench-run(['mkdir', '-p', $keep]);
+        bench-run(['cp', '-R', $work.Str, $to.Str]);
+        %r<kept> = $to.Str;
+    }
     bench-run(['rm', '-rf', '--', $work.Str, $outside.Str, |($second.defined ?? ($second.Str,) !! ())]);
     %r;
 }
@@ -145,6 +251,7 @@ sub one(%t, Str $arm, Str $bin --> Hash) {
 sub live(@args --> Int) {
     my (@arms, @only);
     my ($max, $repeat, $out) = (0, 1, '');
+    my ($ceiling, $per-run) = (0, 1.5);
     my @a = @args;
     while @a {
         given @a.shift {
@@ -153,6 +260,8 @@ sub live(@args --> Int) {
             when '--max-runs' { $max = @a.shift.Int }
             when '--repeat'   { $repeat = @a.shift.Int }
             when '--out'      { $out = @a.shift }
+            when '--ceiling-gbp' { $ceiling = @a.shift.Numeric }
+            when '--max-usd-per-run' { $per-run = @a.shift.Numeric }
             default           { note "bench run: unknown argument $_"; return 2 }
         }
     }
@@ -167,11 +276,24 @@ sub live(@args --> Int) {
     my $bin = %*ENV<DO_321_BENCH_BIN> // $root.add('dist/321').Str;
     $out = $root.add('bench/results').add("{stamp().subst(':', '', :g)}.ndjson").Str if $out eq '';
     $out.IO.parent.mkdir unless $out.IO.parent.d;
+    if $ceiling > 0 {
+        my @loose = @arms.grep({ parse-arm($_)[1] ∉ SPEND-HOLDING });
+        if @loose {
+            note "bench run: with a ceiling, every run must have a spend limit its harness holds; {@loose.join(', ')} cannot, so nothing was run";
+            return 2;
+        }
+    }
     my @results;
-    for ^$repeat {
+    RUNS: for ^$repeat {
         for @tasks -> %t {
             for @arms -> $arm {
-                my %r = one(%t, $arm, $bin);
+                # the most this run may spend is reserved first, against what is spent and reserved already
+                my $held = '';
+                if $ceiling > 0 {
+                    $held = reserve(%t<id>, $arm, $per-run, $ceiling) // last RUNS;
+                }
+                my %r = one(%t, $arm, $bin, :max-usd($ceiling > 0 ?? $per-run !! 0));
+                charge(%r, $held) if $ceiling > 0;
                 @results.push(%r);
                 my $h = $out.IO.open(:a); $h.say(encode-json(%r)); $h.close;
                 say sprintf('%-9s %-24s %-28s %6ss  %s', (%r<accepted> ?? 'accepted' !! 'refused'), %t<id>, $arm, %r<seconds>, %r<refused> // '');
@@ -206,7 +328,7 @@ sub MAIN(*@args) {
         when 'run'    { live(@args[1 .. *]) }
         when 'report' { report(@args[1 .. *]) }
         when 'versions' { versions(@args[1 .. *]) }
-        default       { note 'usage: tools/bench check | run --max-runs N --arm ARM [--task ID] [--repeat K] [--out FILE] | report FILE... | versions FILE...'; 2 }
+        default       { note 'usage: tools/bench check | run --max-runs N --arm ARM [--task ID] [--repeat K] [--out FILE] [--ceiling-gbp N] [--max-usd-per-run N] | report FILE... | versions FILE...'; 2 }
     };
     exit $rc;
 }

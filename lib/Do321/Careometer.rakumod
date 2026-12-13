@@ -44,6 +44,7 @@ constant WHY = %(
     named-by  => 'named by a trail taken',
     waited-routine => 'left by a step this one waits on: routine, with no decision, finding or question',
     upstream  => 'left further back along what this step waits on: what it decided, found or left open',
+    superseding => 'supersedes a trail this step would be told: what stands in its place',
 );
 constant MANDATORY = <named waits-on>;
 #| Mandatory understanding beyond this many times the budget is not
@@ -57,7 +58,7 @@ sub tokens-of(Str $s --> Int) is export { ($s.chars / 4).ceiling }
 #| since it is on every line the action reads.
 constant WHY-SHORT is export = %(
     named => 'named', waits-on => 'waited on', this-step => 'this step', linked => 'linked', words => 'related',
-    digest => 'digest', named-by => 'named by a trail', waited-routine => 'waited on, routine', upstream => 'further back',
+    digest => 'digest', named-by => 'named by a trail', waited-routine => 'waited on, routine', upstream => 'further back', superseding => 'supersedes one',
 );
 
 #| What one thing costs the action: its text and the line that carries it.
@@ -199,6 +200,26 @@ sub horizon(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-
     }
     want($_, 'words') for find-trails($place, %step<objective>, :limit(12)).grep({ .<step> != %step<n> || .<track> ne %track<id> });
 
+    # a trail superseded is told by what superseded it: that comes in at its
+    # place, as much a must as the trail it replaces, and so on down a chain
+    {
+        my %by-address = @all.map({ .<address> => $_ });
+        my @out;
+        my sub place(%c) {
+            @out.push(%c);
+            return unless %c<trail> && %superseded-by{%c<trail><id>} && %c<why> ne 'named';
+            my $must = %c<why> eq any(MANDATORY) || so %c<mandatory>;
+            for @(%superseded-by{%c<trail><id>}) -> $a {
+                my %n = %by-address{$a} // next;
+                with @cand.first({ .<trail> && .<trail><id> eq %n<id> }) { .<mandatory> ||= $must; next }
+                next if %seen{%n<id>}++;
+                place(%( trail => %n, why => 'superseding', mandatory => $must ));
+            }
+        }
+        place($_) for @cand;
+        @cand = @out;
+    }
+
     # superseded is left out unless named; the rest is ranked as wanted
     my (@done, @omitted);
     my $used = 0;
@@ -233,7 +254,7 @@ sub horizon(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-
             @omitted.push(%( address => %t<address>, id => %t<id>, why => "superseded by {%superseded-by{%t<id>}.join(', ')}" ));
             next;
         }
-        my $mandatory = %c<why> eq any(MANDATORY);
+        my $mandatory = %c<why> eq any(MANDATORY) || so %c<mandatory>;
         # a routine trail says what it is in its headline
         my $level = %c<why> eq 'waited-routine' ?? 'headline' !! 'summary';
         my $text = trail-text(%t, $level);
@@ -263,7 +284,7 @@ sub horizon(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-
     @omitted.append(@in-digest);
     for @done.grep({ !.<kind> }) -> %d {
         my %t = %by-id{%d<id>};
-        @next.push(%( address => %d<address>, text => "left open: $_", why => 'left open by a trail taken' )) for @(%t<unresolved> // []);
+        @next.push(%( address => %d<address>, text => ~$_, why => 'left open by a trail taken', open => True )) for @(%t<unresolved> // []);
         @next.push(%( address => %d<address>, text => "said to come next: $_", why => 'named next by a trail taken' )) for @(%t<next> // []);
     }
 

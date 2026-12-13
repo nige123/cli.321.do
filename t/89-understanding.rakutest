@@ -68,6 +68,10 @@ subtest 'everything the trails said is in the digest, each with the trails it ca
     is %d<contradictions>.elems, 1, 'the disagreement';
     ok %d<contradictions>[0]<trail>.ends-with('/1') || %d<contradictions>[0]<trail>.contains('pay/'), 'by address';
     is %d<superseded>.elems, 1, 'and the superseded trail, named, not hidden';
+    my %contested = %d<decisions>.first(*<text> eq 'decision 25');
+    ok %contested<contested>, 'a decision whose trail was contradicted since says so';
+    ok digest-full(%d).contains('Decided, and contradicted since by'), 'and the digest, told whole, says it beside the decision';
+    nok %d<decisions>.first(*<text> eq 'decision 24')<contested>, 'a decision nobody contradicted does not';
     my $bad = 0;
     for |%d<decisions>, |%d<findings>, |%d<open> -> %i {
         for @(%i<from>) -> $a {

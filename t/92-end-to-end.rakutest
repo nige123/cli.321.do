@@ -141,7 +141,7 @@ subtest 'Sweep consolidates the track; nothing is lost' => {
 
 subtest 'Mission Control makes it plain' => {
     my $m = Model.new(:$home);
-    $m.layout = 'mind';
+    $m.layout = 'terrain';
     $m.mode = 'nav';
     my $*CWD = $repo;
     my $t = render($m, 40, 140).text;

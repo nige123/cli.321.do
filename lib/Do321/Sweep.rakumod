@@ -75,11 +75,12 @@ sub sweep-track(Str $place, Str $name --> Hash) is export {
         if %last && %last<coversDigest> eq $covers-digest;
 
     my %by-id = all-trails($place).map({ .<id> => $_ });
-    my (%superseded-by, @contradictions);
+    my (%superseded-by, @contradictions, %contradicted-by);
     for @trails -> %o {
         for @(%o<links> // []) -> %l {
             %superseded-by{%l<to>}.push(%o<address>) if %l<rel> eq 'supersedes';
             if %l<rel> eq 'contradicts' {
+                %contradicted-by{%l<to>}.push(%o<address>);
                 my %b = %by-id{%l<to>} // %( address => %l<address>, headline => '(not here)' );
                 @contradictions.push(%( trail => %o<address>, says => %o<headline>, contradicts => %b<address>, said => %b<headline> ));
             }
@@ -98,7 +99,8 @@ sub sweep-track(Str $place, Str $name --> Hash) is export {
     }
     my @newest = @trails.sort(*<recorded>).reverse;
     my @live = @newest.grep({ !%superseded-by{.<id>} });
-    my @decisions = gather(@live.map(-> %o { |%o<decisions>.map({ ($_, %o<address>, %()) }) }));
+    # a decision whose trail was contradicted since is said to be, beside it
+    my @decisions = gather(@live.map(-> %o { |%o<decisions>.map({ ($_, %o<address>, (%contradicted-by{%o<id>} ?? %( contested => %contradicted-by{%o<id>}.Array ) !! %())) }) }));
     my @findings = gather(@live.map(-> %o { |%o<findings>.map({ (.<text>, %o<address>, %( basis => .<basis>, |(.<evidence> ?? (evidence => .<evidence>.Array) !! ()) )) }) }))
         .sort({ BASES.first(* eq .<basis>, :k) // 9 }).Array;
     my @step-states;
@@ -166,7 +168,7 @@ sub digest-text(%d, Str $level = 'summary' --> Str) is export {
         @items.head($k).map(&say).join('; ') ~ $more;
     }
     my @bits;
-    @bits.push('Decided: ' ~ cut('decisions', %d<decisions>, { "$_<text> ({.<from>.map(&short).join(', ')})" })) if %d<decisions>;
+    @bits.push('Decided: ' ~ cut('decisions', %d<decisions>, { (.<contested> ?? "(contradicted since by {.<contested>.map(&short).join(', ')}) " !! '') ~ "$_<text> ({.<from>.map(&short).join(', ')})" })) if %d<decisions>;
     @bits.push('Found: ' ~ cut('findings', %d<findings>, { "$_<text> ($_<basis>, {.<from>.map(&short).head(2).join(', ')})" })) if %d<findings>;
     @bits.push('Open: ' ~ cut('open', %d<open>, { "$_<text> ({short(.<from>[0])})" })) if %d<open>;
     @bits.push('Contradicted: ' ~ cut('contradictions', %d<contradictions>, { "{short(.<trail>)} contradicts {short(.<contradicts>)}" })) if %d<contradictions>;
@@ -181,7 +183,7 @@ sub digest-full(%d --> Str) is export {
     my @l = "%d<headline> (covers {%d<coversCount>} trails to {%d<span><to>}) [runtime's digest of the trails' words]";
     my sub from(@f) { @f.map(&short).join(', ') }
     @l.push("Step {short(.<step>)} {.<status>}: {.<headline>}") for @(%d<steps> // []);
-    @l.push("Decided: $_<text> ({from(.<from>)})") for @(%d<decisions> // []);
+    @l.push(.<contested> ?? "Decided, and contradicted since by {from(.<contested>)}: $_<text> ({from(.<from>)})" !! "Decided: $_<text> ({from(.<from>)})") for @(%d<decisions> // []);
     for @(%d<findings> // []) -> %f {
         my $ev = %f<evidence> ?? ': ' ~ %f<evidence>.join(', ') !! '';
         @l.push("Found (%f<basis>$ev): %f<text> ({from(%f<from>)})");

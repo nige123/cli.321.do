@@ -298,6 +298,10 @@ subtest 'pretty dresses output for a terminal only' => {
         details => ['claude_code: cannot enforce network_deny (shell.run is granted)', 'required enforcement: network_deny'] );
     my $nx = next-after-run(%den, :invocation('321 b1ll say hello'), :prefix('321 b1ll'));
     ok $nx.contains('321 --network open b1ll say hello') && $nx.contains('321 trust network open'), 'a denial for the network names the grant to give' or diag $nx;
+    my %sp = status => 'denied', denied => %( reason => 'no installed adapter can enforce what this package requires',
+        details => ['codex: cannot enforce spend_limit (a spend limit is set)', 'required enforcement: tool_allowlist, spend_limit, network_deny'] );
+    $nx = next-after-run(%sp, :invocation('321 b1ll say hello'), :prefix('321 b1ll'));
+    ok $nx.contains('spend limit') && !$nx.contains('--network'), 'a denial for a spend limit names the spend limit, never the network it does not lack' or diag $nx;
     my %st = status => 'completed', evidence => %( toolCalls => [ %( tool => 'dp', op => 'status', ok => True, params => %( service => '123.api', target => 'live' ) ), ] );
     $nx = next-after-run(%st, :invocation('321 1da status 123.api live'), :prefix('321 1da'));
     ok $nx.contains('321 1da plan 123.api live') && !$nx.contains('<service>'), 'a status with both named offers the plan for that very service' or diag $nx;

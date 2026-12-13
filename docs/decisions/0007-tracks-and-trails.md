@@ -259,7 +259,7 @@ A fourth view in Mission Control (`/view mind`, `t`) shows the tracks
 in sight, their steps and where each stands, and the Horizon of Care of
 the step under the lens with the IZ4 diamond at its centre. `Enter`
 explains the horizon and `o` opens the step's last trail. See
-`docs/mission-control.md`; tested in `t/88-mind.rakutest`, drawn
+`docs/mission-control.md`; tested in `t/88-terrain.rakutest`, drawn
 without a terminal.
 
 ## A review is told the digests it reviews
@@ -297,9 +297,9 @@ and rightly answered blocked: it has no tool to open a digest. Fixed:
 
 ## Measured, and changed by measuring
 
-`bench/mindspace.raku` gives the same made-up histories to three arms
+`bench/terrain.raku` gives the same made-up histories to three arms
 (conventional context, horizon, horizon after a sweep) and scores what
-reaches the context. See `docs/mindspace-measurement.md`. It found:
+reaches the context. See `docs/terrain-measurement.md`. It found:
 
 - Sweep is what makes a long history usable: without it a step's
   horizon loses decisions many steps back. With it, all planted facts
@@ -331,7 +331,7 @@ The end-to-end test (`t/92-end-to-end.rakutest`) found two more:
 Ruled 2026-12-13: a work system supplies the work and its authority, 321
 the working understanding, and IZ4 governs both. The old line, "a
 package a work system issued is run as issued and teaches nothing here",
-became: issued packages participate in local Mindspace only through an
+became: issued packages join the local Terrain only through an
 authorised relationship; retrieved understanding may inform execution
 but never expand authority.
 
@@ -358,6 +358,21 @@ Tested in `t/91-work-links.rakutest` with issued packages, through
 the host and the fake harness: unlinked, linked, a second package of
 the same work told what the first decided, suspended, unlinked again,
 ambiguous, and references compared whole.
+
+## Terrain: the word (2026-12-13)
+
+Accumulated understanding was first called Mindspace. It is Terrain
+now (Nigel's decision: the old word risked a trademark conflict, and did
+not fit the physical words around it: tracks, steps, trails, horizon).
+The one definition is in `docs/terrain.md`.
+
+It changed a word, not the design: nothing stored was named after it,
+so no track, step, trail, digest, link, package or receipt changes.
+The Mission Control view is `/view terrain`; `/view mind` and
+`DO_321_VIEW=mind`, its first name, still open it. The offline bench is
+`bench/terrain.raku`, its results `321.terrain-bench.v1` (they were never
+kept, so no earlier figures change name), and its report
+`docs/terrain-measurement.md`.
 
 ## What is open
 

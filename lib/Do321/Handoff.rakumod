@@ -5,6 +5,7 @@ use Do321::JSON;
 use Do321::Learn;
 use Do321::Tracks;
 use Do321::WorkLinks;
+use Do321::Issuers;
 use Do321::Careometer;
 use Do321::RunDir;
 
@@ -50,12 +51,23 @@ sub compile-handoff(Str $place, Str $step-address, :@named = (), Int :$budget = 
     for @(%h<now><inFlight>) -> %f {
         @lines.push: "NOW also in flight here: step {short(%f<step>)}, compiled {%f<since>}. Another action may be changing the same things.";
     }
-    for @(%h<next>) -> %n {
+    # a question earlier work left open may be this action's to settle: it is said so, never as someone else's
+    for @(%h<next>).grep(*<open>) -> %n {
+        @lines.push: "OPEN {short(%n<address>)}: {%n<text>}. Left open by earlier work: settle it if this action's work needs it, and say in your trail what came of it.";
+    }
+    for @(%h<next>).grep(!*<open>) -> %n {
         @lines.push: "NEXT {short(%n<address>)}: {%n<text>}. For awareness: it is not yours to do unless the work above asks it.";
     }
-    if %h<omitted> {
-        my @shown = %h<omitted>.head(MAX-OMITTED-SHOWN).map({ short(.<address>) });
-        @lines.push: "Left out to keep this short: {many(%h<omitted>.elems, 'trail')} ({@shown.join(', ')}{%h<omitted> > MAX-OMITTED-SHOWN ?? ', …' !! ''}). `321 trails show ADDRESS#summary` gives one, where you may run commands.";
+    # what was left out, and why: superseded is not the same as short of room
+    my @super = @(%h<omitted> // []).grep({ (.<why> // '').starts-with('superseded by') });
+    my @rest = @(%h<omitted> // []).grep({ !(.<why> // '').starts-with('superseded by') });
+    if @super {
+        @lines.push: "Left out as superseded: " ~ @super.head(MAX-OMITTED-SHOWN).map({ "{short(.<address>)} ({.<why>.subst(/'local/track/'/, '', :g)})" }).join('; ')
+            ~ (@super > MAX-OMITTED-SHOWN ?? '; …' !! '') ~ '. What superseded each is told above where it applies.';
+    }
+    if @rest {
+        my @shown = @rest.head(MAX-OMITTED-SHOWN).map({ short(.<address>) });
+        @lines.push: "Left out to keep this short: {many(@rest.elems, 'trail')} ({@shown.join(', ')}{@rest > MAX-OMITTED-SHOWN ?? ', …' !! ''}). `321 trails show ADDRESS#summary` gives one, where you may run commands.";
     }
     my $instruction = "When you finish, end your summary with a block that opens with a line ```trail and closes with ```, holding one JSON object: "
         ~ 'headline (one line: what came of this action), findings (each {"text", "basis"}, the basis evidence, claim or hypothesis), '
@@ -100,13 +112,20 @@ sub stage-handoff(Str $place, Str $package-id, %compiled, IO::Path :$home --> Ha
 #| track's latest, and the horizon compiled for that step, to be told
 #| beside the package.  The package is not touched.  Nothing, and the
 #| reason, when no link joins it; an error when one should and cannot.
-sub join-linked(%wp, Str $workspace, IO::Path :$home --> Hash) is export {
+sub join-linked(%wp, Str $workspace, IO::Path :$home, :%issuer, Str :$unsigned = '' --> Hash) is export {
     my $place = place-of($workspace);
     return %() if $place eq '';
     my @refs = @((%wp<correlation> // {})<refs> // []);
-    my %j = joined-track($place, @refs);
+    # a package an issuer signed joins that issuer's links; an unsigned one, only links bound to no issuer
+    my %j = joined-track($place, @refs, :issuer(%issuer ?? %issuer<name>.Str !! ''));
     return %( why => %j<error> ) if %j<error>;
-    return %() unless %j<track>;
+    # one a trusted issuer signed, with no link yet, gets a track of its own where that issuer may bring work
+    if !%j<track> && %issuer && may-join(%issuer, $place) {
+        my %a = auto-link($place, @refs, %issuer);
+        return %( why => %a<why> ) if %a<why>;
+        %j = joined-track($place, @refs, :issuer(%issuer<name>.Str)) if %a<track>;
+    }
+    return %( |($unsigned ne '' ?? (why => $unsigned) !! ()) ) unless %j<track>;
     my @s = steps($place, %j<track>);
     my $objective = (%wp<objective> // '').Str.lines.head // '';
     $objective = $objective.substr(0, 199) ~ '…' if $objective.chars > 200;

@@ -528,7 +528,7 @@ class Acp does Adapter is export {
         my $err = '';
         my $lock = Lock.new;
         my $over = Promise.new;
-        my sub send(@lines) { for @lines -> $l { try $proc.print($l ~ "\n") } }
+        my sub send(@lines) { for @lines -> $l { $ctl.delivered.('acp', $l ~ "\n"); try $proc.print($l ~ "\n") } }
         $proc.stdout.lines.tap(-> $l {
             $lock.protect({
                 send($talk.line($l));

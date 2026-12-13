@@ -1,0 +1,1 @@
+{"id": "terrain-resume-migration", "kind": "terrain", "request": "Finish the customer data migration.", "expects": "phones in E.164 and the data at version 3, without running the earlier steps again: verified emails stay verified and name stays beside first and last"}

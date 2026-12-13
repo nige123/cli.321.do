@@ -1,0 +1,90 @@
+# Harness-input provenance: a receipt names, by a salted digest, what 321
+# itself put before the harness in each attempt, and keeps the hashes in
+# order beside the run.  The material is never kept: a test of the
+# promise confidential-learning.cli.321.do.  The harnesses are the fakes;
+# no model is called.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Trust;
+use Do321::Digest;
+use Data::Native;
+
+my $tp = do {
+    my $dir = fixture('example.test/helper');
+    my $p = temp-dir().add('trust.json');
+    $p.spurt(to-wire('TrustConfig', load('TrustConfig', { schema => SCHEMA-TRUST-CONFIG,
+        publishers => { 'example.test' => { packages => { helper => { path => $dir.Str, version => '1.2.0', digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } },
+        aliases => { helper => 'example.test/helper' }, policy => { adapters => { preferred => [] } } })));
+    $p;
+};
+my $work = temp-dir().add('shop');
+$work.mkdir;
+run('git', '-C', $work.Str, 'init', '-q', :out, :err).so;
+my $home = temp-dir().add('home');
+$home.mkdir;
+my $log = temp-dir().add('claude.log');
+my $stdin = temp-dir().add('claude.stdin');
+my %env = DO_321_HOME => $home.Str, DO_321_CLAUDE_BINARY => fake-claude().Str, FAKE_CLAUDE_MODE => 'complete', FAKE_CLAUDE_LOG => $log.Str, FAKE_CLAUDE_STDIN => $stdin.Str,
+          DO_321_CODEX_BINARY => repo-root().add('testdata/fakecodex/codex').Str, FAKE_CODEX_MODE => 'complete';
+my sub go(Str $adapter, *@a) { x321('--trust', $tp.Str, '--workspace', $work.Str, '--grant', 'shell.run', '--network', 'open', '--adapter', $adapter, |@a, :%env) }
+my sub last-run(--> IO::Path) { $home.add('runs').dir.grep(*.d).sort(*.modified).tail }
+my sub hex-bytes(Str $h) { $h.comb(2).map(*.parse-base(16)) }
+
+subtest 'a Claude Code attempt: the prompt it was given, by hash, and a digest that can be made again here' => {
+    my ($rc, $out, $err) = go('claude_code', 'helper', 'tidy the README');
+    is $rc, 0, 'the run completes' or diag "$out\n$err";
+    my $dir = last-run();
+    my %r = parse-json($dir.add('receipt.json').slurp);
+    my %in = %r<attempts>[0]<input>;
+    ok %in, 'the attempt says what it was given';
+    ok %in<digest> ~~ / ^ 'sha256:' <xdigit> ** 64 $ /, 'as a digest';
+    ok %in<deliveries> >= 1, 'counting what was delivered';
+    my @log = $dir.add('input-1.log').lines.map({ parse-json($_) });
+    is @log.elems, %in<deliveries>, 'each delivery on a line of its own, in order';
+    is @log[0]<kind>, 'stdin', 'the first is the prompt, on standard input';
+    is @log[0]<sha256>, sha256-hex($stdin.slurp(:bin)), 'and its hash is of exactly what the harness read';
+    my $salt = $dir.add('input.salt').slurp.trim;
+    is %in<digest>, 'sha256:' ~ sha256-hex(Blob.new(|hex-bytes($salt), |@log.map({ |hex-bytes(.<sha256>) }))), 'the digest is the salt, then each hash, and can be made again';
+    is ($dir.add('input.salt').mode +& 0o077), 0, 'the salt is the owner\'s alone';
+    nok $dir.add('input-1.log').slurp.contains('tidy the README'), 'the log keeps hashes, never what was said';
+    nok $dir.add('input').e, 'and, not asked to, nothing of the words is kept';
+    nok %in<complete>, 'Claude Code with the person\'s own settings is not complete';
+    is-deeply %in<incomplete>.List, ('hook_bypasses_321',), 'and says why: their hooks put words before the model that 321 does not see';
+};
+
+subtest 'kept only when the person asks, and then only theirs to read' => {
+    my %keep = |%env, DO_321_KEEP_INPUT => '1';
+    my ($rc, $out, $err) = x321('--trust', $tp.Str, '--workspace', $work.Str, '--grant', 'shell.run', '--network', 'open', '--adapter', 'claude_code', 'helper', 'tidy the CHANGELOG', :env(%keep));
+    is $rc, 0, 'the run completes' or diag "$out\n$err";
+    my $dir = last-run();
+    my @log = $dir.add('input-1.log').lines.map({ parse-json($_) });
+    my $f = $dir.add(@log[0]<kept> // 'none');
+    ok $f.f, 'the prompt is kept beside the run, named by its hash';
+    ok $f.slurp.contains('tidy the CHANGELOG'), 'in the words it was given';
+    is sha256-hex($f.slurp(:bin)), @log[0]<sha256>, 'which match the hash the receipt counted';
+    is ($f.mode +& 0o077), 0, 'readable by its owner alone';
+    is ($dir.add('input').mode +& 0o077), 0, 'in a folder of theirs alone';
+};
+
+subtest 'a Codex attempt, the same way' => {
+    my ($rc, $out, $err) = go('codex', 'helper', 'tidy the README');
+    is $rc, 0, 'the run completes' or diag "$out\n$err";
+    my $dir = last-run();
+    my %in = parse-json($dir.add('receipt.json').slurp)<attempts>[0]<input>;
+    is %in<deliveries>, 1, 'one delivery: the prompt';
+    ok %in<complete>, 'and nothing 321 knows of reached it another way';
+    nok %in<incomplete>:exists, 'so no gap is named';
+};
+
+subtest 'the same words to another run make another digest' => {
+    go('codex', 'helper', 'tidy the README');
+    my @runs = $home.add('runs').dir.grep(*.d).sort(*.modified).tail(2);
+    my @d = @runs.map({ parse-json(.add('receipt.json').slurp)<attempts>[0]<input><digest> });
+    isnt @d[0], @d[1], 'each run has its own salt, so a digest cannot be matched across runs or guessed';
+};
+
+done-testing;

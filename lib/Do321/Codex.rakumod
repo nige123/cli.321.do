@@ -340,6 +340,7 @@ class Codex does Adapter is export {
             $out.errors.push("codex: process did not start: {$!.message}");
             return $out;
         }
+        $ctl.delivered.('stdin', $spec.prompt);
         try { await $proc.write($spec.prompt.encode); $proc.close-stdin };
         my $done = Promise.new;
         start { my $r = try await $started; $done.keep($r // Any) }

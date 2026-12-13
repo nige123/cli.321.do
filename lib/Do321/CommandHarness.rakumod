@@ -199,6 +199,7 @@ class CommandHarness does Adapter is export {
             $out.errors.push("{self.name}: process did not start: {$!.message}");
             return ($out, '');
         }
+        $ctl.delivered.(self.prompt-on-stdin ?? 'stdin' !! 'argv', $spec.prompt);
         try { await $proc.write($spec.prompt.encode) if self.prompt-on-stdin; $proc.close-stdin };
         my $done = Promise.new;
         start { my $r = try await $started; $done.keep($r // Any) }

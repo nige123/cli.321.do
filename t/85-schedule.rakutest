@@ -92,6 +92,32 @@ subtest 'one occurrence, many wakers: exactly one claim' => {
     is claims($place, 'ops', %s<n>).elems, 1, 'and there is one claim';
 };
 
+subtest 'a start that failed is let go by release; a step done since is not done again' => {
+    my $now = time;
+    my %t = track($place, 'ops');
+    my %s = new-step($place, 'ops', 'failing start', run => %( agent => 'helper', request => 'w' ));
+    my %st = standing($place, %t, %s, $now);
+    ok claim($place, 'ops', %s<n>, %st), 'a waker claims it';
+    record-start($place, 'ops', %s<n>, %st<slot>, %( error => 'no harness here can enforce spend_limit' ));
+    my %c = standing($place, %t, %s, $now);
+    is %c<state>, 'claimed', 'its start failed, and it is still claimed';
+    ok %c<why>.contains('could not start') && %c<why>.contains('321 tracks release ops/' ~ %s<n>), 'which says so, and how to try again';
+    is release-step($place, 'ops', %s<n>), 1, 'release lets the failed start go';
+    is standing($place, %t, %s, $now)<state>, 'due', 'so the next wake tries it again';
+    ok claim($place, 'ops', %s<n>, standing($place, %t, %s, $now)), 'and claims it';
+    record-start($place, 'ops', %s<n>, 'once', %( runId => '01BBBBBBBBBBBBBBBBBBBBBBBB' ));
+    is release-step($place, 'ops', %s<n>), 0, 'a claim whose run started is kept';
+    is standing($place, %t, %s, $now)<state>, 'claimed', 'and stays claimed';
+
+    my %d = new-step($place, 'ops', 'done by hand', run => %( agent => 'helper', request => 'v' ));
+    is standing($place, %t, %d, $now)<state>, 'due', 'a step to run once is due';
+    add-trail($place, 'ops', %d<n>, %( headline => 'done by hand first', status => 'completed' ));
+    my %ds = standing($place, %t, %d, $now);
+    is %ds<state>, 'done', 'once someone has completed it, it is done';
+    ok %ds<why>.contains('ops/' ~ %d<n>), 'naming the trail';
+    nok claim($place, 'ops', %d<n>, %ds), 'and no waker claims it';
+};
+
 # ---- through the real CLI ----------------------------------------------------------------
 my $home = temp-dir().add('home');
 $home.mkdir; $home.chmod(0o700);

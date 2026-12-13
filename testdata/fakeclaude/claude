@@ -39,7 +39,9 @@ for ((i=0; i<${#args[@]}; i++)); do
 done
 # the prompt arrives on stdin, as claude -p reads it; the log line carries
 # it after the argv as "stdin=..." so a test can prove what this attempt saw
-if [ ! -t 0 ]; then prompt=$(cat); fi
+# FAKE_CLAUDE_STDIN: keep standard input byte for byte, for a test that hashes it
+if [ ! -t 0 ] && [ -n "${FAKE_CLAUDE_STDIN:-}" ]; then cat > "$FAKE_CLAUDE_STDIN"; prompt=$(cat "$FAKE_CLAUDE_STDIN");
+elif [ ! -t 0 ]; then prompt=$(cat); fi
 if [ -n "${FAKE_CLAUDE_LOG:-}" ]; then printf '%q ' "$@" >> "$FAKE_CLAUDE_LOG"; printf 'stdin=%q' "$prompt" >> "$FAKE_CLAUDE_LOG"; printf '\n' >> "$FAKE_CLAUDE_LOG"; fi
 if [ -n "${FAKE_CLAUDE_ENV_LOG:-}" ]; then env | sed -n 's/^\([A-Z_]*_API_KEY\)=.*/\1/p' | sort >> "$FAKE_CLAUDE_ENV_LOG"; fi
 session=${resume:-fake-session-$$}

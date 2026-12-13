@@ -1,0 +1,319 @@
+# Work a system issues joins this machine's Terrain without a person
+# linking every piece of it: a person trusts the issuer once, by its key,
+# for one kind of its references and the places it may join.  A package
+# it signed then keeps a track of its own here, made the first time and
+# joined after.  Never onto a track already here; never for a signature
+# that does not hold, an issuer not trusted, or a reference a person
+# unlinked.  Granted exactly what the package grants.  Against the fake
+# harness; no model is called.
+#
+# Tests of the promises work-references-stay-opaque.cli.321.do,
+# authority-is-intersection.cli.321.do and confidential-learning.cli.321.do.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Tracks;
+use Do321::WorkLinks;
+use Do321::Ed25519;
+use Do321::Issuers;
+use Do321::Host :ALL;
+
+if $*KERNEL.name eq 'darwin' { plan :skip-all('hosted runs are on Linux for now'); exit 0 }
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+my $pkg = fixture('example.test/helper');
+$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
+    aliases => { helper => 'example.test/helper' } }));
+my $log = $home.add('claude.log');
+my $say = '\n```trail\n{\"headline\":\"Partial refunds added, in pence\",\"decisions\":[\"a partial refund is its own ledger line\"]}\n```';
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, FAKE_CLAUDE_MODE => 'complete', FAKE_CLAUDE_LOG => $log.Str,
+    FAKE_CLAUDE_SAY => $say, DO_321_CLAUDE_BINARY => fake-claude().Str, DO_321_IZ4 => '/nonexistent/iz4', DO_321_BRIEF => '';
+%*ENV{.key} = .value for %env;
+
+my $place = temp-dir().add('shop');
+$place.mkdir;
+run('git', '-C', $place.Str, 'init', '-q', :out, :err).so;
+my $p = $place.Str;
+new-track($p, 'pay', :title('payments'));
+new-step($p, 'pay', 'refunds');
+add-trail($p, 'pay', 1, %( headline => 'Money is integer pence', status => 'completed', decisions => ['amounts are integer pence'],
+    by => %( kind => 'agent', name => 'b1ll' ) ));
+
+sub mc(*@args --> List) {
+    my $q = run $*EXECUTABLE.Str, '-I', repo-root().add('lib').Str, repo-root().add('bin/321').Str, |@args, :out, :err, :cwd($p);
+    ($q.exitcode, $q.out.slurp(:close), $q.err.slurp(:close));
+}
+sub wait-for(&cond, Num $secs = 60e0 --> Bool) {
+    my $end = now + $secs;
+    while now < $end { return True if cond(); sleep 0.2 }
+    False;
+}
+my sub issue(Str $objective, @refs, Str :$by = 'elsewhere' --> IO::Path) {
+    my $id = new-ulid();
+    my $f = $home.add("$id.json");
+    $f.spurt(encode-json(%( schema => SCHEMA-WORK-PACKAGE, packageId => $id, issuer => %( kind => 'work-system', id => $by ),
+        issuedAt => now-stamp(), correlation => %( refs => @refs.Array ),
+        agent => %( id => 'example.test/helper', version => '1.2.0', digest => compute($pkg)[0] ),
+        placement => PLACEMENT-CLIENT, workspace => %( kind => 'git', ownership => 'caller', path => $p ), objective => $objective,
+        context => %( lines => ['the issuer says: partial refunds are wanted'] ), completion => %( conditions => ['it ran'] ),
+        capabilities => %( granted => [CAP-REPO-READ], limits => %() ), authority => %() )) ~ "\n");
+    $f;
+}
+my sub run-it(IO::Path $f, IO::Path :$sig --> Hash) {
+    $log.spurt('');
+    my ($rc, $out, $err) = mc('--json', 'start', '--package', $f.Str, |($sig ?? ('--signature', $sig.Str) !! ()));
+    die "start failed: $err" unless $rc == 0;
+    my $r = run-dir(parse-json($out)<runId>, $home);
+    wait-for({ $r.receipt-file.e }) or die "no receipt: {$r.dir}";
+    %( r => $r, receipt => parse-json($r.receipt-file.slurp), told => $log.slurp, run => $r.run );
+}
+
+# the issuer's key, as its work system holds it; the person pins the public half
+my ($pub, $priv) = generate-key();
+my ($pub2, $priv2) = generate-key();
+# signed as the issuer signs: 321.do/package-signature/v1 over its name and the package's digest
+my sub sign-file(IO::Path $f, Blob $key = $priv, Str :$as = 'elsewhere' --> IO::Path) {
+    my $s = $f.extension('sig');
+    my $digest = digest-string(canonicalize-json($f.slurp.encode));
+    $s.spurt(encode-json(%( protocol => SIGNATURE-PROTOCOL, algorithm => 'ed25519', keyId => key-id(public-key($key)),
+        value => base64-encode(sign($key, signed-message($as, $digest))) )));
+    $s;
+}
+my sub start-only(IO::Path $f, IO::Path :$sig --> List) { mc('--json', 'start', '--package', $f.Str, |($sig ?? ('--signature', $sig.Str) !! ())) }
+my %track-ref = kind => 'track', id => '123/abc';
+my %step-ref = kind => 'step', id => '123/abc/7';
+
+subtest 'before any issuer is trusted, a signed package is told nothing' => {
+    my $f = issue('add partial refunds', [%track-ref, %step-ref]);
+    my %x = run-it($f, :sig(sign-file($f)));
+    is %x<receipt><status>, 'completed', 'it runs as issued' or diag %x<receipt><summary>;
+    nok %x<receipt><told>, 'and joins no track';
+    ok (%x<run><notTold> // '').contains('not trusted here'), 'and its run says why';
+    nok work-links($p), 'no link is made';
+};
+
+subtest 'a person trusts the issuer, once' => {
+    my ($rc, $out, $err) = mc('issuers', 'trust', 'elsewhere', '--key', encode-public-key($pub), '--link-kind', 'track', '--place', $p);
+    is $rc, 0, 'trusted' or diag $err;
+    ok $out.contains('grants nothing'), 'told it grants nothing';
+    ($rc, $out) = mc('--brief', 'issuers');
+    ok $out.starts-with("elsewhere\tactive\t"), 'listed, active';
+    is ($home.add('issuers.json').mode +& 0o077), 0, 'kept as the owner\'s alone';
+};
+
+my $made;
+subtest 'its first signed package makes a track of its own, and runs on it' => {
+    my $f = issue('add partial refunds', [%track-ref, %step-ref]);
+    my %x = run-it($f, :sig(sign-file($f)));
+    is %x<receipt><status>, 'completed', 'it runs' or diag %x<receipt><summary>;
+    my @l = work-links($p);
+    is @l.elems, 1, 'one link, made by the issuer\'s trust';
+    is @l[0]<ref>, %track-ref, 'for its track reference, the kind it was trusted for, not the step';
+    is @l[0]<issuer>, 'elsewhere', 'bound to the issuer';
+    $made = @l[0]<track>;
+    ok $made.starts-with('w-'), 'on a new track of its own';
+    isnt $made, 'pay', 'never on a track already here';
+    is %x<receipt><told><step>, "local/track/$made/1", 'its run is on that track\'s first step';
+    is %x<run><signedBy><name>, 'elsewhere', 'and the run says who signed it';
+    is-deeply %x<receipt><authority><granted>, [CAP-REPO-READ], 'granted exactly what the package grants';
+    nok %x<told>.contains('integer pence'), 'nothing of an unrelated track';
+};
+
+subtest 'the next one of the same work joins that track, told what the first did' => {
+    my $f = issue('make refunds idempotent', [%track-ref, %( kind => 'step', id => '123/abc/8' )]);
+    my %x = run-it($f, :sig(sign-file($f)));
+    is %x<receipt><told><step>, "local/track/$made/2", 'the same track, its next step';
+    ok %x<told>.contains('Partial refunds added, in pence'), 'told what the first run left';
+    is work-links($p).elems, 1, 'and no second link';
+};
+
+subtest 'a signature that does not hold is refused, never run as unsigned' => {
+    my $f = issue('tamper', [%track-ref,]);
+    my ($rc, $out, $err) = start-only($f, :sig(sign-file($f, $priv2)));
+    isnt $rc, 0, 'signed with a key not trusted for it: refused';
+    ok $err.contains('Nothing was run'), 'and says nothing ran' or diag $err;
+    my $g2 = issue('tamper', [%track-ref,]);
+    my $s = sign-file($g2);
+    $g2.spurt($g2.slurp.subst('tamper', 'tampered'));
+    ($rc, $out, $err) = start-only($g2, :sig($s));
+    isnt $rc, 0, 'a package changed after it was signed: refused';
+    ok $err.contains('does not hold'), 'because its signature does not hold' or diag $err;
+    my $h = issue('signed as another issuer', [%track-ref,]);
+    ($rc, $out, $err) = start-only($h, :sig(sign-file($h, :as('someone-else'))));
+    isnt $rc, 0, 'a signature over another issuer\'s name does not carry to this one';
+    my $g = issue('from another system', [%track-ref,], :by('other'));
+    my %x = run-it($g, :sig(sign-file($g, $priv2, :as('other'))));
+    nok %x<receipt><told>, 'the same reference from an issuer not trusted: told nothing';
+    my $u = issue('unsigned', [%track-ref,]);
+    %x = run-it($u);
+    nok %x<receipt><told>, 'unsigned, though its reference is linked for the issuer: told nothing';
+};
+
+subtest 'a key added is a rotation; a key revoked verifies nothing again' => {
+    my ($rc, $out, $err) = mc('issuers', 'key', 'elsewhere', '--add', encode-public-key($pub2));
+    is $rc, 0, 'the issuer\'s new key is added' or diag $err;
+    my $f = issue('signed with the new key', [%track-ref, %( kind => 'step', id => '123/abc/9' )]);
+    my %x = run-it($f, :sig(sign-file($f, $priv2)));
+    is %x<receipt><told><step>, "local/track/$made/3", 'work signed with it joins the same track';
+    ($rc, $out, $err) = mc('issuers', 'key', 'elsewhere', '--revoke', key-id($pub));
+    is $rc, 0, 'the old key is revoked' or diag $err;
+    my $g = issue('signed with the old key', [%track-ref,]);
+    ($rc, $out, $err) = start-only($g, :sig(sign-file($g)));
+    isnt $rc, 0, 'work signed with the revoked key is refused';
+    ok $err.contains('revoked'), 'and says so' or diag $err;
+    ($rc, $out, $err) = mc('issuers', 'key', 'elsewhere', '--add', encode-public-key($pub));
+    isnt $rc, 0, 'and a revoked key is not trusted again';
+};
+
+subtest 'with signatures required, unsigned work naming the issuer is refused' => {
+    mc('issuers', 'trust', 'strict', '--key', encode-public-key($pub), '--link-kind', 'track', '--place', $p, '--require-signature');
+    my $f = issue('unsigned, naming a strict issuer', [%track-ref,], :by('strict'));
+    my ($rc, $out, $err) = start-only($f);
+    isnt $rc, 0, 'refused';
+    ok $err.contains('only for signed work'), 'and why' or diag $err;
+    ($rc, $out, $err) = start-only($f, :sig(sign-file($f, :as('strict'))));
+    is $rc, 0, 'signed, it starts' or diag $err;
+};
+
+subtest 'a person unlinks it, and it is not made again of itself' => {
+    my ($rc, $out, $err) = mc('tracks', 'unlink', 'track:123/abc', '--issuer', 'elsewhere');
+    is $rc, 0, 'unlinked' or diag $err;
+    my $f = issue('after the unlink', [%track-ref,]);
+    my %x = run-it($f, :sig(sign-file($f, $priv2)));
+    nok %x<receipt><told>, 'its next package is told nothing';
+    ok (%x<run><notTold> // '').contains('only a person links it again'), 'and the run says why';
+    ok track($p, $made), 'the track and its trails stay';
+};
+
+subtest 'suspended or forgotten, the issuer brings nothing in' => {
+    mc('issuers', 'suspend', 'elsewhere');
+    my %ref = kind => 'track', id => '123/def';
+    my $f = issue('suspended', [%ref,]);
+    my %x = run-it($f, :sig(sign-file($f, $priv2)));
+    nok %x<receipt><told>, 'suspended: nothing joined';
+    mc('issuers', 'resume', 'elsewhere');
+    mc('issuers', 'forget', 'elsewhere');
+    $f = issue('forgotten', [%ref,]);
+    %x = run-it($f, :sig(sign-file($f, $priv2)));
+    nok %x<receipt><told>, 'forgotten: nothing joined';
+    is work-links($p).grep({ .<state> eq 'active' && .<issuer> eq 'elsewhere' }).elems, 0, 'and no link was made for either';
+};
+
+# ---- a key's life: rotation, revocation and expiry, as the issuer's key document says ----
+my ($ka, $kap) = generate-key();   # the key a person trusted first
+my ($kb, $kbp) = generate-key();   # the issuer's next key, endorsed by the first
+my ($kx, $kxp) = generate-key();   # a key nobody here trusts
+my sub enc(Blob $k) { encode-public-key($k) }
+my sub sig-by(Blob $priv, Blob $msg) { %( keyId => key-id(public-key($priv)), algorithm => 'ed25519', value => base64-encode(sign($priv, $msg)) ) }
+my sub revocation(Str $id, *@by, Str :$at = '2026-12-13T12:00:00Z') {
+    %( protocol => REVOCATION-PROTOCOL, issuer => 'rotor', keyId => $id, revokedAt => $at, reason => 'rotated',
+       signatures => [ @by.map({ sig-by($_, revocation-message('rotor', $id, $at)) }) ] );
+}
+my sub endorsement(Blob $new, Blob $by, Str :$until = '') {
+    my $at = '2026-12-13T12:00:00Z';
+    %( protocol => ENDORSEMENT-PROTOCOL, issuer => 'rotor', newKeyId => key-id($new), newPublicKey => enc($new), endorsedAt => $at,
+       |($until ne '' ?? (validUntil => $until) !! ()),
+       signatures => [ sig-by($by, endorsement-message('rotor', key-id($new), enc($new), $at, $until)), ] );
+}
+my sub refresh(%doc --> List) {
+    my $f = $home.add('keys-' ~ new-ulid() ~ '.json');
+    $f.spurt(encode-json(%( issuer => 'rotor', protocol => SIGNATURE-PROTOCOL, algorithm => 'ed25519', |%doc )));
+    mc('--json', 'issuers', 'refresh', 'rotor', '--from', $f.Str);
+}
+my sub rotor-sign(IO::Path $f, Blob $key --> IO::Path) { sign-file($f, $key, :as('rotor')) }
+my %rotor-ref = kind => 'track', id => '777/rot';
+
+subtest 'rotation: a key the issuer endorses is offered, and trusted only when a person accepts it' => {
+    my ($rc, $out, $err) = mc('issuers', 'trust', 'rotor', '--key', enc($ka), '--link-kind', 'track', '--place', $p, '--require-signature');
+    is $rc, 0, 'a person trusts the issuer, once' or diag $err;
+    my $f = issue('signed with the first key', [%rotor-ref,], :by('rotor'));
+    my %x = run-it($f, :sig(rotor-sign($f, $kap)));
+    ok %x<receipt><told>, 'its work joins Terrain';
+    my $made = %x<receipt><told><step>;
+    ($rc, $out, $err) = refresh(%( keys => [ %( keyId => key-id($kb), publicKey => enc($kb), state => 'active' ), ] ));
+    is $rc, 0, 'the issuer\'s key document is read' or diag $err;
+    is-deeply parse-json($out)<appears>.List, (key-id($kb),), 'a new key that merely appears is reported';
+    my $g = issue('signed with the new key', [%rotor-ref,], :by('rotor'));
+    ($rc, $out, $err) = start-only($g, :sig(rotor-sign($g, $kbp)));
+    isnt $rc, 0, 'and not trusted: work signed with it is refused, not run unsigned';
+    ($rc, $out, $err) = refresh(%( endorsements => [ endorsement($kb, $kxp), ] ));
+    nok parse-json($out)<offered>, 'an endorsement by a key not trusted here offers nothing';
+    ok parse-json($out)<unverified>, 'and is said not to hold';
+    ($rc, $out, $err) = refresh(%( endorsements => [ endorsement($kb, $kap), ] ));
+    is-deeply parse-json($out)<offered>.List, (key-id($kb),), 'endorsed by the trusted key, it is offered';
+    ($rc, $out, $err) = start-only($g, :sig(rotor-sign($g, $kbp)));
+    isnt $rc, 0, 'an offer is not trust: still refused';
+    ($rc, $out, $err) = mc('issuers', 'key', 'rotor', '--accept', key-id($kb));
+    is $rc, 0, 'the person accepts it' or diag $err;
+    %x = run-it($g, :sig(rotor-sign($g, $kbp)));
+    is %x<receipt><told><step>.split('/')[0..2].join('/'), $made.split('/')[0..2].join('/'), 'and work signed with it joins the same track';
+    my $h = issue('still the first key', [%rotor-ref,], :by('rotor'));
+    ok run-it($h, :sig(rotor-sign($h, $kap)))<receipt><told>, 'the old key verifies beside it until revoked';
+};
+
+subtest 'revocation: signed by the key itself or a trusted one, for good; a forgery does nothing' => {
+    my ($rc, $out, $err) = refresh(%( revocations => [ revocation(key-id($ka), $kxp), ] ));
+    nok parse-json($out)<revoked>, 'a revocation signed by a key not trusted here revokes nothing';
+    my $f = issue('first key, before revocation', [%rotor-ref,], :by('rotor'));
+    ok run-it($f, :sig(rotor-sign($f, $kap)))<receipt><told>, 'so the key still verifies';
+    ($rc, $out, $err) = refresh(%( revocations => [ revocation(key-id($ka), $kap), ] ));
+    is-deeply parse-json($out)<revoked>.List, (key-id($ka),), 'revoked by its own signature';
+    my $g = issue('first key, after revocation', [%rotor-ref,], :by('rotor'));
+    ($rc, $out, $err) = start-only($g, :sig(rotor-sign($g, $kap)));
+    isnt $rc, 0, 'work signed with it is refused';
+    ok $err.contains('revoked'), 'and says so' or diag $err;
+    ($rc, $out, $err) = start-only($g, :sig(rotor-sign($g, $kap)));
+    isnt $rc, 0, 'tried again, it is refused again';
+    ($rc, $out, $err) = mc('issuers', 'trust', 'rotor', '--key', enc($ka), '--link-kind', 'track', '--place', $p);
+    isnt $rc, 0, 'trusting the issuer again by that key is refused';
+    mc('issuers', 'forget', 'rotor');
+    ($rc, $out, $err) = mc('issuers', 'trust', 'rotor', '--key', enc($ka), '--link-kind', 'track', '--place', $p);
+    isnt $rc, 0, 'and so after forgetting it: a revocation outlives the issuer\'s record';
+    ($rc, $out, $err) = mc('issuers', 'trust', 'rotor', '--key', enc($kb), '--link-kind', 'track', '--place', $p, '--require-signature');
+    is $rc, 0, 'trusted again by its other key' or diag $err;
+    ($rc, $out, $err) = refresh(%( keys => [ %( keyId => key-id($kb), publicKey => enc($kb), state => 'revoked' ), ] ));
+    is-deeply parse-json($out)<revoked>.List, (key-id($kb),), 'a key the issuer\'s list marks revoked is revoked too: that only narrows';
+    my $h = issue('the other key, now revoked', [%rotor-ref,], :by('rotor'));
+    ($rc, $out, $err) = start-only($h, :sig(rotor-sign($h, $kbp)));
+    isnt $rc, 0, 'and its work is refused';
+};
+
+subtest 'a key\'s life: past validUntil it verifies nothing; a refresh may shorten it, never lengthen it' => {
+    my ($kc, $kcp) = generate-key();
+    mc('issuers', 'forget', 'rotor');
+    my ($rc, $out, $err) = mc('issuers', 'trust', 'rotor', '--key', enc($kc), '--link-kind', 'track', '--place', $p, '--valid-until', '2099-01-01T00:00:00Z');
+    is $rc, 0, 'trusted until a time' or diag $err;
+    refresh(%( keys => [ %( keyId => key-id($kc), publicKey => enc($kc), state => 'active', validUntil => '2199-01-01T00:00:00Z' ), ] ));
+    is issuer($home, 'rotor')<keys>[0]<validUntil>, '2099-01-01T00:00:00Z', 'an unsigned list does not lengthen it';
+    refresh(%( keys => [ %( keyId => key-id($kc), publicKey => enc($kc), state => 'active', validUntil => '2020-01-01T00:00:00Z' ), ] ));
+    is issuer($home, 'rotor')<keys>[0]<validUntil>, '2020-01-01T00:00:00Z', 'and may shorten it';
+    my $f = issue('signed after its life ended', [%rotor-ref,], :by('rotor'));
+    ($rc, $out, $err) = start-only($f, :sig(rotor-sign($f, $kcp)));
+    isnt $rc, 0, 'past it, work signed with it is refused';
+    ok $err.contains('issuers refresh'), 'with the step that brings its keys up to date' or diag $err;
+};
+
+subtest 'what was told stays here: a receipt names the step, never the words' => {
+    my ($kd, $kdp) = generate-key();
+    mc('issuers', 'forget', 'rotor');
+    mc('issuers', 'trust', 'rotor', '--key', enc($kd), '--link-kind', 'track', '--place', $p);
+    my $f = issue('told, privately', [%rotor-ref,], :by('rotor'));
+    my %x = run-it($f, :sig(rotor-sign($f, $kdp)));
+    nok %x<told>.contains('Money is integer pence'), 'it is told nothing of a track it did not join';
+    my @lines = @(parse-json(told-file(%x<r>).slurp)<lines>);
+    ok @lines, 'it was told what earlier work on its own track left';
+    my $receipt = %x<r>.receipt-file.slurp;
+    nok @lines.first({ $receipt.contains($_) }), 'its receipt carries none of those lines';
+    ok %x<receipt><told><handoffDigest>, 'only where it was told, by digest';
+};
+
+done-testing;

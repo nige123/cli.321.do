@@ -268,6 +268,26 @@ The receipt keeps what 321 saw apart from what the agent said:
   blocker itself (unmet conditions, a controller, a procedure step, or a
   failing tool, a denial or an error recorded on the run), `reported` when
   it is the agent's word alone. It records; it never changes the status.
+- Each attempt carries `input`: what 321 itself put before the harness.
+  That is its prompt on stdin or argv, each ACP message, and its own
+  hooks' replies. Every delivery is hashed in order into `input-N.log`
+  beside the run (`~/.321/runs/<id>/`; hashes and sizes, never the
+  words). `digest` is sha256 over the run's salt (`input.salt`, the
+  owner's alone) and then each delivery's sha256, so it can be made again
+  here and matched nowhere else. `deliveries` counts what was recorded,
+  not what reached a model. `incomplete` names a known gap:
+  `hook_bypasses_321` (Claude Code with the person's own settings runs
+  their hooks too), `hook_unrecorded` (a hook line 321 could not read) or
+  `input_log_unwritten`. The harness's own system prompt, tools and
+  workspace files are outside it. A digest proves which material was
+  recorded, never that a model followed it. A hash shows that material
+  matched, and lets it be compared with material kept elsewhere. It does
+  not show what that material said. To be able to read what was said, a
+  person sets `DO_321_KEEP_INPUT=1`: each delivery is then kept beside
+  the run as `input/<sha256>`, readable by them alone, and its log line
+  names it (`kept`). Nothing is kept unless they ask. Hook replies are
+  only ever hashed. What a run was told of Terrain is kept in either
+  case, as `told.json` beside the run.
 
 A receipt can also be signed. `321 key new` makes this 321 an Ed25519 key
 under `~/.321/key.json` (or `DO_321_HOME`); from then on every receipt it

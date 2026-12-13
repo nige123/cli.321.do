@@ -1,4 +1,4 @@
-unit module Do321::Mind;
+unit module Do321::Terrain;
 
 use Do321::Term;
 use Do321::RunDir;
@@ -26,7 +26,7 @@ constant NEEDS-YOU = <waits bad>;
 
 #| The places in sight: where the screen was opened, the places with
 #| something scheduled, and the places runs on a step are working in.
-sub mind-places(IO::Path $home, @runs = () --> List) is export {
+sub terrain-places(IO::Path $home, @runs = () --> List) is export {
     my @p;
     with place-of($*CWD.Str) { @p.push($_) if $_ ne '' }
     @p.append(scheduled-places($home));
@@ -65,7 +65,7 @@ sub step-state(Str $place, %t, %s, @pending, %runs --> Hash) is export {
     })
 }
 
-class MindView is export {
+class TerrainView is export {
     has IO::Path $.home = home-dir();
     has @.rows;            # %( kind => place|track|step, ... ) in the order drawn
     has Int $.sel is rw = -1;
@@ -82,7 +82,7 @@ class MindView is export {
         my $keep = self.selected ?? self.selected<address> !! '';
         my $keep-place = self.selected ?? self.selected<place> !! '';
         my %runs = @runs.map({ (.<runId> // '') => $_ });
-        my @places = mind-places($!home, @runs);
+        my @places = terrain-places($!home, @runs);
         my @r;
         for @places -> $p {
             @r.push(%( kind => 'place', place => $p, name => $p.IO.basename )) if @places > 1;
@@ -146,7 +146,7 @@ my sub short(Str $a --> Str) { $a.subst(/^ 'local/track/' /, '') }
 
 #| Draw the view: the tracks at the left, the horizon of the step under
 #| the lens at the right; one over the other on a narrow screen.
-sub draw-mind(Canvas $cv, MindView $v, Int $top, Int $bottom, Int $cols, Bool :$nav = False) is export {
+sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, Bool :$nav = False) is export {
     my $wide = $cols >= 110;
     my $lw = $wide ?? (($cols * 0.42).Int min 56) !! $cols;
     my $list-bottom = $wide ?? $bottom !! ($top + (($bottom - $top) * 0.45).Int max $top + 4);
@@ -205,7 +205,7 @@ sub draw-mind(Canvas $cv, MindView $v, Int $top, Int $bottom, Int $cols, Bool :$
 }
 
 #| The Horizon of Care of the step under the lens, IZ4 at its centre.
-sub draw-horizon(Canvas $cv, MindView $v, Int $top, Int $bottom, Int $x, Int $w) is export {
+sub draw-horizon(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $x, Int $w) is export {
     my %s = $v.selected // return;
     return unless %s<kind> eq 'step';
     my %h = $v.horizon;
@@ -262,14 +262,14 @@ sub draw-horizon(Canvas $cv, MindView $v, Int $top, Int $bottom, Int $x, Int $w)
 }
 
 #| Where the lens is, said as the command that shows it in full.
-sub mind-why-words(MindView $v --> List) is export {
+sub terrain-why-words(TerrainView $v --> List) is export {
     my %s = $v.selected // return ();
     return () unless %s<kind> eq 'step';
     ('--workspace', %s<place>, 'tracks', 'horizon', short(%s<address>));
 }
 
 #| The latest trail of the step under the lens, as the command that shows it.
-sub mind-trail-words(MindView $v --> List) is export {
+sub terrain-trail-words(TerrainView $v --> List) is export {
     my %s = $v.selected // return ();
     return () unless %s<kind> eq 'step';
     my @t = trails(%s<place>, %s<track><name>, %s<step><n>.Int);

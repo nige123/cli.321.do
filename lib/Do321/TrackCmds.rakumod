@@ -11,6 +11,7 @@ use Do321::Schedule;
 use Do321::Sweep;
 use Do321::Sys;
 use Do321::WorkLinks;
+use Do321::Issuers;
 
 #| The words `321 tracks` and `321 trails`: the screens over Do321::Tracks.
 #| The place is the repository the command is typed in; outside one there
@@ -84,22 +85,23 @@ my sub links-cmd(Out $o, Str $place --> Int) {
     }
     my $w = @l.map({ ref-words(.<ref>).chars }).max;
     for @l -> %l {
-        $o.say("  {%l<state> eq 'active' ?? glyph('yes') !! '◫'} {ref-words(%l<ref>).fmt("%-{$w}s")}  {%l<track>}  {%l<state>}, since {%l<at>}");
+        $o.say("  {%l<state> eq 'active' ?? glyph('yes') !! '◫'} {ref-words(%l<ref>).fmt("%-{$w}s")}  {%l<track>}  {%l<state>}{%l<issuer> ?? ", signed by %l<issuer>" !! ''}, since {%l<at>}");
     }
     $o.say('', next-text('stop one joining, keeping it', '321 tracks suspend KIND:ID'));
     0;
 }
 
 my sub link-cmd(Out $o, Str $place, @a --> Int) {
+    my $issuer = take-opt(@a, '--issuer') // '';
     my ($track, $ref) = @a[0] // '', @a[1] // '';
     return $o.fail('tracks link', 'say the track and the work reference', 'for example', '321 tracks link pay 123.do:track/abc') if $track eq '' || $ref eq '';
     my %r = parse-ref($ref);
     return $o.fail('tracks link', %r<error>) if %r<error>;
-    my %l = link-work($place, $track, %r, by => %*ENV<USER> // '', via => 'a person');
+    my %l = link-work($place, $track, %r, by => %*ENV<USER> // '', via => 'a person', :$issuer);
     return $o.fail('tracks link', %l<error>, 'see the tracks here', '321 tracks') if %l<error>;
     if $o.brief || $o.json { $o.say(brief-line(ref-words(%r), $track, 'active')); return 0 }
     $o.say(header('tracks link', "{ref-words(%r)} → $track"), '',
-        "{glyph('yes')} Linked. Work issued with this reference now runs on a new step of $track, told what earlier work",
+        "{glyph('yes')} Linked{$issuer ne '' ?? ", for work $issuer signs" !! ''}. Work issued with this reference now runs on a new step of $track, told what earlier work",
         'there found, beside the package and never in it. It grants nothing; its receipt names the step, not what it was told.',
         |(%l<was> ?? ('', "It was linked to %l<was> before.") !! ()), '',
         next-text('see the links here', '321 tracks links'));
@@ -107,10 +109,11 @@ my sub link-cmd(Out $o, Str $place, @a --> Int) {
 }
 
 my sub unlink-cmd(Out $o, Str $place, Str $how, @a --> Int) {
+    my $issuer = take-opt(@a, '--issuer') // '';
     my $ref = @a[0] // return $o.fail("tracks $how", 'say the work reference', 'for example', "321 tracks $how 123.do:track/abc");
     my %r = parse-ref($ref);
     return $o.fail("tracks $how", %r<error>) if %r<error>;
-    my %res = $how eq 'unlink' ?? unlink-work($place, %r) !! set-link-state($place, %r, $how eq 'suspend' ?? 'suspended' !! 'active');
+    my %res = $how eq 'unlink' ?? unlink-work($place, %r, :$issuer) !! set-link-state($place, %r, $how eq 'suspend' ?? 'suspended' !! 'active', :$issuer);
     return $o.fail("tracks $how", %res<error>, 'see the links here', '321 tracks links') if %res<error>;
     if $o.brief || $o.json { $o.say(brief-line(ref-words(%r), $how)); return 0 }
     $o.say(header("tracks $how", ref-words(%r)), '', glyph('yes') ~ ' ' ~ do given $how {
@@ -264,11 +267,11 @@ my sub hold-cmd(Out $o, Str $place, Str $how, @a --> Int) {
     my %r = resolve($place, $where);
     return $o.fail("tracks $how", %r<error>) if %r<error>;
     return $o.fail("tracks $how", "%r<address> is a %r<kind>; a step is held") unless %r<kind> eq 'step';
-    $how eq 'hold' ?? hold-step($place, %r<track><name>, %r<step><n>.Int, %*ENV<USER> // '') !! release-step($place, %r<track><name>, %r<step><n>.Int);
+    my $freed = $how eq 'hold' ?? hold-step($place, %r<track><name>, %r<step><n>.Int, %*ENV<USER> // '') && 0 !! release-step($place, %r<track><name>, %r<step><n>.Int);
     if $o.brief || $o.json { $o.say(%r<address>); return 0 }
     $o.say(header("tracks $how", %r<address>), '',
         $how eq 'hold' ?? "{glyph('yes')} Held. Nothing on it starts until you release it; what is running is not stopped (321 stop does that)."
-                       !! "{glyph('yes')} Released. It starts at the next wake once it is due.", '');
+                       !! "{glyph('yes')} Released{$freed ?? ', and the start that failed is let go' !! ''}. It starts at the next wake once it is due.", '');
     0;
 }
 
@@ -392,7 +395,7 @@ my sub show-cmd(Out $o, Str $place, @a --> Int) {
         $o.say(row-lines('since', %r<track><created>).join("\n"));
         $o.say('');
         if @s {
-            $o.say(sprintf("  %-4s %-10s %s", "%s<n>", many-of(%s<trails>, 'trail'), %s<objective>)) for @s;
+            $o.say(sprintf("  %-4s %-10s %s", ~.<n>, many-of(.<trails>, 'trail'), .<objective>)) for @s;
             $o.say('');
             $o.say(next-text('see what a step left', "321 tracks show $name/{@s[*-1]<n>}"));
         }
@@ -630,4 +633,123 @@ my sub check-cmd(Out $o, Str $place --> Int) {
     }
     $o.say(all-well('intact', "{many-of($n, 'trail')}, each where its address says, every link and handoff as written."));
     0;
+}
+
+#| `321 issuers`: the work systems a person trusts, once, to bring their
+#| signed work into this machine's Terrain.  Trust grants nothing to run.
+sub issuers-command($env, @args, Bool :$json = False, Bool :$brief = False, IO::Path :$home = home-dir() --> Int) is export {
+    my $o = Out.new(w => $env.stdout, e => $env.stderr, :$json, :$brief);
+    my @a = @args.Array;
+    my $sub = @a ?? @a.shift !! 'list';
+    return $o.fail('issuers', "it is list, trust, refresh, key, forget, suspend or resume, not '$sub'", 'see what each does', '321 help issuers')
+        unless $sub eq any(<list trust refresh key forget suspend resume>);
+    given $sub {
+        when 'list' {
+            my @i = issuers($home);
+            my sub live(%i) { @(%i<keys> // []).grep(*<state> eq 'active').map(*<keyId>).join(' ') }
+            if $o.json { $o.doc(%( schema => SCHEMA-ISSUERS, issuers => @i.Array )); return 0 }
+            if $o.brief { $o.say(brief-line(.<name>, .<state>, live($_), .<terrain><refKind> // '', @(.<terrain><places> // []).join(' '))) for @i; return 0 }
+            $o.say(header('issuers', @i ?? many-of(@i.elems, 'issuer') !! 'none trusted'), '');
+            unless @i {
+                $o.say('Work a system issues runs as issued, and joins no Terrain here unless a person links it. Trust an issuer once',
+                       'and its signed work keeps its own tracks here, each reference to one, without asking again. It grants nothing.', '',
+                       next-text('trust one', '321 issuers trust NAME --key BASE64 --link-kind KIND --place DIR'));
+                return 0;
+            }
+            for @i -> %i {
+                my $where = @(%i<terrain><places> // []).map({ $_ eq 'any' ?? 'any repository' !! $_ }).join(', ');
+                my @k = @(%i<keys> // []);
+                $o.say("  {%i<state> eq 'active' ?? glyph('yes') !! '◫'} %i<name>  {many-of(@k.grep(*<state> eq 'active').elems, 'key')} ({live(%i)}){%i<requireSignature> ?? ', signatures required' !! ''}  %i<state>, since %i<at>");
+                $o.say("      key $_<keyId> revoked, $_<at>") for @k.grep(*<state> eq 'revoked');
+                $o.say("      key $_<keyId> offered, endorsed by $_<endorsedBy>: 321 issuers key %i<name> --accept $_<keyId>") for @(%i<offers> // []);
+                $o.say((%i<terrain><refKind> // '') ne ''
+                    ?? "      its %i<terrain><refKind> references join tracks of their own in: $where"
+                    !! '      trusted for signatures only: its work joins no track of itself');
+            }
+            $o.say('', next-text('stop one bringing work in, keeping it', '321 issuers suspend NAME'));
+            0;
+        }
+        when 'trust' {
+            my $key = take-opt(@a, '--key') // '';
+            my $kind = take-opt(@a, '--link-kind') // '';
+            my $until = take-opt(@a, '--valid-until') // '';
+            my $require = so @a.first('--require-signature');
+            @a = @a.grep(* ne '--require-signature');
+            my @places;
+            while (my $p = take-opt(@a, '--place')).defined { @places.push($p) }
+            my $name = @a[0] // '';
+            return $o.fail('issuers trust', 'say the issuer and its public key', 'for example', '321 issuers trust 123.do --key BASE64 --link-kind track --place .')
+                if $name eq '' || $key eq '';
+            my %r = trust-issuer($home, $name, $key, :ref-kind($kind), :@places, :by(%*ENV<USER> // ''), :$require, :valid-until($until));
+            return $o.fail('issuers trust', %r<error>, 'for example', '321 issuers trust 123.do --key BASE64 --link-kind track --place .') if %r<error>;
+            my $kid = %r<issuer><keys>[0]<keyId>;
+            if $o.brief || $o.json { $o.say(brief-line($name, 'active', $kid)); return 0 }
+            $o.say(header('issuers trust', $name), '',
+                "{glyph('yes')} Trusted, by key {$kid}{$require ?? '; work naming it that comes unsigned, or whose signature fails, is refused' !! ''}." ~ ($kind ne ''
+                    ?? " Work $name signs, with a $kind reference, now keeps a track of its own here, made the first time and"
+                    !! " Its signatures are checked; its work joins no track of itself."),
+                |($kind ne '' ?? ('joined after that, told what earlier work on it found. Nothing else is joined, and it grants nothing.',) !! ()),
+                |(%r<was> ?? ('', "It was trusted before; that trust, and its keys, are replaced.") !! ()), '',
+                next-text('see what work it has brought in', '321 tracks links'));
+            0;
+        }
+        when 'key' {
+            my $add = take-opt(@a, '--add') // '';
+            my $revoke = take-opt(@a, '--revoke') // '';
+            my $accept = take-opt(@a, '--accept') // '';
+            my $until = take-opt(@a, '--valid-until') // '';
+            my $name = @a[0] // '';
+            return $o.fail('issuers key', 'say the issuer, and --add a key, --accept a key it offers, or --revoke a key id', 'for example', '321 issuers key api.123.do --revoke 0123456789abcdef')
+                if $name eq '' || ($add eq '' && $revoke eq '' && $accept eq '');
+            my %r = issuer-key($home, $name, :$add, :$revoke, :$accept, :valid-until($until));
+            return $o.fail('issuers key', %r<error>, 'see the issuers trusted here', '321 issuers') if %r<error>;
+            my $what = $revoke ne '' ?? 'revoked' !! $accept ne '' ?? 'accepted' !! 'added';
+            if $o.brief || $o.json { $o.say(brief-line($name, $what)); return 0 }
+            $o.say(header('issuers key', $name), '', glyph('yes') ~ ' ' ~ ($what eq 'revoked'
+                ?? "Revoked. Work signed with key $revoke is refused from now on, and the key is never trusted again."
+                !! ($what eq 'accepted' ?? 'Accepted. ' !! 'Added. ') ~ 'Work signed with it now joins as work signed with the others does; the others keep verifying until revoked.'), '');
+            0;
+        }
+        when 'refresh' {
+            my $from = take-opt(@a, '--from') // '';
+            my $name = @a[0] // '';
+            return $o.fail('issuers refresh', "say the issuer, and --from the file of its key document (or - to read it)", 'for example', '321 issuers refresh api.123.do --from keys.json')
+                if $name eq '' || $from eq '';
+            my $text = $from eq '-' ?? $*IN.slurp !! ($from.IO.f ?? $from.IO.slurp !! '');
+            my $doc = try parse-json($text);
+            return $o.fail('issuers refresh', "$from is not a key document") unless $doc ~~ Associative;
+            my %r = refresh-issuer($home, $name, %$doc);
+            return $o.fail('issuers refresh', %r<error>, 'see the issuers trusted here', '321 issuers') if %r<error>;
+            if $o.json { $o.doc(%( schema => '321-issuers-refresh/1', issuer => $name, revoked => %r<revoked>, offered => %r<offered>, appears => %r<appears>, shortened => %r<shortened>, unverified => %r<unverified> )); return 0 }
+            if $o.brief {
+                $o.say(brief-line('revoked', $_)) for @(%r<revoked>);
+                $o.say(brief-line('offered', $_)) for @(%r<offered>);
+                $o.say(brief-line('appears', $_)) for @(%r<appears>);
+                return 0;
+            }
+            my @l = header('issuers refresh', $name), '';
+            @l.push("  ✕ key $_ revoked: work signed with it is refused from now on") for @(%r<revoked>);
+            @l.push("  ? key $_ is offered, endorsed by a key you trust: nothing signed with it joins until you accept it") for @(%r<offered>);
+            @l.push("  ? key $_ appears, not endorsed: compare its fingerprint with what $name shows you before adding it") for @(%r<appears>);
+            @l.push("  · key $_ now ends sooner, as $name says") for @(%r<shortened>);
+            @l.push("  ? {$_}: its signatures did not hold, and nothing came of it") for @(%r<unverified>);
+            @l.push("{glyph('yes')} Up to date: no key revoked, offered or new.") unless %r<revoked> || %r<offered> || %r<appears> || %r<unverified>;
+            @l.push('');
+            @l.push(%r<offered> ?? next-text('trust the key it offers', "321 issuers key $name --accept {%r<offered>[0]}") !! next-text('see the issuers trusted here', '321 issuers'));
+            $o.say(|@l);
+            0;
+        }
+        default {
+            my $name = @a[0] // return $o.fail("issuers $sub", 'say the issuer', 'for example', "321 issuers $sub 123.do");
+            my %r = $sub eq 'forget' ?? forget-issuer($home, $name) !! set-issuer-state($home, $name, $sub eq 'suspend' ?? 'suspended' !! 'active');
+            return $o.fail("issuers $sub", %r<error>, 'see the issuers trusted here', '321 issuers') if %r<error>;
+            if $o.brief || $o.json { $o.say(brief-line($name, $sub)); return 0 }
+            $o.say(header("issuers $sub", $name), '', glyph('yes') ~ ' ' ~ do given $sub {
+                when 'forget'  { 'Forgotten. Its work runs as issued and joins nothing here of itself. The tracks it made, and their trails, stay.' }
+                when 'suspend' { 'Suspended. Its work joins nothing here until you resume it; the trust is kept.' }
+                default        { 'Resumed. Its signed work joins its tracks here again.' }
+            }, '');
+            0;
+        }
+    }
 }

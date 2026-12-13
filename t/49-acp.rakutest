@@ -33,6 +33,19 @@ sub drive(Str $mode, :@grants, Str :$schema = '', Numeric :$stop-after --> List)
     ($out, @events.List, @got.List);
 }
 
+subtest 'every message 321 sends the agent is reported as delivered, in order' => {
+    my @sent;
+    my $ctl = Control.new(:delivered(-> $k, $m { @sent.push(($k, $m.Str)) }));
+    my $log = $dir.add('acp-delivered.log');
+    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
+                    :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
+                    :env(%( %*ENV, FAKE_ACP_MODE => 'complete', FAKE_ACP_LOG => $log.Str )));
+    $a.run(Cancel.new, Spec.new(:prompt('rename the helper'), :workspace($dir.Str), :output-schema($schema)), $ctl);
+    ok @sent >= 2, 'more than one message: the protocol talks, and each line counts' or diag @sent.raku;
+    ok @sent.map(*[0]).all eq 'acp', 'each as an ACP message';
+    ok @sent.first({ .[1].contains('rename the helper') }), 'the prompt among them';
+};
+
 subtest 'what it claims, and only that' => {
     my %e = Acp.new(:id<x>, :argv(<x acp>)).enforcement;
     ok %e{FEAT-STRUCTURED-OUTPUT} && %e{FEAT-TIMEOUT} && %e{FEAT-EVENT-STREAM} && %e{FEAT-GRACEFUL-STOP}, 'a checked result, a timeout, a stream and a clean stop';

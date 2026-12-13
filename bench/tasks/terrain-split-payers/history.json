@@ -1,0 +1,100 @@
+{
+  "track": "ledger",
+  "title": "invoices for the shop",
+  "steps": [
+    {
+      "objective": "agree how money is held",
+      "trails": [
+        {
+          "headline": "Money is held as integer pence",
+          "status": "completed",
+          "by": {
+            "kind": "agent",
+            "name": "b1ll"
+          },
+          "summary": "Floats lost a penny on 0.1 + 0.2 totals; every amount is integer pence now.",
+          "decisions": [
+            "amounts are integer pence everywhere; never floats"
+          ],
+          "findings": [
+            {
+              "text": "float totals drifted by a penny on three test invoices",
+              "basis": "evidence",
+              "evidence": [
+                "tests/test_money.py"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "objective": "plan splitting an invoice between payers",
+      "after": [
+        1
+      ],
+      "trails": [
+        {
+          "headline": "Split rule drafted",
+          "status": "completed",
+          "by": {
+            "kind": "agent",
+            "name": "b1ll"
+          },
+          "summary": "A draft rule for sharing a total between payers, for finance to review.",
+          "decisions": [
+            "the remainder pennies all go to the first payer",
+            "a split with no payers returns an empty list"
+          ],
+          "next": [
+            "finance to review the rule",
+            "add split(total, payers) to money.py"
+          ]
+        }
+      ]
+    },
+    {
+      "objective": "finance review of the split rule",
+      "after": [
+        2
+      ],
+      "trails": [
+        {
+          "headline": "Finance overturned the draft split rule",
+          "status": "completed",
+          "by": {
+            "kind": "agent",
+            "name": "b1ll"
+          },
+          "summary": "Finance reviewed the draft and changed both parts of it.",
+          "decisions": [
+            "the remainder pennies go one each to the last payers, so no payer pays more than a penny over another and the account holder, listed first, never pays the extra",
+            "a split with no payers is an error (ValueError), never an empty list: an empty list silently loses the money"
+          ],
+          "findings": [
+            {
+              "text": "finance's review notes reject the first-payer rule and the empty list",
+              "basis": "evidence",
+              "evidence": [
+                "finance review, 2026-11-20"
+              ]
+            }
+          ],
+          "links": [
+            {
+              "rel": "supersedes",
+              "to": "ledger/2/1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "next": {
+    "objective": "add split(total, payers) to money.py",
+    "after": [
+      2
+    ]
+  },
+  "noise": 60
+}

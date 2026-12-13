@@ -1,0 +1,97 @@
+{
+  "comment": "Shared vectors for 321.do/package-signature/v1 and the key-revocation/v1 and key-endorsement/v1 statements (api.123.do and cli.321.do). Every seed here is TEST ONLY and never signs anything real.",
+  "issuer": "api.123.do",
+  "keyId": "56475aa75463474c",
+  "messageHex": "3332312e646f2f7061636b6167652d7369676e61747572652f76310a6170692e3132332e646f0a7368613235363a30353432346233393833393231356464393363656138366565623531366263303463336666333261643734376564626338313436396361313164663762666431",
+  "negative": {
+    "note": "The same signature must fail for: the package with objective changed as above; any issuer.id other than the fixture's; protocol \"321.do/package-signature/v2\"; a keyId not trusted for the issuer.",
+    "tamperedObjectiveDigest": "sha256:202dc867b0adc5b284de851010e525be12f3478abde375615bd353302d45d5f6"
+  },
+  "packageDigest": "sha256:05424b39839215dd93cea86eeb516bc04c3ff32ad747edbc81469ca11df7bfd1",
+  "packageFixture": "t/fixtures/321/protocol/valid/work-package-minimal.json",
+  "protocol": "321.do/package-signature/v1",
+  "publicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "signature": {
+    "algorithm": "ed25519",
+    "keyId": "56475aa75463474c",
+    "protocol": "321.do/package-signature/v1",
+    "value": "V+03UYhW8NqocRvazKqwAnMdCJ3cg1mzwZj62Fh0wkDeTeM7hBL5DPdrUWtAlr1MNK4A5Sj6wAPD+WlYyNqCAg=="
+  },
+  "statements": {
+    "comment": "TEST ONLY seeds: A = bytes 0x00..0x1f (the package vector key), B = 0x20..0x3f, C = 0x40..0x5f.",
+    "revocation": {
+      "endorsements": [],
+      "keys": [
+        {
+          "keyId": "03396219237f75a6",
+          "publicKey": "JUO5L/EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0=",
+          "state": "active"
+        },
+        {
+          "keyId": "56475aa75463474c",
+          "publicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+          "state": "revoked"
+        }
+      ],
+      "revocationMessageHex": "3332312e646f2f6b65792d7265766f636174696f6e2f76310a6170692e3132332e646f0a353634373561613735343633343734630a323032362d31322d31345430303a30303a30305a",
+      "revocations": [
+        {
+          "issuer": "api.123.do",
+          "keyId": "56475aa75463474c",
+          "protocol": "321.do/key-revocation/v1",
+          "reason": "test: key exposed",
+          "revokedAt": "2026-12-14T00:00:00Z",
+          "signatures": [
+            {
+              "algorithm": "ed25519",
+              "keyId": "56475aa75463474c",
+              "value": "8XVtW5qvsdzBiZf+nZinDpqAfVToHdoc+4FoVM0brCDUI8Uur6cB8jpRYAXdMhPR+8TS9bJ59pEn8yVFJpaIAQ=="
+            },
+            {
+              "algorithm": "ed25519",
+              "keyId": "03396219237f75a6",
+              "value": "w0XQ+Ls1+1Wjm9FnbfOrhmi9FCxsZqIDnexDArvRLR9cfI/4IO7PGSWMUGUIL2NxYOC4qR2u0mL3hZDaQVMDCA=="
+            }
+          ]
+        }
+      ]
+    },
+    "rotation": {
+      "endorsementMessageHex": "3332312e646f2f6b65792d656e646f7273656d656e742f76310a6170692e3132332e646f0a323466366564366163626665313030390a4b61793634554738797643794c6871553030304c787a5965556d304c2f684c496c3553386b794b576264633d0a323032362d31322d31335430303a30303a30305a0a323032372d31322d31335430303a30303a30305a",
+      "endorsements": [
+        {
+          "endorsedAt": "2026-12-13T00:00:00Z",
+          "issuer": "api.123.do",
+          "newKeyId": "24f6ed6acbfe1009",
+          "newPublicKey": "Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc=",
+          "protocol": "321.do/key-endorsement/v1",
+          "signatures": [
+            {
+              "algorithm": "ed25519",
+              "keyId": "56475aa75463474c",
+              "value": "2oOWrYe7hhNHd09potnRg+KnKGPL1zPSUP5bol4+w6PIHRJzYEm3GGsfuixLsJx7En1LBgpTDeECIc7muZ9JBg=="
+            }
+          ],
+          "validUntil": "2027-12-13T00:00:00Z"
+        }
+      ],
+      "keys": [
+        {
+          "keyId": "24f6ed6acbfe1009",
+          "publicKey": "Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc=",
+          "state": "active",
+          "validUntil": "2027-12-13T00:00:00Z"
+        },
+        {
+          "keyId": "56475aa75463474c",
+          "publicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+          "state": "retiring"
+        }
+      ],
+      "revocations": []
+    },
+    "seedBHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "seedCHex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+  },
+  "testSeedHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+}

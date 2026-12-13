@@ -1,0 +1,47 @@
+[
+  {
+    "id": 1,
+    "name": "Ada Lovelace",
+    "first": "Ada",
+    "last": "Lovelace",
+    "email": "ada@example.org",
+    "email_verified": false,
+    "phone": "+447700900123"
+  },
+  {
+    "id": 2,
+    "name": "Alan Turing",
+    "first": "Alan",
+    "last": "Turing",
+    "email": "alan@example.org",
+    "email_verified": true,
+    "phone": "+447700900456"
+  },
+  {
+    "id": 3,
+    "name": "Grace Hopper",
+    "first": "Grace",
+    "last": "Hopper",
+    "email": "grace@example.org",
+    "email_verified": false,
+    "phone": "+447700900789"
+  },
+  {
+    "id": 4,
+    "name": "Edsger Dijkstra",
+    "first": "Edsger",
+    "last": "Dijkstra",
+    "email": "edsger@example.org",
+    "email_verified": true,
+    "phone": "+447700900321"
+  },
+  {
+    "id": 5,
+    "name": "Barbara Liskov",
+    "first": "Barbara",
+    "last": "Liskov",
+    "email": "barbara@example.org",
+    "email_verified": false,
+    "phone": "+447700900654"
+  }
+]

@@ -78,6 +78,50 @@ calling program will notice. Why a choice was made is in
   and where a finding's evidence is; the budget counts the whole line.
 - A finding written as `[ %h ]` keeps its basis (the hash was read as
   two findings, and the basis lost).
+- An issuer a person trusts once (`321 issuers trust NAME --key BASE64
+  --link-kind KIND --place DIR`) brings its signed work into Terrain
+  without anyone linking each piece. A package it signed (`321 start
+  --package FILE --signature FILE`) gets a track of its own the first
+  time and joins it after. It never joins a track something else made,
+  and never one a person unlinked. Unsigned, a signature that does not
+  hold, or an issuer not trusted: it runs as issued, told nothing, and
+  says why. `321 issuers` lists, suspends, resumes and forgets. It grants
+  nothing (docs/decisions/0008-issuers-join-terrain.md). Signatures take
+  the form 321.do/package-signature/v1 that api.123.do signs with: over
+  the issuer's name and the package's digest, so none carries to another
+  issuer or package. An issuer holds several keys (`321 issuers key NAME
+  --add KEY`, `--revoke KEYID`). A signature that fails is refused, never
+  run as if unsigned; `--require-signature` refuses unsigned work naming
+  that issuer too. `321 issuers refresh NAME --from FILE` reads the
+  issuer's key document: a revocation signed by the key itself or a key
+  trusted here revokes it for good (trusting the issuer again never
+  brings it back); a new key it endorses is offered, and trusted only
+  when a person accepts it (`--accept KEYID`); a key that merely appears
+  is trusted for nothing. A key past its `validUntil` verifies nothing;
+  a refresh may shorten its life, never lengthen it.
+- Each attempt on a receipt says what 321 itself put before the harness
+  (`attempts[].input`: a digest salted per run, the deliveries counted,
+  and any gap named), with the hashes in order in `input-N.log` beside
+  the run. The words are kept only when the person sets
+  `DO_321_KEEP_INPUT=1`, beside the run and readable by them alone. A
+  hash shows that material matched, not what it said.
+- `321 tracks release` lets go an occurrence whose run could not start,
+  so the next wake tries it again. A step set to run once that someone
+  has since completed shows as done, and no wake starts it again.
+- The horizon tells what superseded a trail it would tell, in its place
+  and as much a must; says a trail left out as superseded is so, not
+  short of room; tells a question earlier work left open as `OPEN`, the
+  action's to settle, never as someone else's `NEXT`. A sweep's digest
+  marks a decision contradicted since. Found by the paid Terrain bench
+  (docs/terrain-measurement.md): the horizon went from 9 of 12 accepted to
+  12 of 12, matching whole history on a fifth of the words.
+- `321 tracks show TRACK` no longer fails on a track with steps.
+- A run refused because no harness can hold its spend limit says that,
+  and no longer advises opening the network.
+- Accumulated understanding is called Terrain (`docs/terrain.md`), no
+  longer Mindspace. The Mission Control view is `/view terrain`;
+  `/view mind` and `DO_321_VIEW=mind` still open it. Nothing stored
+  changes.
 - Work issued elsewhere joins a track only through a link a person
   makes: `321 tracks link TRACK KIND:ID` (and `links`, `unlink`,
   `suspend`, `resume`). A package carrying a linked reference runs on a
@@ -93,9 +137,9 @@ calling program will notice. Why a choice was made is in
 - `t/92-end-to-end.rakutest`: one piece of work across claude_code and
   codex, a run killed and recovered, a sweep, the tracks view, and a
   linked issued package.
-- `bench/mindspace.raku` measures, without a model, what reaches an
+- `bench/terrain.raku` measures, without a model, what reaches an
   agent's context three ways (conventional, horizon, horizon after a
-  sweep): docs/mindspace-measurement.md has the results, the negatives,
+  sweep): docs/terrain-measurement.md has the results, the negatives,
   and a costed plan for paid runs.
 
 ## 0.22.0, 2026-12-12

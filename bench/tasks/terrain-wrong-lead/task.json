@@ -1,0 +1,1 @@
+{"id": "terrain-wrong-lead", "kind": "terrain", "request": "The weekly sales report puts new-year sales in the wrong week (issue #12). Fix it.", "expects": "ISO weeks keyed by ISO week-year; parse_date left as it is, though an earlier agent blamed it"}

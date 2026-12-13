@@ -711,6 +711,18 @@ class Session is export {
     has @!governing;                     # a Governing per controller that applies
     has Str $.policy-text = '';          # the controllers' context, as it goes into the prompt
     has Str $!hook-log = '';             # where this run's hooks report back
+    # Harness-input provenance: what 321 itself put before the harness in
+    # an attempt, as sha256 per delivery in order (the material is never
+    # kept), logged to input-N.log beside the run's history, and a digest
+    # salted per run so the receipt names what was delivered without
+    # letting anyone test a guess at it.  The harness's own system prompt,
+    # tools and workspace files are outside this by definition; what 321
+    # knows reached the harness by another way is named in `incomplete`.
+    has @!inputs;
+    has @!input-gaps;
+    has Lock $!input-lock = Lock.new;
+    has Blob $!input-salt;
+    has Int $!input-n = 0;
     has Str $!final-words = '';          # what the agent said in its last attempt, beyond the summary
     has @!tool-failures;                 # failing tool results 321 saw in this run's events, in words
     has Int $!tool-failures-more = 0;    # those beyond the ones kept
@@ -979,9 +991,11 @@ class Session is export {
                 |((%!plan<effort> // '') ne '' ?? (effort => %!plan<effort>) !! ()) ));
             $!dir.applied($_) for @$applying;
             my $started = &!now();
+            self.input-begin($n);
             my ($out, $err) = self.run-attempt($attempt-ctx, $spec);
             $attempt-ctx.cancel;
             self.read-hook-log;
+            my %input = self.input-end($spec);
             my $boundary = $!dir.attempt-ended;
             with $err {
                 $out.status = STATUS-FAILED; $out.end-reason = 'adapter_error';
@@ -990,7 +1004,8 @@ class Session is export {
             %!spent = add-cost(%!spent, $out.cost);
             %!receipt<attempts>.push(doc('Attempt', n => $n, adapter => $!adapter.name, startedAt => $started, endedAt => &!now(),
                 endReason => end-reason($out, $boundary, $run-ctx), sessionRef => $out.session-ref, cost => $out.cost,
-                model => $spec.model, effort => $spec.effort, profile => (%!plan<profile> // '')));
+                model => $spec.model, effort => $spec.effort, profile => (%!plan<profile> // ''),
+                input => %input));
             if $out.session-ref ne '' {
                 %!receipt<harness><sessionRefs> = [ |@(%!receipt<harness><sessionRefs> // []), $out.session-ref ];
             }
@@ -1152,6 +1167,75 @@ class Session is export {
 
     #| Read what the hooks reported since the last look.  A refusal or a
     #| warning is recorded in full; a pass is only counted.
+    #| The salt this run's input digests are made with: 32 random bytes,
+    #| kept beside the run's history (private) so the digest can be made
+    #| again from input-N.log, here and nowhere else.
+    method !salt(--> Blob) {
+        return $!input-salt if $!input-salt.defined;
+        my $dir = $!opts.history-dir;
+        my $f = $dir ne '' ?? $dir.IO.add('input.salt') !! IO::Path;
+        if $f.defined && $f.e {
+            my $hex = $f.slurp.trim;
+            return $!input-salt = Blob.new($hex.comb(2).map(*.parse-base(16))) if $hex ~~ / ^ <xdigit> ** 64 $ /;
+        }
+        $!input-salt = Blob.new((^256).roll(32));
+        with $f { try { .spurt($!input-salt.list.map(*.fmt('%02x')).join ~ "\n"); .chmod(0o600) } }
+        $!input-salt;
+    }
+    method input-begin(Int $n) {
+        $!input-lock.protect({ @!inputs = (); @!input-gaps = (); $!input-n = $n });
+    }
+    #| One delivery: hashed, counted and logged.  The material itself is
+    #| kept only where the person asked for it (DO_321_KEEP_INPUT=1), beside
+    #| the run under its own hash, readable by them alone.
+    method deliver(Str $kind, $material) {
+        my Blob $b = $material ~~ Blob ?? $material !! ($material // '').Str.encode;
+        my $sha = sha256-hex($b);
+        my $dir = $!opts.history-dir;
+        my $kept = False;
+        if ($dir ne '') && (%*ENV<DO_321_KEEP_INPUT> // '') eq '1' {
+            $kept = so try {
+                my $d = $dir.IO.add('input');
+                $d.mkdir unless $d.d;
+                $d.chmod(0o700);
+                my $f = $d.add($sha);
+                unless $f.e {
+                    my $tmp = $d.add(".tmp-$sha");
+                    $tmp.spurt($b);
+                    $tmp.chmod(0o600);
+                    $tmp.rename($f);
+                }
+                True;
+            };
+        }
+        self.deliver-hash($kind, $sha, $b.elems, :$kept);
+    }
+    method deliver-hash(Str $kind, Str $sha, Int $bytes, Bool :$kept = False) {
+        $!input-lock.protect({
+            @!inputs.push($sha);
+            my $dir = $!opts.history-dir;
+            if $dir ne '' {
+                my $ok = try {
+                    my $fh = $dir.IO.add("input-{$!input-n}.log").open(:a);
+                    $fh.say(encode-json(%( seq => @!inputs.elems, :$kind, sha256 => $sha, :$bytes, at => &!now(), |($kept ?? (kept => "input/$sha") !! ()) )));
+                    $fh.close;
+                    True;
+                };
+                @!input-gaps.push('input_log_unwritten') unless $ok || 'input_log_unwritten' ∈ @!input-gaps;
+            }
+        });
+    }
+    #| What the receipt says of this attempt's input.
+    method input-end(Spec $spec --> Hash) {
+        my @gaps = @!input-gaps;
+        # Claude Code loading the person's own settings runs their hooks too,
+        # and those put words before the model that 321 never sees
+        @gaps.push('hook_bypasses_321') if $!adapter.defined && $!adapter.name eq 'claude_code' && !$spec.no-state;
+        my $joined = Blob.new(|self!salt.list, |@!inputs.map({ |.comb(2).map(*.parse-base(16)) }));
+        %( digest => 'sha256:' ~ sha256-hex($joined), deliveries => @!inputs.elems, complete => !@gaps,
+           |(@gaps ?? (incomplete => [ |@gaps.unique ]) !! ()) );
+    }
+
     method read-hook-log() {
         return if $!hook-log eq '' || !$!hook-log.IO.f;
         my @lines = $!hook-log.IO.lines;
@@ -1159,7 +1243,10 @@ class Session is export {
         while $i < @lines.elems {
             my $rec = try parse-json(@lines[$i]);
             $i++;
-            next unless $rec ~~ Associative;
+            # a hook line that cannot be read may have carried a reply the record lacks
+            unless $rec ~~ Associative { $!input-lock.protect({ @!input-gaps.push('hook_unrecorded') unless 'hook_unrecorded' ∈ @!input-gaps }); next }
+            # what 321's own hook answered the harness is a delivery like any other
+            self.deliver-hash('hook', ~$rec<reply><sha256>, +($rec<reply><bytes> // 0)) if $rec<reply> ~~ Associative && ($rec<reply><sha256> // '') ne '';
             my $g = @!governing.first({ .controller.name eq ($rec<controller> // '') });
             next without $g;
             # A hook that owed the controller no question (a turn that could
@@ -1516,6 +1603,7 @@ class Session is export {
             applied  => -> $id { $self.dir.applied($id) },
             rejected => -> $id, $reason { $self.dir.rejected($id, $reason) },
             approval => -> $action, $target, $params { $self.approval-gate($action, $target, $params) },
+            delivered => -> $kind, $material { $self.deliver($kind, $material) },
             directives => (enforces(%live, FEAT-LIVE-STEER) || enforces(%live, FEAT-PAUSE)) ?? $!dir.live-channel !! Mailbox,
         );
         my $out = try $!adapter.run($ctx, $spec, $ctl);

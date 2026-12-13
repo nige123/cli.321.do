@@ -403,6 +403,7 @@ sub cli-run(Env $env is copy --> Int) {
         when 'outcome'  { return cmd-outcome($env, $g, @rest[1 .. *]) }
         when 'lessons'  { return cmd-lessons($env, $g, @rest[1 .. *]) }
         when 'tracks'   { return cmd-tracks($env, $g, @rest[1 .. *]) }
+        when 'issuers'  { return cmd-issuers($env, $g, @rest[1 .. *]) }
         when 'trails'   { return cmd-trails($env, $g, @rest[1 .. *]) }
         when 'resources' { return cmd-resources($env, $g, @rest[1 .. *]) }
         when 'skills'   { return cmd-skills($env, $g, @rest[1 .. *]) }
@@ -1677,6 +1678,10 @@ my sub track-flags(Global $g, @args --> List) {
 sub cmd-tracks(Env $env, Global $g, @args --> Int) {
     my ($a, $json, $brief) = track-flags($g, @args);
     tracks-command($env, place-here($g), @$a, :$json, :$brief, home => home-of($env));
+}
+sub cmd-issuers(Env $env, Global $g, @args --> Int) {
+    my ($a, $json, $brief) = track-flags($g, @args);
+    issuers-command($env, @$a, :$json, :$brief, home => home-of($env));
 }
 sub cmd-trails(Env $env, Global $g, @args --> Int) {
     my ($a, $json, $brief) = track-flags($g, @args);
@@ -3407,7 +3412,7 @@ sub cmd-hook(Env $env, @args --> Int) {
             $err = "321: {$name.uc} did NOT check this: {$v.reason}. The work was let through unchecked.\n";
         }
     }
-    hook-log($name, $harness, $control, $v);
+    hook-log($name, $harness, $control, $v, $out ~ $err);
     # What really happened here, for `321 iz4 status`: never in the way
     # of the answer, and nothing when the controller was asked nothing.
     record-exercised(home-of($env), exercised-key(%found, $workspace), $harness, $adapter.session-key(%native), $control,
@@ -3452,7 +3457,7 @@ sub store-baseline(Env $env, Str $harness, Str $session, Str $workspace, Str $tr
     }
 }
 
-sub hook-log(Str $controller, Str $harness, Str $control, Verdict $v) {
+sub hook-log(Str $controller, Str $harness, Str $control, Verdict $v, Str $reply = '') {
     my $path = %*ENV<DO_321_HOOK_LOG> // '';
     return if $path eq '';
     my %line = controller => $controller, harness => $harness, control => $control, point => $v.point,
@@ -3460,6 +3465,8 @@ sub hook-log(Str $controller, Str $harness, Str $control, Verdict $v) {
     # A turn that owed nothing was never put to the controller: the line
     # says so, and a receipt counts it as no hook answered.
     %line<asked> = False unless $v.asked;
+    # what the hook said back to the harness, by hash: the run counts it as input it delivered
+    %line<reply> = %( sha256 => sha256-hex($reply.encode), bytes => $reply.encode.elems ) if $reply ne '';
     try {
         my $fh = $path.IO.open(:a);
         $fh.say(encode-json(%line));

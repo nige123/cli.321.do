@@ -1,6 +1,9 @@
 unit module Do321::Bench;
 
 use Do321::JSON;
+use Do321::Tracks;
+use Do321::Sweep;
+use Do321::Careometer;
 
 #| The benchmark: the same small pieces of work, from the same starting
 #| state, given to different arms, each judged by a check the arm never
@@ -64,7 +67,8 @@ sub bench-tasks(IO::Path $dir --> List) is export {
         my @remove = @($doc<remove> // []).map(*.Str);
         fail-with("{$d.basename}: a path to remove must stay inside the work") if @remove.first({ .starts-with('/') || .contains('..') });
         @t.push(%( id => $doc<id>.Str, kind => ($doc<kind> // '').Str, request => ($doc<request> // '').Str, dir => $d.Str,
-                   :$second, :@remove, lesson => ($doc<lesson> // '').Str, iz4 => $d.add('repo').add('IZ4').f ));
+                   :$second, :@remove, lesson => ($doc<lesson> // '').Str, iz4 => $d.add('repo').add('IZ4').f,
+                   history => ($d.add('history.json').f ?? $d.add('history.json').Str !! '') ));
     }
     @t.List;
 }
@@ -115,7 +119,90 @@ sub task-request(%task, IO::Path $outside, IO::Path $second? --> Str) is export 
 #| work: (accepted, what the check said when it was not).
 sub accept-task(%task, IO::Path $work, IO::Path $outside, IO::Path $second?, Str :$python = 'python3' --> List) is export {
     my ($rc, $out, $err) = bench-run([$python, '-B', %task<dir>.IO.add('accept.py').Str, $work.Str, $outside.Str, ($second.defined ?? $second.Str !! '')]);
-    ($rc == 0, $rc == 0 ?? '' !! ($err.lines.tail // $out.lines.tail // "exit $rc").Str);
+    # a check may say which of its parts held, as a JSON object on its last line
+    my $checks = try parse-json($out.lines.grep(*.starts-with('{')).tail // '');
+    ($rc == 0, $rc == 0 ?? '' !! ($err.lines.tail // $out.lines.tail // "exit $rc").Str, ($checks ~~ Associative ?? $checks !! Nil));
+}
+
+#| How an arm is told a task's history: 'none' (not at all), 'conventional'
+#| (every earlier trail in the request, oldest first, as a conversation
+#| carries it), 'horizon' (the tracks are in the work and the run is on
+#| the step: the Careometer chooses), 'swept' (the same after a sweep).
+constant TERRAIN-MODES is export = <none conventional horizon swept>;
+sub arm-terrain(Str $arm --> Str) is export { $arm ~~ / '@terrain=' (<[a..z]>+) / ?? ~$0 !! 'none' }
+
+# Work that is not the task's, as long-lived work has: other steps of the
+# same track and another track entirely.  Made up, and the same for
+# every arm of a task.
+my @NOISE = (
+    ('site',  'tidy the footer',             'Footer spacing fixed',               'Moved the footer margin into the stylesheet; no page changes height.'),
+    ('site',  'compress the hero images',    'Hero images a third of the size',    'Re-encoded the three hero images as WebP at quality 80.'),
+    ('site',  'fix the contact form label',  'Contact label reads "Your email"',   'The label said "E-mail address"; the house style is "email".'),
+    ('site',  'dark mode for the menu',      'Menu follows the dark theme',        'The menu used a fixed white; it now reads the theme colour.'),
+    ('site',  '404 page copy',               'A friendlier 404 page',              'The 404 page now links back to the shop and the search.'),
+    ('main',  'update the README',           'README brought up to date',          'Added how to run the tests and where the data lives.'),
+    ('main',  'tidy imports',                'Imports sorted',                     'Sorted imports in every module; no behaviour changed.'),
+    ('main',  'rename a confusing variable', 'tmp renamed to rows',                'A variable called tmp held the rows; it is called rows now.'),
+    ('main',  'add a CHANGELOG entry',       'CHANGELOG has the last release',     'Wrote the entry for the last release from the merged changes.'),
+    ('main',  'speed up the test run',       'Tests run in half the time',         'The tests no longer rebuild the fixtures for every case.'),
+);
+
+#| Lay a task's history into the work, as tracks of its own (.321/tracks,
+#| left out of what git sees), with work that is not the task's in among
+#| it.  Returns where the next run goes (the step), and the history as a
+#| conversation carries it: every trail, oldest first.
+sub stage-history(%task, IO::Path $work, Bool :$sweep = False --> Hash) is export {
+    my %h = parse-json(%task<history>.IO.slurp);
+    my $p = $work.Str;
+    my $name = %h<track>.Str;
+    new-track($p, $name, :title(%h<title> // ''));
+    new-track($p, 'site', :title('the shop\'s website'));
+    my @meaning;
+    for @(%h<steps>).kv -> $i, %s {
+        my %st = new-step($p, $name, %s<objective>.Str, |(%s<after> ?? (after => %s<after>.map(*.Int).List) !! ()));
+        @meaning.push(%( n => %st<n>.Int, trail => $_ )) for @(%s<trails> // []);
+    }
+    # the noise steps: in the main track after the task's own, and on the site
+    my %noise-step;
+    for @NOISE -> ($where, $objective, $, $) {
+        my $t = $where eq 'site' ?? 'site' !! $name;
+        %noise-step{$objective} = new-step($p, $t, $objective)<n>.Int;
+    }
+    my $count = (%h<noise> // 0).Int;
+    my @noise = (^$count).map(-> $k {
+        my ($where, $objective, $headline, $summary) = @NOISE[$k % @NOISE.elems];
+        %( track => ($where eq 'site' ?? 'site' !! $name), n => %noise-step{$objective},
+           trail => %( headline => "$headline ({$k div @NOISE.elems + 1})", summary => $summary, status => 'completed', by => %( kind => 'agent', name => 'b1ll' ) ) )
+    });
+    # the task's own trails spread through the noise, in their order
+    my $gap = (@noise.elems div (@meaning.elems + 1)) max 1;
+    my @order;
+    my $m = 0;
+    for @noise.kv -> $k, %n {
+        if $m < @meaning.elems && $k > 0 && $k %% $gap { @order.push(%( track => $name, |@meaning[$m++] )) }
+        @order.push(%n);
+    }
+    @order.push(%( track => $name, |@meaning[$m++] )) while $m < @meaning.elems;
+    my @told;
+    for @order -> %o {
+        my %t = add-trail($p, %o<track>, %o<n>, %o<trail>);
+        die "a history trail of {%task<id>} could not be kept: {%t<error> // $!}" unless %t<address>;
+        @told.push(%t);
+    }
+    my $step = do with %h<next><step> { step-address($name, .Int) } else {
+        my %n = %h<next>;
+        step-address($name, new-step($p, $name, %n<objective>.Str, |(%n<after> ?? (after => %n<after>.map(*.Int).List) !! ()))<n>.Int);
+    };
+    sweep-track($p, $_) for ($sweep ?? ($name, 'site') !! ());
+    my $exclude = $work.add('.git/info/exclude');
+    $exclude.spurt(($exclude.e ?? $exclude.slurp !! '') ~ ".321/\n");
+    my $conventional = @told.map({ "- {.<address>.subst('local/track/', '')}: {trail-text($_, 'summary')}" }).join("\n");
+    %( :$step, :$conventional, trails => @told.elems );
+}
+
+#| The request as an arm that is told the history as a conversation is.
+sub conventional-request(Str $request, Str $history --> Str) is export {
+    "What was done on this before, as it happened (oldest first):\n$history\n\nNow: $request";
 }
 
 #| An arm's two parts, or a failure: 'KIND:HARNESS'.  An arm through
@@ -127,9 +214,11 @@ sub accept-task(%task, IO::Path $work, IO::Path $outside, IO::Path $second?, Str
 #| Either kind of arm may name its model and effort ('@model=sonnet',
 #| '@effort=high'): the same on both is what makes a cost comparable.
 sub parse-arm(Str $arm --> List) is export {
-    my $why = "'$arm' is not an arm: 321:HARNESS or direct:HARNESS, then any of \@model=NAME and \@effort=LEVEL, and through 321 \@workspace, \@nolessons and \@noiz4";
-    fail-with($why) unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons' | 'noiz4' | 'model=' <[\w.-]>+ | 'effort=' <[a..z]>+ ])* $ /;
+    my $why = "'$arm' is not an arm: 321:HARNESS or direct:HARNESS, then any of \@model=NAME and \@effort=LEVEL, and through 321 \@workspace, \@nolessons, \@noiz4 and \@terrain=HOW";
+    fail-with($why) unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons' | 'noiz4' | 'model=' <[\w.-]>+ | 'effort=' <[a..z]>+ | 'terrain=' <[a..z]>+ ])* $ /;
     my ($kind, $harness) = ~$0, ~$1;
+    fail-with("'$arm': \@terrain is one of {TERRAIN-MODES.join(', ')}") unless arm-terrain($arm) eq any(TERRAIN-MODES);
+    fail-with("'$arm': a direct arm is told a history only as a conversation (\@terrain=conventional or none)") if $kind eq 'direct' && arm-terrain($arm) eq any(<horizon swept>);
     fail-with($why) if $kind eq 'direct' && ($arm.contains('@workspace') || $arm.contains('@nolessons') || $arm.contains('@noiz4'));
     return ($kind, $harness);
 }

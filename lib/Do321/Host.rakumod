@@ -31,6 +31,7 @@ use Do321::Fold;
 use Do321::Harnesses;
 use Do321::Resources;
 use Do321::Handoff;
+use Do321::Issuers;
 
 constant HOST-VERSION is export = '0.22.0';
 #| How long a delivered stop may take before the host signals the runtime.
@@ -208,12 +209,21 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
 #| package again from its receipt, so that run needs an id of its own,
 #| and the issuer reads it from the answer.  Returns (RunDir, error).
 sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO::Path :$home = home-dir(),
-                   Str :$via = '321 start --package', Str :$harness = '' --> List) is export {
+                   Str :$via = '321 start --package', Str :$harness = '', Str :$signature = '' --> List) is export {
     return (RunDir, "no such file: $file") unless $file.f;
     my $raw = try $file.slurp;
     return (RunDir, "cannot read $file: {$!.message}") if $!;
     my $doc = try parse-json($raw);
     return (RunDir, "$file is not JSON") unless $doc ~~ Associative;
+    # who issued it, if an issuer trusted here signed it: that brings it into
+    # this place's Terrain, and grants nothing to run
+    my %sig;
+    if $signature ne '' {
+        return (RunDir, "no such signature file: $signature") unless $signature.IO.f;
+        my $sd = try parse-json($signature.IO.slurp);
+        return (RunDir, "$signature is not a signature: it is not a JSON object") unless $sd ~~ Associative;
+        %sig = %$sd;
+    }
     my %wp = (try load('WorkPackage', $doc)) // %();
     return (RunDir, "$file is not a work package: {$!.message}") if $!;
     # the workspace: the caller's word, else the package's; caller-owned
@@ -247,6 +257,21 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
         return (RunDir, "$continue is the receipt of package {$p<packageId> // ''}, not $id") if ($p<packageId> // '') ne $id;
         %prev = %$p;
     }
+    # a package that comes signed is what its signature says, or nothing: one
+    # that does not hold is refused, never run as if it had come unsigned.  An
+    # issuer trusted with signatures required refuses one that comes without.
+    my (%issuer, $unsigned);
+    if %sig {
+        my %s = signed-by($home, digest-string(canonicalize-json($raw.encode)), %sig, %wp);
+        if %s<refuse> {
+            return (RunDir, "its signature was checked and is refused: {%s<why>}. Nothing was run.");
+        }
+        %issuer = %s<issuer> // %();
+        $unsigned = %s<why> // '';
+    }
+    elsif requires-signature($home, %wp) {
+        return (RunDir, "it names issuer {%wp<issuer><id>}, trusted here only for signed work, and comes unsigned. Nothing was run.");
+    }
     private-umask();
     my $rd = try {
         private-dir(home-dir-of($home));
@@ -267,7 +292,7 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
     # an issued package joins this place's tracks only through a link a
     # person made: then it is told its step's horizon beside the package,
     # never in it, and the package stays as issued
-    my %told = $ws ne '' ?? join-linked(%wp, $ws, :$home) !! %();
+    my %told = $ws ne '' ?? join-linked(%wp, $ws, :$home, :%issuer, :unsigned($unsigned // '')) !! %();
     write-atomic(told-file($rd), encode-json-pretty(%( schema => 'told.v1', |%told )) ~ "\n", :durable) if %told<step> && %told<lines>;
     write-atomic(continued-file($rd), $prev-bytes.decode, :durable) if %prev;
     my %run = schema => SCHEMA-RUN, runId => $rd.id, attempt => 1,
@@ -276,6 +301,7 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
         grants => [ |@((%wp<capabilities> // {})<granted> // []) ],
         harness => { requested => $adapter }, isolation => Nil,
         issuer => %wp<issuer>, refs => [ |@((%wp<correlation> // {})<refs> // []) ],
+        |(%sig ?? (signedBy => (%issuer ?? %( name => %issuer<name>, keyId => %issuer<keyId> ) !! Nil)) !! ()),
         |(%told<step> ?? (step => %told<step>, told => %( step => %told<step>, track => %told<track>, handoffDigest => %told<handoffDigest> // '' )) !! ()),
         |(%told<why> ?? (notTold => %told<why>) !! ()),
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();

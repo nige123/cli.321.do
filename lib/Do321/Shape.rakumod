@@ -153,7 +153,8 @@ define 'HarnessInfo', (adapter => 'str', version => 'str?', procedure => 'str?',
 # could not hold it; the means are the harness's own (docs/harnesses.md).
 define 'HarnessHeld', (state => 'str?', reach => 'str?');
 define 'Attempt', ( n => 'int', adapter => 'str', startedAt => 'str', endedAt => 'str', endReason => 'str',
-    sessionRef => 'str?', cost => 'obj:Cost', model => 'str?', effort => 'str?', profile => 'str?');
+    sessionRef => 'str?', cost => 'obj:Cost', model => 'str?', effort => 'str?', profile => 'str?', input => 'ptr:AttemptInput?');
+define 'AttemptInput', (digest => 'str', deliveries => 'int', complete => 'bool', incomplete => 'strs?');
 define 'DirectiveSummary', ( received => 'strs', applied => 'strs', rejected => 'list:RejectedDirective',
     duplicates => 'strs?', gaps => 'list:SequenceGap?');
 define 'RejectedDirective', (directiveId => 'str', reason => 'str');

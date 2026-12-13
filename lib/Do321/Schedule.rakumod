@@ -80,7 +80,23 @@ my sub claims-dir(Str $place, Str $name, Int $n --> IO::Path) { step-dir($place,
 
 sub held(Str $place, Str $name, Int $n --> Bool) is export { step-dir($place, $name, $n).add('held').e }
 sub hold-step(Str $place, Str $name, Int $n, Str $by = '') is export { step-dir($place, $name, $n).add('held').spurt("$by {stamp()}\n") }
-sub release-step(Str $place, Str $name, Int $n) is export { step-dir($place, $name, $n).add('held').unlink }
+#| Release a step: a hold is lifted, and an occurrence claimed whose run
+#| could not start is let go, so the next wake tries it again.  A claim
+#| whose run started is kept: that occurrence happened.
+sub release-step(Str $place, Str $name, Int $n --> Int) is export {
+    step-dir($place, $name, $n).add('held').unlink;
+    my $d = claims-dir($place, $name, $n);
+    return 0 unless $d.d;
+    my $freed = 0;
+    for $d.dir(test => / '.run.json' $ /) -> $r {
+        my %run = (try parse-json($r.slurp)) // %();
+        next unless %run<error>;
+        $d.add($r.basename.subst('.run.json', '.json')).unlink;
+        $r.unlink;
+        $freed++;
+    }
+    $freed;
+}
 
 sub claims(Str $place, Str $name, Int $n --> List) is export {
     my $d = claims-dir($place, $name, $n);
@@ -127,7 +143,7 @@ sub standing(Str $place, %track, %step, Int $now = time --> Hash) is export {
     my %mine = @c.first({ .<slot> eq %o<slot> }) // %();
     if %mine {
         my $then = %o<next> ?? "; next {DateTime.new(%o<next>).Str}" !! '';
-        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>" !! %mine<run><swept> ?? "swept, %mine<run><trail>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
+        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>; 321 tracks release $name/$n lets the next wake try again" !! %mine<run><swept> ?? "swept, %mine<run><trail>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
         return %( state => 'claimed', why => "the {%o<slot>} occurrence is claimed: $how$then", slot => %o<slot>, |(%o<next> ?? (next => %o<next>) !! ()) );
     }
     for @(%step<after> // []) -> $a {
@@ -135,6 +151,13 @@ sub standing(Str $place, %track, %step, Int $now = time --> Hash) is export {
         return %( state => 'blocked', why => "it waits on $name/$a, which has no completed trail yet" ) unless @t && @t[*-1]<status> eq any(DONE-STATES);
     }
     return %( state => 'running', why => 'an action on it is in flight' ) if pending($place).first({ .<step> eq %step<address> });
+    # a step to run once that someone has since done (a person, or a run
+    # started by hand) is done: the wake does not do it again
+    if %o<slot> eq 'once' && !%mine {
+        my $since = DateTime.new(%step<created>).posix;
+        my %done = trails($place, $name, $n).first({ .<status> eq any(DONE-STATES) && DateTime.new(.<recorded>).posix >= $since }) // %();
+        return %( state => 'done', why => "done since it was set to run: %done<address>" ) if %done;
+    }
     my $missed = %step<schedule> && %step<schedule><every> && @c
         ?? ((%o<at> - DateTime.new(@c[*-1]<at>).posix) / 86400).Int - 1 !! 0;
     %( state => 'due', why => 'due now', slot => %o<slot>, at => %o<at>, missed => max(0, $missed) );

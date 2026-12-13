@@ -110,4 +110,12 @@ subtest 'help names the words' => {
     ok $out.contains('321 trails record'), 'help trails shows how to leave one';
 };
 
+subtest 'a track with steps, shown to a person' => {
+    my ($rc, $out, $err) = t('tracks', 'show', 'billing');
+    is $rc, 0, 'tracks show on a track with steps';
+    is $err, '', 'says nothing on stderr';
+    ok $out.contains('find the race'), "and names each step's objective";
+    like $out, /'  1' \s+ \d+ ' trail'/, 'with how many trails it left';
+};
+
 done-testing;

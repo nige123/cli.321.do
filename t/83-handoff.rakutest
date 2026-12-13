@@ -79,6 +79,29 @@ subtest 'the compiled handoff: lines of what is known, one closing ask, a manife
     ok %m<compileMs>.defined && %m<tokens> > 0, 'with its time and its size';
 };
 
+subtest 'a trail superseded is told by what superseded it, and an open question is the action\'s to settle' => {
+    my $r = repo('ledger');
+    new-track($r, 'ledger');
+    new-step($r, 'ledger', 'draft the split rule');
+    new-step($r, 'ledger', 'finance review');
+    new-step($r, 'ledger', 'add split', :after(1));
+    my %draft = add-trail($r, 'ledger', 1, %( headline => 'Split rule drafted', decisions => ['remainder to the first payer'] ));
+    my %ruling = add-trail($r, 'ledger', 2, %( headline => 'Finance overturned the draft', decisions => ['remainder to the last payers'],
+        links => [%( rel => 'supersedes', to => %draft<id> ),] ));
+    my %h = horizon($r, 'ledger/3');
+    my %in = %h<done>.first({ .<address> eq %ruling<address> });
+    ok %in, 'what superseded a trail the step waits on is told, though the step does not wait on it';
+    is %in<why>, 'superseding', 'with the reason';
+    ok %in<mandatory>, 'and as much a must as the trail it stands in for';
+    nok %h<done>.first({ .<address> eq %draft<address> }), 'the superseded trail is left out';
+    my %c = compile-handoff($r, 'ledger/3');
+    ok %c<lines>.first({ .starts-with('Left out as superseded: ledger/1/1') }), 'and said to be, as superseded, not as short of room';
+    nok %c<lines>.first(*.starts-with('Left out to keep this short')), 'nothing is said to be left out for room that was not';
+    my %b = compile-handoff($place, 'billing/2');
+    ok %b<lines>.first({ .starts-with('OPEN billing/1/1') && .contains('existing duplicates') && .contains('settle it') }), 'an open question is told as one to settle, if the work needs it';
+    nok %b<lines>.first({ .starts-with('NEXT') && .contains('existing duplicates') }), 'never as somebody else\'s next';
+};
+
 my sub sha256-of(Str $s) { use Data::Native; sha256-hex($s.encode) }
 
 # ---- through a real run --------------------------------------------------------------

@@ -498,10 +498,17 @@ sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Boo
     }
     if $status eq 'denied' {
         my @why = @((%r<denied> // {})<details> // []);
-        if @why.grep(*.contains('network_deny')) && $invocation.starts-with('321 ') {
+        # what each harness lacks, from its own line: never from the list of what is required
+        my @lack = @why.map({ / ^ \s* (\S+?) ':' \s+ 'cannot enforce' \s+ (<-[(]>+) / ?? $1.Str.split(/',' \s*/).map(*.trim).grep(*.chars).Slip !! Empty }).unique;
+        if @lack && @lack.all eq 'spend_limit' {
+            return next-text('a spend limit is set and no harness here can hold it: run it where one can (321 doctor says which enforce spend_limit), or set no limit for this run in a trust file of its own',
+                '321 doctor');
+        }
+        if @lack && @lack.all eq 'network_deny' && $invocation.starts-with('321 ') {
             return next-text('grant the run its own network; shell.run never implies it (321 trust network open makes it standing)',
                 $invocation.subst(/ ^ '321 ' /, '321 --network open '));
         }
+        return next-text("no harness here can enforce {@lack.join(', ')}: see what each enforces against what the package needs", '321 doctor') if @lack;
         return next-text('see what this machine enforces against what the package needs', '321 doctor');
     }
     if $status eq 'stopped' {

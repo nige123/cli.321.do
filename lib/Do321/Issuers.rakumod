@@ -1,0 +1,274 @@
+#| Issuers a person trusts to bring work into this machine's Terrain.
+#|
+#| A work system that issues packages (123.do, or any other) may sign
+#| each one: an Ed25519 signature, detached, in the framed form
+#| 321.do/package-signature/v1 (below), over the issuer's name and the
+#| package's digest as issued (the packageDigest its receipt will carry).  A person trusts an issuer once, by its public key, and says
+#| what that trust is for: which kind of the issuer's work references
+#| marks continuity (KIND, compared whole, never read for meaning), and
+#| the places it may bring work into.  From then on a package that issuer
+#| signed, carrying a reference of that kind, joins a track of its own in
+#| that place: the one already linked to that reference for that issuer,
+#| or a new one made for it.  It never joins a track something else made
+#| or linked, and a reference a person unlinked is never linked again of
+#| itself.
+#|
+#| Trust here grants nothing to run: a package is run, or not, by what
+#| this machine grants, exactly as an unsigned one.  An issuer trusted
+#| only brings its work into the understanding kept here; what it is told
+#| informs the work and never widens it.
+#|
+#| Kept in ~/.321/issuers.json (or DO_321_HOME), the owner's alone,
+#| written whole and atomically.
+unit module Do321::Issuers;
+
+use Do321::JSON;
+use Do321::Digest;
+use Do321::Ed25519;
+use Do321::RunDir;
+
+constant SCHEMA-ISSUERS is export = 'issuers.v1';
+constant ISSUER-STATES  is export = <active suspended>;
+constant SIGNATURE-PROTOCOL is export = '321.do/package-signature/v1';
+constant REVOCATION-PROTOCOL is export = '321.do/key-revocation/v1';
+constant ENDORSEMENT-PROTOCOL is export = '321.do/key-endorsement/v1';
+
+#| What a revocation signs: the key, by the issuer, from when.
+sub revocation-message(Str $issuer, Str $key-id, Str $at --> Blob) is export {
+    "{REVOCATION-PROTOCOL}\n$issuer\n$key-id\n$at".encode('utf-8');
+}
+#| What an endorsement signs: the new key, whole, and how long it is good for.
+sub endorsement-message(Str $issuer, Str $key-id, Str $key, Str $at, Str $until = '' --> Blob) is export {
+    ("{ENDORSEMENT-PROTOCOL}\n$issuer\n$key-id\n$key\n$at" ~ ($until ne '' ?? "\n$until" !! '')).encode('utf-8');
+}
+
+#| What is signed: the protocol, the issuer's name and the package's
+#| digest, each on a line, no newline after.  Rebuilt here from the
+#| package itself, never from what a signature says of itself, so a
+#| signature cannot be carried to another issuer, package or protocol.
+sub signed-message(Str $issuer, Str $digest --> Blob) is export {
+    "{SIGNATURE-PROTOCOL}\n$issuer\n$digest".encode('utf-8');
+}
+
+my sub file-of(IO::Path $home --> IO::Path) { $home.add('issuers.json') }
+my sub stamp(--> Str) { DateTime.now(:timezone(0)).truncated-to('second').Str }
+
+my sub load-doc(IO::Path $home --> Hash) {
+    my $f = file-of($home);
+    return %() unless $f.e;
+    my $d = try parse-json($f.slurp);
+    return %() unless $d ~~ Associative && ($d<schema> // '') eq SCHEMA-ISSUERS;
+    %$d;
+}
+sub issuers(IO::Path $home --> List) is export { @(load-doc($home)<issuers> // []).List }
+
+#| Every key revoked here, for every issuer, kept apart from the issuers
+#| themselves: trusting an issuer again, or forgetting it, never brings
+#| a revoked key back.
+sub revoked-keys(IO::Path $home, Str $name --> List) is export {
+    @(load-doc($home)<revoked> // []).grep(*<issuer> eq $name).List;
+}
+my sub is-revoked(IO::Path $home, Str $name, Str $id --> Bool) { so revoked-keys($home, $name).first(*<keyId> eq $id) }
+
+my sub save(IO::Path $home, @i, :@add-revoked) {
+    $home.mkdir unless $home.d;
+    my @r = |@(load-doc($home)<revoked> // []), |@add-revoked;
+    write-atomic(file-of($home), encode-json-pretty(%( schema => SCHEMA-ISSUERS, issuers => @i.Array, revoked => @r.Array )) ~ "\n");
+    try file-of($home).chmod(0o600);
+}
+my sub valid-time(Str $t --> Bool) { so try DateTime.new($t) }
+
+sub issuer(IO::Path $home, Str $name --> Hash) is export { issuers($home).first(*<name> eq $name) // %() }
+
+#| Trust an issuer, once, for its work to join this place's Terrain (or
+#| every place's, with places 'any').  Trusting it again replaces what it
+#| was trusted for, and says so.
+sub trust-issuer(IO::Path $home, Str $name, Str $key, Str :$ref-kind = '', :@places = (), Str :$by = '', Bool :$require = False, Str :$valid-until = '' --> Hash) is export {
+    return %( error => "'$name' is not an issuer's name: letters, digits, dots and dashes" ) unless $name ~~ /^ <[\w.-]>+ $/;
+    my $pub = try parse-public-key($key);
+    return %( error => "the key for $name is not an Ed25519 public key in base64: {$!.message}" ) without $pub;
+    return %( error => "'$ref-kind' is not a reference kind" ) unless $ref-kind eq '' || $ref-kind ~~ /^ <[\w.-]>+ $/;
+    return %( error => "key {key-id($pub)} was revoked here; a revoked key is not trusted again" ) if is-revoked($home, $name, key-id($pub));
+    return %( error => "'$valid-until' is not a time" ) unless $valid-until eq '' || valid-time($valid-until);
+    my @p = @places.map({ $_ eq 'any' ?? 'any' !! .IO.absolute.Str }).unique;
+    return %( error => 'say where its work may join: --place DIR (again for more), or --place any' ) if $ref-kind ne '' && !@p;
+    my @i = issuers($home);
+    my %was = @i.first(*<name> eq $name) // %();
+    my %rec = :$name, keys => [ %( :$key, keyId => key-id($pub), state => 'active', at => stamp(), |($valid-until ne '' ?? (validUntil => $valid-until) !! ()) ), ], state => 'active', :$by, at => stamp(),
+        requireSignature => $require, terrain => %( refKind => $ref-kind, places => @p.Array );
+    save($home, (|@i.grep(*<name> ne $name), %rec));
+    %( issuer => %rec, |(%was ?? (was => %was) !! ()) );
+}
+
+#| A key added (a rotation: the old one keeps verifying until revoked) or
+#| revoked (it verifies nothing again).  Each is a person's word, or an
+#| integration acting on it; a key an issuer merely publishes is trusted
+#| for nothing.
+sub issuer-key(IO::Path $home, Str $name, Str :$add = '', Str :$revoke = '', Str :$accept = '', Str :$valid-until = '' --> Hash) is export {
+    my @i = issuers($home);
+    my $k = @i.first(*<name> eq $name, :k) // return %( error => "no issuer called '$name' is trusted here" );
+    my @keys = @(@i[$k]<keys> // []).map(*.Hash);
+    my @offers = @(@i[$k]<offers> // []).map(*.Hash);
+    my @newly-revoked;
+    return %( error => "'$valid-until' is not a time" ) unless $valid-until eq '' || valid-time($valid-until);
+    my $add-key = $add;
+    my $until = $valid-until;
+    if $accept ne '' {
+        # a key the issuer's own trusted key endorsed: the person's yes trusts it
+        my %o = @offers.first(*<keyId> eq $accept) // return %( error => "$name offers no key $accept here: 321 issuers refresh $name --from FILE shows what it offers" );
+        $add-key = %o<key>;
+        $until = %o<validUntil> // '' if $until eq '';
+    }
+    if $add-key ne '' {
+        my $pub = try parse-public-key($add-key);
+        return %( error => "that is not an Ed25519 public key in base64: {$!.message}" ) without $pub;
+        my $id = key-id($pub);
+        return %( error => "key $id was revoked here; a revoked key is not trusted again" ) if is-revoked($home, $name, $id);
+        @keys.push(%( key => $add-key, keyId => $id, state => 'active', at => stamp(), |($until ne '' ?? (validUntil => $until) !! ()) )) unless @keys.first(*<keyId> eq $id);
+        @offers = @offers.grep(*<keyId> ne $id);
+    }
+    if $revoke ne '' {
+        my $j = @keys.first(*<keyId> eq $revoke, :k) // return %( error => "$name has no key $revoke here" );
+        @keys[$j] = %( |@keys[$j], state => 'revoked', at => stamp() );
+        @newly-revoked.push(%( issuer => $name, keyId => $revoke, at => stamp(), by => 'a person' )) unless is-revoked($home, $name, $revoke);
+    }
+    @i[$k] = %( |@i[$k], keys => @keys.Array, offers => @offers.Array, at => stamp() );
+    save($home, @i, :add-revoked(@newly-revoked));
+    %( issuer => @i[$k] );
+}
+
+#| What the issuer says of its keys now, as its key document (for
+#| 123.do, GET /v1/me/get-package-issuer): read, never fetched.
+#| - A revocation signed by the key it revokes, or by a key trusted here
+#|   for that issuer, revokes that key for good.  It only narrows trust.
+#|   A key the document merely marks revoked is revoked as well: that too
+#|   only narrows, and the record says it came unsigned.
+#| - An endorsement of a new key signed by a key trusted here becomes an
+#|   offer: trusted only when a person accepts it.
+#| - A key that merely appears is reported, never kept.
+#| - A validUntil may shorten a key's life here, never lengthen it.
+sub refresh-issuer(IO::Path $home, Str $name, %doc --> Hash) is export {
+    my @i = issuers($home);
+    my $k = @i.first(*<name> eq $name, :k) // return %( error => "no issuer called '$name' is trusted here" );
+    return %( error => "this is {%doc<issuer> // 'nobody'}'s key document, not that of {$name}" ) unless (%doc<issuer> // '') eq $name;
+    my @keys = @(@i[$k]<keys> // []).map(*.Hash);
+    my @offers = @(@i[$k]<offers> // []).map(*.Hash);
+    my (@revoked, @newly, @offered, @appears, @shortened, @unverified);
+    my sub held-pub(Str $id) { my %h = @keys.first(*<keyId> eq $id) // return Nil; try parse-public-key(%h<key>) }
+    my sub trusted-now(Str $id) { my %h = @keys.first(*<keyId> eq $id) // return False; %h<state> ne 'revoked' && !is-revoked($home, $name, $id) }
+    my sub signed-by-any(@sigs, Blob $msg, &may) {
+        so @sigs.first(-> %g {
+            (%g<algorithm> // 'ed25519') eq 'ed25519' && may(%g<keyId> // '') && do {
+                my $pub = held-pub(%g<keyId>);
+                my $v = try base64-decode((%g<value> // '').Str);
+                $pub.defined && $v.defined && so try verify($pub, $msg, $v);
+            }
+        });
+    }
+    my sub revoke(Str $id, %evidence) {
+        my $j = @keys.first(*<keyId> eq $id, :k);
+        @keys[$j] = %( |@keys[$j], state => 'revoked', at => stamp() ) with $j;
+        unless is-revoked($home, $name, $id) || @newly.first(*<keyId> eq $id) {
+            @newly.push(%( issuer => $name, keyId => $id, at => stamp(), |%evidence ));
+            @revoked.push($id);
+        }
+    }
+    for @(%doc<revocations> // []) -> %r {
+        next unless (%r<protocol> // '') eq REVOCATION-PROTOCOL && (%r<issuer> // '') eq $name;
+        my $id = (%r<keyId> // '').Str;
+        next unless @keys.first(*<keyId> eq $id);
+        my $msg = revocation-message($name, $id, (%r<revokedAt> // '').Str);
+        if signed-by-any(@(%r<signatures> // []), $msg, -> $by { $by eq $id || trusted-now($by) }) {
+            revoke($id, %( by => 'the issuer, signed', revokedAt => %r<revokedAt>, |(%r<reason> ?? (reason => %r<reason>) !! ()), statement => %r ));
+        }
+        else { @unverified.push("revocation of $id") }
+    }
+    for @(%doc<keys> // []) -> %d {
+        my $id = (%d<keyId> // '').Str;
+        my $j = @keys.first(*<keyId> eq $id, :k);
+        if !$j.defined {
+            @appears.push($id) unless is-revoked($home, $name, $id) || @offers.first(*<keyId> eq $id) || (%d<state> // '') eq 'revoked';
+            next;
+        }
+        if (%d<state> // '') eq 'revoked' { revoke($id, %( by => 'the issuer, unsigned: its key list marks it revoked' )); next }
+        my $u = (%d<validUntil> // '').Str;
+        if $u ne '' && valid-time($u) && (!@keys[$j]<validUntil> || DateTime.new($u) < DateTime.new(@keys[$j]<validUntil>)) {
+            @keys[$j] = %( |@keys[$j], validUntil => $u );
+            @shortened.push($id);
+        }
+    }
+    for @(%doc<endorsements> // []) -> %e {
+        next unless (%e<protocol> // '') eq ENDORSEMENT-PROTOCOL && (%e<issuer> // '') eq $name;
+        my $pub = try parse-public-key((%e<newPublicKey> // '').Str);
+        next without $pub;
+        my $id = key-id($pub);
+        next unless $id eq (%e<newKeyId> // '');
+        next if @keys.first(*<keyId> eq $id) || is-revoked($home, $name, $id) || @offers.first(*<keyId> eq $id);
+        my $msg = endorsement-message($name, $id, %e<newPublicKey>, (%e<endorsedAt> // '').Str, (%e<validUntil> // '').Str);
+        my %by = @(%e<signatures> // []).first(-> %g { trusted-now(%g<keyId> // '') && signed-by-any([%g,], $msg, &trusted-now) }) // %();
+        if %by {
+            @offers.push(%( keyId => $id, key => %e<newPublicKey>, endorsedBy => %by<keyId>, endorsedAt => %e<endorsedAt>, |(%e<validUntil> ?? (validUntil => %e<validUntil>) !! ()) ));
+            @offered.push($id);
+            @appears = @appears.grep(* ne $id);
+        }
+        else { @unverified.push("endorsement of $id") }
+    }
+    @i[$k] = %( |@i[$k], keys => @keys.Array, offers => @offers.Array, refreshed => stamp() );
+    save($home, @i, :add-revoked(@newly));
+    %( issuer => @i[$k], :@revoked, :@offered, :@appears, :@shortened, :@unverified );
+}
+
+sub forget-issuer(IO::Path $home, Str $name --> Hash) is export {
+    my @i = issuers($home);
+    my %was = @i.first(*<name> eq $name) // return %( error => "no issuer called '$name' is trusted here" );
+    save($home, @i.grep(*<name> ne $name));
+    %( forgotten => %was );
+}
+
+sub set-issuer-state(IO::Path $home, Str $name, Str $state --> Hash) is export {
+    return %( error => "an issuer is {ISSUER-STATES.join(' or ')}" ) unless $state eq any(ISSUER-STATES);
+    my @i = issuers($home);
+    my $k = @i.first(*<name> eq $name, :k) // return %( error => "no issuer called '$name' is trusted here" );
+    @i[$k] = %( |@i[$k], :$state, at => stamp() );
+    save($home, @i);
+    %( issuer => @i[$k] );
+}
+
+#| Who signed a package, if an issuer trusted here did: the issuer's
+#| record, or why not.  The message is rebuilt from the package's own
+#| issuer and the digest 321 computed (packageDigest, its canonical form
+#| as issued); the signature names only its protocol, key and value.
+#| `refuse` marks a signature that was checked and failed: the package is
+#| then refused, never run as if unsigned.  An issuer not trusted, or
+#| suspended, only means the package is told nothing.
+sub signed-by(IO::Path $home, Str $digest, %sig, %wp --> Hash) is export {
+    my $said = ((%wp<issuer> // {})<id> // '').Str;
+    my %i = issuer($home, $said);
+    return %( why => "the package says it was issued by '$said', which is not trusted here (321 issuers)" ) unless %i;
+    return %( why => "issuer $said is suspended here" ) unless %i<state> eq 'active';
+    return %( why => "its signature is not in the form {SIGNATURE-PROTOCOL}", refuse => True ) unless (%sig<protocol> // '') eq SIGNATURE-PROTOCOL;
+    return %( why => "its signature is not ed25519", refuse => True ) unless (%sig<algorithm> // '') eq 'ed25519';
+    my %k = @(%i<keys> // []).first({ .<keyId> eq (%sig<keyId> // '') }) // return %( why => "it is signed with key {%sig<keyId> // '?'}, which is not trusted here for $said", refuse => True );
+    return %( why => "it is signed with key %k<keyId>, which was revoked here", refuse => True ) if %k<state> eq 'revoked' || is-revoked($home, $said, %k<keyId>);
+    return %( why => "it is signed with key %k<keyId>, whose life ended at %k<validUntil>: 321 issuers refresh $said --from FILE brings its keys up to date", refuse => True )
+        if %k<validUntil> && DateTime.now > DateTime.new(%k<validUntil>);
+    my $value = try base64-decode((%sig<value> // '').Str);
+    return %( why => 'its signature value is not base64', refuse => True ) without $value;
+    my $ok = try verify(parse-public-key(%k<key>), signed-message($said, $digest), $value);
+    return %( why => "its signature does not hold for $said", refuse => True ) unless $ok;
+    %( issuer => %i, keyId => %k<keyId> );
+}
+
+#| Whether an issuer trusted here wants every package naming it signed:
+#| then one with no signature, or one that does not hold, is refused.
+sub requires-signature(IO::Path $home, %wp --> Bool) is export {
+    my %i = issuer($home, ((%wp<issuer> // {})<id> // '').Str);
+    so %i && %i<requireSignature>;
+}
+
+#| Whether a trusted issuer's work may join the Terrain of a place.
+sub may-join(%issuer, Str $place --> Bool) is export {
+    return False unless (%issuer<terrain><refKind> // '') ne '' && %issuer<state> eq 'active';
+    my @p = @(%issuer<terrain><places> // []);
+    so @p.first({ $_ eq 'any' || $place.IO.absolute.Str eq $_ || $place.IO.absolute.Str.starts-with("$_/") });
+}

@@ -17,15 +17,15 @@
 #| overturned decision told as if it stood; a disagreement told as one.
 #| Tokens are an estimate (characters / 4) and say so.  Whether an agent
 #| then does the work better is a question for a model, and for the
-#| costed plan in docs/mindspace-measurement.md, not for this.
-unit module Do321::MindBench;
+#| costed plan in docs/terrain-measurement.md, not for this.
+unit module Do321::TerrainBench;
 
 use Do321::Tracks;
 use Do321::Sweep;
 use Do321::Careometer;
 use Do321::Handoff;
 
-constant SCHEMA-MIND-BENCH is export = '321.mind-bench.v1';
+constant SCHEMA-TERRAIN-BENCH is export = '321.terrain-bench.v1';
 constant ARMS is export = <A B C>;
 constant ARM-WORDS is export = %(
     A => 'conventional: all earlier work in order, oldest let go first',
@@ -205,7 +205,7 @@ sub run-scenario(Str $name, IO::Path $root, Int :$budget = DEFAULT-BUDGET --> Li
             }
         };
         my $ms = ((now - $t) * 1000).round(0.1);
-        @rows.push(%( schema => SCHEMA-MIND-BENCH, scenario => $name, arm => $arm, :$budget, tokens => tokens-of($context),
+        @rows.push(%( schema => SCHEMA-TERRAIN-BENCH, scenario => $name, arm => $arm, :$budget, tokens => tokens-of($context),
                       tokenBasis => TOKEN-BASIS, ms => $ms, all-tokens => tokens-of(conventional-context($p, 10 ** 9)),
                       score => score-context($p, $context, %sc<facts>) ));
     }
@@ -215,8 +215,8 @@ sub run-scenario(Str $name, IO::Path $root, Int :$budget = DEFAULT-BUDGET --> Li
 my sub cell($k --> Str) { $k ?? "{$k<told>}+{$k<reachable>}/{$k<of>}" !! '-' }
 
 #| The results as a table a person reads, and the words to read it by.
-sub mind-report(@rows --> Str) is export {
-    my @out = "Mindspace, offline: what reached the context (told+reachable/planted), no model called";
+sub terrain-report(@rows --> Str) is export {
+    my @out = "Terrain, offline: what reached the context (told+reachable/planted), no model called";
     @out.push: "tokens are an estimate: {TOKEN-BASIS}";
     for @rows.map(*<scenario>).unique -> $s {
         my @r = @rows.grep(*<scenario> eq $s);

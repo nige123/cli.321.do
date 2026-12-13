@@ -1,0 +1,71 @@
+# The package signature as 123.do makes it and 321 checks it, against the
+# vectors both sides pin (testdata/package-signature/v1.json, a copy of
+# api.123.do's t/fixtures/package-signature/v1.json, over the shared
+# work-package-minimal fixture).  The seed is for tests only.  A signature
+# that does not hold for the package, its issuer or its protocol confers
+# nothing: a test of the promise confidential-learning.cli.321.do.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Digest;
+use Do321::Ed25519;
+use Do321::Issuers;
+
+my %v = parse-json(repo-root().add('testdata/package-signature/v1.json').slurp);
+my $pkg = repo-root().add('testdata/protocol/valid/work-package-minimal.json');
+my sub hex(Blob $b) { $b.list.map(*.fmt('%02x')).join }
+my sub unhex(Str $h) { Blob.new($h.comb(2).map(*.parse-base(16))) }
+
+my ($pub, $priv) = key-from-seed(unhex(%v<testSeedHex>));
+is encode-public-key($pub), %v<publicKey>, 'the test seed gives the published key';
+is key-id($pub), %v<keyId>, 'and its key id';
+my $digest = digest-string(canonicalize-json($pkg.slurp(:bin)));
+is $digest, %v<packageDigest>, 'the package digest 321 computes is the one 123.do signed';
+my $msg = signed-message(%v<issuer>, $digest);
+is hex($msg), %v<messageHex>, 'the message is framed byte for byte as both sides agree';
+my $sig = base64-decode(%v<signature><value>);
+ok verify($pub, $msg, $sig), 'the signature holds';
+is base64-encode(sign($priv, $msg)), %v<signature><value>, 'and 321 makes the same signature from the same seed';
+
+my $home = temp-dir().add('home');
+$home.mkdir;
+trust-issuer($home, %v<issuer>, %v<publicKey>, :ref-kind('track'), :places(['any']));
+my %wp = parse-json($pkg.slurp);
+ok signed-by($home, $digest, %v<signature>, %wp)<issuer>, 'checked as a run checks it: it holds';
+nok verify($pub, signed-message(%v<issuer>, %v<negative><tamperedObjectiveDigest>), $sig), 'a package changed after signing: it does not';
+nok verify($pub, signed-message('someone-else', $digest), $sig), 'another issuer\'s name: it does not';
+nok verify($pub, $digest.encode, $sig), 'the bare digest, not framed: it does not';
+ok signed-by($home, $digest, %( |%v<signature>, protocol => '321.do/package-signature/v2' ), %wp)<refuse>, 'protocol v2: refused';
+ok signed-by($home, $digest, %( |%v<signature>, keyId => '0000000000000000' ), %wp)<refuse>, 'a key id not trusted for the issuer: refused';
+ok signed-by($home, %v<negative><tamperedObjectiveDigest>, %v<signature>, %wp)<refuse>, 'the tampered digest, checked as a run checks it: refused';
+
+# ---- the issuer's key document: rotation and revocation, as api.123.do serves them ----
+my %st = %v<statements>;
+my %rot = %st<rotation>;
+my %e = %rot<endorsements>[0];
+is hex(endorsement-message(%v<issuer>, %e<newKeyId>, %e<newPublicKey>, %e<endorsedAt>, %e<validUntil> // '')), %rot<endorsementMessageHex>,
+    'the endorsement is framed byte for byte as both sides agree';
+my ($pubB, $privB) = key-from-seed(unhex(%st<seedBHex>));
+is key-id($pubB), %e<newKeyId>, 'and endorses the key seed B gives';
+my $home2 = temp-dir().add('home2');
+$home2.mkdir;
+trust-issuer($home2, %v<issuer>, %v<publicKey>, :ref-kind('track'), :places(['any']));
+my %r = refresh-issuer($home2, %v<issuer>, %( |%rot, issuer => %v<issuer> ));
+is-deeply %r<offered>.List, (%e<newKeyId>,), 'the rotation offers the new key, endorsed by the key trusted here';
+is issuer($home2, %v<issuer>)<keys>.elems, 1, 'and trusts nothing new of itself';
+my %rev = %st<revocation>;
+my %rs = %rev<revocations>[0];
+is hex(revocation-message(%v<issuer>, %rs<keyId>, %rs<revokedAt>)), %rev<revocationMessageHex>, 'the revocation is framed byte for byte';
+%r = refresh-issuer($home2, %v<issuer>, %( |%rev, issuer => %v<issuer> ));
+is-deeply %r<revoked>.List, (%v<keyId>,), 'and revokes the key it names';
+ok signed-by($home2, $digest, %v<signature>, %wp)<refuse>, 'so the package it signed is refused from now on';
+my %tampered = %( |%rs, revokedAt => '2026-12-15T00:00:00Z' );
+my $home3 = temp-dir().add('home3');
+$home3.mkdir;
+trust-issuer($home3, %v<issuer>, %v<publicKey>, :ref-kind('track'), :places(['any']));
+%r = refresh-issuer($home3, %v<issuer>, %( issuer => %v<issuer>, revocations => [%tampered,] ));
+nok %r<revoked>, 'a revocation whose words were changed after signing revokes nothing';
+
+done-testing;
