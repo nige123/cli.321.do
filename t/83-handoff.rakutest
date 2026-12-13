@@ -1,0 +1,162 @@
+# The Careometer and the Action Compiler: what an action on a step is
+# told of earlier work, chosen when it is about to run, and the trail it
+# leaves when it ends.  The harness is the fake; no model is called.
+#
+# What a trail says is told as earlier work's word and grants nothing; a
+# run told of what comes next is told it is not its to do: tests of the
+# promise authority-is-intersection.cli.321.do.  A trail kept in one
+# repository is never told to a run in another: tests of the promise
+# confidential-learning.cli.321.do.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Trust;
+use Do321::Digest;
+use Do321::Tracks;
+use Do321::Careometer;
+use Do321::Handoff;
+
+my sub repo(Str $name --> Str) {
+    my $d = temp-dir().add($name);
+    $d.mkdir;
+    run('git', '-C', $d.Str, 'init', '-q', :out, :err).so;
+    $d.Str;
+}
+
+my $place = repo('shop');
+new-track($place, 'billing', :title('invoice validation'));
+new-step($place, 'billing', 'find why duplicate invoices get through');
+new-step($place, 'billing', 'add a unique constraint on invoices', :after(1));
+new-step($place, 'billing', 'backfill old duplicates', :after(2));
+my %found = add-trail($place, 'billing', 1, %( headline => 'Concurrent submissions bypass the duplicate check',
+    summary => 'Two requests in one millisecond both pass the app-level check.',
+    findings => [%( text => 'the app-level check is racy', basis => 'evidence' ),], unresolved => ['what to do with existing duplicates'],
+    by => %( kind => 'agent', name => 'b1ll' ) ));
+my %old = add-trail($place, 'billing', 1, %( headline => 'Duplicates come from the import job', by => %( kind => 'agent', name => 'b1ll' ) ));
+add-trail($place, 'billing', 1, %( headline => 'Duplicates come from concurrent web submissions', links => [%( rel => 'supersedes', to => %old<id> ),] ));
+new-track($place, 'docs');
+new-step($place, 'docs', 'rewrite the README');
+add-trail($place, 'docs', 1, %( headline => 'README tone agreed: plain words' ));
+
+subtest 'the horizon of a step: what it waits on, what it leaves open, what waits on it' => {
+    my %h = horizon($place, 'billing/2');
+    is %h<core><objective>, 'add a unique constraint on invoices', 'CORE: what the step is for';
+    my @d = %h<done>.map(*<address>);
+    ok %found<address> ∈ @d, 'DONE: the trail of the step it waits on';
+    is %h<done>.first({ .<address> eq %found<address> })<why>, 'waits-on', 'with the reason';
+    nok @d.first(*.contains('docs')), 'an unrelated track\'s trail is left out';
+    nok %old<address> ∈ @d, 'a superseded trail is left out';
+    ok %h<omitted>.first({ .<address> eq %old<address> && .<why>.contains('superseded') }), 'and said to be, with why';
+    ok %h<next>.first({ .<address> eq 'local/track/billing/3' }), 'NEXT: the step that waits on this one';
+    ok %h<next>.first({ .<text>.contains('existing duplicates') }), 'NEXT: what DONE left open';
+    is %h<tokenBasis>, TOKEN-BASIS, 'tokens are an estimate and say so';
+};
+
+subtest 'a budget shortens what is optional, never what is mandatory' => {
+    my %h = horizon($place, 'billing/2', :budget(5));
+    my %d = %h<done>.first({ .<address> eq %found<address> });
+    ok %d, 'the trail of the step it waits on is kept under a tiny budget';
+    is %d<level>, 'headline', 'as a headline';
+    my %n = horizon($place, 'billing/2', named => ['docs/1/1'], :budget(1));
+    ok %n<done>.first({ .<address> eq 'local/track/docs/1/1' && .<why> eq 'named' }), 'a trail named for the action is kept too';
+    my %b = horizon($place, 'billing/2', named => ['billing/9/9']);
+    ok %b<problems>.first(*.contains('billing/9/9')), 'a name that is no trail is said, not dropped in silence';
+};
+
+subtest 'the compiled handoff: lines of what is known, one closing ask, a manifest' => {
+    my %c = compile-handoff($place, 'billing/2');
+    ok %c<lines>[0].contains('grants nothing'), 'earlier work is told as its writers\' word, granting nothing';
+    ok %c<lines>.first(*.starts-with('DONE billing/1/1')), 'DONE by address';
+    ok %c<lines>.first({ .starts-with('NEXT billing/3') && .contains('not yours to do') }), 'NEXT is for awareness, not to do';
+    ok %c<instruction>.contains('```trail'), 'the run is asked to end with a trail block';
+    my %m = %c<manifest>;
+    is %m<schema>, 'handoff-manifest.v1', 'the manifest';
+    ok %m<selected>.first({ .<address> eq %found<address> && .<mandatory> }), 'names each trail taken and why';
+    is %m<handoffDigest>, 'sha256:' ~ sha256-of(%c<text>), 'and the digest of exactly what was compiled';
+    ok %m<compileMs>.defined && %m<tokens> > 0, 'with its time and its size';
+};
+
+my sub sha256-of(Str $s) { use Data::Native; sha256-hex($s.encode) }
+
+# ---- through a real run --------------------------------------------------------------
+my $tp = do {
+    my $dir = fixture('example.test/helper');
+    my $p = temp-dir().add('trust.json');
+    $p.spurt(to-wire('TrustConfig', load('TrustConfig', { schema => SCHEMA-TRUST-CONFIG,
+        publishers => { 'example.test' => { packages => { helper => { path => $dir.Str, version => '1.2.0', digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } },
+        aliases => { helper => 'example.test/helper' }, policy => { adapters => { preferred => [] } } })));
+    $p;
+};
+my $home = temp-dir().add('home');
+$home.mkdir;
+my $log = temp-dir().add('claude.log');
+my $say = '\n```trail\n{\"headline\":\"Unique index on (customer, number) added\",\"findings\":[{\"text\":\"a second insert now fails\",\"basis\":\"evidence\"}],\"unresolved\":[\"backfill the old duplicates\"]}\n```';
+my %env = DO_321_HOME => $home.Str, DO_321_CLAUDE_BINARY => fake-claude().Str, FAKE_CLAUDE_MODE => 'complete',
+          FAKE_CLAUDE_LOG => $log.Str, FAKE_CLAUDE_SAY => $say;
+my sub go(*@a) { x321('--trust', $tp.Str, '--workspace', $place, '--grant', 'shell.run', '--network', 'open', '--adapter', 'claude_code', |@a, :%env) }
+
+subtest 'a run on a step is told its horizon, and leaves its trail there' => {
+    my ($rc, $out, $err) = go('--step', 'billing/2', 'helper', 'add the constraint');
+    is $rc, 0, 'the run completes' or diag "$out\n$err";
+    my $told = $log.slurp;
+    ok $told.contains('DONE billing/1/1'), 'the agent was told what the step it waits on found';
+    ok $told.contains('NEXT billing/3'), 'and what waits on it';
+    nok $told.contains('README tone'), 'and nothing of an unrelated track';
+    ok $told.contains('```trail'), 'and asked for a trail';
+    my @t = trails($place, 'billing', 2);
+    is @t.elems, 1, 'the run left one trail on its step';
+    my %t = @t[0];
+    is %t<headline>, 'Unique index on (customer, number) added', 'the agent\'s own headline';
+    is %t<by><kind>, 'agent', 'kept as the agent\'s word';
+    is %t<findings>[0]<basis>, 'evidence', 'its findings with their basis';
+    nok %t<summary>.contains('```trail'), 'the block is not left in the summary';
+    ok trail-part($place, %t, 'handoff').contains('DONE billing/1/1'), 'the trail keeps the handoff the run was given';
+    is trail-part($place, %t, 'manifest')<packageId>, %t<run><packageId>, 'and the manifest, bound to the package';
+    ok $out.contains('trails show billing/2/1'), 'the screen says where the trail is';
+    nok pending($place), 'and nothing is left in flight';
+    my $wp = parse-json($home.add('runs').add(%t<run><packageId>).add('work-package.json').slurp);
+    ok $wp<context><lines>.first(*.starts-with('DONE billing/1/1')), 'the package carries the lines, so the receipt\'s package digest binds them';
+};
+
+subtest 'without a step, a run is as it was' => {
+    $log.spurt('');
+    my ($rc, $out, $err) = go('helper', 'tidy up');
+    is $rc, 0, 'the run completes' or diag $err;
+    nok $log.slurp.contains('DONE '), 'no horizon is told';
+    is all-trails($place).elems, 5, 'and no trail is left';
+    ($rc, $out, $err) = go('--recall', 'billing/1/1', 'helper', 'tidy up');
+    is $rc, 64, '--recall alone is a usage error';
+    ok $err.contains('--step'), 'that says to give the step';
+    ($rc, $out, $err) = go('--step', 'billing/9', 'helper', 'x');
+    is $rc, 64, 'a step that is not there is a usage error';
+    ($rc, $out, $err) = go('--step', 'billing/2', '--recall', 'billing/1/99', 'helper', 'x');
+    is $rc, 64, 'so is a trail named for the step that is not there';
+};
+
+subtest 'a person can see what a run on a step would be told, and why' => {
+    my ($rc, $out) = x321('--workspace', $place, '--brief', 'tracks', 'horizon', 'billing/2', :%env);
+    is $rc, 0, 'tracks horizon';
+    ok $out.lines.first(*.starts-with("waits-on\tsummary\t")), 'the record: why, level, tokens, address';
+    ($rc, $out) = x321('--workspace', $place, 'tracks', 'horizon', 'billing/2', :%env);
+    ok $out.contains('always kept') && $out.contains('never by this'), 'the screen says what is mandatory and what the runtime tells whole';
+    ($rc, $out) = x321('--workspace', $place, '--json', 'tracks', 'horizon', 'billing/2', :%env);
+    is parse-json($out)<schema>, 'handoff-manifest.v1', '--json is the manifest with its lines';
+    nok pending($place), 'and looking stages nothing';
+};
+
+subtest 'a trail in one repository is never told to a run in another' => {
+    my $other = repo('elsewhere');
+    new-track($other, 'billing');
+    new-step($other, 'billing', 'add a unique constraint on invoices');
+    $log.spurt('');
+    my %e2 = |%env;
+    my ($rc, $out, $err) = x321('--trust', $tp.Str, '--workspace', $other, '--grant', 'shell.run', '--network', 'open', '--adapter', 'claude_code',
+        '--step', 'billing/1', 'helper', 'add it', :env(%e2));
+    is $rc, 0, 'the run there completes' or diag $err;
+    nok $log.slurp.contains('Concurrent submissions'), 'it is told nothing of this repository\'s trails';
+};
+
+done-testing;

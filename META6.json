@@ -56,6 +56,8 @@
     "Do321::Interactions": "lib/Do321/Interactions.rakumod",
     "Do321::JSON": "lib/Do321/JSON.rakumod",
     "Do321::Keys": "lib/Do321/Keys.rakumod",
+    "Do321::Careometer": "lib/Do321/Careometer.rakumod",
+    "Do321::Handoff": "lib/Do321/Handoff.rakumod",
     "Do321::Learn": "lib/Do321/Learn.rakumod",
     "Do321::TrackCmds": "lib/Do321/TrackCmds.rakumod",
     "Do321::Tracks": "lib/Do321/Tracks.rakumod",

@@ -49,7 +49,7 @@ constant TRACK-KINDS  is export = <work personal>;
 constant RELATIONS    is export = <follows depends_on informed_by confirms contradicts supersedes derived_from affects>;
 constant BASES        is export = <evidence claim hypothesis>;
 #| The parts of a trail an address can name, from least to most.
-constant PARTS        is export = <headline summary digest findings decisions unresolved next links handoff receipt>;
+constant PARTS        is export = <headline summary digest findings decisions unresolved next links handoff manifest receipt>;
 constant HEADLINE-MAX is export = 120;
 
 my constant NAME-RX = rx/ ^ <[a..z]> <[a..z0..9-]> ** 1..47 $ /;
@@ -238,6 +238,7 @@ sub shape-trail(%in, Str $place --> Hash) is export {
        |(%in<run> ~~ Associative ?? (run => %in<run>) !! ()),
        |(%in<correlation> ?? (correlation => %in<correlation>) !! ()),
        |(%in<handoff> ?? (handoff => ~%in<handoff>) !! ()),
+       |(%in<manifest> ?? (manifest => ~%in<manifest>) !! ()),
        |(%in<evidence> ?? (evidence => str-list(%in<evidence>)) !! ()) );
 }
 
@@ -260,23 +261,59 @@ sub add-trail(Str $place, Str $name, Int $n, %in) is export {
 
 #| A trail from what a run left: its receipt says what happened, and the
 #| package what was asked.  The receipt is referred to by digest, never
-#| copied: it stays where runs are kept.  The summary is the receipt's,
-#| so it is the runtime's word on the run.
+#| copied: it stays where runs are kept.  Where the agent ended its
+#| summary with a ```trail block, as a compiled handoff asks, the trail is
+#| the agent's word and its block gives the headline and digest;
+#| otherwise the summary is the receipt's, and the trail the runtime's.
+sub trail-from-receipt(%rc, %wp = %(), Str :$run-id = '' --> Hash) is export {
+    my $summary = clean(~(%rc<summary> // ''));
+    my %block;
+    if $summary ~~ / '```trail' \h* \n $<json>=[.*?] \n? '```' / {
+        my $doc = try parse-json(~$<json>);
+        if $doc ~~ Associative { %block = %$doc; $summary = $summary.subst(/ \s* '```trail' .*? '```' \s* /, "\n").trim }
+    }
+    my $agent = ~(%rc<agent><id> // %rc<agent><name> // '');
+    my %in = headline => (%block<headline> // $summary.lines.first(*.trim ne '') // "run {$run-id || %rc<runId> // ''} {%rc<status> // 'ended'}"),
+             summary => $summary, status => ~(%rc<status> // 'ended'),
+             by => (%block ?? %( kind => 'agent', name => $agent ) !! %( kind => 'runtime', name => '321' )),
+             agent => $agent,
+             run => %( runId => $run-id || ~(%rc<runId> // ''), receiptId => %rc<receiptId> // '', receiptDigest => %rc<receiptDigest> // '',
+                       packageId => %rc<packageId> // '' ),
+             intention => %( objective => clean(~(%wp<objective> // '')).substr(0, 400), packageId => %rc<packageId> // '' ),
+             |(%rc<correlation> ?? (correlation => %rc<correlation>) !! ());
+    %in{$_} = %block{$_} for <findings decisions unresolved affects next suggestedLessons>.grep({ %block{$_}:exists });
+    %in;
+}
+
 sub trail-from-run(RunDir $r, %extra = %() --> Hash) is export {
     my %rc = $r.receipt;
     return %( error => "run {$r.id} has no receipt yet: a trail is left once it ends" ) unless %rc;
     my %wp = (try read-doc($r.dir.add('work-package.json'))) // %();
-    my $summary = clean(~(%rc<summary> // ''));
-    my %in = headline => ($summary.lines.first(*.trim ne '') // "run {$r.id} {%rc<status> // 'ended'}"),
-             summary => $summary, status => ~(%rc<status> // 'ended'),
-             by => %( kind => 'runtime', name => '321' ),
-             agent => ~(%rc<agent><id> // %rc<agent><name> // ''),
-             run => %( runId => $r.id, receiptId => %rc<receiptId> // '', receiptDigest => %rc<receiptDigest> // '',
-                       packageId => %rc<packageId> // '' ),
-             intention => %( objective => clean(~(%wp<objective> // '')).substr(0, 400), packageId => %rc<packageId> // '' ),
-             |(%rc<correlation> ?? (correlation => %rc<correlation>) !! ()),
-             |%extra;
-    %in;
+    %( |trail-from-receipt(%rc, %wp, :run-id($r.id)), |%extra );
+}
+
+# ------------------------------------------------------------------ pending
+
+#| An action compiled for a step and not yet ended, by its package id:
+#| what lets the run's end find its step, and what NOW shows as in flight.
+my sub pending-dir(Str $place --> IO::Path) { tracks-dir($place).add('.pending') }
+
+sub add-pending(Str $place, %p) is export {
+    pending-dir($place).mkdir;
+    write-atomic(pending-dir($place).add("{%p<packageId>}.json"), encode-json(%p) ~ "\n");
+}
+
+sub pending(Str $place --> List) is export {
+    return () if $place eq '' || !pending-dir($place).d;
+    pending-dir($place).dir(test => / '.json' $ /).sort.map({ read-doc($_) // Empty }).List;
+}
+
+sub take-pending(Str $place, Str $package-id) is export {
+    return Nil unless $package-id ~~ /^ <[0..9A..Z]> ** 26 $/;
+    my $f = pending-dir($place).add("$package-id.json");
+    my %p = read-doc($f) // return Nil;
+    $f.unlink;
+    %p;
 }
 
 # ---------------------------------------------------------------- addresses
@@ -348,6 +385,7 @@ sub trail-part(Str $place, %t, Str $part) is export {
         when 'summary'  { %t<summary> ne '' ?? %t<summary> !! %t<headline> }
         when 'digest'   { %( %t<findings decisions unresolved affects next links>:p.grep(*.value) ) }
         when 'handoff'  { my $b = get-object($place, %t<handoff> // Str); $b.defined ?? $b.decode !! Nil }
+        when 'manifest' { my $b = get-object($place, %t<manifest> // Str); $b.defined ?? ((try parse-json($b.decode)) // Nil) !! Nil }
         when 'receipt'  { %t<run> // Nil }
         default         { %t{$part} }
     }
@@ -400,6 +438,7 @@ sub check-tracks(Str $place --> List) is export {
                 my $want = trail-address(%t<name>, %s<n>, $f.basename.substr(0, 6).Int);
                 @found.push("{$f.relative($place)} says it is %tr<address>") if %tr<address> ne $want;
                 @found.push("$want: its handoff no longer matches {%tr<handoff>}") if %tr<handoff> && !get-object($place, %tr<handoff>).defined;
+                @found.push("$want: its manifest no longer matches {%tr<manifest>}") if %tr<manifest> && !get-object($place, %tr<manifest>).defined;
                 %ids{%tr<id>} = $want;
             }
         }

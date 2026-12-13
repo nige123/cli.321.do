@@ -16,6 +16,13 @@ calling program will notice. Why a choice was made is in
   `check` says whether everything is as written. `321 trails record RUN`
   leaves a trail from a run's receipt, which it refers to by digest.
   Their `--brief` records are pinned by t/82-tracks-cli.rakutest. Why: `docs/decisions/0007-tracks-and-trails.md`.
+- `321 --step TRACK/STEP <agent> <request>` (and `321 start --step`)
+  tells the run that step's horizon as more of what it already knows:
+  what the steps it waits on found, what they left open, what waits on
+  it, and any trail named with `--recall`. The run is asked to end its
+  summary with a trail block, and when it ends its trail is left on the
+  step, with the handoff and a manifest of what was chosen and why.
+  `321 tracks horizon STEP` shows that choice without running anything.
 
 ## 0.22.0, 2026-12-12
 

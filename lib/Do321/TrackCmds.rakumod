@@ -5,6 +5,8 @@ use Do321::Look;
 use Do321::Learn;
 use Do321::RunDir;
 use Do321::Tracks;
+use Do321::Careometer;
+use Do321::Handoff;
 
 #| The words `321 tracks` and `321 trails`: the screens over Do321::Tracks.
 #| The place is the repository the command is typed in; outside one there
@@ -43,8 +45,8 @@ sub tracks-command($env, Str $place, @args, Bool :$json = False, Bool :$brief = 
     my $o = Out.new(w => $env.stdout, e => $env.stderr, :$json, :$brief);
     my @a = @args.Array;
     my $sub = @a ?? @a.shift !! 'list';
-    return $o.fail('tracks', "it is list, new, step, use or show, not '$sub'", 'see what each does', '321 help tracks')
-        unless $sub eq any(<list new step use show>);
+    return $o.fail('tracks', "it is list, new, step, use, show or horizon, not '$sub'", 'see what each does', '321 help tracks')
+        unless $sub eq any(<list new step use show horizon>);
     return $o.fail('tracks', 'a track lives in a repository, and this directory is in none',
         'work from inside the repository, or name it', '321 --workspace <repo> tracks') if $place eq '' && $sub ne 'list';
     given $sub {
@@ -53,7 +55,39 @@ sub tracks-command($env, Str $place, @args, Bool :$json = False, Bool :$brief = 
         when 'step' { new-step-cmd($o, $place, @a) }
         when 'use'  { use-cmd($o, $place, @a) }
         when 'show' { show-cmd($o, $place, @a) }
+        when 'horizon' { horizon-cmd($o, $place, @a) }
     }
+}
+
+#| What a run on a step would be told now, and why: the Careometer's
+#| choice and the compiler's lines, without running anything.
+my sub horizon-cmd(Out $o, Str $place, @a --> Int) {
+    my @named;
+    while (my $r = take-opt(@a, '--recall')).defined { @named.push($r) }
+    my $budget = (take-opt(@a, '--budget') // DEFAULT-BUDGET).Int;
+    my $where = @a.shift // do { my %c = current($place); %c<step> ?? "%c<track>/%c<step>" !! Str };
+    return $o.fail('tracks horizon', 'say which step', 'for example', '321 tracks horizon paydance/2') without $where;
+    my %c = compile-handoff($place, $where, :@named, :$budget);
+    return $o.fail('tracks horizon', %c<error>, 'see the tracks here', '321 tracks') if %c<error>;
+    my %m = %c<manifest>;
+    if $o.json { $o.doc(%( |%m, lines => %c<lines>, instruction => %c<instruction> )); return 0 }
+    if $o.brief { $o.say(brief-line(.<why>, .<level>, .<tokens>, .<address>)) for @(%m<selected>); return 0 }
+    my $s = %m<step>.subst('local/track/', '');
+    $o.say(header('tracks horizon', %m<step>), '', row-lines('for', %m<objective>).join("\n"), '');
+    if %m<selected> {
+        $o.say("  DONE  {.<address>.subst('local/track/', '')}  {.<level>}, {.<tokens>} tokens: {.<why>.subst('-', ' ')}" ~ (.<mandatory> ?? ', always kept' !! '')) for @(%m<selected>);
+    }
+    else { $o.say('  DONE  nothing earlier work left bears on it yet') }
+    $o.say("  NOW   {many-of(%m<inFlight>, 'other action')} in flight here");
+    $o.say("  NEXT  {many-of(%m<next>, 'thing')} to be aware of, not to do");
+    $o.say('');
+    $o.say(row-lines('left out', %m<omitted>.map({ "{.<address>.subst('local/track/', '')}: {.<why>}" }).join('; ')).join("\n")) if %m<omitted>;
+    $o.say(row-lines('problems', %m<problems>.join('; ')).join("\n")) if %m<problems>;
+    $o.say(row-lines('size', "about {%m<tokens>} tokens of a budget of {%m<budget>} ({%m<tokenBasis>}), from {many-of(%m<considered>, 'trail')} considered").join("\n"));
+    $o.say(row-lines('took', "{%m<compileMs>}ms").join("\n"));
+    $o.say(row-lines('always', 'the project\'s IZ4, the done conditions and the authority are told whole by the runtime, never by this').join("\n"), '');
+    $o.say(next-text('run it on this step', "321 --step $s <agent> <request...>"));
+    0;
 }
 
 my sub list-tracks(Out $o, Str $place --> Int) {

@@ -1,8 +1,8 @@
 # 0007: Tracks and Action Trails, kept in the place the work is done
 
-Status: slices 1 and 2 built, 2026-12-13. The rest of the brief they come
-from (Careometer, Action Compiler, N1ON planning, scheduling, Sweep) is
-not built. What is open is listed at the end.
+Status: slices 1 to 4 built, 2026-12-13: tracks, trails, the Careometer
+and the Action Compiler. N1ON planning, scheduling and Sweep are not
+built. What is open is listed at the end.
 
 ## Context
 
@@ -73,20 +73,60 @@ each before anything was built:
   size a scan is fast enough. An index waits until a real place shows
   otherwise.
 
+## The Careometer and the Action Compiler (slices 3 and 4)
+
+- **No second prompt.** The runtime already composes what a run is told
+  (`render-prompt`): the agent, its skills, its own IZ4 and the project's,
+  the work, the done conditions, the authority, and what is already known.
+  The compiler adds a step's horizon as more of what is already known
+  (`context.lines`) and one closing instruction. It changes no schema. The
+  mandatory parts stay where they were, told whole, and are never in the
+  compiler's hands to shorten.
+- **The horizon** (`Do321::Careometer`). CORE is the step, its track and
+  the IZ4, which is named and never ranked. DONE is taken in this order:
+  trails named with `--recall`; trails on the steps this one waits on
+  (`after`); earlier trails on this step; one hop of typed links from
+  those; then trails that use the step's words. The first two are
+  mandatory and are kept at least as a headline whatever the budget. The
+  rest are kept at summary level, then as headlines, while they fit. A
+  superseded trail is left out unless it was named, and a contradicted one
+  is marked. NOW is other actions compiled here and not yet ended. NEXT is
+  the steps that wait on this one and what DONE left open, told "for
+  awareness, not yours to do". Every omission has a reason and an address.
+  Tokens are an estimate, characters over four, and are labelled as one.
+- **Late bound.** The horizon is compiled when the package is built, just
+  before the run, with `321 --step TRACK/STEP` or `321 start --step`.
+  `321 tracks horizon STEP` shows the same choice without running.
+- **Kept.** The handoff's text and its `handoff-manifest.v1` go to
+  `.321/objects` by digest. The manifest records what was taken, at what
+  level and why, what was left out, the IZ4's digest, the size, the time
+  and the package id. The package carries the lines, so the receipt's
+  package digest binds them.
+- **The trail leaves itself.** Where a run on a step ends, whether in the
+  foreground or hosted, its trail is published on that step with the
+  handoff and the manifest. If the agent ended its summary with a
+  ```` ```trail ```` block, as the handoff asks, the trail is the agent's
+  word: headline, findings with their basis, decisions, open questions,
+  next steps and suggested lessons. Otherwise it is the runtime's,
+  written from the receipt. A block that does not parse is dropped and
+  the runtime's word stands.
+
+Evidence: `t/83-handoff.rakutest`, through the real CLI and the fake
+Claude Code harness. On a run in the demo repository, compiling a
+two-trail horizon took 3 ms.
+
 ## What is open
 
-1. **Careometer** (slice 3): CORE, DONE, NOW and NEXT for one action.
-   Mandatory promises come first, then explicit addresses, links, step
-   dependencies (`after`) and words, each measured in tokens.
-2. **Action Compiler** (slice 4): a late-bound `action-handoff.v1`, its
-   resolved text kept by digest on the trail, and a manifest of what went
-   in. Runs started on a step then leave their trail themselves, and the
-   handoff asks the agent for the headline, summary and digest.
-3. **N1ON** (slice 5) on top of `0006-orchestration.md`, which already
-   checks and runs a delegating agent's plan.
-4. **Scheduling, worktrees and leases** (slice 6). `321 start --isolate`
-   and the workspace queue exist. A wake mechanism does not.
-5. **Sweep** (slice 7): as ordinary work on n1on's personal track, using
+1. **N1ON** (slice 5), built on `0006-orchestration.md`, which already
+   checks and runs a delegating agent's plan. Its units would each act on
+   a step.
+2. **Scheduling, worktrees and leases** (slice 6). `321 start --isolate`
+   and the workspace queue exist; a wake mechanism does not. A run
+   restarted with `321 restart` does not yet keep its `--step`.
+3. **Sweep** (slice 7): as ordinary work on n1on's personal track, using
    `trails check` and adding links. It never writes a lesson.
-6. Who may read `.321/tracks` is whoever may read the repository. Whether
+4. **Measurement** (slice 9): with and without a horizon on the same
+   tasks in `bench/`. Nothing yet shows that a horizon makes runs succeed
+   more often or cost less, and nothing here claims it.
+5. Who may read `.321/tracks` is whoever may read the repository. Whether
    it is committed is the owner's choice, as for lessons.

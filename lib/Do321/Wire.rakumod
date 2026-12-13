@@ -34,6 +34,7 @@ use Do321::Keys;
 use Do321::Choose;
 use Do321::Resources;
 use Do321::Learn;
+use Do321::Handoff :hook;
 
 constant EXIT-COMPLETED is export = 0;
 constant EXIT-BLOCKED   is export = 2;
@@ -353,6 +354,8 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
         try $opts.receipt-path.IO.spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
         with $! { try $opts.stderr.say("321: receipt file: {.message}") }
     }
+    # a run compiled for a step leaves its trail there, whoever hosts it
+    try leave-step-trail(%receipt, %$wp) if $wp ~~ Associative;
     trace('serve: draining');
     unless $out.drain(DRAIN-TIMEOUT) {
         try $opts.stderr.say('321: stdout did not drain; the receipt was still written to --receipt if given');

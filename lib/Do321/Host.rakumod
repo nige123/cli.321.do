@@ -50,7 +50,7 @@ constant EXIT-LOST is export = 6;
 #| gives one.  Returns (RunDir, error).
 sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
                Str :$via = 'mission-control', :%continues, RunDir :$follows, Str :$harness = '', Bool :$isolate = False,
-               :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '' --> List) is export {
+               :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '', Str :$step = '', :@recall --> List) is export {
     return (RunDir, 'say what the agent should do') if $request.trim eq '';
     # a follow-up goes on from a receipt: a run still going has none
     my $prev-bytes;
@@ -76,6 +76,8 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
     $g.grant.push($_) for @grant;
     $g.skill.push($_) for @skill;
     $g.wants.push($_) for @want;
+    $g.step = $step;
+    $g.recall.push($_) for @recall;
     my ($agent, $err) = load-agent-named($cfg, $g, $agent-name);
     return (RunDir, $err) with $err;
     my ($ws, $kind) = resolve-workspace($workspace);

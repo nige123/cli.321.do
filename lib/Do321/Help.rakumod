@@ -143,9 +143,9 @@ sub topics(--> List) is export {
       '321 lessons add --agent helper run the tests with prove -j4'),
 
     t('tracks', LEARN, 'agent work in this repository, step by step',
-      ['321 tracks [show ADDRESS]', '321 tracks new NAME [--title WORDS] [--personal AGENT]', '321 tracks step TRACK <what it is for...>', '321 tracks use ADDRESS'],
-      'Each step of a track is numbered, and each action leaves a trail on its step. Kept under .321/tracks here and nowhere else. An address is for life: local/track/NAME/STEP/TRAIL, NAME/STEP/TRAIL, or a number under what is in use.',
-      '321 tracks new paydance --title "invoice validation"'),
+      ['321 tracks [show ADDRESS]', '321 tracks new NAME [--title WORDS] [--personal AGENT]', '321 tracks step TRACK <what it is for...>', '321 --step TRACK/STEP [--recall TRAIL] <agent> <request...>'],
+      'Kept under .321/tracks here and nowhere else. A run on --step is told what that step waits on found, what it left open and what waits on it, and leaves its trail on the step. Addresses are for life: local/track/NAME/STEP/TRAIL, or a number under 321 tracks use.',
+      '321 --step paydance/2 b1ll add the unique constraint'),
     t('trails', LEARN, 'what each action left, recalled by address or words',
       ['321 trails show ADDRESS[#PART]', '321 trails record RUN [--step ADDRESS]', '321 trails add FILE|- | find WORDS | related ADDRESS | check'],
       'Written once, never changed. #summary, #digest or #handoff gives as little as is needed. record leaves one from a run\'s receipt, referred to by digest. A trail is its writer\'s word: it grants nothing.',

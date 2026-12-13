@@ -39,6 +39,7 @@ use Do321::Screens;
 use Do321::History :read;
 use Do321::Learn;
 use Do321::TrackCmds;
+use Do321::Handoff;
 use Do321::Recommend;
 use Do321::HarnessNotes;
 use Do321::Registry;
@@ -160,6 +161,10 @@ class Global {
     has @.attach is rw;
     #| --with: resources this run is given besides its workspace (Do321::Resources).
     has @.with is rw;
+    #| --step: the step of a track this run acts on, and --recall: trails
+    #| named for it whatever else is chosen (Do321::Handoff).
+    has Str $.step is rw = '';
+    has @.recall is rw;
     has @.done is rw;
     has @.grant is rw;
     #| What a slash command requires: asked for, never given by it.
@@ -225,6 +230,8 @@ sub parse-global(@args --> List) {
             when '--skill'           { $g.skill.push(need()) }
             when '--attach'          { $g.attach.push(need()) }
             when '--with'            { $g.with.push(need()) }
+            when '--step'            { $g.step = need() }
+            when '--recall'          { $g.recall.push(need()) }
             when '--done'            { $g.done.push(need()) }
             when '--grant'           { $g.grant.push(need()) }
             when '--non-interactive' { $g.non-interactive = True }
@@ -3783,6 +3790,20 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         with $only { @carried = $narrowed ?? @carried.grep({ $_ ∈ @$only }) !! @$only; $narrowed = True }
     }
     %wp<context><providers> = [ |@carried.unique.sort ] if $narrowed;
+    # The step this run acts on: its horizon, compiled now and not before,
+    # goes in as more of what is already known, and the run is asked to end
+    # with a trail.  It grants nothing and moves no limit.
+    my %handoff;
+    if $g.step ne '' {
+        X::Do321::Usage.new(message => "--step {$g.step}: a track lives in a repository, and this run works in none").throw if $place eq '';
+        %handoff = compile-handoff($place, $g.step, named => $g.recall.List);
+        X::Do321::Usage.new(message => "--step {$g.step}: %handoff<error>").throw if %handoff<error>;
+        X::Do321::Usage.new(message => "--recall: {%handoff<manifest><problems>.join('; ')}").throw
+            if %handoff<manifest><problems>.first({ !.contains('has left no trail yet') });
+        %wp<context><lines> = [ |@(%wp<context><lines> // []), |%handoff<lines> ];
+        %wp<instructions> = ((%wp<instructions> // '') ne '' ?? "{%wp<instructions>}\n\n" !! '') ~ %handoff<instruction>;
+    }
+    elsif $g.recall { X::Do321::Usage.new(message => '--recall names trails for a step: give --step too').throw }
     # An agent that delegates is given what it may hand on and to whom:
     # what this person could give each agent by asking it directly, and
     # no more (team-of).  Its own grants are unchanged.
@@ -3793,6 +3814,8 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
     }
     my $ps = validate-work-package(%wp);
     X::Do321::Usage.new(message => $ps.Str).throw if $ps;
+    # only a run that will happen is marked in flight on its step
+    stage-handoff($place, %wp<packageId>, %handoff) if %handoff && $learn;
     if $learn {
         # What a run was told is relied on afterwards (a project's pins are
         # checked against its skills), so that is written or the run does
@@ -4134,6 +4157,7 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
     $live.stop;
     %receipt = sign-receipt-if-keyed(%receipt, home-of($env));
     try $run-dir.add('receipt.json').spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
+    my $trail = (try leave-step-trail(%receipt, %wp)) // '';
     with %receipt<evidence><proposal> { try $run-dir.add('proposal.json').spurt(to-pretty('DeploymentProposal', $_) ~ "\n") }
     if $g.json-out { $out.say(to-wire('RunReceipt', %receipt)) }
     # the receipt's record, last: the verdict word first, then what a caller
@@ -4146,6 +4170,7 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
         my $invocation = $prefix ~ ' ' ~ ($request.contains("\n") ?? '-' !! $request);
         # the block opens with air only when a run's lines came before it
         render-receipt($out, %receipt, $run-dir, :$invocation, :$prefix, :$workspace, :lead($shown > 0), :verbose($g.verbose));
+        $out.say(row-lines('trail:', "left on {$trail.subst('local/track/', '')}: 321 trails show {$trail.subst('local/track/', '')}").join("\n")) if $trail ne '';
     }
     exit-for(%receipt<status>);
 }
