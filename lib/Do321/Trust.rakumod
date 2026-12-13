@@ -216,6 +216,13 @@ class Loaded is export {
         %!manifest<prompts>.map({ %!prompts{$_}.trim }).join("\n\n");
     }
 
+    #| An output schema the package lists, by its file: never another file.
+    method output-schema-file(Str $rel --> Str) {
+        my @listed = %!manifest<outputSchemas><default>, |(%!manifest<outputSchemas><byProcedure> // {}).values;
+        die "$rel is not an output schema {self.id} lists" unless $rel eq any(@listed);
+        read-inside($!root, $rel);
+    }
+
     #| The default output schema, or the one named for a procedure.
     method output-schema(Str $procedure = '' --> Str) {
         my $file = %!manifest<outputSchemas><default>;

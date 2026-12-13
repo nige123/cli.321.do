@@ -54,7 +54,7 @@ sub run-words-starting(Str $prefix, Bool :$screen = True --> List) is export {
 #| force, yes, view; or error, saying what is wrong in one line.
 #| Also under the :parse tag, for a module that wants the parser alone.
 sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(:DEFAULT, :parse) {
-    my %r = verb => $verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [], skill => [], step => '', recall => [], lease => [],
+    my %r = verb => $verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [], skill => [], step => '', recall => [], lease => [], schema => '',
             force => False, yes => False, view => '', package => '', continue => '', json => False, brief => False;
     my $w = run-word($verb);
     return %( |%r, error => "'$verb' is not a run word" ) without $w;
@@ -74,6 +74,7 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
                     when '--with'      { return err('--with needs a resource name; 321 resources lists them') unless @a; %r<with>.push(@a.shift) }
                     when '--step'      { return err('--step needs a step: TRACK/STEP') unless @a; %r<step> = @a.shift }
                     when '--recall'    { return err('--recall needs a trail\'s address') unless @a; %r<recall>.push(@a.shift) }
+                    when '--schema'    { return err('--schema needs the name of an output schema the agent\'s package lists') unless @a; %r<schema> = @a.shift }
                     when '--lease'     {
                         return err('--lease needs the name of what it holds, as port:3000 or db:dev') unless @a;
                         my $l = @a.shift;

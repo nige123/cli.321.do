@@ -165,6 +165,9 @@ class Global {
     #| named for it whatever else is chosen (Do321::Handoff).
     has Str $.step is rw = '';
     has @.recall is rw;
+    #| --schema: the output schema the agent's package names for this kind
+    #| of work (outputSchemas.byProcedure), instead of its default.
+    has Str $.schema is rw = '';
     has @.done is rw;
     has @.grant is rw;
     #| What a slash command requires: asked for, never given by it.
@@ -232,6 +235,7 @@ sub parse-global(@args --> List) {
             when '--with'            { $g.with.push(need()) }
             when '--step'            { $g.step = need() }
             when '--recall'          { $g.recall.push(need()) }
+            when '--schema'          { $g.schema = need() }
             when '--done'            { $g.done.push(need()) }
             when '--grant'           { $g.grant.push(need()) }
             when '--non-interactive' { $g.non-interactive = True }
@@ -3808,6 +3812,14 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         %wp<instructions> = ((%wp<instructions> // '') ne '' ?? "{%wp<instructions>}\n\n" !! '') ~ %handoff<instruction>;
     }
     elsif $g.recall { X::Do321::Usage.new(message => '--recall names trails for a step: give --step too').throw }
+    # An output schema the package itself names for this kind of work: the
+    # run answers in that shape.  Only a file the package lists is used.
+    if $g.schema ne '' {
+        my %by = (%m<outputSchemas> // {})<byProcedure> // {};
+        X::Do321::Usage.new(message => "{$agent.id} names no output schema '{$g.schema}'"
+            ~ (%by ?? "; it names {%by.keys.sort.join(', ')}" !! '')).throw unless %by{$g.schema}:exists;
+        %wp<outputSchema> = ~%by{$g.schema};
+    }
     # An agent that delegates is given what it may hand on and to whom:
     # what this person could give each agent by asking it directly, and
     # no more (team-of).  Its own grants are unchanged.
@@ -4050,7 +4062,8 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
     }
     # An agent that delegates is not run here: its answer is a plan, which
     # an orchestration of its own checks and runs.
-    return cmd-mission($env, $g, ['orchestrate', $name, |@words]) if $agent.manifest<delegates> ~~ Associative && $request ne '';
+    # A run asked for another kind of answer (--schema) is one run, not a plan.
+    return cmd-mission($env, $g, ['orchestrate', $name, |@words]) if $agent.manifest<delegates> ~~ Associative && $request ne '' && $g.schema eq '';
     # Only a name that resolves is asked what it should do; an unknown
     # name was answered above, so no '321 status status' is ever suggested.
     if $request eq '' {

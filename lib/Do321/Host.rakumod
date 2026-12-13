@@ -50,7 +50,7 @@ constant EXIT-LOST is export = 6;
 #| gives one.  Returns (RunDir, error).
 sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
                Str :$via = 'mission-control', :%continues, RunDir :$follows, Str :$harness = '', Bool :$isolate = False,
-               :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '', Str :$step = '', :@recall, :@lease --> List) is export {
+               :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '', Str :$step = '', :@recall, :@lease, Str :$schema = '' --> List) is export {
     return (RunDir, 'say what the agent should do') if $request.trim eq '';
     # a follow-up goes on from a receipt: a run still going has none
     my $prev-bytes;
@@ -78,6 +78,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
     $g.wants.push($_) for @want;
     $g.step = $step;
     $g.recall.push($_) for @recall;
+    $g.schema = $schema;
     my ($agent, $err) = load-agent-named($cfg, $g, $agent-name);
     return (RunDir, $err) with $err;
     my ($ws, $kind) = resolve-workspace($workspace);
@@ -180,6 +181,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
         harness => { requested => $adapter }, isolation => (%isolation ?? %isolation !! Nil), queue => %queue,
         with => [ |@with ], asked => [ |@grant ], skills => [ |@skill ], orchestration => (%orchestration ?? %orchestration !! Nil),
         |($step ne '' ?? (step => $step, recall => [ |@recall.map(*.Str) ]) !! ()),
+        |($schema ne '' ?? (outputSchema => $schema) !! ()),
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();
     write-atomic($rd.run-file, encode-json-pretty(%run) ~ "\n", :durable);
 
@@ -709,7 +711,7 @@ sub restart-run(RunDir $r, Str :$via = 'mission-control', Str :$harness = '', :@
         skill => (|@(%run<skills> // []).map(*.Str), |@skill).unique.List,
         # a run on a step restarts on it, told its horizon as it is now
         step => ~(%run<step> // ''), recall => @(%run<recall> // []).map(*.Str).List,
-        lease => @((%run<queue> // {})<leases> // []).map(*.Str).List);
+        lease => @((%run<queue> // {})<leases> // []).map(*.Str).List, schema => ~(%run<outputSchema> // ''));
 }
 
 # ---------------------------------------------------------------- stopping

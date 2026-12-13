@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "summary", "headline", "findings"],
+  "properties": {
+    "status": { "enum": ["no_change", "blocked"] },
+    "summary": { "type": "string" },
+    "blocked_on": { "type": "string" },
+    "headline": { "type": "string" },
+    "findings": { "type": "array", "items": { "type": "object", "required": ["text", "basis", "kind"],
+      "properties": { "text": { "type": "string" }, "basis": { "enum": ["evidence", "claim", "hypothesis"] }, "kind": { "enum": ["same", "contradiction", "answered", "stale"] } } } }
+  }
+}

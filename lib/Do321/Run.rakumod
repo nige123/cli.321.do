@@ -1518,7 +1518,10 @@ class Session is export {
     }
     method spec(Int $n, @instructions, Str $session-ref --> Spec) {
         my %limits = self.remaining;
-        my $schema = try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! '');
+        # a package may ask for one of the schemas its agent lists (outputSchema)
+        my $schema = (%!wp<outputSchema> // '') ne ''
+            ?? (try $!agent.output-schema-file(~%!wp<outputSchema>))
+            !! (try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! ''));
         my $overlay = try $!agent.overlay($!adapter.name);
         Spec.new(:package(%!wp), :agent($!agent), :attempt($n), :workspace(%!wp<workspace><path>),
             :prompt(render-prompt(%!wp, $!agent, @!grants, @instructions, :policy($!policy-text), :resources(@!resources), :harness($!adapter.name), :skills(@!skills))),

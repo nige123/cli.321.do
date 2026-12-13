@@ -16,6 +16,6 @@
   "capabilities": { "required": ["model.text"], "optional": [], "denied": ["repo.write", "shell.run", "net.fetch", "deploy.invoke"] },
   "harness": { "requires": ["structured_output"] },
   "placement": { "allowed": ["client", "server"] },
-  "outputSchemas": { "default": "schemas/plan.json" },
+  "outputSchemas": { "default": "schemas/plan.json", "byProcedure": { "review": "schemas/review.json" } },
   "delegates": { "maxUnits": 4, "maxConcurrent": 2, "maxRetries": 1 }
 }

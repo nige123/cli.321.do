@@ -168,7 +168,8 @@ sub cmd-start(%o, @args --> Int) {
     my ($r, $err) = %w<package> ne ''
         ?? launch-package(%w<package>.IO, :workspace($ws), :continue(%w<continue>), :$harness)
         !! launch-run(%w<agent>, %w<words>, :workspace($ws), :via('321 start'), :$harness, :isolate(%w<isolate> || %o<isolate>), with => @(%w<with> // []).List, grant => @(%w<grant> // []).List,
-            step => (%w<step> || %o<step> // ''), recall => @(%w<recall> // []).List, lease => @(%w<lease> // []).List);
+            step => (%w<step> || %o<step> // ''), recall => @(%w<recall> // []).List, lease => @(%w<lease> // []).List,
+            schema => (%w<schema> // ''));
     with $err { note "$ME: $err"; return $r.defined ?? EXIT-INTERNAL !! 5 }
     say-started(%o, $r, 'start');
 }

@@ -96,4 +96,24 @@ subtest 'a step that is not there is refused before anything starts' => {
     is all-runs($home).elems, $before, 'and nothing ran';
 };
 
+subtest 'an agent that delegates, asked for another kind of answer, runs once on the step' => {
+    new-step($place, 'suite', 'review the digests');
+    my $say = '\n```trail\n{\"headline\":\"two findings are one\",\"findings\":[{\"text\":\"suite/1/1 and suite/1/2 say the same\",\"basis\":\"claim\"}]}\n```';
+    temp %*ENV<FAKE_CLAUDE_SAY> = $say;
+    temp %*ENV<FAKE_CLAUDE_STATUS> = 'no_change';
+    $log.unlink if $log.e;
+    my ($rc, $out, $err) = mc('--workspace', $place, '--step', 'suite/4', '--schema', 'review', 'planner', 'review the digests of suite');
+    is $rc, 0, 'it runs' or diag "$out\n$err";
+    nok all-orchestrations($home).first({ (.record<objective> // '') eq 'review the digests of suite' }), 'as one run, not an orchestration';
+    my $argv = $log.lines.join("\n");
+    ok $argv.contains('kind') && $argv.contains('same') && $argv.contains('contradiction'), 'answering in the schema its package names for it';
+    my @t = trails($place, 'suite', 4);
+    is @t.elems, 1, 'its trail is on the step';
+    is @t[0]<headline>, 'two findings are one', 'from the block in its summary';
+    is @t[0]<by><kind>, 'agent', 'in its word';
+    ($rc, $out, $err) = mc('--workspace', $place, '--step', 'suite/4', '--schema', 'nothing', 'planner', 'x');
+    isnt $rc, 0, 'a schema the package does not name is refused';
+    ok $err.contains("names no output schema 'nothing'") && $err.contains('review'), 'saying which it does name' or diag $err;
+};
+
 done-testing;

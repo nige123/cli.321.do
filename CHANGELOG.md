@@ -44,6 +44,11 @@ calling program will notice. Why a choice was made is in
   keep their basis, and superseded trails and contradictions are kept
   apart. A run on a step takes the digest in place of the trails it
   covers. `--sweep` on a step runs it on a schedule.
+- `--schema NAME` asks an agent for an answer in an output schema its
+  package names (`outputSchemas.byProcedure`), on `321`, `start`,
+  `restart` and scheduled steps. An agent that delegates, asked so, runs
+  once and plans nothing. The work package's `outputSchema` is now
+  honoured.
 
 ## 0.22.0, 2026-12-12
 

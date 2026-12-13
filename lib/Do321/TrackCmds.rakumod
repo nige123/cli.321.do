@@ -157,6 +157,7 @@ my sub new-step-cmd(Out $o, Str $place, @a, IO::Path $home --> Int) {
     my $isolate = so @a.first('--isolate');
     @a = @a.grep(* ne '--isolate');
     my $sweep = take-opt(@a, '--sweep');
+    my $schema = take-opt(@a, '--schema');
     return $o.fail('tracks step', '--sweep runs no agent: give one or the other') if $sweep.defined && $agent.defined;
     return $o.fail('tracks step', %sched<error>) if %sched<error>;
     return $o.fail('tracks step', 'a time to run needs someone to run it: give --agent, or --sweep', 'for example', '321 tracks step n1on "sweep" --sweep all --every day --time 02:00') if %sched && !$agent.defined && !$sweep.defined;
@@ -165,7 +166,7 @@ my sub new-step-cmd(Out $o, Str $place, @a, IO::Path $home --> Int) {
     my %r = resolve($place, $where);
     return $o.fail('tracks step', %r<error>, 'see the tracks here', '321 tracks') if %r<error>;
     return $o.fail('tracks step', "%r<address> is a %r<kind>; a step is added to a track") unless %r<kind> eq 'track';
-    my %run = $sweep.defined ?? %( agent => '321 sweep', sweep => $sweep ) !! $agent.defined ?? %( agent => $agent, request => ($request // $objective), |(@grants ?? (grants => @grants) !! ()), |(@leases ?? (leases => @leases) !! ()), |($isolate ?? (isolate => True) !! ()) ) !! %();
+    my %run = $sweep.defined ?? %( agent => '321 sweep', sweep => $sweep ) !! $agent.defined ?? %( agent => $agent, request => ($request // $objective), |(@grants ?? (grants => @grants) !! ()), |(@leases ?? (leases => @leases) !! ()), |($schema.defined ?? (schema => $schema) !! ()), |($isolate ?? (isolate => True) !! ()) ) !! %();
     my %s = (try new-step($place, %r<track><name>, $objective, |($after ?? (after => $after.split(',')) !! ()), :%run, schedule => %sched)) // return $o.fail('tracks step', ~$!.message);
     note-place($home, $place) if %run;
     if $o.json { $o.doc(%s); return 0 }
@@ -271,7 +272,7 @@ my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
             }
             my @argv = |runtime-argv(), '--workspace', $p, '--brief', 'start', '--step', %b<step><address>,
                        |(%run<grants> // []).map({ ('--grant', $_) }).flat, |(%run<isolate> ?? ('--isolate',) !! ()),
-                       |(%run<leases> // []).map({ ('--lease', $_) }).flat, %run<agent>, %run<request>;
+                       |(%run<leases> // []).map({ ('--lease', $_) }).flat, |(%run<schema> ?? ('--schema', %run<schema>) !! ()), %run<agent>, %run<request>;
             my $proc = run |@argv, :out, :err;
             my $out = $proc.out.slurp(:close);
             my $err = $proc.err.slurp(:close).trim;

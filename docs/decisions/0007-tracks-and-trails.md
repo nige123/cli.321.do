@@ -257,9 +257,16 @@ where that is tested.
 
 1. **N1ON's own judgement** stays in its package (agents.321.do): when to
    divide work, and which units. 321 knows no planner by name.
-2. **N1ON's sweep review** needs a skill and an output schema in its
-   package (asked of agents.321.do), and the runtime honouring a work
-   package's `outputSchema` for it.
+2. **N1ON's sweep review** runs as `--schema sweep` on a step of its
+   own track (`321 tracks step n1on review --agent n1on --schema sweep
+   --after 1`). The runtime side is built: `--schema NAME` takes an output
+   schema the package lists under `outputSchemas.byProcedure`, never
+   another file. The work package carries it as `outputSchema`, and a run
+   so asked is one run, never a plan. Its trail comes from the
+   ```` ```trail ```` block in its summary, as for any run on a step: the
+   receipt keeps no other structured fields, so its schema is unchanged.
+   n1on 0.2.0 with `skills/sweep` and `schemas/sweep.json` waits in
+   agents.321.do for its owner's commit.
 3. **Measurement** (slice 9): with and without a horizon on the same
    tasks in `bench/`. Nothing yet shows that a horizon makes runs succeed
    more often or cost less, and nothing here claims it.
