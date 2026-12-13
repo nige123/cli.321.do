@@ -1,0 +1,196 @@
+unit module Do321::Sweep;
+
+use Data::Native;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Tracks;
+
+#| Sweep: a track's understanding, consolidated, so a run can take in
+#| what a thousand actions left without reading a thousand trails.
+#|
+#| A digest is a new record beside the trails, never a change to one:
+#|
+#|   tracks/NAME/digests/000003.json   local/track/NAME/digest/3
+#|
+#| It is made without a model, from what the trails say and how they are
+#| linked, and it is the runtime's word about their words:
+#|
+#|   steps          where each step stands, by its latest trail
+#|   decisions      every decision, once, with the trails that made it;
+#|                  one a superseded trail made is kept apart
+#|   findings       every finding, once, by basis: evidence before claims
+#|                  before hypotheses, never one passed off as another
+#|   open           what any trail left open, unless it was superseded:
+#|                  a question is never dropped because a later trail
+#|                  did not repeat it
+#|   contradictions each `contradicts` link, both sides named
+#|   superseded     each trail a later one superseded, and by which
+#|   suggested      lessons agents suggested: suggestions, never lessons;
+#|                  only a person makes a lesson (docs/compounding-value.md)
+#|
+#| Every item names the trails it came from, so the evidence is one
+#| address away.  A digest covers the trails that were there when it was
+#| made, by id; a sweep that would cover the same ones makes nothing, so
+#| sweeping again costs nothing and repeats nothing.  A new digest links
+#| to the one it replaces, which stays.  Judgement (which findings are
+#| the same thing said twice, which contradict without saying so) is an
+#| agent's, on a step of its own, and is its word on its own trail.
+
+constant SCHEMA-DIGEST is export = 'digest.v1';
+#| How much of each list a run is told at the summary level; the rest is
+#| one address away, and the text says where.
+constant SHOWN = %( decisions => 8, findings => 8, open => 6, contradictions => 5, steps => 6 );
+
+my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
+my sub key(Str $s --> Str) { $s.lc.subst(/<[\W_]>+/, ' ', :g).trim }
+my sub short(Str $a --> Str) { $a.subst(/^ 'local/track/' /, '') }
+
+sub digests-dir(Str $place, Str $name --> IO::Path) is export { tracks-dir($place).add($name).add('digests') }
+sub digest-address(Str $name, Int $n --> Str) is export { "local/track/$name/digest/$n" }
+
+sub digests(Str $place, Str $name --> List) is export {
+    my $d = digests-dir($place, $name);
+    return () unless $d.d;
+    $d.dir(test => /^ \d ** 6 '.json' $/).sort.map({ (try parse-json(.slurp)) // Empty }).grep(Associative).List;
+}
+
+sub digest(Str $place, Str $name, Int $n) is export {
+    my $f = digests-dir($place, $name).add(sprintf('%06d.json', $n));
+    $f.e ?? ((try parse-json($f.slurp)) // Nil) !! Nil;
+}
+
+sub latest-digest(Str $place, Str $name) is export { digests($place, $name).tail // Nil }
+
+#| Consolidate one track.  Returns the digest made, or why none was:
+#| `unchanged` when the latest digest already covers every trail.
+sub sweep-track(Str $place, Str $name --> Hash) is export {
+    my %t = track($place, $name) // return %( error => "there is no track called '$name' here" );
+    my @steps = steps($place, $name);
+    my @trails = @steps.map({ |trails($place, $name, .<n>.Int) });
+    return %( unchanged => True, why => 'it has no trails yet' ) unless @trails;
+    my @ids = @trails.map(*<id>).sort;
+    my $covers-digest = 'sha256:' ~ sha256-hex(@ids.join("\n").encode);
+    my %last = latest-digest($place, $name) // %();
+    return %( unchanged => True, why => "{digest-address($name, %last<seq>.Int)} already covers all {@ids.elems}", digest => %last )
+        if %last && %last<coversDigest> eq $covers-digest;
+
+    my %by-id = all-trails($place).map({ .<id> => $_ });
+    my (%superseded-by, @contradictions);
+    for @trails -> %o {
+        for @(%o<links> // []) -> %l {
+            %superseded-by{%l<to>}.push(%o<address>) if %l<rel> eq 'supersedes';
+            if %l<rel> eq 'contradicts' {
+                my %b = %by-id{%l<to>} // %( address => %l<address>, headline => '(not here)' );
+                @contradictions.push(%( trail => %o<address>, says => %o<headline>, contradicts => %b<address>, said => %b<headline> ));
+            }
+        }
+    }
+    # one item per thing said, with every trail that said it, newest first
+    my sub gather(@pairs --> Array) {
+        my (%seen, @out);
+        for @pairs -> ($text, $from, %extra) {
+            my $k = key($text) ~ (%extra<basis> ?? "\t%extra<basis>" !! '');
+            if %seen{$k}:exists { @out[%seen{$k}]<from>.push($from) unless $from eq any(@out[%seen{$k}]<from>); next }
+            %seen{$k} = @out.elems;
+            @out.push(%( :$text, from => [$from], |%extra ));
+        }
+        @out;
+    }
+    my @newest = @trails.sort(*<recorded>).reverse;
+    my @live = @newest.grep({ !%superseded-by{.<id>} });
+    my @decisions = gather(@live.map(-> %o { |%o<decisions>.map({ ($_, %o<address>, %()) }) }));
+    my @findings = gather(@live.map(-> %o { |%o<findings>.map({ (.<text>, %o<address>, %( basis => .<basis> )) }) }))
+        .sort({ BASES.first(* eq .<basis>, :k) // 9 }).Array;
+    my @step-states;
+    my @open;
+    for @steps -> %s {
+        my @ts = trails($place, $name, %s<n>.Int);
+        next unless @ts;
+        my %l = @ts.tail;
+        @step-states.push(%( step => %s<address>, objective => %s<objective>, status => %l<status>, headline => %l<headline>, latest => %l<address>, trails => @ts.elems ));
+    }
+    @open = gather(@live.map(-> %o { |%o<unresolved>.map({ ($_, %o<address>, %()) }) }));
+    my @superseded = @trails.grep({ %superseded-by{.<id>} }).map({ %( trail => .<address>, headline => .<headline>, by => %superseded-by{.<id>}.List,
+        decisions => .<decisions> ) }).Array;
+    my @suggested = gather(@live.map(-> %o { |%o<suggestedLessons>.map({ ($_, %o<address>, %()) }) }));
+
+    my $headline = "%t<name>: {many(@trails.elems, 'trail')} over {many(@step-states.elems, 'step')}: "
+        ~ "{many(@decisions.elems, 'decision')}, {@open.elems} open, {many(@contradictions.elems, 'contradiction')}";
+    my %in = schema => SCHEMA-DIGEST, track => %t<id>, trackName => $name,
+        by => %( kind => 'runtime', name => '321 sweep' ),
+        :$headline, covers => @ids, coversDigest => $covers-digest, coversCount => @ids.elems,
+        span => %( from => @trails.map(*<recorded>).min, to => @trails.map(*<recorded>).max ),
+        steps => @step-states, decisions => @decisions, findings => @findings, open => @open,
+        :@contradictions, :@superseded, suggested => @suggested,
+        note => 'Made by 321 from what the trails say: each item is the word of the trails it names, not a finding of its own. '
+              ~ 'Suggested lessons are suggestions; only a person makes one a lesson.',
+        |(%last ?? (replaces => %( id => %last<id>, address => %last<address> )) !! ());
+    publish-digest($place, $name, %in);
+}
+
+my sub many(Int $n, Str $w --> Str) { "$n $w" ~ ($n == 1 ?? '' !! 's') }
+
+my sub publish-digest(Str $place, Str $name, %in --> Hash) {
+    my $d = digests-dir($place, $name);
+    $d.mkdir;
+    my $n = (digests($place, $name).map(*<seq>.Int).max max 0) + 1;
+    loop {
+        my %doc = %( |%in, id => new-ulid(), seq => $n, address => digest-address($name, $n), recorded => stamp() );
+        my $f = $d.add(sprintf('%06d.json', $n));
+        my $tmp = $d.add('.tmp-' ~ new-ulid());
+        $tmp.spurt(encode-json-pretty(%doc) ~ "\n");
+        my $ok = so try { $tmp.link($f.Str); True };
+        $tmp.unlink;
+        return %doc if $ok;
+        $n++;
+    }
+}
+
+#| Sweep every track here, or one.  Returns one result per track.
+sub sweep(Str $place, Str :$track = '' --> List) is export {
+    my @names = $track ne '' ?? ($track,) !! tracks($place).map(*<name>);
+    @names.map(-> $n { %( track => $n, |sweep-track($place, $n) ) }).List;
+}
+
+#| A digest as a run reads it.  At the summary level each list is cut to
+#| a few, newest first, and says how many more there are and where.
+sub digest-text(%d, Str $level = 'summary' --> Str) is export {
+    my $s = "%d<headline> (covers {%d<coversCount>} trails to {%d<span><to>})";
+    return "$s [runtime's digest of the trails' words]" if $level eq 'headline';
+    my $at = short(%d<address>);
+    my sub cut(Str $part, @items, &say --> Str) {
+        return '' unless @items;
+        my $k = SHOWN{$part} // 6;
+        my $more = @items > $k ?? "; {@items - $k} more at $at#$part" !! '';
+        @items.head($k).map(&say).join('; ') ~ $more;
+    }
+    my @bits;
+    @bits.push('Decided: ' ~ cut('decisions', %d<decisions>, { "$_<text> ({.<from>.map(&short).join(', ')})" })) if %d<decisions>;
+    @bits.push('Found: ' ~ cut('findings', %d<findings>, { "$_<text> ($_<basis>, {.<from>.map(&short).head(2).join(', ')})" })) if %d<findings>;
+    @bits.push('Open: ' ~ cut('open', %d<open>, { "$_<text> ({short(.<from>[0])})" })) if %d<open>;
+    @bits.push('Contradicted: ' ~ cut('contradictions', %d<contradictions>, { "{short(.<trail>)} contradicts {short(.<contradicts>)}" })) if %d<contradictions>;
+    @bits.push("Superseded: {%d<superseded>.elems} trails, at $at#superseded") if %d<superseded>;
+    @bits.push("Suggested lessons (not adopted): {%d<suggested>.elems}, at $at#suggested") if %d<suggested>;
+    ($s, |@bits).join('. ').subst(/\s+/, ' ', :g) ~ " [runtime's digest of the trails' words]";
+}
+
+#| Is every digest here what it says: each where its address says, each
+#| trail it covers still here.  Reports; changes nothing.
+sub check-digests(Str $place --> List) is export {
+    my @found;
+    my %ids = all-trails($place).map({ .<id> => True });
+    for tracks($place) -> %t {
+        my $d = digests-dir($place, %t<name>);
+        next unless $d.d;
+        for $d.dir -> $f {
+            if $f.basename.starts-with('.tmp-') { @found.push("a write was left half done: {$f.relative($place)}"); next }
+            next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
+            my %g = (try parse-json($f.slurp)) // do { @found.push("not a digest: {$f.relative($place)}"); next };
+            my $want = digest-address(%t<name>, $f.basename.substr(0, 6).Int);
+            @found.push("{$f.relative($place)} says it is %g<address>") if %g<address> ne $want;
+            my @gone = @(%g<covers> // []).grep({ !%ids{$_} });
+            @found.push("$want covers {many(@gone.elems, 'trail')} no longer here") if @gone;
+        }
+    }
+    @found.List;
+}

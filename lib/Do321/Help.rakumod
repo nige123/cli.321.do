@@ -149,10 +149,10 @@ sub topics(--> List) is export {
     t('tracks due', LEARN, 'steps set to run later, and what starts them',
       ['321 tracks step TRACK <words...> --agent A [--at TIME]', '321 tracks step ... --every day --time HH:MM [--tz ZONE]', '321 tracks due', '321 tracks wake [status | install | remove]', '321 tracks hold|release STEP'],
       'tracks wake starts what is due, once per occurrence, under today\'s trust; a missed day is not made up. Nothing wakes 321 by itself: wake install, with your yes, adds a line to your crontab.',
-      '321 tracks step n1on sweep --agent n1on --every day --time 02:00'),
+      '321 tracks step n1on sweep --sweep all --every day --time 02:00'),
     t('trails', LEARN, 'what each action left, recalled by address or words',
-      ['321 trails show ADDRESS[#PART]', '321 trails record RUN [--step ADDRESS]', '321 trails add FILE|- | find WORDS | related ADDRESS | check'],
-      'Written once, never changed. #summary, #digest or #handoff gives as little as is needed. record leaves one from a run\'s receipt, referred to by digest. A trail is its writer\'s word: it grants nothing.',
+      ['321 trails show ADDRESS[#PART]', '321 trails record RUN [--step ADDRESS]', '321 trails add FILE|- | find WORDS | related ADDRESS | check', '321 trails sweep [TRACK]'],
+      'Written once, never changed. #summary, #digest or #handoff gives as little as is needed. A trail is its writer\'s word: it grants nothing. sweep makes a digest of a track (NAME/digest/N), each item naming its trails; a run takes it in place of the trails it covers.',
       '321 trails record 3by --step paydance/2'),
 
     t('resources', 'Agents and trust', 'other repositories and files a run can be given',

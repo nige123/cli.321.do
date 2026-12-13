@@ -51,6 +51,8 @@ constant BASES        is export = <evidence claim hypothesis>;
 #| The parts of a trail an address can name, from least to most.
 constant PARTS        is export = <headline summary digest findings decisions unresolved next links handoff manifest receipt>;
 constant HEADLINE-MAX is export = 120;
+#| The parts of a sweep's digest an address can name (Do321::Sweep).
+constant DIGEST-PARTS is export = <headline summary steps decisions findings open contradictions superseded suggested covers>;
 
 my constant NAME-RX = rx/ ^ <[a..z]> <[a..z0..9-]> ** 1..47 $ /;
 
@@ -339,11 +341,12 @@ sub set-current(Str $place, Str $name, Int $step = 0) is export {
 #|   NAME[/N[/M]][#part]               a track named here
 #|   N, N/M [#part]                    under the current track or step
 #|   a trail's id                      that trail, wherever it is
+#|   [local/track/]NAME/digest/N[#part] a digest Sweep made of the track
 sub resolve(Str $place, Str $address, Hash :$current = current($place) --> Hash) is export {
     return %( error => 'a track lives in a repository, and this directory is in none' ) if $place eq '';
     my ($path, $part) = $address.trim.split('#', 2);
     $part //= '';
-    return %( error => "'#$part' is not a part of a trail: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(PARTS);
+    return %( error => "'#$part' is not a part of a trail: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(|PARTS, |DIGEST-PARTS);
     return %( error => 'no address given' ) if $path eq '';
     if $path ~~ /^ <[0..9 A..H J K M N P..T V..Z]> ** 26 $/ {
         my %t = all-trails($place).first({ .<id> eq $path }) // return %( error => "no trail here has the id $path" );
@@ -353,6 +356,18 @@ sub resolve(Str $place, Str $address, Hash :$current = current($place) --> Hash)
     @p = @p[2..*] if @p >= 3 && @p[0] eq 'local' && @p[1] eq 'track';
     return %( error => "'$path' is not an address here: tracks are local/track/NAME" ) if @p[0] ~~ /^ <[a..z]>+ $/ && @p >= 3 && @p[0] ne 'local' && @p[1] eq 'track';
     my ($name, $n, $m);
+    if @p >= 2 && @p[*-2] eq 'digest' {
+        return %( error => "'{@p[*-1]}' is not a digest number" ) unless @p[*-1] ~~ /^ \d+ $/;
+        return %( error => "'$path': a digest is NAME/digest/N" ) unless @p == 3 || (@p == 2 && $current<track>);
+        my $tn = @p == 3 ?? @p[0] !! $current<track>;
+        my %t = track($place, $tn) // return %( error => "there is no track called '$tn' here" );
+        my $k = @p[*-1].Int;
+        my %d = read-doc(tracks-dir($place).add($tn).add('digests').add(sprintf('%06d.json', $k)))
+            // return %( error => "there is no digest local/track/$tn/digest/$k here: 321 trails sweep makes one" );
+        return %( error => "'#$part' is not a part of a digest: $(DIGEST-PARTS.join(', '))" ) if $part ne '' && $part ne any(DIGEST-PARTS);
+        return %( kind => 'digest', track => %t, digest => %d, address => "local/track/$tn/digest/$k", :$part );
+    }
+    return %( error => "'#$part' is a part of a digest, not of a trail: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(PARTS) && @p >= 3;
     if @p[0] ~~ /^ \d+ $/ {
         my $cur = $current<track> // return %( error => "'$path' is relative, and no track is in use here: say which, as NAME/$path" );
         return %( error => "'$path' has too many parts for a relative address" ) if @p > 2;

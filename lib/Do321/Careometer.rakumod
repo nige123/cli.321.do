@@ -1,6 +1,7 @@
 unit module Do321::Careometer;
 
 use Do321::Tracks;
+use Do321::Sweep;
 
 #| The Careometer: what an action on a step should take into account, and
 #| no more.  It reads one place's tracks and trails, never another's, and
@@ -15,6 +16,12 @@ use Do321::Tracks;
 #|         step's words.
 #|   NOW   this step, and other actions in flight in this place.
 #|   NEXT  steps that wait on this one, and what DONE left open.
+#|
+#| Where Sweep has made a digest of a track, the digest stands in for the
+#| trails it covers that would come in only as linked or by words: one
+#| record instead of many, each item naming its trails.  What is named,
+#| waited on or on this step is always taken itself.  Trails newer than
+#| the digest are taken one by one, as before.
 #|
 #| The first two kinds of DONE are mandatory: they are kept whatever the
 #| budget, at least as a headline.  Everything else is ranked and kept
@@ -33,6 +40,7 @@ constant WHY = %(
     this-step => 'left earlier on this step',
     linked    => 'linked from a trail taken',
     words     => 'says words this step is about',
+    digest    => 'the track\'s trails, consolidated by sweep',
 );
 constant MANDATORY = <named waits-on>;
 
@@ -73,10 +81,24 @@ sub horizon(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-
         }
     }
     my @problems;
-    my @cand;        # (trail, why) in the order they are wanted
+    my @cand;        # (trail or digest, why) in the order they are wanted
     my %seen;
+    my %track-name = tracks($place).map({ .<id> => .<name> });
+    my (%digest-of, %covered-by);   # a track's latest digest, and what it covers
+    my sub digest-for(Str $tid) {
+        my $tn = %track-name{$tid} // return Nil;
+        %digest-of{$tn} //= do { my %d = latest-digest($place, $tn) // %(); %covered-by{$_} = %d for @(%d<covers> // []); %d };
+        %digest-of{$tn} || Nil;
+    }
+    digest-for(%track<id>);
+    my @in-digest;
     my sub want(%t, Str $why) {
         return if %seen{%t<id>}++;
+        if $why eq 'linked' | 'words' && (my %d = digest-for(%t<track>) // %()) && %covered-by{%t<id>} {
+            @in-digest.push(%( address => %t<address>, id => %t<id>, why => "in the digest {%covered-by{%t<id>}<address>}" ));
+            @cand.push(%( digest => %d, why => 'digest' )) unless %seen{%d<id>}++;
+            return;
+        }
         @cand.push(%( trail => %t, :$why ));
     }
     for @named -> $n {
@@ -90,7 +112,9 @@ sub horizon(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-
         want($_, 'waits-on') for @ts.reverse;
     }
     want($_, 'this-step') for trails($place, $name, %step<n>.Int).reverse;
-    for @cand.List -> %c {
+    # the track's own digest comes before what is only linked or found
+    with %digest-of{$name} { @cand.push(%( digest => $_, why => 'digest' )) if $_ && !%seen{.<id>}++ }
+    for @cand.grep(*<trail>).List -> %c {
         for @(%c<trail><links> // []) -> %l {
             next unless %l<rel> eq any(<informed_by depends_on derived_from confirms follows>);
             with %by-id{%l<to>} { want($_, 'linked') }
@@ -102,6 +126,23 @@ sub horizon(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-
     my (@done, @omitted);
     my $used = 0;
     for @cand -> %c {
+        if %c<digest> {
+            my %d = %c<digest>;
+            my $level = 'summary';
+            my $text = digest-text(%d, $level);
+            if $used + tokens-of($text) > $budget {
+                $level = 'headline';
+                $text = digest-text(%d, $level);
+                if $used + tokens-of($text) > $budget {
+                    @omitted.push(%( address => %d<address>, id => %d<id>, why => "over the budget of $budget tokens; {WHY<digest>}" ));
+                    next;
+                }
+            }
+            $used += tokens-of($text);
+            @done.push(%( address => %d<address>, id => %d<id>, why => 'digest', reason => WHY<digest>, :$level, :$text,
+                          tokens => tokens-of($text), :!mandatory, covers => %d<coversCount> ));
+            next;
+        }
         my %t = %c<trail>;
         if %superseded-by{%t<id>} && %c<why> ne 'named' {
             @omitted.push(%( address => %t<address>, id => %t<id>, why => "superseded by {%superseded-by{%t<id>}.join(', ')}" ));
@@ -133,7 +174,8 @@ sub horizon(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-
     for steps($place, $name).grep({ (%step<n>.Int) ∈ @(.<after> // []).map(*.Int) }) -> %s {
         @next.push(%( address => %s<address>, text => "%s<objective> (waits on this step)", why => 'waits on this step' ));
     }
-    for @done -> %d {
+    @omitted.append(@in-digest);
+    for @done.grep(*<why> ne 'digest') -> %d {
         my %t = %by-id{%d<id>};
         @next.push(%( address => %d<address>, text => "left open: $_", why => 'left open by a trail taken' )) for @(%t<unresolved> // []);
         @next.push(%( address => %d<address>, text => "said to come next: $_", why => 'named next by a trail taken' )) for @(%t<next> // []);

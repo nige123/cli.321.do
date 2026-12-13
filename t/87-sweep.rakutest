@@ -1,0 +1,155 @@
+# Sweep: a track's trails consolidated into a digest, so understanding
+# from many actions is taken in without reading every one.  Nothing is
+# rewritten, sweeping again repeats nothing, every item names its trails,
+# an agent's suggestion never becomes a lesson, and the Careometer takes
+# the digest in place of the trails it covers.
+# confidential-learning.cli.321.do
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Tracks;
+use Do321::Sweep;
+use Do321::Careometer;
+
+my sub repo(Str $name --> Str) {
+    my $d = temp-dir().add($name);
+    $d.mkdir;
+    run('git', '-C', $d.Str, 'init', '-q', :out, :err).so;
+    $d.Str;
+}
+my $place = repo('pay');
+new-track($place, 'invoices');
+new-step($place, 'invoices', 'find why duplicate invoices get through');
+new-step($place, 'invoices', 'stop duplicate invoices', :after(1));
+my %a = add-trail($place, 'invoices', 1, %( headline => 'concurrent submissions bypass the duplicate check', status => 'completed', by => %( kind => 'agent', name => 'b1ll' ),
+    findings => [ %( text => 'the check runs in the application, not the database', basis => 'evidence', evidence => ['t/dup.t fails 3 of 10'] ),
+                  %( text => 'retries may make it worse', basis => 'hypothesis' ) ],
+    decisions => ['use a unique constraint in the database'], unresolved => ['what to do with duplicates already stored'],
+    suggestedLessons => ['check uniqueness where the data lives'] ));
+my %b = add-trail($place, 'invoices', 1, %( headline => 'the check is in the application', status => 'completed', by => %( kind => 'agent', name => 'ida' ),
+    findings => [ %( text => 'The check runs in the application, not the database.', basis => 'evidence' ) ],
+    decisions => ['Use a unique constraint in the database'] ));
+my %c = add-trail($place, 'invoices', 2, %( headline => 'a lock would do', status => 'completed', decisions => ['lock the invoice table'],
+    by => %( kind => 'agent', name => 'b1ll' ) ));
+my %d = add-trail($place, 'invoices', 2, %( headline => 'constraint added; a lock was wrong', status => 'completed', by => %( kind => 'agent', name => 'b1ll' ),
+    decisions => ['keep the unique constraint'], unresolved => ['backfill old duplicates'],
+    links => [ %( rel => 'supersedes', to => %c<address> ), %( rel => 'contradicts', to => %a<address> ) ] ));
+
+my sub bytes-of-trails() { tracks-dir($place).add('invoices').add('steps').dir.map({ .add('trails').dir.sort.map(*.slurp) }).flat.join }
+my $before = bytes-of-trails();
+
+subtest 'a digest: once per thing said, by basis, each item naming its trails' => {
+    my @r = sweep($place);
+    is @r.elems, 1, 'one track swept';
+    my %g = @r[0];
+    is %g<address>, 'local/track/invoices/digest/1', 'the digest has an address of its own';
+    is %g<coversCount>, 4, 'it covers every trail';
+    is %g<by><kind>, 'runtime', 'in the runtime\'s word';
+    my @dec = %g<decisions>.map(*<text>);
+    is @dec.grep({ .lc.contains('unique constraint in the database') }).elems, 1, 'a decision said twice is there once';
+    is %g<decisions>.first({ .<text>.lc.contains('unique constraint in the database') })<from>.elems, 2, 'naming both trails that made it';
+    nok @dec.first(*.contains('lock the invoice table')), 'a superseded trail\'s decision is not a current decision';
+    is %g<superseded>[0]<trail>, %c<address>, 'it is kept apart, as superseded';
+    is %g<superseded>[0]<by>[0], %d<address>, 'by the trail that superseded it';
+    is %g<findings>[0]<basis>, 'evidence', 'evidence comes first';
+    ok %g<findings>.first({ .<basis> eq 'hypothesis' }), 'a hypothesis stays a hypothesis';
+    is %g<findings>.grep({ .<basis> eq 'evidence' }).elems, 1, 'the same finding twice is one, whatever its case';
+    is-deeply %g<contradictions>[0]<contradicts>, %a<address>, 'a contradiction names both sides';
+    is-deeply %g<open>.map(*<text>).sort.List, ('backfill old duplicates', 'what to do with duplicates already stored').List, 'open: every question a trail left, though a later one did not repeat it';
+    ok %g<suggested>[0]<text>.contains('check uniqueness'), 'a suggested lesson is listed as suggested';
+    nok $place.IO.add('.321').add('lessons').e && $place.IO.add('.321').add('lessons').dir.elems, 'and made no lesson';
+    is bytes-of-trails(), $before, 'not one trail was changed';
+};
+
+subtest 'sweeping again repeats nothing; a new trail makes a new digest, the old one stays' => {
+    my @r = sweep($place);
+    ok @r[0]<unchanged>, 'nothing new: nothing made';
+    ok @r[0]<why>.contains('digest/1 already covers all 4'), 'and it says why';
+    add-trail($place, 'invoices', 2, %( headline => 'backfilled', status => 'completed' ));
+    @r = sweep($place);
+    is @r[0]<address>, 'local/track/invoices/digest/2', 'a new trail: a new digest';
+    is @r[0]<replaces><address>, 'local/track/invoices/digest/1', 'that names the one it replaces';
+    ok digest($place, 'invoices', 1), 'which stays';
+    is check-digests($place).elems, 0, 'every digest is where it says and covers trails that are here';
+};
+
+subtest 'a digest by address, and its parts' => {
+    my %r = resolve($place, 'invoices/digest/2');
+    is %r<kind>, 'digest', 'NAME/digest/N names a digest';
+    %r = resolve($place, 'local/track/invoices/digest/1#decisions');
+    is %r<part>, 'decisions', 'with a part';
+    ok resolve($place, 'invoices/digest/9')<error>.contains('321 trails sweep'), 'one not made yet says how to make one';
+    ok resolve($place, 'invoices/digest/1#handoff')<error>, 'a trail\'s part is not a digest\'s';
+    my $t = digest-text(digest($place, 'invoices', 2));
+    ok $t.contains('Decided:') && $t.contains('invoices/1/'), 'the text a run reads names the trails for each item';
+    ok $t.contains("runtime's digest"), 'and whose word it is';
+};
+
+subtest 'a thousand actions: the horizon takes the digest, not the trails' => {
+    my $big = repo('big');
+    new-track($big, 'history');
+    my @s = (1..10).map({ new-step($big, 'history', "billing work part $_")<n> });
+    my $i = 0;
+    for ^1000 {
+        $i++;
+        my $n = @s[$_ % 10];
+        add-trail($big, 'history', $n, %( headline => "billing change $i", status => 'completed',
+            decisions => ($i == 7 ?? ['invoices are numbered by the database, never by the app'] !! ["billing detail $i"]),
+            findings => [ %( text => "billing observation {$i % 50}", basis => 'claim' ) ] ));
+    }
+    new-track($big, 'now');
+    new-step($big, 'now', 'billing observation');
+    my %before = horizon($big, 'now/1', :budget(1200));
+    my $t0 = now;
+    my @r = sweep($big);
+    my $ms = ((now - $t0) * 1000).round;
+    diag "swept 1000 trails in $ms ms";
+    my %after = horizon($big, 'now/1', :budget(1200));
+    my @dg = %after<done>.grep(*<why> eq 'digest');
+    is @dg.elems, 1, 'the digest is taken';
+    ok %after<omitted>.first({ .<why>.contains('in the digest') }), 'the trails it covers are left out, saying where they are';
+    is %after<done>.grep(*<why> eq 'words').elems, 0, 'none of them is taken one by one';
+    ok @dg[0]<text>.contains('more at history/digest/1#decisions'), 'what does not fit is one address away';
+    my %g = digest($big, 'history', 1);
+    ok %g<decisions>.first(*<text>.contains('numbered by the database')), 'an old decision is in the digest';
+    is %g<decisions>.first(*<text>.contains('numbered by the database'))<from>[0], 'local/track/history/7/1', 'with the trail it came from';
+    is %g<findings>.elems, 50, 'fifty different observations, said a thousand times, are fifty';
+    diag "horizon tokens: {%before<tokens>} from trails, {%after<tokens>} with the digest; trails considered: {%after<considered>}";
+    ok %after<tokens> <= 1200 + 200, 'within the budget';
+    my $took-before = %before<done>.elems;
+    is @dg[0]<covers>, 1000, 'the digest stands for all thousand trails';
+    ok $took-before < 1000, "without it, the horizon could take $took-before of them one by one";
+    ok %after<tokens> <= %before<tokens>, 'and the digest costs no more than they did';
+};
+
+# ---- a sweep on a step, at a wake, through the real CLI --------------------
+my $home = temp-dir().add('home');
+$home.mkdir; $home.chmod(0o700);
+my %env = DO_321_HOME => $home.Str, DO_321_BRIEF => '', DO_321_CRONTAB => '/nonexistent/crontab';
+my sub t(*@a) { x321('--workspace', $place, |@a, :%env) }
+
+subtest 'sweep on n1on\'s own track, as a step any wake starts' => {
+    t('tracks', 'new', 'n1on', '--personal', 'n1on');
+    my ($rc, $out, $err) = t('tracks', 'step', 'n1on', 'keep the understanding small', '--sweep', 'all');
+    is $rc, 0, 'a step that sweeps' or diag $err;
+    ($rc, $out) = t('--brief', 'tracks', 'due');
+    ok $out.starts-with("due\tlocal/track/n1on/1\t321 sweep"), 'is due, run by the runtime itself' or diag $out;
+    add-trail($place, 'invoices', 1, %( headline => 'one more', status => 'completed' ));
+    ($rc, $out, $err) = t('--brief', 'tracks', 'wake');
+    is $rc, 0, 'a wake' or diag $err;
+    ok $out.starts-with("started\tlocal/track/n1on/1"), 'starts it' or diag $out;
+    my @tr = trails($place, 'n1on', 1);
+    is @tr.elems, 1, 'it leaves its trail on the step';
+    ok @tr[0]<headline>.starts-with('swept: 1 digest made'), 'saying what it made';
+    ok digest($place, 'invoices', 3), 'and the digest is there';
+    ($rc, $out) = t('--brief', 'trails', 'sweep');
+    ok $out.starts-with("unchanged\tinvoices"), 'by hand, nothing new: nothing made';
+    ($rc, $out) = t('trails', 'show', 'invoices/digest/3');
+    ok $out.subst(/\s+/, ' ', :g).contains('a suggestion; a person makes it a lesson'), 'shown, a suggestion says it is one' or diag $out;
+    ($rc, $out) = t('--brief', 'trails', 'check');
+    ok $out.starts-with("intact"), 'trails and digests intact' or diag $out;
+};
+
+done-testing;

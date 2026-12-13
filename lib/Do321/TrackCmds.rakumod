@@ -8,6 +8,7 @@ use Do321::Tracks;
 use Do321::Careometer;
 use Do321::Handoff;
 use Do321::Schedule;
+use Do321::Sweep;
 use Do321::Sys;
 
 #| The words `321 tracks` and `321 trails`: the screens over Do321::Tracks.
@@ -151,16 +152,20 @@ my sub new-step-cmd(Out $o, Str $place, @a, IO::Path $home --> Int) {
                                time => take-opt(@a, '--time') // '', tz => take-opt(@a, '--tz') // 'UTC');
     my @grants;
     while (my $gr = take-opt(@a, '--grant')).defined { @grants.push($gr) }
+    my @leases;
+    while (my $ls = take-opt(@a, '--lease')).defined { @leases.push($ls) }
     my $isolate = so @a.first('--isolate');
     @a = @a.grep(* ne '--isolate');
+    my $sweep = take-opt(@a, '--sweep');
+    return $o.fail('tracks step', '--sweep runs no agent: give one or the other') if $sweep.defined && $agent.defined;
     return $o.fail('tracks step', %sched<error>) if %sched<error>;
-    return $o.fail('tracks step', 'a time to run needs someone to run it: give --agent', 'for example', '321 tracks step n1on "sweep" --agent n1on --every day --time 02:00') if %sched && !$agent.defined;
+    return $o.fail('tracks step', 'a time to run needs someone to run it: give --agent, or --sweep', 'for example', '321 tracks step n1on "sweep" --sweep all --every day --time 02:00') if %sched && !$agent.defined && !$sweep.defined;
     my $where = @a.shift // return $o.fail('tracks step', 'say which track, and what the step is for', 'for example', '321 tracks step paydance "find why duplicates get through"');
     my $objective = @a.join(' ');
     my %r = resolve($place, $where);
     return $o.fail('tracks step', %r<error>, 'see the tracks here', '321 tracks') if %r<error>;
     return $o.fail('tracks step', "%r<address> is a %r<kind>; a step is added to a track") unless %r<kind> eq 'track';
-    my %run = $agent.defined ?? %( agent => $agent, request => ($request // $objective), |(@grants ?? (grants => @grants) !! ()), |($isolate ?? (isolate => True) !! ()) ) !! %();
+    my %run = $sweep.defined ?? %( agent => '321 sweep', sweep => $sweep ) !! $agent.defined ?? %( agent => $agent, request => ($request // $objective), |(@grants ?? (grants => @grants) !! ()), |(@leases ?? (leases => @leases) !! ()), |($isolate ?? (isolate => True) !! ()) ) !! %();
     my %s = (try new-step($place, %r<track><name>, $objective, |($after ?? (after => $after.split(',')) !! ()), :%run, schedule => %sched)) // return $o.fail('tracks step', ~$!.message);
     note-place($home, $place) if %run;
     if $o.json { $o.doc(%s); return 0 }
@@ -243,13 +248,30 @@ my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
     }
     my @places = ($place ne '' ?? ($place,) !! ()).Slip, |scheduled-places($home);
     my @started;
+    my @recovered;
     for @places.unique -> $p {
+        # what died on a step is recorded first, so the step is not left looking busy
+        @recovered.append(reconcile-pending($p, :$home).map({ %( place => $p, text => $_ ) }));
         for schedule-board($p).grep(*<state> eq 'due') -> %b {
             my ($name, $n) = %b<track><name>, %b<step><n>.Int;
             next unless claim($p, $name, $n, %b);
             my %run = %b<step><run>;
+            if %run<sweep>.defined {
+                # Sweep is the runtime's own work: no agent, no model, a trail all the same
+                my @r = sweep($p, track => (%run<sweep> eq 'all' | '' ?? '' !! %run<sweep>));
+                my @made = @r.grep(*<address>);
+                my %t = (try add-trail($p, $name, $n, %( headline => @made ?? "swept: {many-of(@made.elems, 'digest')} made" !! 'swept: nothing new',
+                    summary => @r.map({ .<address> ?? "{.<address>}: {.<headline>}" !! "{.<track>}: {.<why> // .<error>}" }).join("\n"),
+                    status => (@r.first(*<error>) ?? 'failed' !! @made ?? 'completed' !! 'no_change'), by => %( kind => 'runtime', name => '321 sweep' ) ))) // %();
+                my %what = %t ?? %( swept => @made.map(*<address>).Array, trail => %t<address>, started => DateTime.now.utc.Str.subst(/\.\d+/, '') )
+                                !! %( error => 'the sweep left no trail' );
+                record-start($p, $name, $n, %b<slot>, %what);
+                @started.push(%( address => %b<step><address>, slot => %b<slot>, missed => %b<missed> // 0, runId => (%t<address> // ''), |%what ));
+                next;
+            }
             my @argv = |runtime-argv(), '--workspace', $p, '--brief', 'start', '--step', %b<step><address>,
-                       |(%run<grants> // []).map({ ('--grant', $_) }).flat, |(%run<isolate> ?? ('--isolate',) !! ()), %run<agent>, %run<request>;
+                       |(%run<grants> // []).map({ ('--grant', $_) }).flat, |(%run<isolate> ?? ('--isolate',) !! ()),
+                       |(%run<leases> // []).map({ ('--lease', $_) }).flat, %run<agent>, %run<request>;
             my $proc = run |@argv, :out, :err;
             my $out = $proc.out.slurp(:close);
             my $err = $proc.err.slurp(:close).trim;
@@ -260,14 +282,22 @@ my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
             @started.push(%( address => %b<step><address>, slot => %b<slot>, missed => %b<missed> // 0, |%what ));
         }
     }
-    if $o.json { $o.doc(%( schema => '321-wake-result/1', started => @started )); return @started.first(*<error>) ?? EXIT-FOUND !! 0 }
-    if $o.brief { $o.say(brief-line(.<error> ?? 'failed' !! 'started', .<address>, .<slot>, .<runId> // .<error>)) for @started; return @started.first(*<error>) ?? EXIT-FOUND !! 0 }
+    if $o.json { $o.doc(%( schema => '321-wake-result/1', started => @started, recovered => @recovered.map(*<text>).Array )); return @started.first(*<error>) ?? EXIT-FOUND !! 0 }
+    if $o.brief {
+        $o.say(brief-line(.<error> ?? 'failed' !! 'started', .<address>, .<slot>, .<runId> // .<error>)) for @started;
+        $o.say(brief-line('recovered', .<text>)) for @recovered;
+        return @started.first(*<error>) ?? EXIT-FOUND !! 0;
+    }
     $o.say(header('tracks wake', @started ?? "{many-of(@started.elems, 'step')} started" !! 'nothing is due'), '');
     for @started -> %s {
         $o.say(%s<error> ?? "  {glyph('no')} %s<address>: it could not start: %s<error>"
                          !! "  {glyph('yes')} %s<address>, the %s<slot> occurrence: run %s<runId>" ~ (%s<missed> ?? "; %s<missed> earlier ones went by and are not made up" !! ''));
     }
     $o.say('') if @started;
+    if @recovered {
+        $o.say("  {glyph('no')} {.<text>}") for @recovered;
+        $o.say('');
+    }
     $o.say(next-text('watch them', '321 status'));
     @started.first(*<error>) ?? EXIT-FOUND !! 0;
 }
@@ -329,8 +359,8 @@ sub trails-command($env, Str $place, IO::Path $home, @args, Bool :$json = False,
     my $o = Out.new(w => $env.stdout, e => $env.stderr, :$json, :$brief);
     my @a = @args.Array;
     my $sub = @a ?? @a.shift !! '';
-    return $o.fail('trails', "it is show, record, add, find, related or check, not '$sub'", 'see what each does', '321 help trails')
-        unless $sub eq any(<show record add find related check>);
+    return $o.fail('trails', "it is show, record, add, find, related, check or sweep, not '$sub'", 'see what each does', '321 help trails')
+        unless $sub eq any(<show record add find related check sweep>);
     return $o.fail('trails', 'a trail is kept in a repository, and this directory is in none',
         'work from inside the repository, or name it', "321 --workspace <repo> trails $sub") if $place eq '';
     given $sub {
@@ -338,6 +368,7 @@ sub trails-command($env, Str $place, IO::Path $home, @args, Bool :$json = False,
             my $where = @a.shift // return $o.fail('trails show', 'say which trail', 'for example', '321 trails show paydance/2/1');
             my %r = resolve($place, $where);
             return $o.fail('trails show', %r<error>, 'see the tracks here', '321 tracks') if %r<error>;
+            return show-digest($o, $place, %r) if %r<kind> eq 'digest';
             return $o.fail('trails show', "%r<address> is a %r<kind>, not a trail", 'see it', "321 tracks show $where") unless %r<kind> eq 'trail';
             show-trail($o, $place, %r);
         }
@@ -346,7 +377,75 @@ sub trails-command($env, Str $place, IO::Path $home, @args, Bool :$json = False,
         when 'find'   { find-cmd($o, $place, @a) }
         when 'related' { related-cmd($o, $place, @a) }
         when 'check'  { check-cmd($o, $place) }
+        when 'sweep'  { sweep-cmd($o, $place, @a) }
     }
+}
+
+#| Consolidate the trails here into digests: no model, nothing rewritten,
+#| and nothing made where nothing is new.
+my sub sweep-cmd(Out $o, Str $place, @a --> Int) {
+    my $which = @a.shift // '';
+    if $which ne '' {
+        my %r = resolve($place, $which);
+        return $o.fail('trails sweep', %r<error>, 'see the tracks here', '321 tracks') if %r<error>;
+        $which = %r<track><name>;
+    }
+    my $t0 = now;
+    my @r = sweep($place, :track($which));
+    my $ms = ((now - $t0) * 1000).round;
+    if $o.json { $o.doc(%( schema => '321-trails-sweep/1', ms => $ms, tracks => @r.map({ %( track => .<track>, made => (.<address> // Nil), why => (.<why> // Nil), error => (.<error> // Nil) ) }) )); return 0 }
+    if $o.brief {
+        for @r { $o.say(.<error> ?? brief-line('failed', .<track>, .<error>) !! .<unchanged> ?? brief-line('unchanged', .<track>, .<why>) !! brief-line('made', .<address>, .<coversCount>, .<headline>)) }
+        return 0;
+    }
+    my @made = @r.grep(*<address>);
+    $o.say(header('trails sweep', place-name($place)), '');
+    for @r -> %x {
+        if %x<error> { $o.say("  {glyph('no')} %x<track>: %x<error>"); next }
+        if %x<unchanged> { $o.say("  {glyph('yes')} %x<track>: nothing new, %x<why>"); next }
+        $o.say("  {glyph('yes')} {%x<address>.subst('local/track/', '')}  %x<headline>");
+    }
+    $o.say('', row-lines('took', "{$ms} ms, no model").join("
+"), '',
+        'a digest is the runtime\'s word about what the trails say; every trail stays as written');
+    $o.say('', @made ?? next-text('read one', "321 trails show {@made[0]<address>.subst('local/track/', '')}") !! next-text('see the tracks', '321 tracks'));
+    0;
+}
+
+my sub show-digest(Out $o, Str $place, %r --> Int) {
+    my %d = %r<digest>;
+    if %r<part> {
+        given %r<part> {
+            when 'headline' { $o.say(%d<headline>) }
+            when 'summary'  { $o.say(digest-text(%d)) }
+            when 'covers'   { $o.doc(%( items => %d<covers> )) }
+            default         { $o.doc(%( items => %d{$_} // [] )) }
+        }
+        return 0;
+    }
+    if $o.json { $o.doc(%d); return 0 }
+    if $o.brief { $o.say(brief-line(%d<address>, %d<coversCount>, %d<headline>)); return 0 }
+    my $at = %d<address>.subst('local/track/', '');
+    $o.say(header('trails show', %d<address>), '', "{glyph('yes')} %d<headline>", '');
+    $o.say(row-lines('covers', "{many-of(%d<coversCount>, 'trail')}, %d<span><from> to %d<span><to>").join("\n"));
+    $o.say(row-lines('replaces', %d<replaces><address>.subst('local/track/', '')).join("\n")) if %d<replaces>;
+    my @chunks = ('steps', %d<steps>.map({ "{.<step>.subst('local/track/', '')} {.<status>}: {.<headline>}" })),
+                 ('decided', %d<decisions>.map({ "$_<text> ({.<from>.map(*.subst('local/track/', '')).join(', ')})" })),
+                 ('found', %d<findings>.map({ "$_<text> ($_<basis>; {.<from>.map(*.subst('local/track/', '')).join(', ')})" })),
+                 ('open', %d<open>.map({ "$_<text> ({.<from>[0].subst('local/track/', '')})" })),
+                 ('contradicts', %d<contradictions>.map({ "{.<trail>.subst('local/track/', '')} contradicts {.<contradicts>.subst('local/track/', '')}" })),
+                 ('superseded', %d<superseded>.map({ "{.<trail>.subst('local/track/', '')} by {.<by>.map(*.subst('local/track/', '')).join(', ')}" })),
+                 ('suggests', %d<suggested>.map({ "$_<text> (a suggestion; a person makes it a lesson)" }));
+    for @chunks -> ($label, @items) {
+        next unless @items;
+        $o.say('');
+        $o.say(row-lines($label, @items[0]).join("\n"));
+        $o.say(row-lines('', $_).join("\n")) for @items[1 .. (5 min @items.end)];
+        $o.say(row-lines('', "{@items - 6} more: 321 trails show $at#{ %( steps => 'steps', decided => 'decisions', found => 'findings', open => 'open', contradicts => 'contradictions', superseded => 'superseded', suggests => 'suggested' ){$label} }").join("\n")) if @items > 6;
+    }
+    $o.say('', 'the runtime\'s word about what the trails say, each item naming its trails; they stay as written', '',
+        next-text('see the evidence for an item', "321 trails show {(%d<decisions>[0]<from>[0] // %d<findings>[0]<from>[0] // %d<steps>[0]<latest> // %d<address>).subst('local/track/', '')}"));
+    0;
 }
 
 my sub show-trail(Out $o, Str $place, %r --> Int) {
@@ -459,7 +558,7 @@ my sub related-cmd(Out $o, Str $place, @a --> Int) {
 }
 
 my sub check-cmd(Out $o, Str $place --> Int) {
-    my @f = check-tracks($place);
+    my @f = |check-tracks($place), |check-digests($place);
     my $n = all-trails($place).elems;
     if $o.json { $o.doc(%( schema => '321-trails-check/1', trails => $n, found => @f )); return @f ?? EXIT-FOUND !! 0 }
     if $o.brief { $o.say(@f ?? "found\t$_" !! ()) for @f; $o.say("intact\t$n") unless @f; return @f ?? EXIT-FOUND !! 0 }

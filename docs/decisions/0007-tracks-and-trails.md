@@ -1,8 +1,8 @@
 # 0007: Tracks and Action Trails, kept in the place the work is done
 
-Status: slices 1 to 6 built, 2026-12-13: tracks, trails, the Careometer,
-the Action Compiler, orchestration on a step and scheduled steps. Sweep
-and measurement are not built. What is open is listed at the end.
+Status: slices 1 to 7 built, 2026-12-13: tracks, trails, the Careometer,
+the Action Compiler, orchestration on a step, scheduled steps, leases,
+recovery and Sweep. Measurement and 123.do are open, at the end.
 
 ## Context
 
@@ -185,17 +185,83 @@ trail, a revoked agent, and a fake crontab whose other lines stay.
 Not built: resource leases beyond the workspace queue, and more than
 `every day`.
 
+## Reliability before unattended work
+
+- **Restart keeps the step.** A run records its `step` and `recall` in
+  run.json. `321 restart` starts on the same step, compiled afresh.
+- **Leases.** `321 start --lease NAME` (port:3000, db:dev,
+  deploy:web/live), and `--lease` on a scheduled step. A run waits while
+  a live run holds the same name, through the host's existing queue:
+  the same evidence, the same order (oldest first), and the same
+  stop/resume while it waits. There is no lock file to go stale. A
+  holder that dies is no longer live, so its lease is free; t/86 kills
+  one outright and the waiting run goes.
+- **Recovery.** An action compiled for a step whose run died, or never
+  started, is found at every `tracks wake` (`reconcile-pending`):
+  - one whose run left a receipt gets its trail from the receipt;
+  - one whose host is gone gets a runtime trail, status `interrupted`,
+    saying that nothing it did is known from a receipt;
+  - one that never started gets `abandoned` after ten minutes;
+  - a foreground run keeps no host to ask, so it is settled only by its
+    receipt, or by a day without one.
+
+  A step is never left looking busy for ever, and no action goes
+  untraced.
+
+Evidence: `t/86-reliability.rakutest`.
+
+## Sweep (slice 7)
+
+`321 trails sweep [TRACK]` consolidates a track into a digest beside its
+trails (`.321/tracks/NAME/digests/N.json`, `local/track/NAME/digest/N`,
+with parts `#decisions #findings #open #contradictions #superseded
+#suggested #steps #covers`). It runs without a model.
+
+- **Every item names the trails it came from.** A decision or finding
+  said twice, in any case or punctuation, is one item naming both.
+- **Findings keep their basis:** evidence, then claim, then hypothesis.
+- **Superseded trails are kept apart**, with what superseded them.
+  Contradictions name both sides. Every open question of a trail not
+  superseded is kept: a question is not dropped because a later trail
+  did not repeat it.
+- **Suggested lessons stay suggestions.** Sweep writes no lesson.
+- **Nothing is rewritten.** A digest covers trails by id. When the
+  latest digest covers them all, nothing is made, so a sweep is
+  idempotent. A new digest names the one it replaces, which stays.
+  `trails check` checks digests too.
+- **The Careometer** takes a track's latest digest in place of the
+  trails it covers that would come in only as linked or by words. What
+  is named, waited on or on this step is still taken itself, and trails
+  newer than the digest are taken one by one. At the summary level each
+  list is cut to a few, newest first, with "N more at ADDRESS#part".
+- **On a schedule:** `321 tracks step n1on sweep --sweep all --every
+  day --time 02:00` on n1on's personal track. The wake runs it as the
+  runtime's own work and leaves a trail on the step.
+- **Judgement is N1ON's**, as a later step on its track: which items are
+  the same thing worded differently, which contradict without a link.
+  It is its word on its own trail. The skill is asked of agents.321.do.
+
+Evidence: `t/87-sweep.rakutest`.
+- 1,000 trails sweep in about 0.4 s.
+- A step's horizon then takes one digest covering all 1,000, in 264
+  estimated tokens. Without it, the horizon took 12 of them one by one,
+  in 307.
+- A decision from the 7th trail of 1,000 is in the digest with its
+  source address.
+- Fifty observations said a thousand times are fifty items.
+
+This shows retrieval cost, not better work: measurement (below) is
+where that is tested.
+
 ## What is open
 
 1. **N1ON's own judgement** stays in its package (agents.321.do): when to
    divide work, and which units. 321 knows no planner by name.
-2. **Leases** for shared resources beyond the workspace (ports, databases,
-   deployment targets). A run restarted with `321 restart` does not yet
-   keep its `--step`.
-3. **Sweep** (slice 7): as ordinary work on n1on's personal track, using
-   `trails check` and adding links. It never writes a lesson.
-4. **Measurement** (slice 9): with and without a horizon on the same
+2. **N1ON's sweep review** needs a skill and an output schema in its
+   package (asked of agents.321.do), and the runtime honouring a work
+   package's `outputSchema` for it.
+3. **Measurement** (slice 9): with and without a horizon on the same
    tasks in `bench/`. Nothing yet shows that a horizon makes runs succeed
    more often or cost less, and nothing here claims it.
-5. Who may read `.321/tracks` is whoever may read the repository. Whether
+4. Who may read `.321/tracks` is whoever may read the repository. Whether
    it is committed is the owner's choice, as for lessons.

@@ -50,7 +50,7 @@ constant EXIT-LOST is export = 6;
 #| gives one.  Returns (RunDir, error).
 sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
                Str :$via = 'mission-control', :%continues, RunDir :$follows, Str :$harness = '', Bool :$isolate = False,
-               :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '', Str :$step = '', :@recall --> List) is export {
+               :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '', Str :$step = '', :@recall, :@lease --> List) is export {
     return (RunDir, 'say what the agent should do') if $request.trim eq '';
     # a follow-up goes on from a receipt: a run still going has none
     my $prev-bytes;
@@ -105,7 +105,9 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
     # What it was granted, not what its agent might be: a run that only
     # reads never waits for the workspace.
     my %queue = workspace => so($ws ne '' && !%isolation && writes-with(@(%wp<capabilities><granted> // []))),
-                limit => (($cfg.policy // {})<now> // 0).Int;
+                limit => (($cfg.policy // {})<now> // 0).Int,
+                # what it holds while it runs, by name: a port, a database, a deployment target
+                |(@lease ?? (leases => [ @lease.map(*.Str).unique ]) !! ());
     # A run another run delegated to is granted what it would be on its
     # own and nothing that one may not hand on; it spends from what is
     # left of the whole, by the time left to the whole.
@@ -177,6 +179,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
         request => $request, workspace => $ws, grants => [ |@(%wp<capabilities><granted> // []) ],
         harness => { requested => $adapter }, isolation => (%isolation ?? %isolation !! Nil), queue => %queue,
         with => [ |@with ], asked => [ |@grant ], skills => [ |@skill ], orchestration => (%orchestration ?? %orchestration !! Nil),
+        |($step ne '' ?? (step => $step, recall => [ |@recall.map(*.Str) ]) !! ()),
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();
     write-atomic($rd.run-file, encode-json-pretty(%run) ~ "\n", :durable);
 
@@ -318,10 +321,11 @@ sub home-dir-of(IO::Path $home --> IO::Path) { $home }
 sub ahead-of(RunDir $r, IO::Path $home = home-dir() --> List) is export {
     my %me = $r.run;
     my %q = (%me<queue> // {}).Hash;
-    return () unless %q<workspace> || (%q<limit> // 0) > 0;
+    my @mine = @(%q<leases> // []).map(*.Str);
+    return () unless %q<workspace> || (%q<limit> // 0) > 0 || @mine;
     my $ws = (%me<workspace> // '').Str;
     my $agent = (%me<agent><id> // %me<agent><name> // '').Str;
-    my (@ws, @agent);
+    my (@ws, @agent, @leased);
     for all-runs($home) -> $o {
         next if $o.id eq $r.id || !$o.hosted;
         my $phase = liveness($o)<phase>;
@@ -331,8 +335,9 @@ sub ahead-of(RunDir $r, IO::Path $home = home-dir() --> List) is export {
         my %o = $o.run;
         @ws.push($o) if %q<workspace> && $ws ne '' && (%o<workspace> // '') eq $ws;
         @agent.push($o) if (%o<agent><id> // %o<agent><name> // '') eq $agent;
+        @leased.push($o) if @mine && @(%o<queue><leases> // []).first({ $_ eq any(@mine) });
     }
-    my @behind = @ws;
+    my @behind = (|@ws, |@leased);
     @behind.append(@agent) if (%q<limit> // 0) > 0 && @agent >= %q<limit>;
     @behind.unique(:as(*.id)).sort(*.id).List;
 }
@@ -342,7 +347,10 @@ sub queue-reason(RunDir $r, @behind --> Str) is export {
     my %me = $r.run;
     my $ws = (%me<workspace> // '').Str;
     my @in-ws = @behind.grep({ $ws ne '' && (.run<workspace> // '') eq $ws });
+    my @mine = @(%me<queue><leases> // []).map(*.Str);
+    my @held = @behind.map({ |@(.run<queue><leases> // []) }).grep({ $_ eq any(@mine) }).unique;
     my $names = @behind.map({ "{.run<agent><displayName> // .run<agent><name> // 'a run'} {.short}" }).join(', ');
+    return "$names {@behind == 1 ?? 'holds' !! 'hold'} {@held.join(', ')}, which it needs" if @held && !@in-ws;
     @in-ws ?? "$names {@behind == 1 ?? 'is' !! 'are'} ahead of it in $ws"
            !! "{%me<agent><displayName> // 'the agent'} works on {(%me<queue> // {})<limit>} at once here, and $names {@behind == 1 ?? 'is' !! 'are'} ahead";
 }
@@ -436,7 +444,7 @@ sub host-main(Str $dir --> Int) is export {
     # and anything else said to it is kept, in order, for when it starts.
     my @early;
     my $stop-first = False;
-    if (%run<queue> // {})<workspace> || ((%run<queue> // {})<limit> // 0) > 0 {
+    if (%run<queue> // {})<workspace> || ((%run<queue> // {})<limit> // 0) > 0 || (%run<queue> // {})<leases> {
         try $r.queued-file.spurt('');
         my %pkg = (read-json-file($r.package-file) // {}).Hash;
         my $expires = (%pkg<expiresAt> // '') ne '' ?? (try DateTime.new(%pkg<expiresAt>.Str).Instant) !! Nil;
@@ -698,7 +706,10 @@ sub restart-run(RunDir $r, Str :$via = 'mission-control', Str :$harness = '', :@
         with => @(%run<with> // []).map(*.Str).List,
         # what a person adds here is theirs to grant, checked as any grant is
         grant => (|@(%run<asked> // []).map(*.Str), |@grant).unique.List,
-        skill => (|@(%run<skills> // []).map(*.Str), |@skill).unique.List);
+        skill => (|@(%run<skills> // []).map(*.Str), |@skill).unique.List,
+        # a run on a step restarts on it, told its horizon as it is now
+        step => ~(%run<step> // ''), recall => @(%run<recall> // []).map(*.Str).List,
+        lease => @((%run<queue> // {})<leases> // []).map(*.Str).List);
 }
 
 # ---------------------------------------------------------------- stopping

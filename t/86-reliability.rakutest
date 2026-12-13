@@ -1,0 +1,132 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Sys;
+use Do321::RunDir;
+use Do321::Host;
+use Do321::Tracks;
+
+if $*KERNEL.name eq 'darwin' {
+    plan :skip-all('runs are hosted on Linux for now');
+    exit 0;
+}
+
+# Unattended work has to be safe to leave: a shared thing held by one
+# run at a time, a lease that dies with its run, a run restarted on the
+# step it was on, and a run that dies on a step still leaving a trail
+# there.  Fake harness, no model.
+
+my $home = temp-dir();
+$home.chmod(0o700);
+my $trust = $home.add('trust.json');
+my $pkg = fixture('example.test/helper');
+$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
+    aliases => { helper => 'example.test/helper' } }));
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, FAKE_CLAUDE_MODE => 'hang', FAKE_CLAUDE_ESCAPEE => $home.add('escapees').Str,
+    DO_321_CLAUDE_BINARY => repo-root().add('testdata/fakeclaude-escape/claude').Str,
+    DO_321_IZ4 => '/nonexistent/iz4', DP_BIN => '', DP_EXECUTE => '', DO_321_BRIEF => '';
+%*ENV{.key} = .value for %env;
+
+sub mc(*@args --> List) {
+    my $p = run $*EXECUTABLE.Str, '-I', repo-root().add('lib').Str, repo-root().add('bin/321').Str, |@args, :out, :err, :cwd($home.Str);
+    my $out = $p.out.slurp(:close);
+    my $err = $p.err.slurp(:close);
+    ($p.exitcode, $out, $err);
+}
+sub wait-for(&cond, Num $secs = 30e0 --> Bool) {
+    my $end = now + $secs;
+    while now < $end { return True if cond(); sleep 0.2 }
+    False;
+}
+sub events(RunDir $r --> List) { $r.events-file.e ?? $r.events-file.lines.map({ parse-json($_) }).List !! () }
+sub reached(RunDir $r --> Bool) { so events($r).first(*<kind> eq 'attempt_started') }
+sub start(*@a --> RunDir) {
+    my ($rc, $out, $err) = mc('--brief', 'start', |@a);
+    die "start failed: $err" unless $rc == 0;
+    run-dir($out.split("\t")[0]);
+}
+sub kill-host(RunDir $r) {
+    # a crash: host and runtime die at once, so nothing writes a receipt
+    wait-for({ $r.host<runtimePid> }, 30e0);
+    my %h = $r.host;
+    send-signal(%h<pid>.Int, SIGKILL);
+    send-signal(%h<runtimePid>.Int, SIGKILL) if %h<runtimePid>;
+    wait-for({ liveness($r)<phase> eq 'lost' }, 15e0);
+}
+
+my @runs;
+END { for @runs -> $r { try force-stop($r) if liveness($r)<phase> ne 'ended' } }
+
+subtest 'a lease: one run at a time holds it, and it dies with its run' => {
+    my $a = start('--lease', 'port:4000', 'helper', 'serve on 4000');
+    @runs.push($a);
+    ok wait-for({ reached($a) }), 'the first run holds port:4000 and runs';
+    my $b = start('--lease', 'port:4000', 'helper', 'also wants 4000');
+    @runs.push($b);
+    my $c = start('--lease', 'db:dev', 'helper', 'wants only the database');
+    @runs.push($c);
+    ok wait-for({ reached($c) }), 'a run holding something else runs at once';
+    ok wait-for({ liveness($b)<phase> eq 'queued' }), 'the second run for port:4000 waits';
+    my $q = events($b).first(*<kind> eq 'queued');
+    ok $q && $q<payload><why>.contains('port:4000'), 'and says what it waits for' or diag $q.raku;
+    nok reached($b), 'nothing of it has run';
+    kill-host($a);
+    is liveness($a)<phase>, 'lost', 'the holder dies without a word';
+    ok wait-for({ reached($b) }), 'and the lease it held is free: the waiting run goes';
+    my ($rc, $out, $err) = mc('--brief', 'start', '--lease', 'no spaces allowed', 'helper', 'x');
+    isnt $rc, 0, 'a lease name that is not a name is refused';
+    force-stop($_) for $b, $c;
+};
+
+my $repo = temp-dir().add('shop');
+$repo.mkdir;
+run('git', '-C', $repo.Str, 'init', '-q', :out, :err).so;
+new-track($repo.Str, 'ops');
+new-step($repo.Str, 'ops', 'check the backups');
+
+subtest 'a run restarted on a step starts on that step again' => {
+    my $a = start('--workspace', $repo.Str, '--step', 'ops/1', 'helper', 'check them');
+    @runs.push($a);
+    ok wait-for({ reached($a) }), 'running on ops/1';
+    is $a.run<step>, 'ops/1', 'the run says its step';
+    my ($rc, $out, $err) = mc('stop', $a.id);
+    ok wait-for({ liveness($a)<phase> eq 'ended' }), 'stopped' or diag $err;
+    ok wait-for({ trails($repo.Str, 'ops', 1).elems == 1 }), 'it left its trail on the step';
+    ($rc, $out, $err) = mc('--brief', 'restart', '--yes', $a.id);
+    is $rc, 0, 'restarted' or diag $err;
+    my $b = run-dir($out.split("\t")[0]);
+    @runs.push($b);
+    is $b.run<step>, 'ops/1', 'the new run is on the same step';
+    ok wait-for({ reached($b) }), 'and running';
+    ok pending($repo.Str).first({ .<packageId> eq $b.id }), 'its action is in flight on the step, told its horizon as it is now';
+    force-stop($b);
+    ok wait-for({ trails($repo.Str, 'ops', 1).elems == 2 }), 'and its end is on the step too';
+};
+
+subtest 'a run that dies on a step still leaves its trail there' => {
+    new-step($repo.Str, 'ops', 'tidy the logs');
+    my $a = start('--workspace', $repo.Str, '--step', 'ops/2', 'helper', 'tidy them');
+    @runs.push($a);
+    ok wait-for({ reached($a) }), 'running on ops/2';
+    kill-host($a);
+    is trails($repo.Str, 'ops', 2).elems, 0, 'a run killed outright leaves nothing by itself';
+    ok pending($repo.Str).first({ .<packageId> eq $a.id }), 'and its step still looks busy';
+    my ($rc, $out, $err) = mc('--workspace', $repo.Str, '--brief', 'tracks', 'wake');
+    ok $out.lines.first(*.starts-with("recovered\tlocal/track/ops/2")), 'a wake records it' or diag "$out\n$err";
+    my @t = trails($repo.Str, 'ops', 2);
+    is @t.elems, 1, 'one trail';
+    is @t[0]<status>, 'interrupted', 'that says it was interrupted';
+    is @t[0]<by><kind>, 'runtime', 'in the runtime\'s word';
+    ok @t[0]<summary>.contains('look at the work itself'), 'and that nothing it did is known from a receipt';
+    ok @t[0]<handoff>, 'its handoff is kept with it';
+    nok pending($repo.Str).first({ .<packageId> eq $a.id }), 'the step is no longer busy';
+    ($rc, $out) = mc('--workspace', $repo.Str, '--brief', 'tracks', 'wake');
+    nok $out.contains('recovered'), 'recorded once';
+};
+
+done-testing;

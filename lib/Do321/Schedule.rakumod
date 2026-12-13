@@ -127,7 +127,7 @@ sub standing(Str $place, %track, %step, Int $now = time --> Hash) is export {
     my %mine = @c.first({ .<slot> eq %o<slot> }) // %();
     if %mine {
         my $then = %o<next> ?? "; next {DateTime.new(%o<next>).Str}" !! '';
-        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
+        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>" !! %mine<run><swept> ?? "swept, %mine<run><trail>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
         return %( state => 'claimed', why => "the {%o<slot>} occurrence is claimed: $how$then", slot => %o<slot>, |(%o<next> ?? (next => %o<next>) !! ()) );
     }
     for @(%step<after> // []) -> $a {

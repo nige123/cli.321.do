@@ -5,6 +5,7 @@ use Do321::JSON;
 use Do321::Learn;
 use Do321::Tracks;
 use Do321::Careometer;
+use Do321::RunDir;
 
 #| The Action Compiler: a step's horizon, said in as few words as do the
 #| job, bound late, when the action is about to run.
@@ -116,4 +117,58 @@ sub leave-step-trail(%receipt, %wp, IO::Path :$home --> Str) is export(:DEFAULT,
         (try add-trail($place, %r<track><name>, %r<step><n>.Int, %( |%plain, handoff => %p<handoff>, manifest => %p<manifest> ))) // return '';
     };
     %t<address>;
+}
+
+#| Actions in flight whose runs will never end them: what a run that
+#| died, or never started, left pending.  Each gets the trail its run
+#| would have left, from the receipt where there is one, and otherwise
+#| the runtime's word that it was interrupted, so a step is never left
+#| looking busy for ever and no action goes untraced.  A run still alive,
+#| or one that may be, is left alone.  Returns what was done, one line
+#| each.  A foreground run keeps no host to ask, so only its receipt, or
+#| a day without one, settles it.
+constant FOREGROUND-GIVE-UP = 86400;
+constant NEVER-STARTED = 600;
+
+sub reconcile-pending(Str $place, IO::Path :$home = home-dir() --> List) is export {
+    my @done;
+    for pending($place) -> %p {
+        my $id = %p<packageId>;
+        next unless valid-run-id($id);
+        my $r = run-dir($id, $home);
+        my $age = do { my $t = try DateTime.new(%p<compiled> // ''); $t.defined ?? now - $t.Instant !! 0 };
+        my %wp = (try parse-json($r.package-file.slurp)) // %( packageId => $id );
+        my ($status, $why);
+        if $r.receipt-file.e {
+            my $at = leave-step-trail($r.receipt, %wp, :$home);
+            @done.push("%p<step>: its run $id had ended; its trail is $at") if $at ne '';
+            next;
+        }
+        elsif !$r.dir.d {
+            next if $age < NEVER-STARTED;
+            ($status, $why) = 'abandoned', "it was compiled {($age / 60).Int} minutes ago and no run started for it";
+        }
+        elsif $r.hosted {
+            my %l = liveness($r);
+            next unless %l<phase> eq 'lost' || (%l<phase> eq 'ended' && %l<outcome> eq 'lost');
+            ($status, $why) = 'interrupted', "its run $id is lost: %l<why>";
+        }
+        else {
+            next if $age < FOREGROUND-GIVE-UP;
+            ($status, $why) = 'interrupted', "its run $id left no receipt a day after it began";
+        }
+        my %rc = runId => $id, packageId => $id, status => $status, summary => "Interrupted: $why. Nothing it did is known from a receipt; look at the work itself before relying on it.";
+        my $at = leave-step-trail(%rc, %wp, :$home);
+        # leave-step-trail takes the pending entry; a run with no package file has no workspace path
+        if $at eq '' && pending($place).first({ .<packageId> eq $id }) {
+            my %r = resolve($place, %p<step>, current => %());
+            unless %r<error> {
+                my %in = trail-from-receipt(%rc, %wp);
+                %in<handoff> = %p<handoff>; %in<manifest> = %p<manifest>;
+                with try add-trail($place, %r<track><name>, %r<step><n>.Int, %in) { $at = .<address>; take-pending($place, $id) }
+            }
+        }
+        @done.push("%p<step>: $why; recorded as $at") if $at ne '';
+    }
+    @done.List;
 }

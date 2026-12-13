@@ -34,6 +34,16 @@ calling program will notice. Why a choice was made is in
   trust of that moment; a missed day is not made up. `321 tracks wake
   install --yes` adds one crontab line so this machine wakes every five
   minutes; without it nothing wakes 321. `tracks hold` and `release`.
+- `321 restart` keeps a run's step. `321 start --lease NAME` (and
+  `--lease` on a scheduled step) holds a port, database or deployment
+  target. Another run that needs it waits, and a holder that dies
+  releases it. A wake records a trail for any action on a step whose run
+  died or never started.
+- `321 trails sweep [TRACK]` consolidates a track's trails into a digest
+  (`NAME/digest/N`), with no model: each item names its trails, findings
+  keep their basis, and superseded trails and contradictions are kept
+  apart. A run on a step takes the digest in place of the trails it
+  covers. `--sweep` on a step runs it on a schedule.
 
 ## 0.22.0, 2026-12-12
 
