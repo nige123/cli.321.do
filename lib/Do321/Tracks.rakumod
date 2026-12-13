@@ -162,7 +162,9 @@ sub step(Str $place, Str $name, Int $n) is export {
 
 #| Add the next step to a track, numbered after the last.  Two writers at
 #| once get two numbers.
-sub new-step(Str $place, Str $name, Str $objective, :$after) is export {
+#| A step may say who runs it (`run`: agent, request, grants) and when
+#| (`schedule`, Do321::Schedule); both are written with it, once.
+sub new-step(Str $place, Str $name, Str $objective, :$after, :%run, :%schedule) is export {
     my @after = ($after // ()).flat;
     my %t = track($place, $name) // return fail("there is no track called '$name' here");
     return fail("a step says what it is for") if $objective.trim eq '';
@@ -170,7 +172,8 @@ sub new-step(Str $place, Str $name, Str $objective, :$after) is export {
     loop {
         my %s = schema => SCHEMA-STEP, id => new-ulid(), track => %t<id>, n => $n,
                 address => step-address($name, $n), objective => clean($objective.trim), created => stamp(),
-                |(@after ?? (after => [@after.map(*.Int)]) !! ());
+                |(@after ?? (after => [@after.map(*.Int)]) !! ()),
+                |(%run ?? (run => %run) !! ()), |(%schedule ?? (schedule => %schedule) !! ());
         return %s if publish-new(steps-dir($place, $name).add(~$n).add('step.json'), encode-json-pretty(%s) ~ "\n");
         $n++;
     }

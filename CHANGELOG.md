@@ -27,6 +27,13 @@ calling program will notice. Why a choice was made is in
   horizon. Each unit of its plan becomes a step on the same track, waiting
   on the step and on the units it follows, and leaves its trail there. The
   orchestration's end is a trail on the step, linked to each unit's.
+- Scheduled steps: `321 tracks step TRACK WORDS --agent A` with `--at
+  TIME` or `--every day --time HH:MM --tz ZONE`. `321 tracks due` says
+  where each stands (held, waiting, claimed, blocked, running or due).
+  `321 tracks wake` starts what is due, once per occurrence, under the
+  trust of that moment; a missed day is not made up. `321 tracks wake
+  install --yes` adds one crontab line so this machine wakes every five
+  minutes; without it nothing wakes 321. `tracks hold` and `release`.
 
 ## 0.22.0, 2026-12-12
 

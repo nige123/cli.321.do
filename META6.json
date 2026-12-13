@@ -79,6 +79,7 @@
     "Do321::Run": "lib/Do321/Run.rakumod",
     "Do321::RunDir": "lib/Do321/RunDir.rakumod",
     "Do321::RunWords": "lib/Do321/RunWords.rakumod",
+    "Do321::Schedule": "lib/Do321/Schedule.rakumod",
     "Do321::Screen": "lib/Do321/Screen.rakumod",
     "Do321::Screens": "lib/Do321/Screens.rakumod",
     "Do321::Shape": "lib/Do321/Shape.rakumod",

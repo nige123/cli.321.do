@@ -1,0 +1,167 @@
+# Scheduled steps: future work is NEXT work with a time on it.  What is
+# due is decided without a model; each occurrence is claimed by one waker
+# only; a missed day is not made up; nothing wakes unless a person put a
+# line in their crontab; and a run started at a wake is built under the
+# trust of that moment, never the step's.  The harness is the fake.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Trust;
+use Do321::Digest;
+use Do321::RunDir;
+use Do321::Tracks;
+use Do321::Schedule;
+
+if $*KERNEL.name eq 'darwin' { plan :skip-all('runs are hosted on Linux for now'); exit 0 }
+
+my sub repo(Str $name --> Str) {
+    my $d = temp-dir().add($name);
+    $d.mkdir;
+    run('git', '-C', $d.Str, 'init', '-q', :out, :err).so;
+    $d.Str;
+}
+my $place = repo('shop');
+new-track($place, 'ops');
+my $DAY = 86400;
+
+subtest 'a schedule is checked as it is given' => {
+    ok shape-schedule(:at('tomorrow'))<error>, 'a time without its zone is refused';
+    is shape-schedule(:at('2026-12-14T02:00:00+01:00'))<once>, '2026-12-14T01:00:00Z', 'a time with its offset is kept in UTC';
+    ok shape-schedule(:every<week>, :time<02:00>)<error>, 'every day, for now';
+    ok shape-schedule(:every<day>, :time<25:00>)<error>, 'a time of day that is not one';
+    ok shape-schedule(:every<day>, :time<02:00>, :tz<Nowhere/Atlantis>)<error>, 'a zone the system does not know';
+    is-deeply shape-schedule(:every<day>, :time<02:00>, :tz<Europe/London>), %( every => 'day', time => '02:00', tz => 'Europe/London' ), 'a daily time in a zone';
+    is epoch-at('2026-07-01', '02:00', 'Europe/London'), epoch-at('2026-07-01', '02:00') - 3600, 'a zone\'s summer time is its own';
+    is epoch-at('2026-12-01', '02:00', 'Europe/London'), epoch-at('2026-12-01', '02:00'), 'and its winter time too';
+};
+
+subtest 'where a step stands, in order: held, waiting, claimed, blocked, running, due' => {
+    my $now = time;
+    my %t = track($place, 'ops');
+    my %first = new-step($place, 'ops', 'check the backups', run => %( agent => 'helper', request => 'check them' ));
+    is standing($place, %t, %first, $now)<state>, 'due', 'a step with someone to run it and no time is due at once';
+    my %later = new-step($place, 'ops', 'later', run => %( agent => 'helper', request => 'x' ), schedule => %( once => DateTime.new($now + 3600).Str ));
+    is standing($place, %t, %later, $now)<state>, 'waiting', 'one whose time has not come waits';
+    is standing($place, %t, %later, $now + 7200)<state>, 'due', 'and is due once it has';
+    my %after = new-step($place, 'ops', 'after the check', :after(%first<n>), run => %( agent => 'helper', request => 'y' ));
+    is standing($place, %t, %after, $now)<state>, 'blocked', 'one that waits on a step without a completed trail is blocked';
+    add-trail($place, 'ops', %first<n>, %( headline => 'backups fine', status => 'completed' ));
+    is standing($place, %t, %after, $now)<state>, 'due', 'and is due once that step completed';
+    hold-step($place, 'ops', %after<n>);
+    is standing($place, %t, %after, $now)<state>, 'held', 'a person can hold it';
+    release-step($place, 'ops', %after<n>);
+    is standing($place, %t, %after, $now)<state>, 'due', 'and release it';
+    ok claim($place, 'ops', %after<n>, standing($place, %t, %after, $now)), 'a waker claims the occurrence';
+    is standing($place, %t, %after, $now)<state>, 'claimed', 'which is then claimed, not due again';
+    add-pending($place, %( packageId => '01AAAAAAAAAAAAAAAAAAAAAAAA', step => %first<address> ));
+    my %f2 = step($place, 'ops', %first<n>);
+    is standing($place, %t, %f2, $now)<state>, 'running', 'a step with an action in flight is running';
+    take-pending($place, '01AAAAAAAAAAAAAAAAAAAAAAAA');
+};
+
+subtest 'every day: one occurrence a day, a missed day not made up, the zone respected' => {
+    my %t = track($place, 'ops');
+    my %s = new-step($place, 'ops', 'sweep', run => %( agent => 'helper', request => 'sweep' ), schedule => %( every => 'day', time => '02:00', tz => 'Europe/London' ));
+    my $created = DateTime.new(%s<created>).posix;
+    my $d1 = epoch-at(date-in($created + $DAY, 'Europe/London'), '02:00', 'Europe/London');
+    nok standing($place, %t, %s, $created)<slot>, 'nothing falls due before the step was made';
+    my %at1 = standing($place, %t, %s, $d1 + 60);
+    is %at1<state>, 'due', 'due a minute after 02:00 London time';
+    is %at1<slot>, date-in($d1, 'Europe/London'), 'the occurrence is that London day';
+    is standing($place, %t, %s, $d1 - 60)<state>, 'waiting', 'and waiting a minute before';
+    ok claim($place, 'ops', %s<n>, %at1), 'claimed';
+    is standing($place, %t, %s, $d1 + 3600)<state>, 'claimed', 'the same day is not run twice';
+    my %at4 = standing($place, %t, %s, $d1 + 3 * $DAY + 60);
+    is %at4<state>, 'due', 'three days on, it is due again';
+    is %at4<missed>, 2, 'once, saying two days went by';
+};
+
+subtest 'one occurrence, many wakers: exactly one claim' => {
+    my %t = track($place, 'ops');
+    my %s = new-step($place, 'ops', 'contended', run => %( agent => 'helper', request => 'z' ));
+    my $root = repo-root();
+    my @p = (^6).map({ Proc::Async.new($*EXECUTABLE, '-I', $root.add('lib').Str, '-e',
+        'use Do321::Tracks; use Do321::Schedule; my %t = track(@*ARGS[0], "ops"); my %s = step(@*ARGS[0], "ops", @*ARGS[1].Int); print claim(@*ARGS[0], "ops", @*ARGS[1].Int, standing(@*ARGS[0], %t, %s)) ?? "won" !! "lost"',
+        $place, ~%s<n>) });
+    my @res = @p.map(-> $p { my $buf = ''; $p.stdout.tap({ $buf ~= $_ }); (start { await $p.start; $buf }) });
+    my @w = await @res;
+    is @w.grep('won').elems, 1, 'one waker won';
+    is claims($place, 'ops', %s<n>).elems, 1, 'and there is one claim';
+};
+
+# ---- through the real CLI ----------------------------------------------------------------
+my $home = temp-dir().add('home');
+$home.mkdir; $home.chmod(0o700);
+my $trust = temp-dir().add('trust.json');
+my sub write-trust(Bool :$with-helper = True) {
+    my $dir = fixture('example.test/helper');
+    $trust.spurt(to-wire('TrustConfig', load('TrustConfig', { schema => SCHEMA-TRUST-CONFIG,
+        publishers => { 'example.test' => { packages => $with-helper ?? { helper => { path => $dir.Str, version => '1.2.0', digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } !! {} } },
+        aliases => $with-helper ?? { helper => 'example.test/helper' } !! {} })));
+}
+write-trust();
+my $tab = temp-dir().add('crontab.txt');
+my $fake-crontab = temp-dir().add('crontab');
+$fake-crontab.spurt("#!/bin/sh\nif [ \"\$1\" = \"-l\" ]; then cat '$tab' 2>/dev/null; exit 0; fi\ncat > '$tab'\n");
+$fake-crontab.chmod(0o755);
+my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, DO_321_CLAUDE_BINARY => fake-claude().Str, FAKE_CLAUDE_MODE => 'complete',
+          DO_321_CRONTAB => $fake-crontab.Str, DO_321_BRIEF => '';
+my $shop = repo('shop2');
+my sub t(*@a) { x321('--trust', $trust.Str, '--workspace', $shop, |@a, :%env) }
+
+subtest 'a person schedules a step, and a wake starts it once' => {
+    t('tracks', 'new', 'ops');
+    my ($rc, $out, $err) = t('tracks', 'step', 'ops', 'tidy the notes', '--agent', 'helper', '--at', DateTime.new(time - 60).Str);
+    is $rc, 0, 'scheduled' or diag $err;
+    ok $out.contains('nothing on this machine wakes 321'), 'it says plainly that nothing wakes it yet';
+    ($rc, $out) = t('--brief', 'tracks', 'due');
+    ok $out.starts-with("due\tlocal/track/ops/1\thelper"), 'tracks due: state, step, agent, why';
+    ($rc, $out, $err) = t('--brief', 'tracks', 'wake');
+    is $rc, 0, 'tracks wake' or diag $err;
+    ok $out.starts-with("started\tlocal/track/ops/1\tonce\t"), 'it started the step' or diag "$out\n$err";
+    my $run = $out.split("\t")[3].trim;
+    ($rc, $out) = t('--brief', 'tracks', 'wake');
+    is $out, '', 'a second wake starts nothing';
+    my $rd = run-dir($run, $home);
+    my $end = now + 60;
+    sleep 0.3 while now < $end && !(trails($shop, 'ops', 1));
+    is trails($shop, 'ops', 1).elems, 1, 'the run left its trail on the step';
+    ($rc, $out) = t('--brief', 'tracks', 'due');
+    ok $out.starts-with("claimed\tlocal/track/ops/1"), 'and the step is claimed, with its run';
+    ok $home.add('scheduled-places').slurp.contains($shop), 'the home keeps the place\'s path, to visit it at a wake';
+};
+
+subtest 'at a wake, the trust of that moment decides, not the step\'s' => {
+    t('tracks', 'step', 'ops', 'once more', '--agent', 'helper');
+    write-trust(:!with-helper);
+    my ($rc, $out, $err) = t('--brief', 'tracks', 'wake');
+    is $rc, 1, 'the wake says something did not start';
+    ok $out.starts-with("failed\tlocal/track/ops/2"), 'which step';
+    ($rc, $out) = t('--brief', 'tracks', 'due');
+    ok $out.lines.first({ .starts-with("claimed\tlocal/track/ops/2") && .contains('could not start') }), 'and the step says why, and is not tried again by itself';
+    write-trust();
+};
+
+subtest 'nothing wakes 321 unless a person says yes' => {
+    my ($rc, $out) = t('--brief', 'tracks', 'wake', 'status');
+    is $out, "not-installed\n", 'not installed';
+    ($rc, $out) = t('tracks', 'wake', 'install');
+    ok $out.contains('This adds one line to your crontab'), 'without --yes it only shows the line';
+    nok $tab.e && $tab.slurp.contains('tracks wake'), 'and changes nothing';
+    $tab.spurt("0 9 * * * echo mine\n");
+    ($rc, $out) = t('tracks', 'wake', 'install', '--yes');
+    is $rc, 0, 'with --yes';
+    ok $tab.slurp.contains("0 9 * * * echo mine\n"), 'the person\'s own lines stay';
+    ok $tab.slurp.lines.first(*.ends-with(CRON-MARK)), 'and one line of 321\'s is added';
+    t('tracks', 'wake', 'install', '--yes');
+    is $tab.slurp.lines.grep(*.ends-with(CRON-MARK)).elems, 1, 'once, however often it is asked';
+    ($rc, $out) = t('--brief', 'tracks', 'wake', 'status');
+    is $out, "installed\n", 'status says so';
+    t('tracks', 'wake', 'remove', '--yes');
+    is $tab.slurp, "0 9 * * * echo mine\n", 'remove takes out only its own line';
+};
+
+done-testing;

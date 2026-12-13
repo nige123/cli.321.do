@@ -1671,7 +1671,7 @@ my sub track-flags(Global $g, @args --> List) {
 }
 sub cmd-tracks(Env $env, Global $g, @args --> Int) {
     my ($a, $json, $brief) = track-flags($g, @args);
-    tracks-command($env, place-here($g), @$a, :$json, :$brief);
+    tracks-command($env, place-here($g), @$a, :$json, :$brief, home => home-of($env));
 }
 sub cmd-trails(Env $env, Global $g, @args --> Int) {
     my ($a, $json, $brief) = track-flags($g, @args);

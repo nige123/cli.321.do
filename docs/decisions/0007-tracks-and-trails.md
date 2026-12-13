@@ -1,8 +1,8 @@
 # 0007: Tracks and Action Trails, kept in the place the work is done
 
-Status: slices 1 to 5 built, 2026-12-13: tracks, trails, the Careometer,
-the Action Compiler and orchestration on a step. Scheduling and Sweep are
-not built. What is open is listed at the end.
+Status: slices 1 to 6 built, 2026-12-13: tracks, trails, the Careometer,
+the Action Compiler, orchestration on a step and scheduled steps. Sweep
+and measurement are not built. What is open is listed at the end.
 
 ## Context
 
@@ -139,13 +139,59 @@ it checks and grants:
 
 Evidence: `t/84-orchestrate-steps.rakutest`.
 
+## Scheduled steps (slice 6)
+
+Future work is NEXT work with a time on it, through the same pipeline as
+any run (`Do321::Schedule`):
+
+- **What a step can carry.** Who runs it (`run`: agent, request,
+  optional grants, `--isolate`) and when (`schedule`: once `--at` a time
+  given with its zone, or `--every day --time HH:MM --tz ZONE`). Both are
+  written with the step, once. A step with someone to run it and no time
+  is due at the next wake.
+- **Where it stands**, decided without a model, in this order: held,
+  waiting (its time has not come), claimed (this occurrence already
+  was), blocked (a step it waits on has no completed trail), running (an
+  action on it is in flight), due.
+- **Duplicates.** A waker claims an occurrence by hard-linking a claim
+  file, which fails if one is there, so many wakers start it once. The
+  claim comes before the start: a waker that dies between them leaves a
+  claim with no run, and `tracks due` says so. That is at most once,
+  never twice. Nothing claims exactly once.
+- **Missed windows.** Only the latest occurrence runs, and it records
+  how many went by. Nothing falls due before the step was made.
+- **Time zones** come from the system's zone files, through GNU `date`.
+  A zone those files do not have is refused, because `date` would read
+  it as UTC without a word.
+- **Authority is decided at the wake.** A run is started as
+  `321 start --step` starts one, under the trust and policy of that
+  moment. An agent no longer trusted fails to start, and the step says
+  why. Nothing granted when the step was made carries over.
+- **A real wake.** A time in a file wakes no process. `321 tracks wake`
+  starts what is due here and in every place that has something
+  scheduled; those places are kept in the home as paths. Something must
+  call it. `321 tracks wake install` shows the crontab line (every five
+  minutes) and adds it only with `--yes`. `tracks due`, `tracks step`
+  and `tracks wake status` say plainly whether this machine wakes at
+  all. There is no daemon.
+- **Holding.** `tracks hold STEP` starts nothing on a step until
+  `tracks release`. It does not stop a run already going; `321 stop`
+  does that.
+
+Evidence: `t/85-schedule.rakutest`: zones, missed days, six wakers with
+one claim, a wake through the real CLI and host that leaves the step's
+trail, a revoked agent, and a fake crontab whose other lines stay.
+
+Not built: resource leases beyond the workspace queue, and more than
+`every day`.
+
 ## What is open
 
 1. **N1ON's own judgement** stays in its package (agents.321.do): when to
    divide work, and which units. 321 knows no planner by name.
-2. **Scheduling, worktrees and leases** (slice 6). `321 start --isolate`
-   and the workspace queue exist; a wake mechanism does not. A run
-   restarted with `321 restart` does not yet keep its `--step`.
+2. **Leases** for shared resources beyond the workspace (ports, databases,
+   deployment targets). A run restarted with `321 restart` does not yet
+   keep its `--step`.
 3. **Sweep** (slice 7): as ordinary work on n1on's personal track, using
    `trails check` and adding links. It never writes a lesson.
 4. **Measurement** (slice 9): with and without a horizon on the same

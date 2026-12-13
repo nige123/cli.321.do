@@ -1,0 +1,234 @@
+unit module Do321::Schedule;
+
+use Do321::JSON;
+use Do321::Protocol;
+use Do321::RunDir;
+use Do321::Sys;
+use Do321::Tracks;
+
+#| Future work is NEXT work with a time on it.  A step may say who runs it
+#| (`run`: an agent and a request) and when (`schedule`: once at a time,
+#| or every day at a time in a zone).  Nothing here wakes by itself: a
+#| time kept in a file wakes no process.  `321 tracks wake` starts what is
+#| due, and something must call it: a person, or a line in their crontab
+#| that `321 tracks wake install` writes only when they say yes.
+#|
+#| What is due is decided without a model, in this order:
+#|   held      a person held the step; nothing starts until it is released
+#|   waiting   its time has not come
+#|   claimed   this occurrence was already claimed, by this or another waker
+#|   blocked   a step it waits on has no trail that completed
+#|   running   an action on it is in flight
+#|   due       none of these
+#|
+#| An occurrence is claimed by creating its claim file, which fails if it
+#| exists: two wakers never start the same occurrence.  A claim comes
+#| before the start, so a waker that dies between the two leaves a claim
+#| with no run: at most once, never twice, and said so.  A day missed is
+#| not made up: only the latest occurrence runs, and the claim says how
+#| many went by.  At a wake the run is built as any run is, under today's
+#| trust and policy: nothing granted when the step was made carries over.
+
+constant SCHEMA-CLAIM is export = 'schedule-claim.v1';
+constant DONE-STATES  = <completed no_change>;
+
+my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
+
+#| Seconds since the epoch for a wall-clock time in a zone, by the
+#| system's zone database (GNU date).  UTC needs nothing.
+sub epoch-at(Str $date, Str $time, Str $tz = 'UTC' --> Int) is export {
+    return DateTime.new("{$date}T{$time}:00Z").posix if $tz eq 'UTC' | 'Z' | '';
+    my $p = run 'date', '-d', "$date $time", '+%s', :out, :err, :env(%( |%*ENV, TZ => $tz ));
+    my $o = $p.out.slurp(:close).trim;
+    $p.err.slurp(:close);
+    die "the time $date $time could not be read in the zone $tz" unless $p.exitcode == 0 && $o ~~ /^ \d+ $/;
+    $o.Int;
+}
+
+#| The calendar date in a zone for a moment.
+sub date-in(Int $epoch, Str $tz = 'UTC' --> Str) is export {
+    return DateTime.new($epoch).yyyy-mm-dd if $tz eq 'UTC' | 'Z' | '';
+    my $p = run 'date', '-d', "@$epoch", '+%F', :out, :err, :env(%( |%*ENV, TZ => $tz ));
+    my $o = $p.out.slurp(:close).trim;
+    $p.err.slurp(:close);
+    $o;
+}
+
+#| A schedule as a person gives it, checked: `at` an ISO time with its
+#| offset, or `every day` at HH:MM in a zone the system knows.
+sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 'UTC' --> Hash) is export {
+    if $at ne '' {
+        return %( error => 'give --at or --every, not both' ) if $every ne '';
+        my $d = try DateTime.new($at);
+        return %( error => "--at $at: give the time with its zone, as 2026-12-14T02:00:00Z or 2026-12-14T02:00:00+01:00" ) without $d;
+        return %( once => $d.utc.Str.subst(/\.\d+/, '') );
+    }
+    return %() if $every eq '';
+    return %( error => "--every is day, for now; not '$every'" ) unless $every eq 'day';
+    return %( error => "--time is HH:MM, not '$time'" ) unless $time ~~ /^ (\d\d) ':' (\d\d) $/ && $0 < 24 && $1 < 60;
+    # date(1) reads an unknown zone as UTC without a word: ask the zone files
+    my $zones = (%*ENV<TZDIR> // '/usr/share/zoneinfo').IO;
+    return %( error => "the zone '$tz' is not one this system knows" )
+        unless $tz eq 'UTC' || ($tz ~~ /^ <[A..Za..z0..9_+-]>+ ['/' <[A..Za..z0..9_+-]>+]* $/ && $zones.add($tz).f);
+    %( every => 'day', :$time, :$tz );
+}
+
+# ------------------------------------------------------------ step state
+
+my sub step-dir(Str $place, Str $name, Int $n --> IO::Path) { tracks-dir($place).add($name).add('steps').add(~$n) }
+my sub claims-dir(Str $place, Str $name, Int $n --> IO::Path) { step-dir($place, $name, $n).add('claims') }
+
+sub held(Str $place, Str $name, Int $n --> Bool) is export { step-dir($place, $name, $n).add('held').e }
+sub hold-step(Str $place, Str $name, Int $n, Str $by = '') is export { step-dir($place, $name, $n).add('held').spurt("$by {stamp()}\n") }
+sub release-step(Str $place, Str $name, Int $n) is export { step-dir($place, $name, $n).add('held').unlink }
+
+sub claims(Str $place, Str $name, Int $n --> List) is export {
+    my $d = claims-dir($place, $name, $n);
+    return () unless $d.d;
+    $d.dir(test => / '.json' $ /).grep({ !.basename.ends-with('.run.json') }).sort.map({
+        my %c = (try parse-json(.slurp)) // %();
+        my $r = .parent.add(.basename.subst('.json', '.run.json'));
+        %( |%c, |($r.e ?? (run => (try parse-json($r.slurp)) // %()) !! ()) );
+    }).List;
+}
+
+#| The occurrence a step is at now: its slot name and when it fell due,
+#| and how many earlier ones went by unclaimed.  Nil when none has come.
+sub occurrence(%step, Int $now = time --> Hash) is export {
+    my %s = %step<schedule> // return Nil;
+    if %s<once> {
+        my $t = DateTime.new(%s<once>).posix;
+        return %( slot => 'once', at => $t, missed => 0 ) if $now >= $t;
+        return %( next => $t );
+    }
+    my $tz = %s<tz> // 'UTC';
+    my $today = date-in($now, $tz);
+    my $t = epoch-at($today, %s<time>, $tz);
+    my $created = DateTime.new(%step<created>).posix;
+    if $now < $t {
+        my $y = date-in($t - 86400, $tz);
+        my $ty = epoch-at($y, %s<time>, $tz);
+        return %( next => $t ) if $ty < $created;
+        return %( slot => $y, at => $ty, missed => 0, next => $t );
+    }
+    return %( next => epoch-at(date-in($t + 86400, $tz), %s<time>, $tz) ) if $t < $created;
+    %( slot => $today, at => $t, missed => 0, next => epoch-at(date-in($t + 86400, $tz), %s<time>, $tz) );
+}
+
+#| Where a step stands, by the rules above, with the reason in words.
+sub standing(Str $place, %track, %step, Int $now = time --> Hash) is export {
+    my $name = %track<name>;
+    my $n = %step<n>.Int;
+    return %( state => 'unscheduled', why => 'no one is set to run it' ) unless %step<run>;
+    return %( state => 'held', why => 'a person held it: 321 tracks release ' ~ "$name/$n" ) if held($place, $name, $n);
+    my %o = %step<schedule> ?? (occurrence(%step, $now) // %()) !! %( slot => 'once', at => DateTime.new(%step<created>).posix, missed => 0 );
+    return %( state => 'waiting', why => "its time is {DateTime.new(%o<next>).Str}", next => %o<next> ) unless %o<slot>;
+    my @c = claims($place, $name, $n);
+    my %mine = @c.first({ .<slot> eq %o<slot> }) // %();
+    if %mine {
+        my $then = %o<next> ?? "; next {DateTime.new(%o<next>).Str}" !! '';
+        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
+        return %( state => 'claimed', why => "the {%o<slot>} occurrence is claimed: $how$then", slot => %o<slot>, |(%o<next> ?? (next => %o<next>) !! ()) );
+    }
+    for @(%step<after> // []) -> $a {
+        my @t = trails($place, $name, $a.Int);
+        return %( state => 'blocked', why => "it waits on $name/$a, which has no completed trail yet" ) unless @t && @t[*-1]<status> eq any(DONE-STATES);
+    }
+    return %( state => 'running', why => 'an action on it is in flight' ) if pending($place).first({ .<step> eq %step<address> });
+    my $missed = %step<schedule> && %step<schedule><every> && @c
+        ?? ((%o<at> - DateTime.new(@c[*-1]<at>).posix) / 86400).Int - 1 !! 0;
+    %( state => 'due', why => 'due now', slot => %o<slot>, at => %o<at>, missed => max(0, $missed) );
+}
+
+#| Claim one occurrence.  True for the one waker that made the claim.
+sub claim(Str $place, Str $name, Int $n, %st --> Bool) is export {
+    return False unless (%st<state> // '') eq 'due' && %st<slot> && %st<at>.defined;
+    my $d = claims-dir($place, $name, $n);
+    $d.mkdir;
+    my $f = $d.add("%st<slot>.json");
+    my $tmp = $d.add(".tmp-{new-ulid()}");
+    $tmp.spurt(encode-json(%( schema => SCHEMA-CLAIM, slot => %st<slot>, at => DateTime.new(%st<at>).Str, missed => %st<missed> // 0,
+                               claimed => stamp(), pid => my-pid() )) ~ "\n");
+    my $ok = so try { $tmp.link($f.Str); True };
+    $tmp.unlink;
+    $ok;
+}
+
+sub record-start(Str $place, Str $name, Int $n, Str $slot, %what) is export {
+    write-atomic(claims-dir($place, $name, $n).add("$slot.run.json"), encode-json(%what) ~ "\n");
+}
+
+#| Every step here that someone is set to run, with where it stands.
+sub schedule-board(Str $place, Int $now = time --> List) is export {
+    my @b;
+    for tracks($place) -> %t {
+        for steps($place, %t<name>).grep(*<run>) -> %s {
+            @b.push(%( track => %t, step => %s, |standing($place, %t, %s, $now) ));
+        }
+    }
+    @b.List;
+}
+
+# ------------------------------------------------------------ the places a waker visits
+
+#| The places that have something scheduled, kept in the home as paths
+#| and nothing else, so one wake can visit them all.
+sub places-file(IO::Path $home --> IO::Path) is export { $home.add('scheduled-places') }
+
+sub scheduled-places(IO::Path $home --> List) is export {
+    my $f = places-file($home);
+    $f.e ?? $f.lines.grep({ $_ ne '' && .IO.d }).unique.List !! ();
+}
+
+sub note-place(IO::Path $home, Str $place) is export {
+    return if $place eq any(scheduled-places($home));
+    $home.mkdir;
+    places-file($home).spurt("$place\n", :append);
+}
+
+# ------------------------------------------------------------ the wake mechanism
+
+constant CRON-MARK is export = '# 321 tracks wake';
+
+sub crontab-bin(--> Str) { %*ENV<DO_321_CRONTAB> // 'crontab' }
+
+#| The crontab as it is now, or Nil when there is no crontab to read.
+sub crontab-now(--> Str) is export {
+    my $p = try run crontab-bin(), '-l', :out, :err;
+    return Str without $p;
+    my $o = $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    $p.exitcode == 0 ?? $o !! '';
+}
+
+sub wake-line(--> Str) is export {
+    my @argv = runtime-argv().map({ .contains(' ') ?? "'$_'" !! $_ });
+    "*/5 * * * * {@argv.join(' ')} --brief tracks wake >/dev/null 2>&1 {CRON-MARK}";
+}
+
+#| Whether this machine wakes 321 to start what is due: only a line in
+#| this person's crontab says yes.  Nothing else is claimed.
+sub wake-installed(--> Bool) is export {
+    my $c = crontab-now() // return False;
+    so $c.lines.first(*.ends-with(CRON-MARK));
+}
+
+sub set-crontab(Str $text --> Str) {
+    my $p = run crontab-bin(), '-', :in, :out, :err;
+    $p.in.print($text);
+    try { $p.in.close; Nil };
+    $p.out.slurp(:close);
+    my $e = $p.err.slurp(:close);
+    $p.exitcode == 0 ?? '' !! ($e.trim || 'crontab refused it');
+}
+
+sub install-wake(--> Str) is export {
+    my $c = crontab-now() // return 'there is no crontab on this machine';
+    return '' if $c.lines.first(*.ends-with(CRON-MARK));
+    set-crontab($c ~ ($c eq '' || $c.ends-with("\n") ?? '' !! "\n") ~ wake-line() ~ "\n");
+}
+
+sub remove-wake(--> Str) is export {
+    my $c = crontab-now() // return 'there is no crontab on this machine';
+    set-crontab($c.lines.grep({ !.ends-with(CRON-MARK) }).map({ "$_\n" }).join);
+}

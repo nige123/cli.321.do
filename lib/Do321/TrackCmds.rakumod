@@ -7,6 +7,8 @@ use Do321::RunDir;
 use Do321::Tracks;
 use Do321::Careometer;
 use Do321::Handoff;
+use Do321::Schedule;
+use Do321::Sys;
 
 #| The words `321 tracks` and `321 trails`: the screens over Do321::Tracks.
 #| The place is the repository the command is typed in; outside one there
@@ -41,18 +43,21 @@ my sub take-opt(@a, Str $flag --> Str) {
 
 my sub steps-word(Int $n --> Str) { many-of($n, 'step') }
 
-sub tracks-command($env, Str $place, @args, Bool :$json = False, Bool :$brief = False --> Int) is export {
+sub tracks-command($env, Str $place, @args, Bool :$json = False, Bool :$brief = False, IO::Path :$home = home-dir() --> Int) is export {
     my $o = Out.new(w => $env.stdout, e => $env.stderr, :$json, :$brief);
     my @a = @args.Array;
     my $sub = @a ?? @a.shift !! 'list';
-    return $o.fail('tracks', "it is list, new, step, use, show or horizon, not '$sub'", 'see what each does', '321 help tracks')
-        unless $sub eq any(<list new step use show horizon>);
+    return $o.fail('tracks', "it is list, new, step, use, show, horizon, due, wake, hold or release, not '$sub'", 'see what each does', '321 help tracks')
+        unless $sub eq any(<list new step use show horizon due wake hold release>);
     return $o.fail('tracks', 'a track lives in a repository, and this directory is in none',
-        'work from inside the repository, or name it', '321 --workspace <repo> tracks') if $place eq '' && $sub ne 'list';
+        'work from inside the repository, or name it', '321 --workspace <repo> tracks') if $place eq '' && $sub ne 'list' | 'wake';
     given $sub {
         when 'list' { list-tracks($o, $place) }
         when 'new'  { new-track-cmd($o, $place, @a) }
-        when 'step' { new-step-cmd($o, $place, @a) }
+        when 'step' { new-step-cmd($o, $place, @a, $home) }
+        when 'due'  { due-cmd($o, $place) }
+        when 'wake' { wake-cmd($o, $place, $home, @a) }
+        when 'hold' | 'release' { hold-cmd($o, $place, $sub, @a) }
         when 'use'  { use-cmd($o, $place, @a) }
         when 'show' { show-cmd($o, $place, @a) }
         when 'horizon' { horizon-cmd($o, $place, @a) }
@@ -138,19 +143,133 @@ my sub new-track-cmd(Out $o, Str $place, @a --> Int) {
     0;
 }
 
-my sub new-step-cmd(Out $o, Str $place, @a --> Int) {
+my sub new-step-cmd(Out $o, Str $place, @a, IO::Path $home --> Int) {
     my $after = take-opt(@a, '--after');
+    my $agent = take-opt(@a, '--agent');
+    my $request = take-opt(@a, '--request');
+    my %sched = shape-schedule(at => take-opt(@a, '--at') // '', every => take-opt(@a, '--every') // '',
+                               time => take-opt(@a, '--time') // '', tz => take-opt(@a, '--tz') // 'UTC');
+    my @grants;
+    while (my $gr = take-opt(@a, '--grant')).defined { @grants.push($gr) }
+    my $isolate = so @a.first('--isolate');
+    @a = @a.grep(* ne '--isolate');
+    return $o.fail('tracks step', %sched<error>) if %sched<error>;
+    return $o.fail('tracks step', 'a time to run needs someone to run it: give --agent', 'for example', '321 tracks step n1on "sweep" --agent n1on --every day --time 02:00') if %sched && !$agent.defined;
     my $where = @a.shift // return $o.fail('tracks step', 'say which track, and what the step is for', 'for example', '321 tracks step paydance "find why duplicates get through"');
     my $objective = @a.join(' ');
     my %r = resolve($place, $where);
     return $o.fail('tracks step', %r<error>, 'see the tracks here', '321 tracks') if %r<error>;
     return $o.fail('tracks step', "%r<address> is a %r<kind>; a step is added to a track") unless %r<kind> eq 'track';
-    my %s = (try new-step($place, %r<track><name>, $objective, |($after ?? (after => $after.split(',')) !! ()))) // return $o.fail('tracks step', ~$!.message);
+    my %run = $agent.defined ?? %( agent => $agent, request => ($request // $objective), |(@grants ?? (grants => @grants) !! ()), |($isolate ?? (isolate => True) !! ()) ) !! %();
+    my %s = (try new-step($place, %r<track><name>, $objective, |($after ?? (after => $after.split(',')) !! ()), :%run, schedule => %sched)) // return $o.fail('tracks step', ~$!.message);
+    note-place($home, $place) if %run;
     if $o.json { $o.doc(%s); return 0 }
     if $o.brief { $o.say(%s<address>); return 0 }
-    $o.say(header('tracks step', %s<address>), '', "{glyph('yes')} %s<objective>", '',
-        next-text('leave a trail on it from a run that ended', "321 trails record RUN --step {%r<track><name>}/%s<n>"));
+    my $when = !%run ?? '' !! %sched<once> ?? "%run<agent> runs it at %sched<once>" !! %sched<every> ?? "%run<agent> runs it every day at %sched<time> %sched<tz>" !! "%run<agent> runs it at the next wake";
+    $o.say(header('tracks step', %s<address>), '', "{glyph('yes')} %s<objective>" ~ ($when ne '' ?? ". $when, once what it waits on is done." !! ''), '');
+    if %run && !wake-installed() {
+        $o.say(row-lines('wakes', 'nothing on this machine wakes 321 yet: it starts when 321 tracks wake is run').join("\n"), '');
+        $o.say(next-text('let this machine wake it every five minutes', '321 tracks wake install'));
+    }
+    elsif %run { $o.say(next-text('see what is due', '321 tracks due')) }
+    else { $o.say(next-text('run it, told its horizon', "321 --step {%r<track><name>}/%s<n> <agent> <request...>")) }
     0;
+}
+
+my sub when-text(%b --> Str) {
+    %b<step><schedule>
+        ?? (%b<step><schedule><once> ?? "once at %b<step><schedule><once>" !! "daily %b<step><schedule><time> %b<step><schedule><tz>")
+        !! 'at the next wake';
+}
+
+my sub due-cmd(Out $o, Str $place --> Int) {
+    my @b = schedule-board($place);
+    if $o.json { $o.doc(%( schema => '321-tracks-due/1', wakes => wake-installed(), steps => @b.map({ %( address => .<step><address>, state => .<state>, why => .<why>, agent => .<step><run><agent>, when => when-text($_) ) }) )); return 0 }
+    if $o.brief { $o.say(brief-line(.<state>, .<step><address>, .<step><run><agent>, .<why>)) for @b; return 0 }
+    $o.say(header('tracks due', @b ?? "{@b.grep(*<state> eq 'due').elems} of {@b.elems} due now" !! 'nothing scheduled here'), '');
+    for @b -> %b {
+        $o.say(sprintf("  %-9s %s  %s, %s", %b<state>, %b<step><address>.subst('local/track/', ''), %b<step><run><agent>, when-text(%b)));
+        $o.say("            {%b<why>}") unless %b<state> eq 'due';
+    }
+    $o.say('') if @b;
+    $o.say(row-lines('wakes', wake-installed() ?? 'every five minutes, by a line in your crontab' !! 'nothing wakes 321 on this machine: what is due starts when 321 tracks wake is run').join("\n"), '');
+    $o.say(@b.first(*<state> eq 'due') ?? next-text('start what is due', '321 tracks wake') !! wake-installed() ?? next-text('see a step', '321 tracks show TRACK/STEP') !! next-text('let this machine wake it', '321 tracks wake install'));
+    0;
+}
+
+my sub hold-cmd(Out $o, Str $place, Str $how, @a --> Int) {
+    my $where = @a.shift // return $o.fail("tracks $how", 'say which step', 'for example', "321 tracks $how n1on/1");
+    my %r = resolve($place, $where);
+    return $o.fail("tracks $how", %r<error>) if %r<error>;
+    return $o.fail("tracks $how", "%r<address> is a %r<kind>; a step is held") unless %r<kind> eq 'step';
+    $how eq 'hold' ?? hold-step($place, %r<track><name>, %r<step><n>.Int, %*ENV<USER> // '') !! release-step($place, %r<track><name>, %r<step><n>.Int);
+    if $o.brief || $o.json { $o.say(%r<address>); return 0 }
+    $o.say(header("tracks $how", %r<address>), '',
+        $how eq 'hold' ?? "{glyph('yes')} Held. Nothing on it starts until you release it; what is running is not stopped (321 stop does that)."
+                       !! "{glyph('yes')} Released. It starts at the next wake once it is due.", '');
+    0;
+}
+
+#| Start what is due, here and in every place with something scheduled.
+#| Each occurrence is claimed first, and only by one waker.  A run is
+#| started as `321 start --step` starts one: under today's trust.
+my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
+    my $how = @a.shift // '';
+    given $how {
+        when 'status' {
+            my $on = wake-installed();
+            if $o.json { $o.doc(%( schema => '321-wake/1', installed => $on, line => wake-line(), places => scheduled-places($home) )); return 0 }
+            if $o.brief { $o.say($on ?? 'installed' !! 'not-installed'); return 0 }
+            $o.say(header('tracks wake', $on ?? 'this machine wakes 321 every five minutes' !! 'nothing wakes 321 on this machine'), '');
+            $o.say(row-lines('places', scheduled-places($home).join(', ') || 'none has anything scheduled').join("\n"), '');
+            $o.say($on ?? next-text('stop it', '321 tracks wake remove') !! next-text('let it', '321 tracks wake install'));
+            return 0;
+        }
+        when 'install' | 'remove' {
+            unless so @a.first('--yes') {
+                $o.say(header("tracks wake $how", 'your crontab'), '',
+                    $how eq 'install' ?? "This adds one line to your crontab, so this machine starts what is due every five minutes:" !! 'This takes the line 321 added out of your crontab.',
+                    '', "  {wake-line()}", '', next-text('do it', "321 tracks wake $how --yes"));
+                return 0;
+            }
+            my $why = $how eq 'install' ?? install-wake() !! remove-wake();
+            return $o.fail("tracks wake $how", $why) if $why ne '';
+            $o.say($how eq 'install' ?? "{glyph('yes')} This machine now starts what is due every five minutes. 321 tracks wake remove stops it."
+                                      !! "{glyph('yes')} Nothing on this machine wakes 321 now.");
+            return 0;
+        }
+        when '' { }
+        default { return $o.fail('tracks wake', "it is wake, wake status, wake install or wake remove, not '$how'") }
+    }
+    my @places = ($place ne '' ?? ($place,) !! ()).Slip, |scheduled-places($home);
+    my @started;
+    for @places.unique -> $p {
+        for schedule-board($p).grep(*<state> eq 'due') -> %b {
+            my ($name, $n) = %b<track><name>, %b<step><n>.Int;
+            next unless claim($p, $name, $n, %b);
+            my %run = %b<step><run>;
+            my @argv = |runtime-argv(), '--workspace', $p, '--brief', 'start', '--step', %b<step><address>,
+                       |(%run<grants> // []).map({ ('--grant', $_) }).flat, |(%run<isolate> ?? ('--isolate',) !! ()), %run<agent>, %run<request>;
+            my $proc = run |@argv, :out, :err;
+            my $out = $proc.out.slurp(:close);
+            my $err = $proc.err.slurp(:close).trim;
+            my %what = $proc.exitcode == 0
+                ?? %( runId => $out.split("\t")[0].trim, started => DateTime.now.utc.Str.subst(/\.\d+/, '') )
+                !! %( error => ($err.lines.first(*.trim ne '') // "exit {$proc.exitcode}") );
+            record-start($p, $name, $n, %b<slot>, %what);
+            @started.push(%( address => %b<step><address>, slot => %b<slot>, missed => %b<missed> // 0, |%what ));
+        }
+    }
+    if $o.json { $o.doc(%( schema => '321-wake-result/1', started => @started )); return @started.first(*<error>) ?? EXIT-FOUND !! 0 }
+    if $o.brief { $o.say(brief-line(.<error> ?? 'failed' !! 'started', .<address>, .<slot>, .<runId> // .<error>)) for @started; return @started.first(*<error>) ?? EXIT-FOUND !! 0 }
+    $o.say(header('tracks wake', @started ?? "{many-of(@started.elems, 'step')} started" !! 'nothing is due'), '');
+    for @started -> %s {
+        $o.say(%s<error> ?? "  {glyph('no')} %s<address>: it could not start: %s<error>"
+                         !! "  {glyph('yes')} %s<address>, the %s<slot> occurrence: run %s<runId>" ~ (%s<missed> ?? "; %s<missed> earlier ones went by and are not made up" !! ''));
+    }
+    $o.say('') if @started;
+    $o.say(next-text('watch them', '321 status'));
+    @started.first(*<error>) ?? EXIT-FOUND !! 0;
 }
 
 my sub use-cmd(Out $o, Str $place, @a --> Int) {
