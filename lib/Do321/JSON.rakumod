@@ -166,6 +166,8 @@ sub write-value(Any $v, Str $out is rw, Bool :$canonical = False, Int :$indent) 
         # the number 0 and the string ''): when its text is not a number's
         # text, it is written as the text it is, never as nothing.
         when { $_ ~~ Str && $_ ~~ Numeric && $_.Str !~~ / ^ '-'? \d / } { $out ~= escape-string($v.Str, :$wire) }
+        # A number that was never given a value has nothing to write but null.
+        when { $_ ~~ Numeric && !$_.defined } { $out ~= 'null' }
         when Int        { $out ~= $v.Str }
         when Numeric    { $out ~= format-number($v) }
         when Str        { $out ~= escape-string($v, :$wire) }
