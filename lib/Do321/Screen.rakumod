@@ -243,53 +243,72 @@ my sub cell-ink($c --> Str) { $c ~~ State ?? state-colour($c.word) !! '' }
 my sub table-lines(Table $t, Int $width, Bool :$colour, Bool :$utf8 --> List) {
     my @rows = $t.rows.map(*.list);
     return () unless @rows;
-    my $cols = @rows.map(*.elems).max;
-    my @w = (^$cols).map(-> $i {
+    my $count = @rows.map(*.elems).max;
+    my @wide = (^$count).map(-> $i {
         ((@rows.map({ cell-text(.[$i], :$utf8).chars }), ($t.heads[$i] // '').chars).flat).max
     });
-    # How much room each column gets.  Where the window is too narrow, the
-    # widest column in the middle gives way first - it is the description,
-    # and the eye can live with less of it.  The first column and the last
-    # are kept whole: the first says which row this is, and the last says
-    # what happened, which is the reason the table is being read.
-    my $room = $width - 2;
-    my @span = (^$cols).map(-> $i { @w[$i] + ($i == $cols - 1 ?? 0 !! 2) });
-    my @keep = (^$cols).map({ True });
-    my sub width-used() { [+] (^$cols).grep({ @keep[$_] }).map({ @span[$_] }) }
-    # A middle column is squeezed to 14 and then dropped: in a narrow
-    # window the description is what a person can do without.  The first
-    # column and the last are never dropped - the first says which row
-    # this is, the last says what happened, and that is the reason the
-    # table is being read at all.
-    while width-used() > $room {
-        my @mid = (1 ..^ $cols - 1).grep({ @keep[$_] });
-        last unless @mid;
-        my $i = @mid.max({ @span[$_] });
-        @span[$i] > 14 ?? @span[$i]-- !! (@keep[$i] = False);
-    }
-    # whatever is left belongs to the last column, which gives up its
-    # words rather than the line
-    if $cols > 1 {
-        my $used = [+] (^$cols).grep({ @keep[$_] && $_ != $cols - 1 }).map({ @span[$_] });
-        @span[$cols - 1] = max(6, $room - $used);
-    }
-    my sub lay(@cells, Bool :$head = False --> Str) {
-        my @parts;
-        for (^$cols).grep({ @keep[$_] }) -> $i {
-            my $text = $head ?? (@cells[$i] // '').Str !! cell-text(@cells[$i], :$utf8);
-            my $fits = @span[$i] - ($i == $cols - 1 ?? 0 !! 2);
-            if $text.chars > $fits && $fits > 1 {
-                $text = $text.substr(0, $fits - 1) ~ ($utf8 ?? '…' !! '.');
-            }
-            my $shown = $head ?? ink($text, 'dim', :$colour) !! ink($text, cell-ink(@cells[$i]), :$colour);
-            @parts.push($shown ~ ' ' x max(0, @span[$i] - $text.chars));
-        }
-        ('  ' ~ @parts.join).trim-trailing;
-    }
+    my $columns = Columns.new(:$count, :$colour, :$utf8, span => (^$count).map(-> $i { @wide[$i] + ($i == $count - 1 ?? 0 !! 2) }).Array);
+    $columns.fit-into($width - 2);
     my @out;
-    @out.push(lay($t.heads, :head)) if $t.heads;
-    @out.push(lay($_)) for @rows;
+    @out.push($columns.lay($t.heads, :head)) if $t.heads;
+    @out.push($columns.lay($_)) for @rows;
     @out.List;
+}
+
+#| A table's columns: how much room each gets, its gap included, and
+#| which are shown at all.
+#|
+#| Where the window is too narrow, the widest column in the middle gives
+#| way first: it is the description, and the eye can live with less of
+#| it.  It is squeezed to 14 and then dropped.  The first column and the
+#| last are never dropped: the first says which row this is, and the last
+#| says what happened, which is the reason the table is being read.
+my class Columns {
+    has Int $.count;
+    has @.span;
+    has @!keep;
+    has Bool $.colour;
+    has Bool $.utf8;
+
+    submethod TWEAK { @!keep = (^$!count).map({ True }) }
+
+    method shown(--> List) { (^$!count).grep({ @!keep[$_] }).List }
+    method is-last(Int $i --> Bool) { $i == $!count - 1 }
+
+    method fit-into(Int $room) {
+        self.squeeze-the-middle($room);
+        self.give-the-rest-to-the-last($room) if $!count > 1;
+    }
+
+    method squeeze-the-middle(Int $room) {
+        while ([+] self.shown.map({ @!span[$_] })) > $room {
+            my @mid = (1 ..^ $!count - 1).grep({ @!keep[$_] });
+            last unless @mid;
+            my $i = @mid.max({ @!span[$_] });
+            @!span[$i] > 14 ?? @!span[$i]-- !! (@!keep[$i] = False);
+        }
+    }
+
+    #| Whatever is left belongs to the last column, which gives up its
+    #| words rather than the line.
+    method give-the-rest-to-the-last(Int $room) {
+        my $used = [+] self.shown.grep({ !self.is-last($_) }).map({ @!span[$_] });
+        @!span[$!count - 1] = max(6, $room - $used);
+    }
+
+    #| One row of the table, or its heads, as a line.
+    method lay(@cells, Bool :$head = False --> Str) {
+        ('  ' ~ self.shown.map({ self.lay-cell(@cells[$_], $_, :$head) }).join).trim-trailing;
+    }
+
+    #| A cell in its column: cut to fit, inked, and padded to the next.
+    method lay-cell($cell, Int $i, Bool :$head --> Str) {
+        my $text = $head ?? ($cell // '').Str !! cell-text($cell, :$!utf8);
+        my $fits = @!span[$i] - (self.is-last($i) ?? 0 !! 2);
+        $text = $text.substr(0, $fits - 1) ~ ($!utf8 ?? '…' !! '.') if $text.chars > $fits && $fits > 1;
+        my $shown = $head ?? ink($text, 'dim', :$!colour) !! ink($text, cell-ink($cell), :$!colour);
+        $shown ~ ' ' x max(0, @!span[$i] - $text.chars);
+    }
 }
 
 my sub upshot-lines(Upshot $v, Int $width, Bool :$colour, Bool :$utf8 --> List) {
