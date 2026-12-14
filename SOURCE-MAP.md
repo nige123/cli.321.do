@@ -77,6 +77,7 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/Deck/Marks.rakumod` | a run's state as a mark, a word, a tone and a light |
 | `lib/Do321/Deck/Flow/Board.rakumod` | where each run, agent and harness sits on the flow's board |
 | `lib/Do321/Deck/Model.rakumod` | what the screen knows between keys: the crew, the lens, the typed line, the layout |
+| `lib/Do321/Deck/Flow.rakumod` | the flow view: how the lens walks it and how it is drawn |
 | `lib/Do321/Digest.rakumod` | a package directory's digest, and checking its signature |
 | `lib/Do321/Dossier.rakumod` | a step's dossier, worded, kept by digest and told beside the package |
 | `lib/Do321/Ed25519.rakumod` | Ed25519 signatures in plain Raku |
