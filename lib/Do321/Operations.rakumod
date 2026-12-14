@@ -371,42 +371,55 @@ sub resolve(Str $place, Str $address, Hash :$current = current($place) --> Hash)
     $part //= '';
     return %( error => "'#$part' is not a part of a report: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(|PARTS, |DIGEST-PARTS);
     return %( error => 'no address given' ) if $path eq '';
-    if $path ~~ /^ <[0..9 A..H J K M N P..T V..Z]> ** 26 $/ {
-        my %t = all-reports($place).first({ .<id> eq $path }) // return %( error => "no report here has the id $path" );
-        return %( kind => 'report', report => %t, address => %t<address>, :$part );
-    }
+    return report-with-id($place, $path, $part) if $path ~~ /^ <[0..9 A..H J K M N P..T V..Z]> ** 26 $/;
     my @p = $path.split('/');
     @p = @p[2..*] if @p >= 3 && @p[0] eq 'local' && @p[1] eq 'operation';
     return %( error => "'$path' is not an address here: operations are local/operation/NAME" ) if @p[0] ~~ /^ <[a..z]>+ $/ && @p >= 3 && @p[0] ne 'local' && @p[1] eq 'operation';
-    my ($name, $n, $m);
-    if @p >= 2 && @p[*-2] eq 'digest' {
-        return %( error => "'{@p[*-1]}' is not a digest number" ) unless @p[*-1] ~~ /^ \d+ $/;
-        return %( error => "'$path': a digest is NAME/digest/N" ) unless @p == 3 || (@p == 2 && $current<operation>);
-        my $tn = @p == 3 ?? @p[0] !! $current<operation>;
-        my %t = operation($place, $tn) // return %( error => "there is no operation called '$tn' here" );
-        my $k = @p[*-1].Int;
-        my %d = read-doc(operations-dir($place).add($tn).add('digests').add(sprintf('%06d.json', $k)))
-            // return %( error => "there is no digest local/operation/$tn/digest/$k here: 321 reports sweep makes one" );
-        return %( error => "'#$part' is not a part of a digest: $(DIGEST-PARTS.join(', '))" ) if $part ne '' && $part ne any(DIGEST-PARTS);
-        return %( kind => 'digest', operation => %t, digest => %d, address => "local/operation/$tn/digest/$k", :$part );
-    }
+    return digest-at($place, $path, @p, $part, $current) if @p >= 2 && @p[*-2] eq 'digest';
     return %( error => "'#$part' is a part of a digest, not of a report: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(PARTS) && @p >= 3;
-    if @p[0] ~~ /^ \d+ $/ {
-        my $cur = $current<operation> // return %( error => "'$path' is relative, and no operation is in use here: say which, as NAME/$path" );
-        return %( error => "'$path' has too many parts for a relative address" ) if @p > 2;
-        $name = $cur;
-        if @p == 2 { ($n, $m) = @p[0].Int, @p[1].Int }
-        elsif $current<step> { ($n, $m) = $current<step>.Int, @p[0].Int }
-        else { $n = @p[0].Int }
-    }
-    else {
-        $name = @p[0];
-        return %( error => "'$path' has too many parts: a report is NAME/STEP/REPORT" ) if @p > 3;
-        return %( error => "'{@p[1]}' is not a step number" ) if @p >= 2 && @p[1] !~~ /^ \d+ $/;
-        return %( error => "'{@p[2]}' is not a report number" ) if @p == 3 && @p[2] !~~ /^ \d+ $/;
-        $n = @p[1].Int if @p >= 2;
-        $m = @p[2].Int if @p == 3;
-    }
+    my %where = @p[0] ~~ /^ \d+ $/ ?? relative-to($current, $path, @p) !! named-in-full($path, @p);
+    return %where if %where<error>;
+    what-is-at($place, %where<name>, %where<n>, %where<m>, $part);
+}
+
+#| A report by its id, wherever in this place it is.
+my sub report-with-id(Str $place, Str $id, Str $part --> Hash) {
+    my %t = all-reports($place).first({ .<id> eq $id }) // return %( error => "no report here has the id $id" );
+    %( kind => 'report', report => %t, address => %t<address>, :$part );
+}
+
+#| NAME/digest/N, or digest/N under the operation in use.
+my sub digest-at(Str $place, Str $path, @p, Str $part, $current --> Hash) {
+    return %( error => "'{@p[*-1]}' is not a digest number" ) unless @p[*-1] ~~ /^ \d+ $/;
+    return %( error => "'$path': a digest is NAME/digest/N" ) unless @p == 3 || (@p == 2 && $current<operation>);
+    my $tn = @p == 3 ?? @p[0] !! $current<operation>;
+    my %t = operation($place, $tn) // return %( error => "there is no operation called '$tn' here" );
+    my $k = @p[*-1].Int;
+    my %d = read-doc(operations-dir($place).add($tn).add('digests').add(sprintf('%06d.json', $k)))
+        // return %( error => "there is no digest local/operation/$tn/digest/$k here: 321 reports sweep makes one" );
+    return %( error => "'#$part' is not a part of a digest: $(DIGEST-PARTS.join(', '))" ) if $part ne '' && $part ne any(DIGEST-PARTS);
+    %( kind => 'digest', operation => %t, digest => %d, address => "local/operation/$tn/digest/$k", :$part );
+}
+
+#| N or N/M: a step or a report under the operation, or the step, in use.
+my sub relative-to($current, Str $path, @p --> Hash) {
+    my $name = $current<operation> // return %( error => "'$path' is relative, and no operation is in use here: say which, as NAME/$path" );
+    return %( error => "'$path' has too many parts for a relative address" ) if @p > 2;
+    return %( :$name, n => @p[0].Int, m => @p[1].Int ) if @p == 2;
+    return %( :$name, n => $current<step>.Int, m => @p[0].Int ) if $current<step>;
+    %( :$name, n => @p[0].Int );
+}
+
+#| NAME, NAME/STEP or NAME/STEP/REPORT.
+my sub named-in-full(Str $path, @p --> Hash) {
+    return %( error => "'$path' has too many parts: a report is NAME/STEP/REPORT" ) if @p > 3;
+    return %( error => "'{@p[1]}' is not a step number" ) if @p >= 2 && @p[1] !~~ /^ \d+ $/;
+    return %( error => "'{@p[2]}' is not a report number" ) if @p == 3 && @p[2] !~~ /^ \d+ $/;
+    %( name => @p[0], |(@p >= 2 ?? (n => @p[1].Int) !! ()), |(@p == 3 ?? (m => @p[2].Int) !! ()) );
+}
+
+#| The operation, the step or the report that a name and its numbers lead to.
+my sub what-is-at(Str $place, $name, $n, $m, Str $part --> Hash) {
     my %t = operation($place, $name) // return %( error => "there is no operation called '$name' here" );
     return %( kind => 'operation', operation => %t, address => operation-address($name), :$part ) without $n;
     my %s = step($place, $name, $n) // return %( error => "there is no step {step-address($name, $n)} here" );
