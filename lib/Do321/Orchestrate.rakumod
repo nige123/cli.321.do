@@ -226,6 +226,250 @@ sub resume-orchestration(Orch $o --> Str) is export {
 }
 
 # ---------------------------------------------------------------- the host
+#| What a block makes, or the words of why it could not.
+my sub made-or-why(&make --> List) {
+    my $made = try make();
+    $made.defined ?? ($made, '') !! (Nil, $!.message);
+}
+
+#| One orchestration being hosted: what was asked, where it has got to,
+#| and the stages it goes through.  Every stage that ends the orchestration
+#| returns its exit code; one that does not returns nothing.
+my class Hosting {
+    has Orch $.o;
+    has %.rec;                  # the record: what was asked
+    has %.st;                   # the state: kept on disk at every change
+    has IO::Path $.home;
+    has $!planner;              # the run that makes the plan
+    has %!wl;                   # the limits of the plan's own package
+    has $!deadline = Inf;
+
+    method save { write-atomic($!o.state-file, encode-json-pretty(%!st) ~ "\n", :durable) }
+    method make-note(Str $text) { %!st<notes>.push(%( at => stamp(), :$text )); self.save }
+    method end-with(Str $status, Str $why --> Int) { finish($!o, %!st, $status, $why) }
+
+    method host(--> Int) {
+        %!st<notes> //= [];
+        # 1. the plan: from the agent that delegates, as a run of its own
+        with self.ask-for-the-plan  { return $_ }
+        with self.wait-for-the-plan { return $_ }
+        with self.take-the-plan     { return $_ }
+        self.make-each-unit-a-step;
+        # 2. the work: each unit when what it waits for is done
+        self.work-the-units;
+        self.end-with(self.how-it-ended, '');
+    }
+
+    method ask-for-the-plan {
+        return Nil if (%!st<planner> // '') ne '';
+        my ($rd, $err) = (%!rec<package> // '') ne ''
+            ?? launch-package(%!rec<package>.IO, workspace => (%!rec<workspace> // ''), home => $!home, via => 'orchestration')
+            !! launch-run(%!rec<agent>, %!rec<objective>, workspace => (%!rec<workspace> // ''), home => $!home, via => 'orchestration',
+                          orchestration => %( id => $!o.id, unit => 'plan' ), step => (%!rec<step> // ''));
+        with $err { return self.end-with('denied', "the plan could not be asked for: $err") }
+        %!st<planner> = $rd.id;
+        %!st<startedAt> = stamp();
+        self.save;
+        Nil;
+    }
+
+    method wait-for-the-plan {
+        $!planner = run-dir(%!st<planner>, $!home);
+        my $asked = False;
+        until $!planner.receipt-file.e {
+            if $!o.stop-file.e && !$asked { try request-stop($!planner, reason => 'the orchestration was stopped', client => 'orchestration'); $asked = True }
+            return self.end-with('failed', 'the plan was never made: its run was lost') if liveness($!planner)<phase> eq 'lost';
+            sleep POLL;
+        }
+        Nil;
+    }
+
+    #| Read the plan from its run's receipt, with the authority it may be
+    #| carried out under; a plan that asks for more is refused before
+    #| anything starts.
+    method take-the-plan {
+        my %pr = $!planner.receipt;
+        my %wp = (read-json-file($!planner.package-file) // {}).Hash;
+        %!st<planReceipt> = %( runId => $!planner.id, receiptId => (%pr<receiptId> // ''), receiptDigest => (%pr<receiptDigest> // ''),
+                              agent => ((%pr<agent> // {})<id> // ''), status => (%pr<status> // '') );
+        return self.end-as-the-plan-did(%pr) if (%pr<status> // '') ne 'completed';
+        my @units = @(((%pr<evidence> // {})<delegation> // {})<units> // []).grep(Associative).map(*.Hash);
+        my @delegable = @((%wp<capabilities> // {})<delegable> // []);
+        my @team = @((%wp<context> // {})<team> // []).grep(Associative);
+        my %limits = plan-limits(%( |((load-resolved-manifest(%pr<agent><id> // '') // {})<delegates> // {}) ));
+        %!wl = (%wp<capabilities> // {})<limits> // {};
+        %!st<authority> = %( delegable => [ |@delegable ], team => [ @team.map(*<agent>) ], |%limits,
+                            |((%!wl<maxUsd> // '') ne '' ?? (maxUsd => %!wl<maxUsd>) !! ()), |((%!wl<timeout> // '') ne '' ?? (timeout => %!wl<timeout>) !! ()) );
+        with plan-problems(@units, :@team, :@delegable, :%limits) -> @why {
+            return self.refuse-the-plan(@units, @why) if @why;
+        }
+        self.begin-the-work-on(@units) unless %!st<units> && %!st<units>.elems;
+        Nil;
+    }
+
+    #| A plan that was not made ends the orchestration as its run ended.
+    method end-as-the-plan-did(%pr --> Int) {
+        my $why = (%pr<blockedOn> // '') ne '' ?? %pr<blockedOn> !! (%pr<summary> // 'the plan was not made');
+        self.end-with((%pr<status> // 'failed') eq 'blocked' ?? 'blocked' !! (%pr<status> // 'failed'), $why);
+    }
+
+    method refuse-the-plan(@units, @why --> Int) {
+        %!st<plan> = [ |@units ];
+        self.end-with('denied', 'the plan was refused before anything started: ' ~ @why.join('; '));
+    }
+
+    method begin-the-work-on(@units) {
+        %!st<plan> = [ |@units ];
+        %!st<units> = %( @units.map({ .<id> => %( status => U-WAITING, attempts => [] ) }) );
+        %!st<phase> = 'working';
+        self.save;
+    }
+
+    #| On a step: each unit a step of its own, after the step and after the
+    #| units it waits for, made once, in an order that lets each name the
+    #| steps before it.
+    method make-each-unit-a-step {
+        return unless (%!rec<step> // '') ne '' && !%!st<unitSteps>;
+        my $place = place-of(%!rec<workspace> // '');
+        my %parent = resolve($place, %!rec<step>, current => %());
+        my %made;
+        my @todo = @(%!st<plan>);
+        while @todo {
+            my $i = @todo.first({ waits-for($_).all ∈ %made.keys }, :k) // last;
+            my %u = @todo.splice($i, 1)[0];
+            my $req = %u<request>.Str.lines.first(*.trim ne '') // %u<request>.Str;
+            $req = $req.substr(0, 199) ~ '…' if $req.chars > 200;
+            my ($step, $why) = made-or-why({ new-step($place, %parent<operation><name>, "%u<id> for %u<agent>: $req",
+                after => (%parent<step><n>.Int, |waits-for(%u).map({ %made{$_}<n> }))) });
+            without $step {
+                self.make-note("the units could not be made steps of {%!rec<step>}: $why");
+                last;
+            }
+            %made{%u<id>} = $step;
+        }
+        %!st<unitSteps> = %( %made.map({ .key => .value<address> }) );
+        self.make-note("each unit is a step of {%!rec<step>}'s operation: {%!st<unitSteps>.values.sort.join(', ')}") if %made;
+        self.save;
+    }
+
+    method work-the-units {
+        $!deadline = (%!wl<timeout> // '') ne '' ?? DateTime.new(%!st<startedAt>).Instant + parse-duration(%!wl<timeout>) !! Inf;
+        loop {
+            self.take-in-what-ended;
+            self.skip-what-can-no-longer-start;
+            my $spent = spent(%!st, $!home, $!planner);
+            my $stop = self.why-stop-now($spent);
+            self.wind-down($stop) if $stop ne '';
+            self.start-what-can($spent) if $stop eq '';
+            self.save;
+            last unless %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-WAITING | U-RUNNING });
+            sleep POLL;
+        }
+    }
+
+    method take-in-what-ended {
+        my @running = %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-RUNNING });
+        self.take-in-the-end-of($_) for @running;
+    }
+
+    #| A unit whose run has ended is done, tried again, or failed.
+    method take-in-the-end-of(%u) {
+        my %s := %!st<units>{%u<id>};
+        my $rd = run-dir(%s<attempts>[*-1]<runId>, $!home);
+        my %l = liveness($rd);
+        return unless %l<phase> eq 'ended' | 'lost';
+        my %rc = $rd.receipt;
+        %s<attempts>[*-1]<status> = %l<phase> eq 'lost' ?? 'lost' !! (%rc<status> // 'unknown');
+        %s<attempts>[*-1]<receiptDigest> = %rc<receiptDigest> if %rc<receiptDigest>;
+        %s<attempts>[*-1]<cost> = %rc<cost> if %rc<cost>;
+        %s<attempts>[*-1]<harness> = (%rc<harness> // {})<name> if %rc<harness>;
+        %s<summary> = (%rc<summary> // '').Str;
+        # a run that found nothing to change has done what it was asked,
+        # a review most of all
+        if (%rc<status> // '') eq 'completed' | 'no_change' { %s<status> = U-DONE; self.make-note("{%u<id>} done ({%u<agent>}): {first-line(%s<summary>)}"); return }
+        # recovery: a run that failed is tried again, up to the limit; a
+        # run that was blocked, denied or stopped is an answer, not a fault
+        if (%rc<status> // 'failed') eq 'failed' && %s<attempts>.elems <= %!st<authority><maxRetries> && !$!o.stop-file.e {
+            self.make-note("{%u<id>} failed and is tried again: {first-line(%s<summary>)}");
+            %s<status> = U-WAITING;
+            return;
+        }
+        %s<status> = U-FAILED;
+        self.make-note("{%u<id>} ended {%s<attempts>[*-1]<status>}: {first-line(%s<summary>)}");
+    }
+
+    #| A unit that waits for one that did not get done will never start.
+    method skip-what-can-no-longer-start {
+        for %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-WAITING }) -> %u {
+            if waits-for(%u).first({ %!st<units>{$_}<status> eq U-FAILED | U-SKIPPED | U-UNSTARTED }) -> $d {
+                %!st<units>{%u<id>}<status> = U-SKIPPED;
+                %!st<units>{%u<id>}<why> = "'$d' did not get done";
+            }
+        }
+    }
+
+    #| Why the work should stop now, or '': a person stopped it, the time
+    #| allowed ran out, or the budget is spent.
+    method why-stop-now($spent) {
+        my $stop = $!o.stop-file.e ?? ((read-json-file($!o.stop-file) // {})<reason> // 'stopped') !! '';
+        %!st<stoppedBy> = $stop if $stop ne '' && !%!st<stoppedBy>;
+        $stop = 'the time allowed ran out' if $stop eq '' && now > $!deadline;
+        $stop = "the budget of \${%!st<authority><maxUsd>} is spent" if $stop eq '' && %!st<authority><maxUsd>.defined && $spent >= %!st<authority><maxUsd>;
+        $stop;
+    }
+
+    #| Stopping: what waits will not start, and what runs is asked to stop, once.
+    method wind-down($stop) {
+        for %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-WAITING }) -> %u {
+            %!st<units>{%u<id>}<status> = U-UNSTARTED;
+            %!st<units>{%u<id>}<why> = $stop;
+        }
+        %!st<stopping> = $stop;
+        for %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-RUNNING }) -> %u {
+            my %s := %!st<units>{%u<id>};
+            next if %s<attempts>[*-1]<stopAsked>;
+            try request-stop(run-dir(%s<attempts>[*-1]<runId>, $!home), reason => "the orchestration: $stop", client => 'orchestration');
+            %s<attempts>[*-1]<stopAsked> = True;
+        }
+    }
+
+    #| Start each unit whose waiting is over, while there is room to run one more.
+    method start-what-can($spent) {
+        my $free = %!st<authority><maxConcurrent> - %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-RUNNING }).elems;
+        for %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-WAITING && !waits-for($_).first({ %!st<units>{$_}<status> ne U-DONE }).defined }) -> %u {
+            last if $free <= 0;
+            $free-- if self.start-the-unit(%u, $spent);
+        }
+    }
+
+    #| Start one unit, with its share of the budget and the time that is
+    #| left.  True when it started.
+    method start-the-unit(%u, $spent --> Bool) {
+        my $left = %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-WAITING | U-RUNNING }).elems || 1;
+        my $share = %!st<authority><maxUsd>.defined ?? max(0, (%!st<authority><maxUsd> - $spent) / $left) !! Nil;
+        my $tl = $!deadline == Inf ?? '' !! max(1, ($!deadline - now).Int) ~ 's';
+        my $unit-step = ((%!st<unitSteps> // {}){%u<id>} // '');
+        my ($rd, $err) = launch-run(%u<agent>, request-for(%u, %!st, $!home, :on-steps($unit-step ne '')), workspace => (%!rec<workspace> // ''), home => $!home,
+            via => 'orchestration', orchestration => %( id => $!o.id, unit => %u<id> ),
+            ceiling => [ |@(%!st<authority><delegable>) ], max-usd => $share, timeout => $tl, step => $unit-step);
+        my %s := %!st<units>{%u<id>};
+        with $err {
+            %s<status> = U-FAILED;
+            %s<why> = $err;
+            self.make-note("{%u<id>} could not start: $err");
+            return False;
+        }
+        %s<attempts>.push(%( runId => $rd.id, startedAt => stamp() ));
+        %s<status> = U-RUNNING;
+        self.make-note("{%u<id>} started ({%u<agent>})");
+        True;
+    }
+
+    method how-it-ended(--> Str) {
+        my @st = %!st<plan>.map({ %!st<units>{.<id>}<status> });
+        %!st<stoppedBy> ?? 'stopped' !! @st.first({ $_ ne U-DONE }).defined ?? 'failed' !! 'completed';
+    }
+}
 
 #| `321 orchestration host DIR`: be the host of one orchestration.
 sub orchestration-host(Str $dir --> Int) is export {
@@ -235,170 +479,8 @@ sub orchestration-host(Str $dir --> Int) is export {
     my %me = proc-stat(my-pid()) // {};
     write-atomic($o.host-file, encode-json(%( pid => my-pid(), startTicks => (%me<start> // 0), bootId => boot-id(), startedAt => stamp() )) ~ "\n", :durable);
     my %rec = $o.record;
-    my %st = $o.state;
-    my $home = $o.dir.parent.parent;
     %*ENV<DO_321_TRUST> = %rec<trust> if (%rec<trust> // '') ne '';
-    my sub save() { write-atomic($o.state-file, encode-json-pretty(%st) ~ "\n", :durable) }
-    my sub note(Str $text) { %st<notes>.push(%( at => stamp(), :$text )); save() }
-    %st<notes> //= [];
-
-    # 1. the plan: from the agent that delegates, as a run of its own
-    unless (%st<planner> // '') ne '' {
-        my ($rd, $err) = (%rec<package> // '') ne ''
-            ?? launch-package(%rec<package>.IO, workspace => (%rec<workspace> // ''), :$home, via => 'orchestration')
-            !! launch-run(%rec<agent>, %rec<objective>, workspace => (%rec<workspace> // ''), :$home, via => 'orchestration',
-                          orchestration => %( id => $o.id, unit => 'plan' ), step => (%rec<step> // ''));
-        with $err { return finish($o, %st, 'denied', "the plan could not be asked for: $err") }
-        %st<planner> = $rd.id;
-        %st<startedAt> = stamp();
-        save();
-    }
-    my $planner = run-dir(%st<planner>, $home);
-    my $asked = False;
-    until $planner.receipt-file.e {
-        if $o.stop-file.e && !$asked { try request-stop($planner, reason => 'the orchestration was stopped', client => 'orchestration'); $asked = True }
-        return finish($o, %st, 'failed', 'the plan was never made: its run was lost') if liveness($planner)<phase> eq 'lost';
-        sleep POLL;
-    }
-    my %pr = $planner.receipt;
-    my %wp = (read-json-file($planner.package-file) // {}).Hash;
-    %st<planReceipt> = %( runId => $planner.id, receiptId => (%pr<receiptId> // ''), receiptDigest => (%pr<receiptDigest> // ''),
-                          agent => ((%pr<agent> // {})<id> // ''), status => (%pr<status> // '') );
-    if (%pr<status> // '') ne 'completed' {
-        my $why = (%pr<blockedOn> // '') ne '' ?? %pr<blockedOn> !! (%pr<summary> // 'the plan was not made');
-        return finish($o, %st, (%pr<status> // 'failed') eq 'blocked' ?? 'blocked' !! (%pr<status> // 'failed'), $why);
-    }
-    my @units = @(((%pr<evidence> // {})<delegation> // {})<units> // []).grep(Associative).map(*.Hash);
-    my @delegable = @((%wp<capabilities> // {})<delegable> // []);
-    my @team = @((%wp<context> // {})<team> // []).grep(Associative);
-    my %limits = plan-limits(%( |((load-resolved-manifest(%pr<agent><id> // '') // {})<delegates> // {}) ));
-    my %wl = (%wp<capabilities> // {})<limits> // {};
-    %st<authority> = %( delegable => [ |@delegable ], team => [ @team.map(*<agent>) ], |%limits,
-                        |((%wl<maxUsd> // '') ne '' ?? (maxUsd => %wl<maxUsd>) !! ()), |((%wl<timeout> // '') ne '' ?? (timeout => %wl<timeout>) !! ()) );
-    with plan-problems(@units, :@team, :@delegable, :%limits) -> @why {
-        if @why {
-            %st<plan> = [ |@units ];
-            return finish($o, %st, 'denied', 'the plan was refused before anything started: ' ~ @why.join('; '));
-        }
-    }
-    unless %st<units> && %st<units>.elems {
-        %st<plan> = [ |@units ];
-        %st<units> = %( @units.map({ .<id> => %( status => U-WAITING, attempts => [] ) }) );
-        %st<phase> = 'working';
-        save();
-    }
-    # on a step: each unit a step of its own, after the step and after
-    # the units it waits for, made once, in an order that lets each name
-    # the steps before it
-    if (%rec<step> // '') ne '' && !%st<unitSteps> {
-        my $place = place-of(%rec<workspace> // '');
-        my %parent = resolve($place, %rec<step>, current => %());
-        my %made;
-        my @todo = @(%st<plan>);
-        while @todo {
-            my $i = @todo.first({ waits-for($_).all ∈ %made.keys }, :k) // last;
-            my %u = @todo.splice($i, 1)[0];
-            my $req = %u<request>.Str.lines.first(*.trim ne '') // %u<request>.Str;
-            $req = $req.substr(0, 199) ~ '…' if $req.chars > 200;
-            my %s = (try new-step($place, %parent<operation><name>, "%u<id> for %u<agent>: $req",
-                after => (%parent<step><n>.Int, |waits-for(%u).map({ %made{$_}<n> })))) // do {
-                note("the units could not be made steps of {%rec<step>}: {$!.message}");
-                last;
-            };
-            %made{%u<id>} = %s;
-        }
-        %st<unitSteps> = %( %made.map({ .key => .value<address> }) );
-        note("each unit is a step of {%rec<step>}'s operation: {%st<unitSteps>.values.sort.join(', ')}") if %made;
-        save();
-    }
-
-    # 2. the work: each unit when what it waits for is done
-    my $deadline = (%wl<timeout> // '') ne '' ?? DateTime.new(%st<startedAt>).Instant + parse-duration(%wl<timeout>) !! Inf;
-    my sub runs-of($id) { @(%st<units>{$id}<attempts>).map({ run-dir(.<runId>, $home) }) }
-    loop {
-        my @running = %st<plan>.grep({ %st<units>{.<id>}<status> eq U-RUNNING });
-        # what ended since last time
-        for @running -> %u {
-            my %s := %st<units>{%u<id>};
-            my $rd = run-dir(%s<attempts>[*-1]<runId>, $home);
-            my %l = liveness($rd);
-            next unless %l<phase> eq 'ended' | 'lost';
-            my %rc = $rd.receipt;
-            %s<attempts>[*-1]<status> = %l<phase> eq 'lost' ?? 'lost' !! (%rc<status> // 'unknown');
-            %s<attempts>[*-1]<receiptDigest> = %rc<receiptDigest> if %rc<receiptDigest>;
-            %s<attempts>[*-1]<cost> = %rc<cost> if %rc<cost>;
-            %s<attempts>[*-1]<harness> = (%rc<harness> // {})<name> if %rc<harness>;
-            %s<summary> = (%rc<summary> // '').Str;
-            # a run that found nothing to change has done what it was asked,
-            # a review most of all
-            if (%rc<status> // '') eq 'completed' | 'no_change' { %s<status> = U-DONE; note("{%u<id>} done ({%u<agent>}): {first-line(%s<summary>)}"); next }
-            # recovery: a run that failed is tried again, up to the limit; a
-            # run that was blocked, denied or stopped is an answer, not a fault
-            if (%rc<status> // 'failed') eq 'failed' && %s<attempts>.elems <= %st<authority><maxRetries> && !$o.stop-file.e {
-                note("{%u<id>} failed and is tried again: {first-line(%s<summary>)}");
-                %s<status> = U-WAITING;
-                next;
-            }
-            %s<status> = U-FAILED;
-            note("{%u<id>} ended {%s<attempts>[*-1]<status>}: {first-line(%s<summary>)}");
-        }
-        # what can no longer start
-        for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING }) -> %u {
-            if waits-for(%u).first({ %st<units>{$_}<status> eq U-FAILED | U-SKIPPED | U-UNSTARTED }) -> $d {
-                %st<units>{%u<id>}<status> = U-SKIPPED;
-                %st<units>{%u<id>}<why> = "'$d' did not get done";
-            }
-        }
-        my $spent = spent(%st, $home, $planner);
-        my $stop = $o.stop-file.e ?? ((read-json-file($o.stop-file) // {})<reason> // 'stopped') !! '';
-        %st<stoppedBy> = $stop if $stop ne '' && !%st<stoppedBy>;
-        $stop = 'the time allowed ran out' if $stop eq '' && now > $deadline;
-        $stop = "the budget of \${%st<authority><maxUsd>} is spent" if $stop eq '' && %st<authority><maxUsd>.defined && $spent >= %st<authority><maxUsd>;
-        if $stop ne '' {
-            for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING }) -> %u {
-                %st<units>{%u<id>}<status> = U-UNSTARTED;
-                %st<units>{%u<id>}<why> = $stop;
-            }
-            %st<stopping> = $stop;
-            for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-RUNNING }) -> %u {
-                my %s := %st<units>{%u<id>};
-                next if %s<attempts>[*-1]<stopAsked>;
-                try request-stop(run-dir(%s<attempts>[*-1]<runId>, $home), reason => "the orchestration: $stop", client => 'orchestration');
-                %s<attempts>[*-1]<stopAsked> = True;
-            }
-        }
-        # what can start now
-        my $free = %st<authority><maxConcurrent> - %st<plan>.grep({ %st<units>{.<id>}<status> eq U-RUNNING }).elems;
-        if $stop eq '' {
-            for %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING && !waits-for($_).first({ %st<units>{$_}<status> ne U-DONE }).defined }) -> %u {
-                last if $free <= 0;
-                my $left = %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING | U-RUNNING }).elems || 1;
-                my $share = %st<authority><maxUsd>.defined ?? max(0, (%st<authority><maxUsd> - $spent) / $left) !! Nil;
-                my $tl = $deadline == Inf ?? '' !! max(1, ($deadline - now).Int) ~ 's';
-                my $unit-step = ((%st<unitSteps> // {}){%u<id>} // '');
-                my ($rd, $err) = launch-run(%u<agent>, request-for(%u, %st, $home, :on-steps($unit-step ne '')), workspace => (%rec<workspace> // ''), :$home,
-                    via => 'orchestration', orchestration => %( id => $o.id, unit => %u<id> ),
-                    ceiling => [ |@(%st<authority><delegable>) ], max-usd => $share, timeout => $tl, step => $unit-step);
-                my %s := %st<units>{%u<id>};
-                with $err {
-                    %s<status> = U-FAILED;
-                    %s<why> = $err;
-                    note("{%u<id>} could not start: $err");
-                    next;
-                }
-                %s<attempts>.push(%( runId => $rd.id, startedAt => stamp() ));
-                %s<status> = U-RUNNING;
-                note("{%u<id>} started ({%u<agent>})");
-                $free--;
-            }
-        }
-        save();
-        last unless %st<plan>.grep({ %st<units>{.<id>}<status> eq U-WAITING | U-RUNNING });
-        sleep POLL;
-    }
-    my @st = %st<plan>.map({ %st<units>{.<id>}<status> });
-    my $status = %st<stoppedBy> ?? 'stopped' !! @st.first({ $_ ne U-DONE }).defined ?? 'failed' !! 'completed';
-    finish($o, %st, $status, '');
+    Hosting.new(:$o, :%rec, st => $o.state, home => $o.dir.parent.parent).host;
 }
 
 #| A summary's first line, short enough for a line of the screen.
