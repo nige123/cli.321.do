@@ -22,56 +22,12 @@ sub crew-mark(Str $agent, %marks --> Str) is export { (%marks{$agent} // '').Str
 #| What the crew has done, and what came of it.
 sub log-screen(@runs, %tally, Int :$days = 7, Str :$agent = '', Str :$dir = '',
                Int :$shown = 12, Bool :$capped = False, :%marks --> Screen) is export {
-    my @rows;
-    # A row for each outcome that happened, and none for an outcome that
-    # did not: a column of zeroes is something to read past, and reading
-    # past things is how a real one gets missed.
-    my sub count(Str $state, Str $what) {
-        my $n = %tally<by>{$state} // 0;
-        return if $n == 0;
-        @rows.push(Row.new(label => "$state:", value => $what.subst('{n}', many-of($n, 'run'))));
-    }
-    count('done',      '{n} changed something and said what');
-    count('no change', '{n} ran and changed nothing');
-    count('blocked',   '{n} waiting on you');
-    count('failed',    '{n} did not finish');
-    count('denied',    '{n} refused before anything ran');
-    count('stopped',   '{n} stopped by hand');
-
-    # spend: only what a harness actually reported, and the rest said
-    # plainly rather than rolled in
-    my @spend = sprintf('$%.2f measured across %s', %tally<measured>, many-of(%tally<measured-runs>, 'run'));
-    @spend.push("{%tally<unreported>} reported no cost") if %tally<unreported> > 0;
-    @spend.push("{%tally<modelless>} used no model") if %tally<modelless> > 0;
-    @spend.push("{%tally<unstated>} said nothing about cost") if (%tally<unstated> // 0) > 0;
-    @rows.push(Row.new(label => 'spend:', value => @spend.join('; ')));
-
-    my @table = @runs.head($shown).map(-> $r {
-        [ when-text($r.started), Who.new(mark => crew-mark($r.agent, %marks), name => $r.who),
-          ($r.objective ne '' ?? $r.objective !! $r.summary), State.new(word => $r.state) ]
-    });
-
-    my @next;
-    my $waiting = @runs.first({ .state eq 'blocked' });
-    @next.push(Step.new(advice => 'the one waiting on you', command => "321 receipt show {$waiting.id.substr(0, 8)}")) with $waiting;
-    my $last-failed = @runs.first({ .state eq 'failed' });
-    @next.push(Step.new(advice => 'the last one that did not finish', command => "321 receipt show {$last-failed.id.substr(0, 8)}"))
-        with ($waiting ?? Nil !! $last-failed);
-
-    # Said last, and only where it is true: nothing waiting, nothing
-    # unfinished, and something actually ran.  A period with nothing in it
-    # is not an achievement, and is not congratulated.
-    my $trouble = (%tally<by><blocked> // 0) + (%tally<by><failed> // 0) + (%tally<by><denied> // 0);
-    my $did = (%tally<by><done> // 0);
-    my $closer = $trouble == 0 && $did > 0
-        ?? "All clear: {many-of($did, 'run')} did their work in the last $days days, and nothing is waiting on you."
-        !! '';
-
+    my @table = run-table(@runs, $shown, %marks);
     Screen.new(
         title => 'log',
         subtitle => [ many-of($days, "day"), ($capped ?? "the newest {many-of(%tally<runs>, 'run')}" !! many-of(%tally<runs>, 'run')), ($agent ne '' ?? "by $agent" !! ''), $dir ],
         blocks => [
-            Rows.new(rows => @rows),
+            Rows.new(rows => [ |outcome-rows(%tally), spend-row(%tally) ]),
             |(@table ?? Table.new(heads => ['when', 'who', 'work', 'outcome'], rows => @table) !! ()),
             |(@runs > $shown
                 ?? Note.new(text => "The newest $shown of the {many-of(@runs.elems, 'run')} in this window"
@@ -79,9 +35,74 @@ sub log-screen(@runs, %tally, Int :$days = 7, Str :$agent = '', Str :$dir = '',
                 !! ()),
             Note.new(text => 'a receipt says what ran and what changed, never that the work is right'),
         ],
-        next => @next,
-        :$closer,
+        next => what-to-read-next(@runs),
+        closer => all-clear(%tally, $days),
     );
+}
+
+#| What each outcome that happened is, in words, in this order.
+my constant OUTCOMES = (
+    'done'      => '{n} changed something and said what',
+    'no change' => '{n} ran and changed nothing',
+    'blocked'   => '{n} waiting on you',
+    'failed'    => '{n} did not finish',
+    'denied'    => '{n} refused before anything ran',
+    'stopped'   => '{n} stopped by hand',
+);
+
+#| A row for each outcome that happened, and none for an outcome that
+#| did not: a column of zeroes is something to read past, and reading
+#| past things is how a real one gets missed.
+my sub outcome-rows(%tally --> List) {
+    my @rows;
+    for OUTCOMES -> $outcome {
+        my ($state, $what) = $outcome.key, $outcome.value;
+        my $n = %tally<by>{$state} // 0;
+        next if $n == 0;
+        @rows.push(Row.new(label => "$state:", value => $what.subst('{n}', many-of($n, 'run'))));
+    }
+    @rows.List;
+}
+
+#| Spend: only what a harness actually reported, and the rest said
+#| plainly rather than rolled in.
+my sub spend-row(%tally --> Row) {
+    my @spend = sprintf('$%.2f measured across %s', %tally<measured>, many-of(%tally<measured-runs>, 'run'));
+    @spend.push("{%tally<unreported>} reported no cost") if %tally<unreported> > 0;
+    @spend.push("{%tally<modelless>} used no model") if %tally<modelless> > 0;
+    @spend.push("{%tally<unstated>} said nothing about cost") if (%tally<unstated> // 0) > 0;
+    Row.new(label => 'spend:', value => @spend.join('; '));
+}
+
+#| The newest runs, a row each: when, who, the work and how it came out.
+my sub run-table(@runs, Int $shown, %marks) {
+    @runs.head($shown).map(-> $r {
+        [ when-text($r.started), Who.new(mark => crew-mark($r.agent, %marks), name => $r.who),
+          ($r.objective ne '' ?? $r.objective !! $r.summary), State.new(word => $r.state) ]
+    });
+}
+
+#| The receipt worth reading next: the one waiting on the person, else
+#| the last that did not finish.
+my sub what-to-read-next(@runs --> Array) {
+    my @next;
+    my $waiting = @runs.first({ .state eq 'blocked' });
+    @next.push(Step.new(advice => 'the one waiting on you', command => "321 receipt show {$waiting.id.substr(0, 8)}")) with $waiting;
+    my $last-failed = @runs.first({ .state eq 'failed' });
+    @next.push(Step.new(advice => 'the last one that did not finish', command => "321 receipt show {$last-failed.id.substr(0, 8)}"))
+        with ($waiting ?? Nil !! $last-failed);
+    @next;
+}
+
+#| Said last, and only where it is true: nothing waiting, nothing
+#| unfinished, and something actually ran.  A period with nothing in it
+#| is not an achievement, and is not congratulated.
+my sub all-clear(%tally, Int $days --> Str) {
+    my $trouble = (%tally<by><blocked> // 0) + (%tally<by><failed> // 0) + (%tally<by><denied> // 0);
+    my $did = (%tally<by><done> // 0);
+    $trouble == 0 && $did > 0
+        ?? "All clear: {many-of($did, 'run')} did their work in the last $days days, and nothing is waiting on you."
+        !! '';
 }
 
 #| Where a screen becomes lines.  A command calls this and never needs
