@@ -130,38 +130,55 @@ sub upgrade-to(Str $version, Str $current, %inst --> Hash) is export {
     my $tmp = $dir.add(".321-{$version}-{$*PID}.tmp");
     my $sum = $dir.add(".321-{$version}-{$*PID}.sha256");
     LEAVE { for $tmp, $sum { try .unlink if .e } }
+    my $got = fetch-and-check($version, $name, $tmp, $sum);
+    check-it-runs-as($version, $tmp);
+    my ($now, $kept) = $command.l
+        ?? move-the-link($tmp, :$version, :$current, :$command, :$file)
+        !! take-the-place-of($file, $tmp, :$current);
+    %( :$version, path => $command.Str, file => $now.Str, kept => $kept.Str, sha256 => $got );
+}
+
+#| Fetch the release's file and the sha256 published beside it, and say
+#| the file's own sha256, which must be that one.
+my sub fetch-and-check(Str $version, Str $name, IO::Path $tmp, IO::Path $sum --> Str) {
     fetch($version, $name, $tmp);
     fetch($version, "$name.sha256", $sum);
     my $said = ($sum.slurp.lc ~~ / (<[0..9a..f]> ** 64) /) ?? ~$0 !! '';
     fail-with("release $version publishes no sha256 for $name, so the file was not checked and nothing was changed") if $said eq '';
     my $got = file-sha256($tmp);
     fail-with("the file fetched is not the one release $version published (sha256 $got, not $said); nothing was changed") if $got ne $said;
+    $got;
+}
+
+#| The file fetched must run here, and answer as the version asked for.
+my sub check-it-runs-as(Str $version, IO::Path $tmp) {
     $tmp.chmod(0o755);
     my $p = try run $tmp.Str, 'version', :out, :err;
     my $answer = $p.defined ?? $p.out.slurp(:close).trim !! '';
     $p.err.slurp(:close) with $p;
     fail-with("the file fetched does not run here as 321 $version (it said '{$answer}'); nothing was changed") unless $answer eq "321 $version";
+}
 
-    my $kept;
-    my $now;
-    if $command.l {
-        # versions side by side, the command a link to one: the new one
-        # stands beside the old, and the link moves in one step
-        $kept = $file;
-        $now = $dir.add("321-$version");
-        $tmp.rename($now);
-        my $link = $command.parent.add(".321-link-{$*PID}.tmp");
-        try $link.unlink;
-        my $ln = run 'ln', '-s', ($command.parent.Str eq $dir.Str ?? $now.basename !! $now.Str), $link.Str, :err;
-        $ln.err.slurp(:close);
-        fail-with("the link $command could not be moved to $now; it still runs $current") unless $ln.exitcode == 0 && $link.rename($command);
-    }
-    else {
-        # one file in place: a copy of it is kept, then the new one takes its name
-        $kept = $dir.add("321-$current");
-        unless $kept.e { $file.copy($kept); $kept.chmod(0o755) }
-        $now = $file;
-        $tmp.rename($file);
-    }
-    %( :$version, path => $command.Str, file => $now.Str, kept => $kept.Str, sha256 => $got );
+#| Versions side by side, the command a link to one: the new one stands
+#| beside the old, and the link moves in one step.  Returns the file the
+#| command now is, and the one it was.
+my sub move-the-link(IO::Path $tmp, Str :$version, Str :$current, IO::Path :$command, IO::Path :$file --> List) {
+    my $dir = $file.parent;
+    my $now = $dir.add("321-$version");
+    $tmp.rename($now);
+    my $link = $command.parent.add(".321-link-{$*PID}.tmp");
+    try $link.unlink;
+    my $ln = run 'ln', '-s', ($command.parent.Str eq $dir.Str ?? $now.basename !! $now.Str), $link.Str, :err;
+    $ln.err.slurp(:close);
+    fail-with("the link $command could not be moved to $now; it still runs $current") unless $ln.exitcode == 0 && $link.rename($command);
+    ($now, $file);
+}
+
+#| One file in place: a copy of it is kept, then the new one takes its
+#| name.  Returns the file the command now is, and the copy kept.
+my sub take-the-place-of(IO::Path $file, IO::Path $tmp, Str :$current --> List) {
+    my $kept = $file.parent.add("321-$current");
+    unless $kept.e { $file.copy($kept); $kept.chmod(0o755) }
+    $tmp.rename($file);
+    ($file, $kept);
 }
