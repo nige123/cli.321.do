@@ -468,6 +468,17 @@ sub validate-step(Problems $c, Str $path, %s) {
 sub validate-agent-manifest(%m --> Problems) is export {
     my $c = Problems.new;
     $c.schema('schema', %m<schema>, SCHEMA-AGENT-PACKAGE);
+    check-manifest-identity($c, %m);
+    check-manifest-files($c, %m);
+    check-manifest-capabilities($c, %m);
+    check-manifest-harness-and-delegates($c, %m);
+    check-manifest-placement-and-output($c, %m);
+    check-manifest-procedures($c, %m);
+    $c;
+}
+
+#| Who the agent is: its id, name, version, publisher, licence and role.
+my sub check-manifest-identity(Problems $c, %m) {
     my $id = try parse-agent-id(%m<id>);
     $c.add('id', $!.message) if $!;
     if $c.require('name', %m<name>) && !is-agent-name(%m<name>) {
@@ -480,39 +491,58 @@ sub validate-agent-manifest(%m --> Problems) is export {
     if $c.require('version', %m<version>) && !is-version(%m<version>) {
         $c.add('version', 'must be a semantic version');
     }
-    if $id {
-        if $id.is-local {
-            $c.add('publisher.domain', 'a local package must not claim a publisher domain')
-                if %m<publisher><domain> ne '' && %m<publisher><domain> ne LOCAL-DOMAIN;
-        }
-        elsif %m<publisher><domain> ne $id.domain {
-            $c.add('publisher.domain', "must equal the publisher part of id (\"{$id.domain}\")");
-        }
-    }
+    check-manifest-publisher($c, %m, $id) if $id;
     $c.add('licence', 'needs spdx or url') if %m<licence><spdx> eq '' && %m<licence><url> eq '';
     $c.require('identity.role', %m<identity><role>);
+}
+
+#| The publisher is the domain the id names; a local package claims none.
+my sub check-manifest-publisher(Problems $c, %m, $id) {
+    if $id.is-local {
+        $c.add('publisher.domain', 'a local package must not claim a publisher domain')
+            if %m<publisher><domain> ne '' && %m<publisher><domain> ne LOCAL-DOMAIN;
+    }
+    elsif %m<publisher><domain> ne $id.domain {
+        $c.add('publisher.domain', "must equal the publisher part of id (\"{$id.domain}\")");
+    }
+}
+
+#| The files it names: every one a safe path inside the package.
+my sub check-manifest-files(Problems $c, %m) {
     my @prompts = @(%m<prompts> // []);
     $c.add('prompts', 'at least one prompt file is required') unless @prompts;
     for @prompts.kv -> $i, $p { $c.add("prompts[$i]", 'must be a safe relative path') unless safe-rel-path($p) }
     for @(%m<skills> // []).kv -> $i, $p { $c.add("skills[$i]", 'must be a safe relative path') unless safe-rel-path($p) }
     for @(%m<evaluations> // []).kv -> $i, $p { $c.add("evaluations[$i]", 'must be a safe relative path') unless safe-rel-path($p) }
+}
+
+#| What it needs, may use and refuses: known capabilities, and none both
+#| required and denied.
+my sub check-manifest-capabilities(Problems $c, %m) {
     my @caps = capabilities();
     $c.vocab('capabilities.required', @(%m<capabilities><required> // []), @caps);
     $c.vocab('capabilities.optional', @(%m<capabilities><optional> // []), @caps);
     $c.vocab('capabilities.denied', @(%m<capabilities><denied> // []), @caps);
+    my @denied = @(%m<capabilities><denied> // []);
     for @(%m<capabilities><required> // []) -> $r {
-        for @(%m<capabilities><denied> // []) -> $d {
-            $c.add('capabilities', "\"$r\" is both required and denied") if $r eq $d;
-        }
+        $c.add('capabilities', "\"$r\" is both required and denied") for @denied.grep(* eq $r);
     }
+}
+
+my sub check-manifest-harness-and-delegates(Problems $c, %m) {
     $c.vocab('harness.requires', @(%m<harness><requires> // []), features());
-    with %m<delegates> -> %d {
-        for <maxUnits maxConcurrent> -> $k { $c.add("delegates.$k", 'must be at least 1') if %d{$k}.defined && %d{$k} < 1 }
-        $c.add('delegates.maxRetries', 'must not be negative') if %d<maxRetries>.defined && %d<maxRetries> < 0;
-    }
+    check-manifest-delegates($c, $_) with %m<delegates>;
     for (%m<harness><overlays> // {}).kv -> $name, $file {
         $c.add("harness.overlays.$name", 'must be a safe relative path') unless safe-rel-path($file);
     }
+}
+
+my sub check-manifest-delegates(Problems $c, %d) {
+    for <maxUnits maxConcurrent> -> $k { $c.add("delegates.$k", 'must be at least 1') if %d{$k}.defined && %d{$k} < 1 }
+    $c.add('delegates.maxRetries', 'must not be negative') if %d<maxRetries>.defined && %d<maxRetries> < 0;
+}
+
+my sub check-manifest-placement-and-output(Problems $c, %m) {
     my @allowed = @(%m<placement><allowed> // []);
     $c.add('placement.allowed', 'at least one placement is required') unless @allowed;
     $c.vocab('placement.allowed', @allowed, (PLACEMENT-CLIENT, PLACEMENT-SERVER));
@@ -522,31 +552,50 @@ sub validate-agent-manifest(%m --> Problems) is export {
     for (%m<outputSchemas><byProcedure> // {}).kv -> $name, $file {
         $c.add("outputSchemas.byProcedure.$name", 'must be a safe relative path') unless safe-rel-path($file);
     }
+}
+
+#| Its procedures: each named once, matched by a pattern that compiles,
+#| and made of steps.
+my sub check-manifest-procedures(Problems $c, %m) {
+    my @caps = capabilities();
     my %seen;
     for @(%m<procedures> // []).kv -> $i, %p {
         my $path = "procedures[$i]";
-        if $c.require("$path.name", %p<name>) {
-            $c.add("$path.name", "duplicate procedure name \"{%p<name>}\"") if %seen{%p<name>};
-            %seen{%p<name>} = True;
-        }
-        if %p<matches><objectiveRegex> eq '' {
-            $c.add("$path.matches", 'objectiveRegex is required');
-        }
-        elsif !regex-compiles(%p<matches><objectiveRegex>) {
-            $c.add("$path.matches.objectiveRegex", 'does not compile');
-        }
-        $c.vocab("$path.requires", @(%p<requires> // []), @caps);
-        my @steps = @(%p<steps> // []);
-        $c.add("$path.steps", 'at least one step is required') unless @steps;
-        for @steps.kv -> $j, %s { validate-step($c, "$path.steps[$j]", %s) }
+        $c.add("$path.name", "duplicate procedure name \"{%p<name>}\"") if $c.require("$path.name", %p<name>) && %seen{%p<name>}++;
+        check-manifest-procedure($c, $path, %p, @caps);
     }
-    $c;
+}
+
+my sub check-manifest-procedure(Problems $c, Str $path, %p, @caps) {
+    if %p<matches><objectiveRegex> eq '' {
+        $c.add("$path.matches", 'objectiveRegex is required');
+    }
+    elsif !regex-compiles(%p<matches><objectiveRegex>) {
+        $c.add("$path.matches.objectiveRegex", 'does not compile');
+    }
+    $c.vocab("$path.requires", @(%p<requires> // []), @caps);
+    my @steps = @(%p<steps> // []);
+    $c.add("$path.steps", 'at least one step is required') unless @steps;
+    for @steps.kv -> $j, %s { validate-step($c, "$path.steps[$j]", %s) }
 }
 
 #| Check a work-package.v1 document for shape.
 sub validate-work-package(%w --> Problems) is export {
     my $c = Problems.new;
     $c.schema('schema', %w<schema>, SCHEMA-WORK-PACKAGE);
+    check-package-envelope($c, %w);
+    check-package-agent-and-workspace($c, %w);
+    check-package-resources($c, %w);
+    check-package-context-and-completion($c, %w);
+    check-package-capabilities($c, %w);
+    check-package-limits($c, %w<capabilities><limits> ~~ Associative ?? %w<capabilities><limits> !! {});
+    for @(%w<authority><may> // []).kv -> $i, %g { $c.require("authority.may[$i].capability", %g<capability>) }
+    check-package-approval($c, $_) with %w<approval>;
+    $c;
+}
+
+#| Which package this is, who issued it and when, and what it refers to.
+my sub check-package-envelope(Problems $c, %w) {
     $c.add('packageId', 'must be a ULID') if $c.require('packageId', %w<packageId>) && !is-ulid(%w<packageId>);
     $c.require('issuer.kind', %w<issuer><kind>);
     $c.require('issuer.id', %w<issuer><id>);
@@ -557,6 +606,10 @@ sub validate-work-package(%w --> Problems) is export {
         $c.require("correlation.refs[$i].kind", %r<kind>);
         $c.require("correlation.refs[$i].id", %r<id>);
     }
+}
+
+#| Who is asked, where it runs, where it works and what for.
+my sub check-package-agent-and-workspace(Problems $c, %w) {
     if $c.require('agent.id', %w<agent><id>) {
         try parse-agent-id(%w<agent><id>);
         $c.add('agent.id', $!.message) if $!;
@@ -568,6 +621,10 @@ sub validate-work-package(%w --> Problems) is export {
     $c.one-of('workspace.ownership', %w<workspace><ownership>, 'caller', 'runtime');
     $c.add('workspace.path', 'is required for a git workspace') if %w<workspace><kind> eq 'git' && %w<workspace><path> eq '';
     $c.require('objective', %w<objective>);
+}
+
+#| The other things it may be given: each named once, plainly.
+my sub check-package-resources(Problems $c, %w) {
     my %named;
     for @(%w<resources> // []).kv -> $i, %r {
         my $n = (%r<name> // '').Str;
@@ -578,48 +635,61 @@ sub validate-work-package(%w --> Problems) is export {
         $c.add("resources[$i].url", 'must not carry credentials')
             if (%r<url> // '') ~~ / ^ <[a..z A..Z]> <[a..z A..Z 0..9 + . -]>* '://' <-[/@]>* '@' / || (%r<url> // '') ~~ / <[?&]> [ 'token' | 'access_token' | 'key' | 'password' ] '=' /;
     }
+}
+
+my sub check-package-context-and-completion(Problems $c, %w) {
     for @(%w<context><attachments> // []).kv -> $i, %a { $c.require("context.attachments[$i].name", %a<name>) }
     if !%w<completion><conditions>.defined {
         $c.add('completion.conditions', 'is required (an empty list is allowed)');
     }
     for @(%w<completion><conditions> // []).kv -> $i, $cond { $c.require("completion.conditions[$i]", $cond) }
     $c.one-of('completion.landing', %w<completion><landing>, 'commit', 'none') if %w<completion><landing> ne '';
+}
+
+#| What is granted, what may be passed on, and to whom.
+my sub check-package-capabilities(Problems $c, %w) {
     if !%w<capabilities><granted>.defined {
         $c.add('capabilities.granted', 'is required (an empty list is allowed)');
     }
     $c.vocab('capabilities.granted', @(%w<capabilities><granted> // []), capabilities());
     $c.vocab('capabilities.delegable', @(%w<capabilities><delegable> // []), capabilities());
     for @((%w<context> // {})<team> // []).kv -> $i, %t { $c.require("context.team[$i].agent", %t<agent>) }
-    my %l = %w<capabilities><limits> ~~ Associative ?? %w<capabilities><limits> !! {};
+}
+
+my sub check-package-limits(Problems $c, %l) {
     $c.add('capabilities.limits.maxUsd', 'must not be negative') if (%l<maxUsd> // 0) < 0;
     $c.add('capabilities.limits.maxTurns', 'must not be negative') if (%l<maxTurns> // 0) < 0;
     $c.add('capabilities.limits.timeout', 'must be a Go duration') if (%l<timeout> // '') ne '' && !is-duration(%l<timeout>);
     $c.one-of('capabilities.limits.network', %l<network>, NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN) if (%l<network> // '') ne '';
-    for @(%w<authority><may> // []).kv -> $i, %g { $c.require("authority.may[$i].capability", %g<capability>) }
-    with %w<approval> -> %a {
-        $c.require('approval.proposalRef', %a<proposalRef>);
-        $c.require('approval.approvalRef', %a<approvalRef>);
-        $c.require('approval.approvedBy', %a<approvedBy>);
-        $c.require('approval.action', %a<action>);
-        if $c.require('approval.paramsHash', %a<paramsHash>) {
-            if !is-digest(%a<paramsHash>) {
-                $c.add('approval.paramsHash', 'must be sha256:<hex>');
-            }
-            elsif params-hash(%a<params>) ne %a<paramsHash> {
-                $c.add('approval.paramsHash', 'does not match the canonical hash of approval.params');
-            }
+}
+
+#| An approval names what was approved, by whom, and the exact parameters:
+#| the hash it carries must be the hash of the parameters it carries.
+my sub check-package-approval(Problems $c, %a) {
+    $c.require('approval.proposalRef', %a<proposalRef>);
+    $c.require('approval.approvalRef', %a<approvalRef>);
+    $c.require('approval.approvedBy', %a<approvedBy>);
+    $c.require('approval.action', %a<action>);
+    if $c.require('approval.paramsHash', %a<paramsHash>) {
+        if !is-digest(%a<paramsHash>) {
+            $c.add('approval.paramsHash', 'must be sha256:<hex>');
         }
-        with %a<proposal> -> %p {
-            for validate-deployment-proposal(%p).list -> $pr {
-                $c.add('approval.proposal.' ~ $pr.path, $pr.message);
-            }
-            my $want = (%a<params> // {})<proposalDigest>;
-            if $want ~~ Str && $want ne '' && $want ne %p<proposalDigest> {
-                $c.add('approval.proposal.proposalDigest', "is not the digest the approval's params name");
-            }
+        elsif params-hash(%a<params>) ne %a<paramsHash> {
+            $c.add('approval.paramsHash', 'does not match the canonical hash of approval.params');
         }
     }
-    $c;
+    check-approved-proposal($c, %a, $_) with %a<proposal>;
+}
+
+#| The proposal an approval carries is sound, and is the one its parameters name.
+my sub check-approved-proposal(Problems $c, %a, %p) {
+    for validate-deployment-proposal(%p).list -> $pr {
+        $c.add('approval.proposal.' ~ $pr.path, $pr.message);
+    }
+    my $want = (%a<params> // {})<proposalDigest>;
+    if $want ~~ Str && $want ne '' && $want ne %p<proposalDigest> {
+        $c.add('approval.proposal.proposalDigest', "is not the digest the approval's params name");
+    }
 }
 
 #| Check a work-directive.v1 frame, including that its digest is the
@@ -687,21 +757,26 @@ sub validate-run-receipt(%r --> Problems) is export {
     if $c.require('receiptDigest', %r<receiptDigest>) {
         $c.add('receiptDigest', "does not match the receipt's content") if receipt-digest(%r) ne %r<receiptDigest>;
     }
-    # a plan, when the run was pinned to one, names its harness and is under its own digest
-    with %r<plan> -> %p {
-        $c.schema('plan.schema', %p<schema>, 'execution-plan.v1');
-        $c.require('plan.harness', %p<harness>);
-        $c.add('plan.planDigest', 'must be sha256:<hex>') if $c.require('plan.planDigest', %p<planDigest>) && !is-digest(%p<planDigest>);
-        $c.add('plan.effort', 'must be low, medium, high, xhigh or max') if (%p<effort> // '') ne '' && (%p<effort> // '') ne 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-        $c.add('plan.tier', 'must be small, medium or large') if (%p<tier> // '') ne '' && (%p<tier> // '') ne 'small' | 'medium' | 'large';
-    }
-    # a signature, when there is one, has a shape; whether it verifies needs a key, and is a separate question
-    with %r<signature> -> %s {
-        $c.require('signature.keyId', %s<keyId>);
-        $c.add('signature.algorithm', 'must be ed25519') if $c.require('signature.algorithm', %s<algorithm>) && %s<algorithm> ne 'ed25519';
-        $c.require('signature.value', %s<value>);
-    }
+    check-receipt-plan($c, $_) with %r<plan>;
+    check-receipt-signature($c, $_) with %r<signature>;
     $c;
+}
+
+#| A plan, when the run was pinned to one, names its harness and is under its own digest.
+my sub check-receipt-plan(Problems $c, %p) {
+    $c.schema('plan.schema', %p<schema>, 'execution-plan.v1');
+    $c.require('plan.harness', %p<harness>);
+    $c.add('plan.planDigest', 'must be sha256:<hex>') if $c.require('plan.planDigest', %p<planDigest>) && !is-digest(%p<planDigest>);
+    $c.add('plan.effort', 'must be low, medium, high, xhigh or max') if (%p<effort> // '') ne '' && (%p<effort> // '') ne 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    $c.add('plan.tier', 'must be small, medium or large') if (%p<tier> // '') ne '' && (%p<tier> // '') ne 'small' | 'medium' | 'large';
+}
+
+#| A signature, when there is one, has a shape; whether it verifies needs a
+#| key, and is a separate question.
+my sub check-receipt-signature(Problems $c, %s) {
+    $c.require('signature.keyId', %s<keyId>);
+    $c.add('signature.algorithm', 'must be ed25519') if $c.require('signature.algorithm', %s<algorithm>) && %s<algorithm> ne 'ed25519';
+    $c.require('signature.value', %s<value>);
 }
 
 #| Check a deployment-proposal.v1 document for shape and its own digest.
