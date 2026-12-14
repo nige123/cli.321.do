@@ -281,30 +281,10 @@ my sub hold-cmd(Out $o, Str $place, Str $how, @a --> Int) {
 my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
     my $how = @a.shift // '';
     given $how {
-        when 'status' {
-            my $on = wake-installed();
-            if $o.json { $o.doc(%( schema => '321-wake/1', installed => $on, line => wake-line(), places => scheduled-places($home) )); return 0 }
-            if $o.brief { $o.say($on ?? 'installed' !! 'not-installed'); return 0 }
-            $o.say(header('operations wake', $on ?? 'this machine wakes 321 every five minutes' !! 'nothing wakes 321 on this machine'), '');
-            $o.say(row-lines('places', scheduled-places($home).join(', ') || 'none has anything scheduled').join("\n"), '');
-            $o.say($on ?? next-text('stop it', '321 operations wake remove') !! next-text('let it', '321 operations wake install'));
-            return 0;
-        }
-        when 'install' | 'remove' {
-            unless so @a.first('--yes') {
-                $o.say(header("operations wake $how", 'your crontab'), '',
-                    $how eq 'install' ?? "This adds one line to your crontab, so this machine starts what is due every five minutes:" !! 'This takes the line 321 added out of your crontab.',
-                    '', "  {wake-line()}", '', next-text('do it', "321 operations wake $how --yes"));
-                return 0;
-            }
-            my $why = $how eq 'install' ?? install-wake() !! remove-wake();
-            return $o.fail("operations wake $how", $why) if $why ne '';
-            $o.say($how eq 'install' ?? "{glyph('yes')} This machine now starts what is due every five minutes. 321 operations wake remove stops it."
-                                      !! "{glyph('yes')} Nothing on this machine wakes 321 now.");
-            return 0;
-        }
-        when '' { }
-        default { return $o.fail('operations wake', "it is wake, wake status, wake install or wake remove, not '$how'") }
+        when 'status'             { return say-wake-status($o, $home) }
+        when 'install' | 'remove' { return install-or-remove-wake($o, $how, @a) }
+        when ''                   { }
+        default                   { return $o.fail('operations wake', "it is wake, wake status, wake install or wake remove, not '$how'") }
     }
     my @places = ($place ne '' ?? ($place,) !! ()).Slip, |scheduled-places($home);
     my @started;
@@ -312,44 +292,89 @@ my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
     for @places.unique -> $p {
         # what died on a step is recorded first, so the step is not left looking busy
         @recovered.append(reconcile-pending($p, :$home).map({ %( place => $p, text => $_ ) }));
-        for schedule-board($p).grep(*<state> eq 'due') -> %b {
-            my ($name, $n) = %b<operation><name>, %b<step><n>.Int;
-            next unless claim($p, $name, $n, %b);
-            my %run = %b<step><run>;
-            if %run<sweep>.defined {
-                # Sweep is the runtime's own work: no agent, no model, a report all the same
-                my @r = sweep($p, operation => (%run<sweep> eq 'all' | '' ?? '' !! %run<sweep>));
-                my @made = @r.grep(*<address>);
-                my @same = @r.grep(*<unchanged>);
-                my %t = (try add-report($p, $name, $n, %( headline => @made ?? "swept: {many-of(@made.elems, 'digest')} made" !! 'swept: nothing new',
-                    summary => (|@made.map({ "{.<address>}: {.<headline>}" }), |@r.grep(*<error>).map({ "{.<operation>}: {.<error>}" }),
-                                |(@same ?? ("{many-of(@same.elems, 'operation')} had nothing new to consolidate",) !! ())).join("\n"),
-                    digests => @made.map(*<address>).Array,
-                    status => (@r.first(*<error>) ?? 'failed' !! @made ?? 'completed' !! 'no_change'), by => %( kind => 'runtime', name => '321 sweep' ) ))) // %();
-                my %what = %t ?? %( swept => @made.map(*<address>).Array, report => %t<address>, started => DateTime.now.utc.Str.subst(/\.\d+/, '') )
-                                !! %( error => 'the sweep left no report' );
-                record-start($p, $name, $n, %b<slot>, %what);
-                @started.push(%( address => %b<step><address>, slot => %b<slot>, missed => %b<missed> // 0, runId => (%t<address> // ''), |%what ));
-                next;
-            }
-            my @argv = |runtime-argv(), '--workspace', $p, '--brief', 'start', '--step', %b<step><address>,
-                       |(%run<grants> // []).map({ ('--grant', $_) }).flat, |(%run<isolate> ?? ('--isolate',) !! ()),
-                       |(%run<leases> // []).map({ ('--lease', $_) }).flat, |(%run<schema> ?? ('--schema', %run<schema>) !! ()), %run<agent>, %run<request>;
-            my $proc = run |@argv, :out, :err;
-            my $out = $proc.out.slurp(:close);
-            my $err = $proc.err.slurp(:close).trim;
-            my %what = $proc.exitcode == 0
-                ?? %( runId => $out.split("\t")[0].trim, started => DateTime.now.utc.Str.subst(/\.\d+/, '') )
-                !! %( error => ($err.lines.first(*.trim ne '') // "exit {$proc.exitcode}") );
-            record-start($p, $name, $n, %b<slot>, %what);
-            @started.push(%( address => %b<step><address>, slot => %b<slot>, missed => %b<missed> // 0, |%what ));
-        }
+        @started.append(start-what-is-due($p));
     }
-    if $o.json { $o.doc(%( schema => '321-wake-result/1', started => @started, recovered => @recovered.map(*<text>).Array )); return @started.first(*<error>) ?? EXIT-FOUND !! 0 }
+    say-what-woke($o, @started, @recovered);
+}
+
+my sub say-wake-status(Out $o, IO::Path $home --> Int) {
+    my $on = wake-installed();
+    if $o.json { $o.doc(%( schema => '321-wake/1', installed => $on, line => wake-line(), places => scheduled-places($home) )); return 0 }
+    if $o.brief { $o.say($on ?? 'installed' !! 'not-installed'); return 0 }
+    $o.say(header('operations wake', $on ?? 'this machine wakes 321 every five minutes' !! 'nothing wakes 321 on this machine'), '');
+    $o.say(row-lines('places', scheduled-places($home).join(', ') || 'none has anything scheduled').join("\n"), '');
+    $o.say($on ?? next-text('stop it', '321 operations wake remove') !! next-text('let it', '321 operations wake install'));
+    0;
+}
+
+#| The line in the crontab is a person's to add or take out: without
+#| --yes this only shows what would change.
+my sub install-or-remove-wake(Out $o, Str $how, @a --> Int) {
+    unless so @a.first('--yes') {
+        $o.say(header("operations wake $how", 'your crontab'), '',
+            $how eq 'install' ?? "This adds one line to your crontab, so this machine starts what is due every five minutes:" !! 'This takes the line 321 added out of your crontab.',
+            '', "  {wake-line()}", '', next-text('do it', "321 operations wake $how --yes"));
+        return 0;
+    }
+    my $why = $how eq 'install' ?? install-wake() !! remove-wake();
+    return $o.fail("operations wake $how", $why) if $why ne '';
+    $o.say($how eq 'install' ?? "{glyph('yes')} This machine now starts what is due every five minutes. 321 operations wake remove stops it."
+                              !! "{glyph('yes')} Nothing on this machine wakes 321 now.");
+    0;
+}
+
+#| Every step due in one place, claimed and started: what came of each.
+my sub start-what-is-due($p --> List) {
+    my @started;
+    for schedule-board($p).grep(*<state> eq 'due') -> %b {
+        next unless claim($p, %b<operation><name>, %b<step><n>.Int, %b);
+        @started.push(%b<step><run><sweep>.defined ?? sweep-as-a-step($p, %b) !! start-the-run-of($p, %b));
+    }
+    @started.List;
+}
+
+#| Sweep is the runtime's own work: no agent, no model, a report all the same.
+my sub sweep-as-a-step($p, %b --> Hash) {
+    my ($name, $n) = %b<operation><name>, %b<step><n>.Int;
+    my %run = %b<step><run>;
+    my @r = sweep($p, operation => (%run<sweep> eq 'all' | '' ?? '' !! %run<sweep>));
+    my @made = @r.grep(*<address>);
+    my @same = @r.grep(*<unchanged>);
+    my %t = (try add-report($p, $name, $n, %( headline => @made ?? "swept: {many-of(@made.elems, 'digest')} made" !! 'swept: nothing new',
+        summary => (|@made.map({ "{.<address>}: {.<headline>}" }), |@r.grep(*<error>).map({ "{.<operation>}: {.<error>}" }),
+                    |(@same ?? ("{many-of(@same.elems, 'operation')} had nothing new to consolidate",) !! ())).join("\n"),
+        digests => @made.map(*<address>).Array,
+        status => (@r.first(*<error>) ?? 'failed' !! @made ?? 'completed' !! 'no_change'), by => %( kind => 'runtime', name => '321 sweep' ) ))) // %();
+    my %what = %t ?? %( swept => @made.map(*<address>).Array, report => %t<address>, started => DateTime.now.utc.Str.subst(/\.\d+/, '') )
+                    !! %( error => 'the sweep left no report' );
+    record-start($p, $name, $n, %b<slot>, %what);
+    %( address => %b<step><address>, slot => %b<slot>, missed => %b<missed> // 0, runId => (%t<address> // ''), |%what );
+}
+
+#| A step's run, started as `321 start --step` starts one, and noted on
+#| the step: its run id, or why it could not start.
+my sub start-the-run-of($p, %b --> Hash) {
+    my %run = %b<step><run>;
+    my @argv = |runtime-argv(), '--workspace', $p, '--brief', 'start', '--step', %b<step><address>,
+               |(%run<grants> // []).map({ ('--grant', $_) }).flat, |(%run<isolate> ?? ('--isolate',) !! ()),
+               |(%run<leases> // []).map({ ('--lease', $_) }).flat, |(%run<schema> ?? ('--schema', %run<schema>) !! ()), %run<agent>, %run<request>;
+    my $proc = run |@argv, :out, :err;
+    my $out = $proc.out.slurp(:close);
+    my $err = $proc.err.slurp(:close).trim;
+    my %what = $proc.exitcode == 0
+        ?? %( runId => $out.split("\t")[0].trim, started => DateTime.now.utc.Str.subst(/\.\d+/, '') )
+        !! %( error => ($err.lines.first(*.trim ne '') // "exit {$proc.exitcode}") );
+    record-start($p, %b<operation><name>, %b<step><n>.Int, %b<slot>, %what);
+    %( address => %b<step><address>, slot => %b<slot>, missed => %b<missed> // 0, |%what );
+}
+
+my sub say-what-woke(Out $o, @started, @recovered --> Int) {
+    my $rc = @started.first(*<error>) ?? EXIT-FOUND !! 0;
+    if $o.json { $o.doc(%( schema => '321-wake-result/1', started => @started, recovered => @recovered.map(*<text>).Array )); return $rc }
     if $o.brief {
         $o.say(brief-line(.<error> ?? 'failed' !! 'started', .<address>, .<slot>, .<runId> // .<error>)) for @started;
         $o.say(brief-line('recovered', .<text>)) for @recovered;
-        return @started.first(*<error>) ?? EXIT-FOUND !! 0;
+        return $rc;
     }
     $o.say(header('operations wake', @started ?? "{many-of(@started.elems, 'step')} started" !! 'nothing is due'), '');
     for @started -> %s {
@@ -362,7 +387,7 @@ my sub wake-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
         $o.say('');
     }
     $o.say(next-text('watch them', '321 status'));
-    @started.first(*<error>) ?? EXIT-FOUND !! 0;
+    $rc;
 }
 
 my sub use-cmd(Out $o, Str $place, @a --> Int) {
