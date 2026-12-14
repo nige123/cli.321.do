@@ -61,6 +61,75 @@ sub digest(Str $place, Str $name, Int $n) is export {
 
 sub latest-digest(Str $place, Str $name) is export { digests($place, $name).tail // Nil }
 
+#| How an operation's reports stand to each other: which were superseded,
+#| which contradicted, and each contradiction in the reports' own words.
+my class Standing {
+    has %.superseded-by;      # report id => the addresses of the reports that supersede it
+    has %.contradicted-by;    # report id => the addresses of the reports that contradict it
+    has @.contradictions;
+
+    method of(@reports, %by-id --> Standing) {
+        my $standing = self.new;
+        for @reports -> %o {
+            $standing.note-link(%o, $_, %by-id) for @(%o<links> // []);
+        }
+        $standing;
+    }
+    method note-link(%o, %l, %by-id) {
+        %!superseded-by{%l<to>}.push(%o<address>) if %l<rel> eq 'supersedes';
+        return unless %l<rel> eq 'contradicts';
+        %!contradicted-by{%l<to>}.push(%o<address>);
+        my %b = %by-id{%l<to>} // %( address => %l<address>, headline => '(not here)' );
+        @!contradictions.push(%( report => %o<address>, says => %o<headline>, contradicts => %b<address>, said => %b<headline> ));
+    }
+}
+
+#| One item per thing said, with every report that said it, newest first.
+#| Each pair is (text, the report it is from, what else is known of it).
+my sub said-once(@pairs --> Array) {
+    my (%seen, @out);
+    for @pairs -> ($text, $from, %extra) {
+        my $k = key($text) ~ (%extra<basis> ?? "\t%extra<basis>" !! '');
+        if %seen{$k}:exists { @out[%seen{$k}]<from>.push($from) unless $from eq any(@out[%seen{$k}]<from>); next }
+        %seen{$k} = @out.elems;
+        @out.push(%( :$text, from => [$from], |%extra ));
+    }
+    @out;
+}
+
+#| A decision whose report was contradicted since is said to be, beside it.
+my sub decisions-said(@live, %contradicted-by --> Array) {
+    said-once(@live.map(-> %o { |%o<decisions>.map({ ($_, %o<address>, (%contradicted-by{%o<id>} ?? %( contested => %contradicted-by{%o<id>}.Array ) !! %())) }) }));
+}
+
+#| What was found, the best-founded first.
+my sub findings-said(@live --> Array) {
+    said-once(@live.map(-> %o { |%o<findings>.map({ (.<text>, %o<address>, %( basis => .<basis>, |(.<evidence> ?? (evidence => .<evidence>.Array) !! ()) )) }) }))
+        .sort({ BASES.first(* eq .<basis>, :k) // 9 }).Array;
+}
+
+#| A plain list the reports keep (what is unresolved, a lesson suggested), said once.
+my sub listed(@live, Str $list --> Array) {
+    said-once(@live.map(-> %o { |%o{$list}.map({ ($_, %o<address>, %()) }) }));
+}
+
+#| Where each step stands: its latest report.  A step with no report is left out.
+my sub step-states(Str $place, Str $name, @steps --> Array) {
+    my @states;
+    for @steps -> %s {
+        my @ts = reports($place, $name, %s<n>.Int);
+        next unless @ts;
+        my %l = @ts.tail;
+        @states.push(%( step => %s<address>, objective => %s<objective>, status => %l<status>, headline => %l<headline>, latest => %l<address>, reports => @ts.elems ));
+    }
+    @states;
+}
+
+my sub superseded-reports(@reports, %superseded-by --> Array) {
+    @reports.grep({ %superseded-by{.<id>} }).map({ %( report => .<address>, headline => .<headline>, by => %superseded-by{.<id>}.List,
+        decisions => .<decisions> ) }).Array;
+}
+
 #| Consolidate one operation.  Returns the digest made, or why none was:
 #| `unchanged` when the latest digest already covers every report.
 sub sweep-operation(Str $place, Str $name --> Hash) is export {
@@ -75,46 +144,14 @@ sub sweep-operation(Str $place, Str $name --> Hash) is export {
         if %last && %last<coversDigest> eq $covers-digest;
 
     my %by-id = all-reports($place).map({ .<id> => $_ });
-    my (%superseded-by, @contradictions, %contradicted-by);
-    for @reports -> %o {
-        for @(%o<links> // []) -> %l {
-            %superseded-by{%l<to>}.push(%o<address>) if %l<rel> eq 'supersedes';
-            if %l<rel> eq 'contradicts' {
-                %contradicted-by{%l<to>}.push(%o<address>);
-                my %b = %by-id{%l<to>} // %( address => %l<address>, headline => '(not here)' );
-                @contradictions.push(%( report => %o<address>, says => %o<headline>, contradicts => %b<address>, said => %b<headline> ));
-            }
-        }
-    }
-    # one item per thing said, with every report that said it, newest first
-    my sub gather(@pairs --> Array) {
-        my (%seen, @out);
-        for @pairs -> ($text, $from, %extra) {
-            my $k = key($text) ~ (%extra<basis> ?? "\t%extra<basis>" !! '');
-            if %seen{$k}:exists { @out[%seen{$k}]<from>.push($from) unless $from eq any(@out[%seen{$k}]<from>); next }
-            %seen{$k} = @out.elems;
-            @out.push(%( :$text, from => [$from], |%extra ));
-        }
-        @out;
-    }
-    my @newest = @reports.sort(*<recorded>).reverse;
-    my @live = @newest.grep({ !%superseded-by{.<id>} });
-    # a decision whose report was contradicted since is said to be, beside it
-    my @decisions = gather(@live.map(-> %o { |%o<decisions>.map({ ($_, %o<address>, (%contradicted-by{%o<id>} ?? %( contested => %contradicted-by{%o<id>}.Array ) !! %())) }) }));
-    my @findings = gather(@live.map(-> %o { |%o<findings>.map({ (.<text>, %o<address>, %( basis => .<basis>, |(.<evidence> ?? (evidence => .<evidence>.Array) !! ()) )) }) }))
-        .sort({ BASES.first(* eq .<basis>, :k) // 9 }).Array;
-    my @step-states;
-    my @open;
-    for @steps -> %s {
-        my @ts = reports($place, $name, %s<n>.Int);
-        next unless @ts;
-        my %l = @ts.tail;
-        @step-states.push(%( step => %s<address>, objective => %s<objective>, status => %l<status>, headline => %l<headline>, latest => %l<address>, reports => @ts.elems ));
-    }
-    @open = gather(@live.map(-> %o { |%o<unresolved>.map({ ($_, %o<address>, %()) }) }));
-    my @superseded = @reports.grep({ %superseded-by{.<id>} }).map({ %( report => .<address>, headline => .<headline>, by => %superseded-by{.<id>}.List,
-        decisions => .<decisions> ) }).Array;
-    my @suggested = gather(@live.map(-> %o { |%o<suggestedLessons>.map({ ($_, %o<address>, %()) }) }));
+    my $standing = Standing.of(@reports, %by-id);
+    my %superseded-by = $standing.superseded-by;
+    my @contradictions = $standing.contradictions;
+    my @live = @reports.sort(*<recorded>).reverse.grep({ !%superseded-by{.<id>} });
+    my @decisions = decisions-said(@live, $standing.contradicted-by);
+    my @step-states = step-states($place, $name, @steps);
+    my @open = listed(@live, 'unresolved');
+    my @superseded = superseded-reports(@reports, %superseded-by);
 
     my $headline = "%t<name>: {many(@reports.elems, 'report')} over {many(@step-states.elems, 'step')}: "
         ~ "{many(@decisions.elems, 'decision')}, {@open.elems} open, {many(@contradictions.elems, 'contradiction')}";
@@ -122,8 +159,8 @@ sub sweep-operation(Str $place, Str $name --> Hash) is export {
         by => %( kind => 'runtime', name => '321 sweep' ),
         :$headline, covers => @ids, coversDigest => $covers-digest, coversCount => @ids.elems,
         span => %( from => @reports.map(*<recorded>).min, to => @reports.map(*<recorded>).max ),
-        steps => @step-states, decisions => @decisions, findings => @findings, open => @open,
-        :@contradictions, :@superseded, suggested => @suggested,
+        steps => @step-states, decisions => @decisions, findings => findings-said(@live), open => @open,
+        :@contradictions, :@superseded, suggested => listed(@live, 'suggestedLessons'),
         note => 'Made by 321 from what the reports say: each item is the word of the reports it names, not a finding of its own. '
               ~ 'Suggested lessons are suggestions; only a person makes one a lesson.',
         |(%last ?? (replaces => %( id => %last<id>, address => %last<address> )) !! ());
