@@ -169,41 +169,48 @@ sub write-value(Any $v, Str $out is rw, Bool :$canonical = False, Int :$indent) 
         when Int        { $out ~= $v.Str }
         when Numeric    { $out ~= format-number($v) }
         when Str        { $out ~= escape-string($v, :$wire) }
-        when Associative {
-            my @keys = ($v ~~ Ordered && !$canonical) ?? $v.keys !! byte-sorted($v.keys);
-            if @keys == 0 { $out ~= '{}'; return }
-            $out ~= '{';
-            my $first = True;
-            for @keys -> $k {
-                $out ~= ',' unless $first;
-                $first = False;
-                $out ~= "\n" ~ '  ' x ($indent + 1) if $indent.defined;
-                $out ~= escape-string($k.Str, :$wire) ~ ':';
-                $out ~= ' ' if $indent.defined;
-                write-value($v{$k}, $out, :$canonical, :indent($indent.defined ?? $indent + 1 !! Int));
-            }
-            $out ~= "\n" ~ '  ' x $indent if $indent.defined;
-            $out ~= '}';
-        }
-        when Positional {
-            if $v.elems == 0 { $out ~= '[]'; return }
-            $out ~= '[';
-            my $first = True;
-            for @$v -> $e {
-                $out ~= ',' unless $first;
-                $first = False;
-                $out ~= "\n" ~ '  ' x ($indent + 1) if $indent.defined;
-                write-value($e, $out, :$canonical, :indent($indent.defined ?? $indent + 1 !! Int));
-            }
-            $out ~= "\n" ~ '  ' x $indent if $indent.defined;
-            $out ~= ']';
-        }
+        when Associative { write-object($v, $out, :$canonical, :$indent) }
+        when Positional  { write-list($v, $out, :$canonical, :$indent) }
         when Pair       { write-value({ $v.key => $v.value }, $out, :$canonical, :$indent) }
         default {
             if $v.defined { json-error("unsupported value " ~ $v.^name) }
             $out ~= 'null';
         }
     }
+}
+
+#| An object: its keys in the order they were given where that order is
+#| kept and the form is not the canonical one, and in byte order otherwise.
+my sub write-object($v, Str $out is rw, Bool :$canonical, Int :$indent) {
+    my $wire = !$canonical;
+    my @keys = ($v ~~ Ordered && !$canonical) ?? $v.keys !! byte-sorted($v.keys);
+    if @keys == 0 { $out ~= '{}'; return }
+    $out ~= '{';
+    my $first = True;
+    for @keys -> $k {
+        $out ~= ',' unless $first;
+        $first = False;
+        $out ~= "\n" ~ '  ' x ($indent + 1) if $indent.defined;
+        $out ~= escape-string($k.Str, :$wire) ~ ':';
+        $out ~= ' ' if $indent.defined;
+        write-value($v{$k}, $out, :$canonical, :indent($indent.defined ?? $indent + 1 !! Int));
+    }
+    $out ~= "\n" ~ '  ' x $indent if $indent.defined;
+    $out ~= '}';
+}
+
+my sub write-list($v, Str $out is rw, Bool :$canonical, Int :$indent) {
+    if $v.elems == 0 { $out ~= '[]'; return }
+    $out ~= '[';
+    my $first = True;
+    for @$v -> $e {
+        $out ~= ',' unless $first;
+        $first = False;
+        $out ~= "\n" ~ '  ' x ($indent + 1) if $indent.defined;
+        write-value($e, $out, :$canonical, :indent($indent.defined ?? $indent + 1 !! Int));
+    }
+    $out ~= "\n" ~ '  ' x $indent if $indent.defined;
+    $out ~= ']';
 }
 
 #| Re-render JSON text in canonical form.  Refuses invalid UTF-8 and
