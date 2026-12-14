@@ -151,52 +151,11 @@ sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, B
     my $lw = $wide ?? (($cols * 0.42).Int min 56) !! $cols;
     my $list-bottom = $wide ?? $bottom !! ($top + (($bottom - $top) * 0.45).Int max $top + 4);
     unless $v.rows {
-        $cv.put($top + 1, 2, 'No operations here yet.  A step is where agents leave what they found, for the next to build on:', 'dim', :max($cols - 3));
-        $cv.put($top + 2, 4, '321 operations new NAME   then   321 operations step NAME "what it is for"', '', :max($cols - 5));
-        $cv.put($top + 3, 4, '321 --step NAME/1 <agent> <request...>   runs on it, told its dossier', 'dim', :max($cols - 5));
+        draw-how-to-begin($cv, $top, $cols);
         return;
     }
-    # at a glance: done, in hand, next, and what needs the person
-    my %g = $v.glance;
-    my $gx = $cv.put($top, 1, "■ {%g<done>} done", 'ok');
-    $gx = $cv.put($top, $gx + 2, "▣ {%g<now>} in hand", %g<now> ?? 'now' !! 'dim');
-    $gx = $cv.put($top, $gx + 2, "□ {%g<next>} next", 'dim');
-    $cv.put($top, $gx + 2, %g<you> ?? "◧ {%g<you>} {%g<you> == 1 ?? 'needs' !! 'need'} you" !! 'nothing needs you', %g<you> ?? 'bold+wait' !! 'ok', :max($lw - $gx - 3));
-    # the list, scrolled to keep the lens in sight
-    my $room = $list-bottom - $top - 1;
-    my $first = (($v.sel - $room + 2) min ($v.rows.elems - $room)) max 0;
-    # past the room, the last row says how many more instead of a step
-    my $more = $v.rows.elems - $first > $room;
-    $room-- if $more;
-    for $v.rows.kv -> $i, %r {
-        next if $i < $first;
-        last if $i - $first >= $room;
-        my $y = $top + 1 + $i - $first;
-        given %r<kind> {
-            when 'place' { $cv.put($y, 1, %r<name>, 'bold', :max($lw - 2)) }
-            when 'operation' {
-                my %t = %r<operation>;
-                my $c = $cv.put($y, 1, %t<kind> eq 'personal' ?? '◇ ' !! '◆ ', %t<kind> eq 'personal' ?? 'now' !! 'brand');
-                $c = $cv.put($y, $c, %t<name>, 'bold', :max($lw - $c - 1));
-                my $what = %t<kind> eq 'personal' ?? ((%t<agent> // '') eq %t<name> ?? 'personal' !! "{%t<agent>}'s own") !! (%t<title> || '');
-                $what ~= ($what ne '' ?? ' · ' !! '') ~ short(%r<digest>) if %r<digest>;
-                $cv.put($y, $c + 1, $what, 'dim', :max($lw - $c - 2)) if $what ne '';
-            }
-            when 'step' {
-                my $on = $i == $v.sel;
-                my $br = $nav ?? 'bold+now' !! 'dim';
-                $cv.put($y, 2, '❮', $br) if $on;
-                $cv.put($y, 3, %r<mark>, $on ?? "bold+{%r<tone>}" !! %r<tone>);
-                $cv.put($y, 4, '❯', $br) if $on;
-                my $c = $cv.put($y, 6, ~%r<step><n>, 'dim');
-                my $right = %r<word> ~ (%r<who> ?? " · {%r<who>}" !! '');
-                my $rw = text-width($right) min 24;
-                $cv.put($y, $c + 1, %r<step><objective>, $on ?? 'bold' !! '', :max($lw - $c - $rw - 3));
-                $cv.put($y, $lw - $rw - 1, $right, %r<tone> eq 'dim' ?? 'dim' !! %r<tone>, :max($rw));
-            }
-        }
-    }
-    $cv.put($top + 1 + $room, 3, "↓ {$v.rows.elems - $first - $room} more", 'dim') if $more;
+    draw-glance($cv, $v.glance, $top, $lw);
+    draw-rows($cv, $v, $top, $list-bottom, $lw, :$nav);
     # the dossier
     my ($hx, $hy, $hw) = $wide ?? ($lw + 2, $top, $cols - $lw - 3) !! (1, $list-bottom + 1, $cols - 2);
     if $wide { for $top ..^ $bottom -> $r { $cv.put($r, $lw, '│', $nav ?? 'now' !! 'rule') } }
@@ -204,61 +163,163 @@ sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, B
     draw-dossier($cv, $v, $hy, $bottom, $hx, $hw);
 }
 
+#| With no operation yet, the screen says how to begin one.
+my sub draw-how-to-begin(Canvas $cv, Int $top, Int $cols) {
+    $cv.put($top + 1, 2, 'No operations here yet.  A step is where agents leave what they found, for the next to build on:', 'dim', :max($cols - 3));
+    $cv.put($top + 2, 4, '321 operations new NAME   then   321 operations step NAME "what it is for"', '', :max($cols - 5));
+    $cv.put($top + 3, 4, '321 --step NAME/1 <agent> <request...>   runs on it, told its dossier', 'dim', :max($cols - 5));
+}
+
+#| At a glance: done, in hand, next, and what needs the person.
+my sub draw-glance(Canvas $cv, %g, Int $top, Int $lw) {
+    my $gx = $cv.put($top, 1, "■ {%g<done>} done", 'ok');
+    $gx = $cv.put($top, $gx + 2, "▣ {%g<now>} in hand", %g<now> ?? 'now' !! 'dim');
+    $gx = $cv.put($top, $gx + 2, "□ {%g<next>} next", 'dim');
+    $cv.put($top, $gx + 2, %g<you> ?? "◧ {%g<you>} {%g<you> == 1 ?? 'needs' !! 'need'} you" !! 'nothing needs you', %g<you> ?? 'bold+wait' !! 'ok', :max($lw - $gx - 3));
+}
+
+#| The list, scrolled to keep the lens in sight.  Past the room, the last
+#| row says how many more instead of a step.
+my sub draw-rows(Canvas $cv, TerrainView $v, Int $top, Int $list-bottom, Int $lw, Bool :$nav) {
+    my $room = $list-bottom - $top - 1;
+    my $first = (($v.sel - $room + 2) min ($v.rows.elems - $room)) max 0;
+    my $more = $v.rows.elems - $first > $room;
+    $room-- if $more;
+    for $v.rows.kv -> $i, %r {
+        next if $i < $first;
+        last if $i - $first >= $room;
+        my $y = $top + 1 + $i - $first;
+        given %r<kind> {
+            when 'place'     { $cv.put($y, 1, %r<name>, 'bold', :max($lw - 2)) }
+            when 'operation' { draw-operation-row($cv, $y, %r, $lw) }
+            when 'step'      { draw-step-row($cv, $y, %r, $lw, on => $i == $v.sel, :$nav) }
+        }
+    }
+    $cv.put($top + 1 + $room, 3, "↓ {$v.rows.elems - $first - $room} more", 'dim') if $more;
+}
+
+#| An operation: its mark, its name, and what it is (or whose), with its digest.
+my sub draw-operation-row(Canvas $cv, Int $y, %r, Int $lw) {
+    my %t = %r<operation>;
+    my $c = $cv.put($y, 1, %t<kind> eq 'personal' ?? '◇ ' !! '◆ ', %t<kind> eq 'personal' ?? 'now' !! 'brand');
+    $c = $cv.put($y, $c, %t<name>, 'bold', :max($lw - $c - 1));
+    my $what = %t<kind> eq 'personal' ?? ((%t<agent> // '') eq %t<name> ?? 'personal' !! "{%t<agent>}'s own") !! (%t<title> || '');
+    $what ~= ($what ne '' ?? ' · ' !! '') ~ short(%r<digest>) if %r<digest>;
+    $cv.put($y, $c + 1, $what, 'dim', :max($lw - $c - 2)) if $what ne '';
+}
+
+#| A step: its mark (inside the lens when it is the one in sight), its
+#| number and objective, and at the right its state and who has it.
+my sub draw-step-row(Canvas $cv, Int $y, %r, Int $lw, Bool :$on, Bool :$nav) {
+    my $br = $nav ?? 'bold+now' !! 'dim';
+    $cv.put($y, 2, '❮', $br) if $on;
+    $cv.put($y, 3, %r<mark>, $on ?? "bold+{%r<tone>}" !! %r<tone>);
+    $cv.put($y, 4, '❯', $br) if $on;
+    my $c = $cv.put($y, 6, ~%r<step><n>, 'dim');
+    my $right = %r<word> ~ (%r<who> ?? " · {%r<who>}" !! '');
+    my $rw = text-width($right) min 24;
+    $cv.put($y, $c + 1, %r<step><objective>, $on ?? 'bold' !! '', :max($lw - $c - $rw - 3));
+    $cv.put($y, $lw - $rw - 1, $right, %r<tone> eq 'dim' ?? 'dim' !! %r<tone>, :max($rw));
+}
+
+#| Where the dossier is being written: its column, and the row the next
+#| line goes on.
+my class Pen {
+    has Canvas $.cv;
+    has Int $.x;
+    has Int $.w;
+    has Int $.bottom;
+    has Int $.y;
+
+    #| Write a line and move down a row; past the bottom nothing is written.
+    method line(Str $text, Str $style = '', Int :$at = $!x) {
+        return if $!y >= $!bottom;
+        $!cv.put($!y, $at, $text, $style, :max($!x + $!w - $at));
+        $!y++;
+    }
+    method down { $!y++ }
+    #| A blank row, where there is room for one.
+    method gap { $!y++ if $!y < $!bottom }
+}
+
 #| The dossier of the step under the lens, IZ4 at its centre.
 sub draw-dossier(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $x, Int $w) is export {
     my %s = $v.selected // return;
     return unless %s<kind> eq 'step';
     my %h = $v.dossier;
-    my $y = $top;
-    my sub line(Str $text, Str $style = '', Int :$at = $x) { return if $y >= $bottom; $cv.put($y, $at, $text, $style, :max($x + $w - $at)); $y++ }
-    if %h<error> { line(%h<error>, 'bad'); return }
-    # the centre: the intention the action serves, and the promises it is under
+    my $pen = Pen.new(:$cv, :$x, :$w, :$bottom, y => $top);
+    if %h<error> { $pen.line(%h<error>, 'bad'); return }
+    write-centre($pen, %s, %h);
+    write-done($pen, %h);
+    $pen.gap;
+    write-now($pen, %s, %h);
+    $pen.gap;
+    write-next($pen, %h);
+    write-left-out($pen, @(%h<omitted>));
+}
+
+#| The centre: the intention the action serves, and the promises it is under.
+my sub write-centre(Pen $pen, %s, %h) {
+    my ($cv, $x, $w, $y) = $pen.cv, $pen.x, $pen.w, $pen.y;
     my $c = $cv.put($y, $x, '◈ ', 'ok');
     $c = $cv.put($y, $c, 'IZ4', 'bold+ok');
     $cv.put($y, $c + 2, %h<core><iz4><file> ?? 'the project\'s promises, told whole on every run' !! 'no IZ4 in this place: the foundation alone', 'dim', :max($x + $w - $c - 2));
-    $y++;
-    line("for   {%s<step><objective>}", 'bold');
-    line("on    {short(%h<core><operation>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
-    $y++;
-    # DONE: what it takes in, and why
+    $pen.down;
+    $pen.line("for   {%s<step><objective>}", 'bold');
+    $pen.line("on    {short(%h<core><operation>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
+    $pen.down;
+}
+
+#| DONE: what it takes in, and why.
+my sub write-done(Pen $pen, %h) {
     my @d = @(%h<done>);
     my $nd = @d.grep({ .<kind> }).elems;
-    line("DONE  {@d.elems - $nd} of {%h<considered>} reports" ~ ($nd ?? " and {$nd == 1 ?? 'a digest' !! "$nd digests"}" !! '') ~ " · {%h<tokens>} tokens, an estimate", 'ok');
-    for @d.head(6) -> %d {
-        my $mark = %d<kind> ?? '◆' !! %d<mandatory> ?? '■' !! '▪';
-        my $k = $cv.put($y, $x + 1, $mark, %d<kind> ?? 'brand' !! 'ok');
-        $k = $cv.put($y, $k + 1, short(%d<address>), 'bold', :max(18));
-        $k = $cv.put($y, $k + 1, %d<why>.subst('-', ' '), 'dim', :max(10));
-        line(%d<text>.lines.head.subst(/ \s* '[' <-[\]]>* ']' $/, ''), at => $k + 1);
-    }
-    line("  … {@d.elems - 6} more", 'dim') if @d > 6;
-    line('  nothing earlier bears on it', 'dim') unless @d;
-    $y++ if $y < $bottom;
-    # NOW: the action in hand on it, and what else is in flight here
-    line('NOW', 'now');
-    if %s<state> eq 'running' { line("  ▣ {%s<who> || 'a run'} {(%s<run> // '').substr(*-3)}" ~ (%s<harness> ?? " on {%s<harness>}" !! '') ~ ', in hand', 'now') }
-    else { line("  {%s<mark>} {%s<word>}" ~ (%s<why> ?? ": {%s<why>}" !! ''), %s<tone> eq 'dim' ?? 'dim' !! %s<tone>) }
+    $pen.line("DONE  {@d.elems - $nd} of {%h<considered>} reports" ~ ($nd ?? " and {$nd == 1 ?? 'a digest' !! "$nd digests"}" !! '') ~ " · {%h<tokens>} tokens, an estimate", 'ok');
+    write-done-item($pen, $_) for @d.head(6);
+    $pen.line("  … {@d.elems - 6} more", 'dim') if @d > 6;
+    $pen.line('  nothing earlier bears on it', 'dim') unless @d;
+}
+
+#| One thing taken in: a mark for its kind, its address, why, and its first line.
+my sub write-done-item(Pen $pen, %d) {
+    my ($cv, $y) = $pen.cv, $pen.y;
+    my $mark = %d<kind> ?? '◆' !! %d<mandatory> ?? '■' !! '▪';
+    my $k = $cv.put($y, $pen.x + 1, $mark, %d<kind> ?? 'brand' !! 'ok');
+    $k = $cv.put($y, $k + 1, short(%d<address>), 'bold', :max(18));
+    $k = $cv.put($y, $k + 1, %d<why>.subst('-', ' '), 'dim', :max(10));
+    $pen.line(%d<text>.lines.head.subst(/ \s* '[' <-[\]]>* ']' $/, ''), at => $k + 1);
+}
+
+#| NOW: the action in hand on it, and what else is in flight here.
+my sub write-now(Pen $pen, %s, %h) {
+    $pen.line('NOW', 'now');
+    if %s<state> eq 'running' { $pen.line("  ▣ {%s<who> || 'a run'} {(%s<run> // '').substr(*-3)}" ~ (%s<harness> ?? " on {%s<harness>}" !! '') ~ ', in hand', 'now') }
+    else { $pen.line("  {%s<mark>} {%s<word>}" ~ (%s<why> ?? ": {%s<why>}" !! ''), %s<tone> eq 'dim' ?? 'dim' !! %s<tone>) }
     # what needs the person, in the step's own last words, and where they are
     if %s<state> eq any(NEEDS-YOU) && %s<said> {
-        line("    {%s<state> eq 'waits' ?? 'asks' !! 'said'}: {%s<said>}", 'bold');
-        line("    o opens {short(%s<report>)}", 'dim');
+        $pen.line("    {%s<state> eq 'waits' ?? 'asks' !! 'said'}: {%s<said>}", 'bold');
+        $pen.line("    o opens {short(%s<report>)}", 'dim');
     }
     my @f = @(%h<now><inFlight>);
-    line("  also in flight here: {@f.map({ short(.<step>) }).join(', ')}", 'dim') if @f;
-    $y++ if $y < $bottom;
-    # NEXT: what waits on it and what was left open; care is not authority
+    $pen.line("  also in flight here: {@f.map({ short(.<step>) }).join(', ')}", 'dim') if @f;
+}
+
+#| NEXT: what waits on it and what was left open; care is not authority.
+my sub write-next(Pen $pen, %h) {
     my @n = @(%h<next>);
-    line('NEXT' ~ (@n ?? '   to understand, not to do unless asked' !! ''), 'wait');
-    line("  {.<text>}", .<why>.starts-with('waits') ?? '' !! 'dim') for @n.head(4);
-    line("  … {@n.elems - 4} more", 'dim') if @n > 4;
-    line('  nothing waits on it', 'dim') unless @n;
-    my @o = @(%h<omitted>);
-    if @o && $y < $bottom - 1 {
-        $y++;
-        my %by;
-        %by{.<why>.starts-with('in the digest') ?? 'in a digest' !! .<why>.starts-with('superseded') ?? 'superseded' !! 'over the budget'}++ for @o;
-        line("left out {@o.elems}: {%by.sort.map({ "{.value} {.key}" }).join(', ')}", 'dim');
-    }
+    $pen.line('NEXT' ~ (@n ?? '   to understand, not to do unless asked' !! ''), 'wait');
+    $pen.line("  {.<text>}", .<why>.starts-with('waits') ?? '' !! 'dim') for @n.head(4);
+    $pen.line("  … {@n.elems - 4} more", 'dim') if @n > 4;
+    $pen.line('  nothing waits on it', 'dim') unless @n;
+}
+
+#| How much was left out, counted by why, where two rows are free for it.
+my sub write-left-out(Pen $pen, @o) {
+    return unless @o && $pen.y < $pen.bottom - 1;
+    $pen.down;
+    my %by;
+    %by{.<why>.starts-with('in the digest') ?? 'in a digest' !! .<why>.starts-with('superseded') ?? 'superseded' !! 'over the budget'}++ for @o;
+    $pen.line("left out {@o.elems}: {%by.sort.map({ "{.value} {.key}" }).join(', ')}", 'dim');
 }
 
 #| Where the lens is, said as the command that shows it in full.
