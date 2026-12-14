@@ -146,6 +146,87 @@ sub profile-evidence(@runs, Str $profile, Str $basis --> Hash) is export {
         medianUsd => ($usd // 0), usdRuns => @priced.elems, medianSeconds => (($secs // 0).Int), :$basis);
 }
 
+#| A choice of profile as it is made: the profile in hand, and every
+#| reason for it, in the order they came.
+my class Choosing {
+    has @.order;            # the agent's profiles, cheapest first
+    has @.runs;             # the earlier runs the choice may rest on
+    has Str $.basis;        # what makes those runs comparable, in words
+    has $.chosen;
+    has @.reasons;
+    has @.overrides;        # what a person set by hand, in words
+
+    method evidence(Str $p) { profile-evidence(@!runs, $p, $!basis) }
+    method rank(Str $p) { @!order.first($p, :k) // 0 }
+    method !move-to(Str $profile, Str $why) {
+        @!reasons.push($why);
+        $!chosen = $profile;
+    }
+
+    #| A person who named the profile made the choice.
+    method take-the-profile-named(Str $profile, %profiles) {
+        X::Do321::Curate.new(message => "no profile is called '$profile' for this agent (it has: {@!order.join(', ')})").throw unless %profiles{$profile}:exists;
+        $!chosen = $profile;
+        @!overrides.push("profile $profile");
+        @!reasons.push("you asked for $profile");
+    }
+
+    #| What people said of comparable runs moves the choice one step, and
+    #| only when enough was said: up when most were not accepted, else
+    #| down when the cheaper one was accepted four times in five.
+    method step-by-what-people-said {
+        my $chosen = $!chosen;
+        my %e = self.evidence($chosen);
+        if %e<judged> >= MIN-JUDGED && %e<accepted> * 2 < %e<judged> && self.rank($chosen) < @!order.end {
+            my $up = @!order[self.rank($chosen) + 1];
+            return self!move-to($up, "{%e<judged> - %e<accepted>} of {%e<judged>} comparable runs on $chosen were not accepted: $up is used");
+        }
+        return unless self.rank($chosen) > 0;
+        my $down = @!order[self.rank($chosen) - 1];
+        my %d = self.evidence($down);
+        return unless %d<judged> >= MIN-JUDGED && %d<accepted> * 5 >= %d<judged> * 4;
+        self!move-to($down, "{%d<accepted>} of {%d<judged>} comparable runs on $down were accepted: the cheaper configuration is used");
+    }
+
+    #| The budget: step down while comparable runs say this costs more
+    #| than the job may spend.  With no priced runs nothing is assumed.
+    method step-down-to-the-budget($max-usd) {
+        return unless $max-usd > 0;
+        while self.rank($!chosen) > 0 {
+            my $chosen = $!chosen;
+            my %e = self.evidence($chosen);
+            last unless %e<usdRuns> >= MIN-JUDGED && %e<medianUsd> > $max-usd;
+            my $down = @!order[self.rank($chosen) - 1];
+            self!move-to($down, sprintf('comparable runs on %s cost about $%.2f and the limit is $%.2f: %s is used', $chosen, %e<medianUsd>, $max-usd, $down));
+        }
+    }
+
+    #| What the choice rests on, said once: a step may already have given
+    #| this count as its reason.
+    method say-what-it-rests-on(%ev) {
+        my $chosen = $!chosen;
+        return if @!reasons.first(*.contains("comparable runs on $chosen were"));
+        @!reasons.push(%ev<judged> >= MIN-JUDGED
+            ?? "{%ev<accepted>} of {%ev<judged>} comparable runs on $chosen were accepted"
+            !! %ev<comparable> > 0
+                ?? "{%ev<comparable>} comparable run{%ev<comparable> == 1 ?? '' !! 's'} on $chosen, {%ev<judged>} with a word said of {%ev<judged> == 1 ?? 'it' !! 'them'}: too few to weigh"
+                !! "no comparable run on $chosen yet");
+    }
+}
+
+#| Why the agent's usual profile for this work is where the choice starts.
+my sub why-the-usual(Str $from, Str $type, Str $word, $usual --> Str) {
+    $from eq 'stated' ?? "you said this is $type work: {$usual} is what the agent uses for it"
+        !! $from eq 'matched' ?? "the request reads as $type work (it says '$word'): {$usual} is what the agent uses for it"
+        !! "the request names no kind of work the agent tells apart: its usual, {$usual}, is used";
+}
+
+#| What makes an earlier run comparable, in words.
+my sub comparable-basis(Str $type, Str $place --> Str) {
+    $type eq '' ?? 'no kind of work was read, so no earlier run is comparable'
+        !! 'the same agent on ' ~ $type ~ ' work' ~ ($place ne '' ?? " in {$place.IO.basename}" !! '');
+}
+
 #| Choose what to ask the runtime for.
 #|   %c         the agent's curation
 #|   objective  the request
@@ -159,75 +240,30 @@ sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$
            :$max-usd = 0, :@work, Str :$agent = '', Str :$place = '', :@skills --> Want) is export {
     my %profiles = %(%c<profiles>);
     my @order = @(%c<order> // []);
-    my (@reasons, @overrides);
     my ($type, $from, $word) = task-of(%c, $objective, $task);
     my $rule = @(%c<tasks> // []).first({ .<type> eq $type });
-    my $chosen = $rule.defined ?? $rule<profile> !! %c<default>;
-    @reasons.push($from eq 'stated' ?? "you said this is $type work: {$chosen} is what the agent uses for it"
-        !! $from eq 'matched' ?? "the request reads as $type work (it says '$word'): {$chosen} is what the agent uses for it"
-        !! "the request names no kind of work the agent tells apart: its usual, {$chosen}, is used");
-
-    my @runs = comparable(@work, :$agent, task => $type, :$place);
-    my $basis = $type eq '' ?? 'no kind of work was read, so no earlier run is comparable'
-        !! 'the same agent on ' ~ $type ~ ' work' ~ ($place ne '' ?? " in {$place.IO.basename}" !! '');
-    my sub ev(Str $p) { profile-evidence(@runs, $p, $basis) }
-    my sub rank(Str $p) { @order.first($p, :k) // 0 }
-
-    if $profile ne '' {
-        X::Do321::Curate.new(message => "no profile is called '$profile' for this agent (it has: {@order.join(', ')})").throw unless %profiles{$profile}:exists;
-        $chosen = $profile;
-        @overrides.push("profile $profile");
-        @reasons.push("you asked for $profile");
-    }
+    my $usual = $rule.defined ?? $rule<profile> !! %c<default>;
+    my $choice = Choosing.new(:@order, chosen => $usual, basis => comparable-basis($type, $place),
+        runs => comparable(@work, :$agent, task => $type, :$place), reasons => [ why-the-usual($from, $type, $word, $usual), ]);
+    if $profile ne '' { $choice.take-the-profile-named($profile, %profiles) }
     else {
-        # What people said of comparable runs moves the choice one step,
-        # and only when enough was said.
-        my %e = ev($chosen);
-        if %e<judged> >= MIN-JUDGED && %e<accepted> * 2 < %e<judged> && rank($chosen) < @order.end {
-            my $up = @order[rank($chosen) + 1];
-            @reasons.push("{%e<judged> - %e<accepted>} of {%e<judged>} comparable runs on $chosen were not accepted: $up is used");
-            $chosen = $up;
-        }
-        elsif rank($chosen) > 0 {
-            my $down = @order[rank($chosen) - 1];
-            my %d = ev($down);
-            if %d<judged> >= MIN-JUDGED && %d<accepted> * 5 >= %d<judged> * 4 {
-                @reasons.push("{%d<accepted>} of {%d<judged>} comparable runs on $down were accepted: the cheaper configuration is used");
-                $chosen = $down;
-            }
-        }
-        # The budget: step down while comparable runs say this costs more
-        # than the job may spend.  With no priced runs nothing is assumed.
-        if $max-usd > 0 {
-            while rank($chosen) > 0 {
-                my %e2 = ev($chosen);
-                last unless %e2<usdRuns> >= MIN-JUDGED && %e2<medianUsd> > $max-usd;
-                my $down = @order[rank($chosen) - 1];
-                @reasons.push(sprintf('comparable runs on %s cost about $%.2f and the limit is $%.2f: %s is used', $chosen, %e2<medianUsd>, $max-usd, $down));
-                $chosen = $down;
-            }
-        }
+        $choice.step-by-what-people-said;
+        $choice.step-down-to-the-budget($max-usd);
     }
-
-    my %ev = ev($chosen);
-    # said once: a step already gave this count as its reason
-    @reasons.push(%ev<judged> >= MIN-JUDGED
-        ?? "{%ev<accepted>} of {%ev<judged>} comparable runs on $chosen were accepted"
-        !! %ev<comparable> > 0
-            ?? "{%ev<comparable>} comparable run{%ev<comparable> == 1 ?? '' !! 's'} on $chosen, {%ev<judged>} with a word said of {%ev<judged> == 1 ?? 'it' !! 'them'}: too few to weigh"
-            !! "no comparable run on $chosen yet")
-        unless @reasons.first(*.contains("comparable runs on $chosen were"));
+    my $chosen = $choice.chosen;
+    my %ev = $choice.evidence($chosen);
+    $choice.say-what-it-rests-on(%ev);
 
     my $ask-effort = (%profiles{$chosen}<effort> // '').Str;
     if $effort ne '' {
         X::Do321::Curate.new(message => "--effort must be one of {efforts().join(', ')}").throw unless effort-rank($effort) >= 0;
         $ask-effort = $effort;
-        @overrides.push("effort $effort");
+        $choice.overrides.push("effort $effort");
     }
-    @overrides.push("model $model") if $model ne '';
+    $choice.overrides.push("model $model") if $model ne '';
     # A person who named the model made the choice: nothing climbs past it.
-    my @ladder = $model ne '' ?? () !! @order[(rank($chosen) + 1) .. *].map({ %( profile => $_, tier => %profiles{$_}<tier>, effort => (%profiles{$_}<effort> // '') ) });
+    my @ladder = $model ne '' ?? () !! @order[($choice.rank($chosen) + 1) .. *].map({ %( profile => $_, tier => %profiles{$_}<tier>, effort => (%profiles{$_}<effort> // '') ) });
     Want.new(task => $type, task-from => $from, profile => $chosen, tier => %profiles{$chosen}<tier>, effort => $ask-effort,
-        :@ladder, max-escalations => ($model ne '' ?? 0 !! (%c<maxEscalations> // 0)), :$model, :@reasons, :@overrides, :@skills, evidence => %ev,
+        :@ladder, max-escalations => ($model ne '' ?? 0 !! (%c<maxEscalations> // 0)), :$model, reasons => $choice.reasons, overrides => $choice.overrides, :@skills, evidence => %ev,
         escalate-on => (@(%c<escalateOn> // []) ?? @(%c<escalateOn> // []).map(*.Str).List !! ('harness_failure',)));
 }
