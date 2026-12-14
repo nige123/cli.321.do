@@ -95,22 +95,40 @@ sub registry-get(IO::Path $home, Str $path, Str :$send = '') is export {
         @cfg.push("data-binary = \"\@{$body-file.absolute}\"", 'header = "Content-Type: application/json"');
     }
     LEAVE { try { .unlink if .e } with $body-file }
+    my ($rc, $out, $err) = ask-curl(@cfg);
+    my @l = $out.split("\n");
+    my $code = @l ?? @l.pop.trim !! '';
+    my $body = @l.join("\n");
+    fail-as-unreached($rc, $err, :$url, :$path, :$home) if $rc != 0;
+    fail-unless-accepted($code, $body, :$path, :$token, sending => $send ne '');
+    my $doc = try parse-json($body);
+    fail-with("the registry's answer for $path was not a JSON document") unless $doc ~~ Associative;
+    $doc;
+}
+
+#| Run curl with its config on its standard input, so that neither the
+#| token nor what is sent is ever on the command line.  Returns its exit
+#| code, what it printed and what it complained of.
+my sub ask-curl(@cfg --> List) {
     my $p = try run 'curl', '--config', '-', :in, :out, :err;
     fail-with('curl is needed to reach the registry, and is not on this machine') without $p;
     $p.in.print(@cfg.join("\n") ~ "\n");
     try { $p.in.close; Nil };
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close).trim;
-    my $rc = $p.exitcode;
-    my @l = $out.split("\n");
-    my $code = @l ?? @l.pop.trim !! '';
-    my $body = @l.join("\n");
-    if $rc != 0 {
-        fail-with('curl is needed to reach the registry, and is not on this machine') if $rc == 127;
-        fail-with("no such document at the registry: $path") if $url.starts-with('file:') && $rc == 37;
-        fail-with("the registry at {registry-url($home)} could not be reached" ~ ($err ne '' ?? " ({$err.subst(/^ 'curl: ' /, '')})" !! ''));
-    }
-    if $code eq '422' | '413' | '400' | '429' || ($code eq '404' && $send ne '') {
+    ($p.exitcode, $out, $err);
+}
+
+#| curl got no answer: say why, in words a person can act on.
+my sub fail-as-unreached($rc, Str $err, Str :$url, Str :$path, IO::Path :$home) {
+    fail-with('curl is needed to reach the registry, and is not on this machine') if $rc == 127;
+    fail-with("no such document at the registry: $path") if $url.starts-with('file:') && $rc == 37;
+    fail-with("the registry at {registry-url($home)} could not be reached" ~ ($err ne '' ?? " ({$err.subst(/^ 'curl: ' /, '')})" !! ''));
+}
+
+#| The registry answered, and not with a yes: say what its answer means here.
+my sub fail-unless-accepted(Str $code, Str $body, Str :$path, Str :$token, Bool :$sending) {
+    if $code eq '422' | '413' | '400' | '429' || ($code eq '404' && $sending) {
         my $said = try parse-json($body);
         fail-with('the registry refused what was sent' ~ ($said ~~ Associative && ($said<message> // '') ne '' ?? ": {$said<message>}" !! " ($code)"));
     }
@@ -118,9 +136,6 @@ sub registry-get(IO::Path $home, Str $path, Str :$send = '') is export {
     fail-with('the registry did not recognise the token, or it has been revoked: set a new one with 321 registry token') if $code eq '401';
     fail-with("the registry has nothing at $path that you may see") if $code eq '404';
     fail-with("the registry answered $code for $path") unless $code eq '200' | '201' | '000';
-    my $doc = try parse-json($body);
-    fail-with("the registry's answer for $path was not a JSON document") unless $doc ~~ Associative;
-    $doc;
 }
 
 #| Fetch what this person may see and keep a copy.  A failure keeps the
