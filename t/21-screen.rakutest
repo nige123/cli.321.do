@@ -107,6 +107,15 @@ subtest 'an agent looks the same whatever happened; a state carries all the colo
     }
 }
 
+subtest 'a state word the screen does not know is drawn as not checked' => {
+    is state-mark('nonesuch'), '?', 'its mark is the question';
+    is state-mark('nonesuch', :!utf8), '?', 'in plain characters too';
+    is state-colour('nonesuch'), 'amber', 'and its colour is amber, never green';
+    my @l = screen-lines(Screen.new(title => 'runs', blocks => [ Table.new(rows => [ [ 'a run', State.new(word => 'nonesuch') ], ]) ]),
+                         :width(60), :colour, :utf8);
+    ok @l.first(*.contains('? nonesuch')), 'a table says the word it was given beside that mark';
+}
+
 subtest 'where both registers appear in one row, each keeps to its own column' => {
     # A history table legitimately carries a crew member and an outcome on
     # the same row.  What must not happen is the two borrowing each

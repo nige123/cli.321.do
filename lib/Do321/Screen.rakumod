@@ -85,11 +85,15 @@ sub state-of(Str $status --> Str) is export {
     }
 }
 
+#| How a state is drawn.  A word this table does not hold is drawn as
+#| 'not checked': the screen never guesses that something went well.
+my sub look-of(Str $state --> List) { %STATE{$state} // %STATE{'not checked'} }
+
 sub state-mark(Str $state, Bool :$utf8 = True --> Str) is export {
-    my $m = %STATE{$state} // %STATE<not checked>;
+    my $m = look-of($state);
     $utf8 ?? $m[0] !! $m[1];
 }
-sub state-colour(Str $state --> Str) is export { (%STATE{$state} // %STATE<not checked>)[2] }
+sub state-colour(Str $state --> Str) is export { look-of($state)[2] }
 
 #| The marks an agent may wear: a family of its own, so nothing an agent
 #| carries can be mistaken for the brand (❮ ▣ ❯), for iz4 (◈ ◆ ◇) or for
