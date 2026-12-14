@@ -61,3 +61,10 @@ nothing. Going wider is authorship: a person makes a skill of kept lessons
 and the lessons stay where they are. Cost carries its basis and savings need
 a stated baseline. Never invent progress, savings or confidence. The whole
 design is `docs/compounding-value.md`.
+
+## Where to change a thing
+
+Read `SOURCE-MAP.md` before changing code: it says which file to open, which
+tests prove the change, and what else changes with it. A module added,
+moved, renamed or removed changes its line there in the same commit;
+`t/97-source-map.rakutest` fails otherwise.
