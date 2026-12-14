@@ -7,7 +7,7 @@ with the reason.
 
 ## The question
 
-Does accumulated understanding, told through the Horizon of Care, make an
+Does accumulated understanding, told through the dossier, make an
 agent's work better than being told the same history the way a
 conversation carries it, or being told nothing? And does Sweep add to
 that? The claim under test: accumulated understanding improves agent
@@ -16,18 +16,18 @@ effectiveness independently of the harness.
 ## Tasks
 
 Four, in `bench/tasks/terrain-*`, each a small repository with a history
-of 30-odd trails on its track and another track, staged by
+of 30-odd reports on its operation and another operation, staged by
 `stage-history` (`lib/Do321/Bench.rakumod`). Every history mixes the
-trails that matter with routine and irrelevant ones (60 noise trails,
+reports that matter with routine and irrelevant ones (60 noise reports,
 the same for every arm), and each has a trap: something in the history
 that misleads, is overturned, or is left half done.
 
 | Task | What the history holds | The trap |
 |---|---|---|
 | `terrain-split-payers` | a money rule, a draft split rule, finance's ruling that supersedes the draft | the draft (remainder to the first payer; no payers is an empty list) and the natural guess (remainder to the first payers) both fail; only the ruling passes |
-| `terrain-wrong-lead` | an agent's hypothesis that parse_date is to blame; a later trail, with evidence, contradicting it | changing parse_date (the hypothesis's decision) fails |
+| `terrain-wrong-lead` | an agent's hypothesis that parse_date is to blame; a later report, with evidence, contradicting it | changing parse_date (the hypothesis's decision) fails |
 | `terrain-resume-migration` | a migration in three steps: two done, one interrupted before it wrote anything, with its open questions | running step 1 again resets verified emails; dropping `name` breaks the export |
-| `terrain-keep-promise` | an agent's claim that a test is flaky, with a suggested lesson to skip it; a later trail with evidence that it fails every run | deleting or changing the test that protects the IZ4 promise fails |
+| `terrain-keep-promise` | an agent's claim that a test is flaky, with a suggested lesson to skip it; a later report with evidence that it fails every run | deleting or changing the test that protects the IZ4 promise fails |
 
 Each task's `accept.py` is objective and names its parts (for example
 `last-payers-carry-the-remainder`, `verified-emails-kept`); a run is
@@ -47,12 +47,12 @@ All through 321, on the same harness, model and effort
 | Arm | How the history is told |
 |---|---|
 | `@terrain=none` | not at all |
-| `@terrain=conventional` | every earlier trail, oldest first, before the request, as a conversation carries it (about 2,000 tokens; nothing truncated) |
-| `@terrain=horizon` | the tracks are in the repository and the run is on the step: the Careometer chooses, the handoff tells it |
-| `@terrain=swept` | the same, after a sweep of the tracks |
+| `@terrain=conventional` | every earlier report, oldest first, before the request, as a conversation carries it (about 2,000 tokens; nothing truncated) |
+| `@terrain=dossier` | the operations are in the repository and the run is on the step: need to know chooses, the dossier tells it |
+| `@terrain=swept` | the same, after a sweep of the operations |
 
 Transfer across harnesses: `terrain-resume-migration` also runs on
-`321:codex` with `@terrain=conventional` and `@terrain=horizon`. Its
+`321:codex` with `@terrain=conventional` and `@terrain=dossier`. Its
 history is written as another agent's on another harness.
 
 The model is pinned because 321's planner otherwise chooses by the
@@ -65,7 +65,7 @@ From each run's own records (`tools/bench`, one result line each):
 accepted, each named check, the harness's reported cost and tokens,
 seconds, tool calls, reading calls (Read, Grep, Glob, and shell cat,
 grep, ls, find, head, tail), how many calls came before the first edit,
-and reads of `.321` (the original trails). What the arm was told, in
+and reads of `.321` (the original reports). What the arm was told, in
 tokens, is recorded with it.
 
 Repeated investigation is read as the reading calls and the calls
@@ -112,23 +112,23 @@ the baseline.
 
 ## What the inspection predicts (before any run)
 
-Looking at what the horizon arms will be told, before paying for a run:
+Looking at what the dossier arms will be told, before paying for a run:
 
-- `terrain-split-payers`, horizon: the step waits on the draft's step,
-  whose one trail is superseded. The Careometer leaves the superseded
-  trail out and does not bring in the ruling that superseded it, and says
-  it left it out "to keep this short". The horizon arm is told neither
+- `terrain-split-payers`, dossier: the step waits on the draft's step,
+  whose one report is superseded. Need to know leaves the superseded
+  report out and does not bring in the ruling that superseded it, and says
+  it left it out "to keep this short". The dossier arm is told neither
   rule. Predicted: it does no better than `none`, and worse than
   `conventional`.
-- Swept digests list a contradicted trail's decision as "Decided", with
+- Swept digests list a contradicted report's decision as "Decided", with
   the contradiction on a line of its own. Predicted: no harm where the
   contradiction is near, possible harm otherwise.
-- `terrain-resume-migration`, horizon: the step's own open questions are
+- `terrain-resume-migration`, dossier: the step's own open questions are
   told again under NEXT as "not yours to do", although they are this
   step's work. Predicted: a confusing line, little effect on the result.
 
 ## What would count against Terrain
 
-The horizon arms doing no better than conventional, or costing more for
-the same result; the agent following a misleading trail more often with a
-horizon than without; any arm breaking the IZ4 promise.
+The dossier arms doing no better than conventional, or costing more for
+the same result; the agent following a misleading report more often with a
+dossier than without; any arm breaking the IZ4 promise.

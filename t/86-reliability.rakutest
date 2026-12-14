@@ -8,7 +8,7 @@ use Do321::Trust;
 use Do321::Sys;
 use Do321::RunDir;
 use Do321::Host;
-use Do321::Tracks;
+use Do321::Operations;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('runs are hosted on Linux for now');
@@ -17,7 +17,7 @@ if $*KERNEL.name eq 'darwin' {
 
 # Unattended work has to be safe to leave: a shared thing held by one
 # run at a time, a lease that dies with its run, a run restarted on the
-# step it was on, and a run that dies on a step still leaving a trail
+# step it was on, and a run that dies on a step still leaving a report
 # there.  Fake harness, no model.
 
 my $home = temp-dir();
@@ -86,7 +86,7 @@ subtest 'a lease: one run at a time holds it, and it dies with its run' => {
 my $repo = temp-dir().add('shop');
 $repo.mkdir;
 run('git', '-C', $repo.Str, 'init', '-q', :out, :err).so;
-new-track($repo.Str, 'ops');
+new-operation($repo.Str, 'ops');
 new-step($repo.Str, 'ops', 'check the backups');
 
 subtest 'a run restarted on a step starts on that step again' => {
@@ -96,50 +96,50 @@ subtest 'a run restarted on a step starts on that step again' => {
     is $a.run<step>, 'ops/1', 'the run says its step';
     my ($rc, $out, $err) = mc('stop', $a.id);
     ok wait-for({ liveness($a)<phase> eq 'ended' }), 'stopped' or diag $err;
-    ok wait-for({ trails($repo.Str, 'ops', 1).elems == 1 }), 'it left its trail on the step';
+    ok wait-for({ reports($repo.Str, 'ops', 1).elems == 1 }), 'it left its report on the step';
     ($rc, $out, $err) = mc('--brief', 'restart', '--yes', $a.id);
     is $rc, 0, 'restarted' or diag $err;
     my $b = run-dir($out.split("\t")[0]);
     @runs.push($b);
     is $b.run<step>, 'ops/1', 'the new run is on the same step';
     ok wait-for({ reached($b) }), 'and running';
-    ok pending($repo.Str).first({ .<packageId> eq $b.id }), 'its action is in flight on the step, told its horizon as it is now';
+    ok pending($repo.Str).first({ .<packageId> eq $b.id }), 'its action is in flight on the step, told its dossier as it is now';
     force-stop($b);
-    ok wait-for({ trails($repo.Str, 'ops', 1).elems == 2 }), 'and its end is on the step too';
+    ok wait-for({ reports($repo.Str, 'ops', 1).elems == 2 }), 'and its end is on the step too';
 };
 
-subtest 'a run that dies on a step still leaves its trail there' => {
+subtest 'a run that dies on a step still leaves its report there' => {
     new-step($repo.Str, 'ops', 'tidy the logs');
     my $a = start('--workspace', $repo.Str, '--step', 'ops/2', 'helper', 'tidy them');
     @runs.push($a);
     ok wait-for({ reached($a) }), 'running on ops/2';
     kill-host($a);
-    is trails($repo.Str, 'ops', 2).elems, 0, 'a run killed outright leaves nothing by itself';
+    is reports($repo.Str, 'ops', 2).elems, 0, 'a run killed outright leaves nothing by itself';
     ok pending($repo.Str).first({ .<packageId> eq $a.id }), 'and its step still looks busy';
-    my ($rc, $out, $err) = mc('--workspace', $repo.Str, '--brief', 'tracks', 'wake');
-    ok $out.lines.first(*.starts-with("recovered\tlocal/track/ops/2")), 'a wake records it' or diag "$out\n$err";
-    my @t = trails($repo.Str, 'ops', 2);
-    is @t.elems, 1, 'one trail';
+    my ($rc, $out, $err) = mc('--workspace', $repo.Str, '--brief', 'operations', 'wake');
+    ok $out.lines.first(*.starts-with("recovered\tlocal/operation/ops/2")), 'a wake records it' or diag "$out\n$err";
+    my @t = reports($repo.Str, 'ops', 2);
+    is @t.elems, 1, 'one report';
     is @t[0]<status>, 'interrupted', 'that says it was interrupted';
     is @t[0]<by><kind>, 'runtime', 'in the runtime\'s word';
     ok @t[0]<summary>.contains('look at the work itself'), 'and that nothing it did is known from a receipt';
-    ok @t[0]<handoff>, 'its handoff is kept with it';
+    ok @t[0]<dossier>, 'its dossier is kept with it';
     nok pending($repo.Str).first({ .<packageId> eq $a.id }), 'the step is no longer busy';
-    ($rc, $out) = mc('--workspace', $repo.Str, '--brief', 'tracks', 'wake');
+    ($rc, $out) = mc('--workspace', $repo.Str, '--brief', 'operations', 'wake');
     nok $out.contains('recovered'), 'recorded once';
 };
 
 subtest 'a start that fails takes back what it compiled for the step' => {
-    use Do321::Handoff;
+    use Do321::Dossier;
     new-step($repo.Str, 'ops', 'never runs');
-    my %c = compile-handoff($repo.Str, 'ops/3');
+    my %c = compile-dossier($repo.Str, 'ops/3');
     my %wp = packageId => '01JYYYYYYYYYYYYYYYYYYYYYYY', workspace => %( path => $repo.Str );
-    stage-handoff($repo.Str, %wp<packageId>, %c, :$home);
+    stage-dossier($repo.Str, %wp<packageId>, %c, :$home);
     ok pending($repo.Str).first({ .<packageId> eq %wp<packageId> }), 'compiled: in flight';
-    unstage-handoff(%wp, :$home);
+    unstage-dossier(%wp, :$home);
     nok pending($repo.Str).first({ .<packageId> eq %wp<packageId> }), 'its start failed: no longer in flight';
     nok $home.add('steps').add(%wp<packageId>).e, 'and no pointer is left';
-    is trails($repo.Str, 'ops', 3).elems, 0, 'and nothing on the step says it ran';
+    is reports($repo.Str, 'ops', 3).elems, 0, 'and nothing on the step says it ran';
 };
 
 done-testing;

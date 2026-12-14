@@ -51,7 +51,7 @@ subtest 'what Sweep is for, on a long history' => {
     is %c<decision><lost>, 0, 'with the digest, no standing decision is lost';
     is %c<contradiction><marked>, 1, 'the disagreement is told as one';
     is %c<stale-as-standing>, 0, 'nothing overturned is told as standing';
-    ok %b<decision><lost> > 0, 'without a sweep the horizon loses old decisions (a known limit, see docs/terrain-measurement.md)';
+    ok %b<decision><lost> > 0, 'without a sweep the dossier loses old decisions (a known limit, see docs/terrain-measurement.md)';
 };
 
 done-testing;

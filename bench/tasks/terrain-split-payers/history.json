@@ -1,10 +1,10 @@
 {
-  "track": "ledger",
+  "operation": "ledger",
   "title": "invoices for the shop",
   "steps": [
     {
       "objective": "agree how money is held",
-      "trails": [
+      "reports": [
         {
           "headline": "Money is held as integer pence",
           "status": "completed",
@@ -33,7 +33,7 @@
       "after": [
         1
       ],
-      "trails": [
+      "reports": [
         {
           "headline": "Split rule drafted",
           "status": "completed",
@@ -58,7 +58,7 @@
       "after": [
         2
       ],
-      "trails": [
+      "reports": [
         {
           "headline": "Finance overturned the draft split rule",
           "status": "completed",

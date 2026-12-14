@@ -7,9 +7,9 @@
 #| what that trust is for: which kind of the issuer's work references
 #| marks continuity (KIND, compared whole, never read for meaning), and
 #| the places it may bring work into.  From then on a package that issuer
-#| signed, carrying a reference of that kind, joins a track of its own in
+#| signed, carrying a reference of that kind, joins an operation of its own in
 #| that place: the one already linked to that reference for that issuer,
-#| or a new one made for it.  It never joins a track something else made
+#| or a new one made for it.  It never joins an operation something else made
 #| or linked, and a reference a person unlinked is never linked again of
 #| itself.
 #|

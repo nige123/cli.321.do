@@ -30,7 +30,7 @@ use Do321::RunDir;
 use Do321::Fold;
 use Do321::Harnesses;
 use Do321::Resources;
-use Do321::Handoff;
+use Do321::Dossier;
 use Do321::Issuers;
 
 constant HOST-VERSION is export = '0.22.0';
@@ -118,7 +118,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
         my @over = @(%wp<capabilities><granted> // []).grep({ $_ ∉ @$ceiling });
         if @over {
             drop-worktree(%isolation) if %isolation;
-            unstage-handoff(%wp, :$home);
+            unstage-dossier(%wp, :$home);
             return (RunDir, "$agent-name would be granted {@over.join(', ')}, which the run that delegates to it may not hand on");
         }
         %wp<capabilities><limits><maxUsd> = $max-usd.Num if $max-usd.defined && ((%wp<capabilities><limits><maxUsd> // Inf) > $max-usd);
@@ -135,7 +135,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
             my ($path, $base, $why) = make-worktree(%r<path>, $home);
             with $why {
                 drop-worktree($_) for %isolation, |%res-at.values;
-                unstage-handoff(%wp, :$home);
+                unstage-dossier(%wp, :$home);
                 return (RunDir, "the resource '{%r<name>}': $why");
             }
             %res-at{%r<name>} = %( path => $path, of => %r<path>, base => $base );
@@ -152,13 +152,13 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
         with $cfg.policy<capabilityCeiling> -> $ceiling {
             for @(%wp<capabilities><granted> // []) -> $c {
                 unless $c (elem) @$ceiling {
-                    unstage-handoff(%wp, :$home);
+                    unstage-dossier(%wp, :$home);
                     return (RunDir, "local policy does not allow $c, which {.short} ran with (policy.capabilityCeiling in {$cfg.path})");
                 }
             }
         }
         my $ps = validate-work-package(%wp);
-        if $ps { unstage-handoff(%wp, :$home); return (RunDir, "the follow-up package is not valid: $ps") }
+        if $ps { unstage-dossier(%wp, :$home); return (RunDir, "the follow-up package is not valid: $ps") }
     }
 
     my $rd = try {
@@ -176,7 +176,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
     };
     # a refusal that already says what to do needs no preface
     if $! {
-        unstage-handoff(%wp, :$home);
+        unstage-dossier(%wp, :$home);
         return (RunDir, ($!.message.contains('DO_321_HOME') || $!.message.contains('not safe to use') ?? '' !! 'cannot make the run directory: ') ~ $!.message);
     }
     my %m = $agent.manifest;
@@ -196,7 +196,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
     write-atomic($rd.run-file, encode-json-pretty(%run) ~ "\n", :durable);
 
     my $spawned = spawn-host($rd);
-    with $spawned { unstage-handoff(%wp, :$home); return ($rd, "the host did not start: $spawned") }
+    with $spawned { unstage-dossier(%wp, :$home); return ($rd, "the host did not start: $spawned") }
     ($rd, Str);
 }
 
@@ -290,11 +290,11 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
                      ?? '' !! 'cannot make the run directory: ') ~ $!.message) if $!;
     # the package exactly as received
     write-atomic($rd.package-file, $raw.ends-with("\n") ?? $raw !! $raw ~ "\n", :durable);
-    # an issued package joins this place's tracks only through a link a
-    # person made: then it is told its step's horizon beside the package,
+    # an issued package joins this place's operations only through a link a
+    # person made: then it is told its step's dossier beside the package,
     # never in it, and the package stays as issued
     my %told = $ws ne '' ?? join-linked(%wp, $ws, :$home, :%issuer, :unsigned($unsigned // '')) !! %();
-    write-atomic(told-file($rd), encode-json-pretty(%( schema => 'told.v1', |%told )) ~ "\n", :durable) if %told<step> && %told<lines>;
+    write-atomic(dossier-file($rd), encode-json-pretty(%( schema => 'dossier.v1', |%told )) ~ "\n", :durable) if %told<step> && %told<lines>;
     write-atomic(continued-file($rd), $prev-bytes.decode, :durable) if %prev;
     my %run = schema => SCHEMA-RUN, runId => $rd.id, attempt => 1,
         continues => (%prev ?? %( runId => (%prev<runId> // '').Str, receiptDigest => digest-bytes($prev-bytes) ) !! Nil),
@@ -303,17 +303,17 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
         harness => { requested => $adapter }, isolation => Nil,
         issuer => %wp<issuer>, refs => [ |@((%wp<correlation> // {})<refs> // []) ],
         |(%sig ?? (signedBy => (%issuer ?? %( name => %issuer<name>, keyId => $key-id ) !! Nil)) !! ()),
-        |(%told<step> ?? (step => %told<step>, told => %( step => %told<step>, track => %told<track>, handoffDigest => %told<handoffDigest> // '' )) !! ()),
+        |(%told<step> ?? (step => %told<step>, told => %( step => %told<step>, operation => %told<operation>, dossierDigest => %told<dossierDigest> // '' )) !! ()),
         |(%told<why> ?? (notTold => %told<why>) !! ()),
         launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();
     write-atomic($rd.run-file, encode-json-pretty(%run) ~ "\n", :durable);
     my $spawned = spawn-host($rd);
-    with $spawned { unstage-handoff(%wp, :$home) if %told<step>; return ($rd, "the host did not start: $spawned") }
+    with $spawned { unstage-dossier(%wp, :$home) if %told<step>; return ($rd, "the host did not start: $spawned") }
     ($rd, Str);
 }
 
 #| What a linked issued package is told beside it, kept with its run.
-sub told-file($rd --> IO::Path) is export { $rd.dir.add('told.json') }
+sub dossier-file($rd --> IO::Path) is export { $rd.dir.add('dossier.json') }
 
 #| Where a hosted continuation keeps the receipt it goes on from.
 #| The package a follow-up takes its grants from: the followed run's, or
@@ -535,7 +535,7 @@ sub host-main(Str $dir --> Int) is export {
                '--run-id', $r.id;
     my $asked = (%run<harness> // {})<requested> // '';
     @argv.append('--adapter', $asked) if $asked ne '';
-    @argv.append('--told', told-file($r).Str) if told-file($r).e;
+    @argv.append('--dossier', dossier-file($r).Str) if dossier-file($r).e;
     # a hosted package: the caller's workspace where it is not the
     # package's own, and the receipt a continuation goes on from
     my %wp = (read-json-file($r.package-file) // {}).Hash;
@@ -756,7 +756,7 @@ sub restart-run(RunDir $r, Str :$via = 'mission-control', Str :$harness = '', :@
         # what a person adds here is theirs to grant, checked as any grant is
         grant => (|@(%run<asked> // []).map(*.Str), |@grant).unique.List,
         skill => (|@(%run<skills> // []).map(*.Str), |@skill).unique.List,
-        # a run on a step restarts on it, told its horizon as it is now
+        # a run on a step restarts on it, told its dossier as it is now
         step => ~(%run<step> // ''), recall => @(%run<recall> // []).map(*.Str).List,
         lease => @((%run<queue> // {})<leases> // []).map(*.Str).List, schema => ~(%run<outputSchema> // ''));
 }

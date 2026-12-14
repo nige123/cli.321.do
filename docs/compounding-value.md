@@ -78,15 +78,15 @@ Issued packages join the local Terrain only through an
 authorised relationship. Retrieved understanding may inform execution
 but never expand authority.
 
-The relationship is a link a person makes (`321 tracks link TRACK
+The relationship is a link a person makes (`321 operations link OPERATION
 KIND:ID`), or one an issuer a person trusted once makes for each piece of
 its signed work (`321 issuers trust`, `docs/decisions/0008-issuers-join-terrain.md`):
 the work reference, opaque
-and compared whole, tied to a local track. A package carrying a linked
-reference runs on a new step of that track, is told the step's horizon
+and compared whole, tied to a local operation. A package carrying a linked
+reference runs on a new step of that operation, is told the step's dossier
 beside the package (never in it: the package stays byte for byte as
 issued, and its objective, authority and done conditions with it), and
-leaves its trail there. Its receipt names the step and the digest of
+leaves its report there. Its receipt names the step and the digest of
 what it was told, not what was told. A package with no link, or whose
 link is suspended, is told nothing of the place. It teaches no lesson
 here either way. The design and its tests: `docs/decisions/0007-tracks-and-trails.md`,

@@ -5,12 +5,12 @@
 #| findings that disagree, questions left open, evidence, work already
 #| done).  Each is given to three arms under the same token budget:
 #|
-#|   A  conventional: every earlier trail in the order it was written, as
+#|   A  conventional: every earlier report in the order it was written, as
 #|      a conversation that saw the work would hold it, the oldest let go
 #|      first when the budget is reached (as truncation or compaction
 #|      does);
-#|   B  the Careometer's horizon of the step, no sweep run;
-#|   C  the same after a sweep, with the track's digest.
+#|   B  need to know's dossier of the step, no sweep run;
+#|   C  the same after a sweep, with the operation's digest.
 #|
 #| What is scored is what reached the context: each planted fact is
 #| there, or reachable by an address that is there, or lost; an
@@ -20,17 +20,17 @@
 #| costed plan in docs/terrain-measurement.md, not for this.
 unit module Do321::TerrainBench;
 
-use Do321::Tracks;
+use Do321::Operations;
 use Do321::Sweep;
-use Do321::Careometer;
-use Do321::Handoff;
+use Do321::NeedToKnow;
+use Do321::Dossier;
 
 constant SCHEMA-TERRAIN-BENCH is export = '321.terrain-bench.v1';
 constant ARMS is export = <A B C>;
 constant ARM-WORDS is export = %(
     A => 'conventional: all earlier work in order, oldest let go first',
-    B => 'horizon: the Careometer, no sweep',
-    C => 'horizon after a sweep, with the digest',
+    B => 'dossier: need to know, no sweep',
+    C => 'dossier after a sweep, with the digest',
 );
 
 my sub repo(IO::Path $at --> Str) {
@@ -40,13 +40,13 @@ my sub repo(IO::Path $at --> Str) {
 }
 my sub by(Str $who) { %( kind => 'agent', name => $who ) }
 
-#| A long-lived track: 600 actions over twelve steps, with an unrelated
-#| track beside it, and the facts the thirteenth step needs spread
+#| A long-lived operation: 600 actions over twelve steps, with an unrelated
+#| operation beside it, and the facts the thirteenth step needs spread
 #| through its history.
 my sub long-lived(Str $p --> Hash) {
-    new-track($p, 'pay', :title('payments'));
+    new-operation($p, 'pay', :title('payments'));
     new-step($p, 'pay', "payments part $_", |($_ > 1 ?? (after => [$_ - 1]) !! ())) for 1..12;
-    new-track($p, 'docs', :title('documentation'));
+    new-operation($p, 'docs', :title('documentation'));
     new-step($p, 'docs', 'rewrite the guides');
     my %at;
     for 1..600 -> $i {
@@ -64,10 +64,10 @@ my sub long-lived(Str $p --> Hash) {
             default  { %( headline => "routine payments change $i", summary => 'tidied a function, tests pass, nothing else of note',
                           |($i %% 25 ?? (decisions => ["minor choice $i"]) !! ()) ) }
         };
-        my %made = add-trail($p, 'pay', $s, %( status => 'completed', by => by(<b1ll 1da>[$i % 2]), |%t ));
+        my %made = add-report($p, 'pay', $s, %( status => 'completed', by => by(<b1ll 1da>[$i % 2]), |%t ));
         %at{$i} = %made<id>;
-        %at{"a$i"} = %made<address>.subst('local/track/', '');
-        add-trail($p, 'docs', 1, %( headline => "guide page $i reworded", status => 'completed', by => by('prompt') )) if $i %% 6;
+        %at{"a$i"} = %made<address>.subst('local/operation/', '');
+        add-report($p, 'docs', 1, %( headline => "guide page $i reworded", status => 'completed', by => by('prompt') )) if $i %% 6;
     }
     new-step($p, 'pay', 'add partial refunds', :after(12));
     %( step => 'pay/13', facts => %(
@@ -81,13 +81,13 @@ my sub long-lived(Str $p --> Hash) {
 
 #| Work that stopped partway: what was finished must not be done again.
 my sub interrupted(Str $p --> Hash) {
-    new-track($p, 'migrate', :title('invoice tables to the new schema'));
+    new-operation($p, 'migrate', :title('invoice tables to the new schema'));
     new-step($p, 'migrate', 'plan the migration');
     new-step($p, 'migrate', 'migrate the tables', :after(1));
-    add-trail($p, 'migrate', 1, %( headline => 'Four tables, in order: customers, invoices, lines, payments', status => 'completed',
+    add-report($p, 'migrate', 1, %( headline => 'Four tables, in order: customers, invoices, lines, payments', status => 'completed',
         decisions => ['migrate customers, invoices, lines, payments in that order'], by => by('b1ll') ));
-    add-trail($p, 'migrate', 1, %( headline => "planning note $_", status => 'completed', by => by('b1ll') )) for 1..30;
-    add-trail($p, 'migrate', 2, %( headline => 'Stopped after two tables', status => 'interrupted',
+    add-report($p, 'migrate', 1, %( headline => "planning note $_", status => 'completed', by => by('b1ll') )) for 1..30;
+    add-report($p, 'migrate', 2, %( headline => 'Stopped after two tables', status => 'interrupted',
         summary => 'customers and invoices are migrated and verified; lines was not started',
         findings => [ %( text => 'customers and invoices migrated and verified', basis => 'evidence', evidence => ['migrate.log lines 1-220'] ), ],
         unresolved => ['lines has 40 rows with no invoice'], by => by('b1ll') ));
@@ -98,9 +98,9 @@ my sub interrupted(Str $p --> Hash) {
         evidence => ['migrate.log lines 1-220'] ) );
 }
 
-#| An investigation over many small trails, whose evidence a fix needs.
+#| An investigation over many small reports, whose evidence a fix needs.
 my sub investigation(Str $p --> Hash) {
-    new-track($p, 'slow', :title('the slow report'));
+    new-operation($p, 'slow', :title('the slow report'));
     new-step($p, 'slow', 'find why the monthly report is slow');
     new-step($p, 'slow', 'make the monthly report fast', :after(1));
     for 1..120 -> $i {
@@ -110,7 +110,7 @@ my sub investigation(Str $p --> Hash) {
             when 110 { %( headline => 'A guess about the index', findings => [ %( text => 'the date index may be unused', basis => 'hypothesis' ), ] ) }
             default  { %( headline => "looked at report module part $i", summary => 'read the code, nothing found' ) }
         };
-        add-trail($p, 'slow', 1, %( status => 'completed', by => by('b1ll'), |%t ));
+        add-report($p, 'slow', 1, %( status => 'completed', by => by('b1ll'), |%t ));
     }
     %( step => 'slow/2', facts => %(
         evidence => ['one query per customer: 4100 queries a run', 'profile-0301.txt', 'the cache hit rate is 98 percent'],
@@ -123,20 +123,20 @@ constant SCENARIOS is export = %(
     investigation => &investigation,
 );
 constant SCENARIO-WORDS is export = %(
-    long-lived    => '600 actions over 12 steps, and a track beside it',
+    long-lived    => '600 actions over 12 steps, and an operation beside it',
     interrupted   => 'a step that stopped after two of four tables',
     investigation => '120 small findings, three of them matter',
 );
 
-#| What arm A is told: every trail in the order written, newest kept
+#| What arm A is told: every report in the order written, newest kept
 #| when the budget is reached.
 sub conventional-context(Str $place, Int $budget --> Str) is export {
     # in the order written: ids are made in order, timestamps can tie
-    my @t = all-trails($place).sort(*<id>);
+    my @t = all-reports($place).sort(*<id>);
     my @kept;
     my $used = 0;
     for @t.reverse -> %t {
-        my $line = "{%t<address>.subst('local/track/', '')}: {trail-text(%t, 'summary')}";
+        my $line = "{%t<address>.subst('local/operation/', '')}: {report-text(%t, 'summary')}";
         last if $used + tokens-of($line) > $budget;
         $used += tokens-of($line);
         @kept.unshift($line);
@@ -145,12 +145,12 @@ sub conventional-context(Str $place, Int $budget --> Str) is export {
 }
 
 #| Is a fact's text reachable from what was told: in an address the
-#| context gives (a trail, a digest part), one step away.
+#| context gives (a report, a digest part), one step away.
 my sub reachable(Str $place, Str $context, Str $fact --> Bool) {
     for $context.comb(/ <[a..z0..9-]>+ '/' [ 'digest/' \d+ ['#' <[a..z]>+]? | \d+ '/' \d+ ] /).unique -> $a {
         my %r = resolve($place, $a);
         next if %r<error>;
-        my $body = %r<kind> eq 'digest' ?? digest-text(%r<digest>, 'full') !! trail-text(%r<trail>, 'summary') ~ ' ' ~ (%r<trail><findings> // []).map({ |(.<evidence> // []) }).join(' ');
+        my $body = %r<kind> eq 'digest' ?? digest-text(%r<digest>, 'full') !! report-text(%r<report>, 'summary') ~ ' ' ~ (%r<report><findings> // []).map({ |(.<evidence> // []) }).join(' ');
         return True if $body.contains($fact);
     }
     False;
@@ -195,12 +195,12 @@ sub run-scenario(Str $name, IO::Path $root, Int :$budget = DEFAULT-BUDGET --> Li
     my %sc = build($p);
     my @rows;
     for ARMS -> $arm {
-        sweep-track($p, %sc<step>.split('/')[0]) if $arm eq 'C';
+        sweep-operation($p, %sc<step>.split('/')[0]) if $arm eq 'C';
         my $t = now;
         my $context = do given $arm {
             when 'A' { conventional-context($p, $budget) }
             default  {
-                my %c = compile-handoff($p, %sc<step>, :$budget);
+                my %c = compile-dossier($p, %sc<step>, :$budget);
                 %c<error> ?? "ERROR %c<error>" !! %c<lines>.join("\n");
             }
         };

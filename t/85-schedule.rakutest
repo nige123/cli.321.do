@@ -12,7 +12,7 @@ use Do321::Shape;
 use Do321::Trust;
 use Do321::Digest;
 use Do321::RunDir;
-use Do321::Tracks;
+use Do321::Operations;
 use Do321::Schedule;
 
 if $*KERNEL.name eq 'darwin' { plan :skip-all('runs are hosted on Linux for now'); exit 0 }
@@ -24,7 +24,7 @@ my sub repo(Str $name --> Str) {
     $d.Str;
 }
 my $place = repo('shop');
-new-track($place, 'ops');
+new-operation($place, 'ops');
 my $DAY = 86400;
 
 subtest 'a schedule is checked as it is given' => {
@@ -40,15 +40,15 @@ subtest 'a schedule is checked as it is given' => {
 
 subtest 'where a step stands, in order: held, waiting, claimed, blocked, running, due' => {
     my $now = time;
-    my %t = track($place, 'ops');
+    my %t = operation($place, 'ops');
     my %first = new-step($place, 'ops', 'check the backups', run => %( agent => 'helper', request => 'check them' ));
     is standing($place, %t, %first, $now)<state>, 'due', 'a step with someone to run it and no time is due at once';
     my %later = new-step($place, 'ops', 'later', run => %( agent => 'helper', request => 'x' ), schedule => %( once => DateTime.new($now + 3600).Str ));
     is standing($place, %t, %later, $now)<state>, 'waiting', 'one whose time has not come waits';
     is standing($place, %t, %later, $now + 7200)<state>, 'due', 'and is due once it has';
     my %after = new-step($place, 'ops', 'after the check', :after(%first<n>), run => %( agent => 'helper', request => 'y' ));
-    is standing($place, %t, %after, $now)<state>, 'blocked', 'one that waits on a step without a completed trail is blocked';
-    add-trail($place, 'ops', %first<n>, %( headline => 'backups fine', status => 'completed' ));
+    is standing($place, %t, %after, $now)<state>, 'blocked', 'one that waits on a step without a completed report is blocked';
+    add-report($place, 'ops', %first<n>, %( headline => 'backups fine', status => 'completed' ));
     is standing($place, %t, %after, $now)<state>, 'due', 'and is due once that step completed';
     hold-step($place, 'ops', %after<n>);
     is standing($place, %t, %after, $now)<state>, 'held', 'a person can hold it';
@@ -63,7 +63,7 @@ subtest 'where a step stands, in order: held, waiting, claimed, blocked, running
 };
 
 subtest 'every day: one occurrence a day, a missed day not made up, the zone respected' => {
-    my %t = track($place, 'ops');
+    my %t = operation($place, 'ops');
     my %s = new-step($place, 'ops', 'sweep', run => %( agent => 'helper', request => 'sweep' ), schedule => %( every => 'day', time => '02:00', tz => 'Europe/London' ));
     my $created = DateTime.new(%s<created>).posix;
     my $d1 = epoch-at(date-in($created + $DAY, 'Europe/London'), '02:00', 'Europe/London');
@@ -80,11 +80,11 @@ subtest 'every day: one occurrence a day, a missed day not made up, the zone res
 };
 
 subtest 'one occurrence, many wakers: exactly one claim' => {
-    my %t = track($place, 'ops');
+    my %t = operation($place, 'ops');
     my %s = new-step($place, 'ops', 'contended', run => %( agent => 'helper', request => 'z' ));
     my $root = repo-root();
     my @p = (^6).map({ Proc::Async.new($*EXECUTABLE, '-I', $root.add('lib').Str, '-e',
-        'use Do321::Tracks; use Do321::Schedule; my %t = track(@*ARGS[0], "ops"); my %s = step(@*ARGS[0], "ops", @*ARGS[1].Int); print claim(@*ARGS[0], "ops", @*ARGS[1].Int, standing(@*ARGS[0], %t, %s)) ?? "won" !! "lost"',
+        'use Do321::Operations; use Do321::Schedule; my %t = operation(@*ARGS[0], "ops"); my %s = step(@*ARGS[0], "ops", @*ARGS[1].Int); print claim(@*ARGS[0], "ops", @*ARGS[1].Int, standing(@*ARGS[0], %t, %s)) ?? "won" !! "lost"',
         $place, ~%s<n>) });
     my @res = @p.map(-> $p { my $buf = ''; $p.stdout.tap({ $buf ~= $_ }); (start { await $p.start; $buf }) });
     my @w = await @res;
@@ -94,14 +94,14 @@ subtest 'one occurrence, many wakers: exactly one claim' => {
 
 subtest 'a start that failed is let go by release; a step done since is not done again' => {
     my $now = time;
-    my %t = track($place, 'ops');
+    my %t = operation($place, 'ops');
     my %s = new-step($place, 'ops', 'failing start', run => %( agent => 'helper', request => 'w' ));
     my %st = standing($place, %t, %s, $now);
     ok claim($place, 'ops', %s<n>, %st), 'a waker claims it';
     record-start($place, 'ops', %s<n>, %st<slot>, %( error => 'no harness here can enforce spend_limit' ));
     my %c = standing($place, %t, %s, $now);
     is %c<state>, 'claimed', 'its start failed, and it is still claimed';
-    ok %c<why>.contains('could not start') && %c<why>.contains('321 tracks release ops/' ~ %s<n>), 'which says so, and how to try again';
+    ok %c<why>.contains('could not start') && %c<why>.contains('321 operations release ops/' ~ %s<n>), 'which says so, and how to try again';
     is release-step($place, 'ops', %s<n>), 1, 'release lets the failed start go';
     is standing($place, %t, %s, $now)<state>, 'due', 'so the next wake tries it again';
     ok claim($place, 'ops', %s<n>, standing($place, %t, %s, $now)), 'and claims it';
@@ -111,10 +111,10 @@ subtest 'a start that failed is let go by release; a step done since is not done
 
     my %d = new-step($place, 'ops', 'done by hand', run => %( agent => 'helper', request => 'v' ));
     is standing($place, %t, %d, $now)<state>, 'due', 'a step to run once is due';
-    add-trail($place, 'ops', %d<n>, %( headline => 'done by hand first', status => 'completed' ));
+    add-report($place, 'ops', %d<n>, %( headline => 'done by hand first', status => 'completed' ));
     my %ds = standing($place, %t, %d, $now);
     is %ds<state>, 'done', 'once someone has completed it, it is done';
-    ok %ds<why>.contains('ops/' ~ %d<n>), 'naming the trail';
+    ok %ds<why>.contains('ops/' ~ %d<n>), 'naming the report';
     nok claim($place, 'ops', %d<n>, %ds), 'and no waker claims it';
 };
 
@@ -139,54 +139,54 @@ my $shop = repo('shop2');
 my sub t(*@a) { x321('--trust', $trust.Str, '--workspace', $shop, |@a, :%env) }
 
 subtest 'a person schedules a step, and a wake starts it once' => {
-    t('tracks', 'new', 'ops');
-    my ($rc, $out, $err) = t('tracks', 'step', 'ops', 'tidy the notes', '--agent', 'helper', '--at', DateTime.new(time - 60).Str);
+    t('operations', 'new', 'ops');
+    my ($rc, $out, $err) = t('operations', 'step', 'ops', 'tidy the notes', '--agent', 'helper', '--at', DateTime.new(time - 60).Str);
     is $rc, 0, 'scheduled' or diag $err;
     ok $out.contains('nothing on this machine wakes 321'), 'it says plainly that nothing wakes it yet';
-    ($rc, $out) = t('--brief', 'tracks', 'due');
-    ok $out.starts-with("due\tlocal/track/ops/1\thelper"), 'tracks due: state, step, agent, why';
-    ($rc, $out, $err) = t('--brief', 'tracks', 'wake');
-    is $rc, 0, 'tracks wake' or diag $err;
-    ok $out.starts-with("started\tlocal/track/ops/1\tonce\t"), 'it started the step' or diag "$out\n$err";
+    ($rc, $out) = t('--brief', 'operations', 'due');
+    ok $out.starts-with("due\tlocal/operation/ops/1\thelper"), 'operations due: state, step, agent, why';
+    ($rc, $out, $err) = t('--brief', 'operations', 'wake');
+    is $rc, 0, 'operations wake' or diag $err;
+    ok $out.starts-with("started\tlocal/operation/ops/1\tonce\t"), 'it started the step' or diag "$out\n$err";
     my $run = $out.split("\t")[3].trim;
-    ($rc, $out) = t('--brief', 'tracks', 'wake');
+    ($rc, $out) = t('--brief', 'operations', 'wake');
     is $out, '', 'a second wake starts nothing';
     my $rd = run-dir($run, $home);
     my $end = now + 60;
-    sleep 0.3 while now < $end && !(trails($shop, 'ops', 1));
-    is trails($shop, 'ops', 1).elems, 1, 'the run left its trail on the step';
-    ($rc, $out) = t('--brief', 'tracks', 'due');
-    ok $out.starts-with("claimed\tlocal/track/ops/1"), 'and the step is claimed, with its run';
+    sleep 0.3 while now < $end && !(reports($shop, 'ops', 1));
+    is reports($shop, 'ops', 1).elems, 1, 'the run left its report on the step';
+    ($rc, $out) = t('--brief', 'operations', 'due');
+    ok $out.starts-with("claimed\tlocal/operation/ops/1"), 'and the step is claimed, with its run';
     ok $home.add('scheduled-places').slurp.contains($shop), 'the home keeps the place\'s path, to visit it at a wake';
 };
 
 subtest 'at a wake, the trust of that moment decides, not the step\'s' => {
-    t('tracks', 'step', 'ops', 'once more', '--agent', 'helper');
+    t('operations', 'step', 'ops', 'once more', '--agent', 'helper');
     write-trust(:!with-helper);
-    my ($rc, $out, $err) = t('--brief', 'tracks', 'wake');
+    my ($rc, $out, $err) = t('--brief', 'operations', 'wake');
     is $rc, 1, 'the wake says something did not start';
-    ok $out.starts-with("failed\tlocal/track/ops/2"), 'which step';
-    ($rc, $out) = t('--brief', 'tracks', 'due');
-    ok $out.lines.first({ .starts-with("claimed\tlocal/track/ops/2") && .contains('could not start') }), 'and the step says why, and is not tried again by itself';
+    ok $out.starts-with("failed\tlocal/operation/ops/2"), 'which step';
+    ($rc, $out) = t('--brief', 'operations', 'due');
+    ok $out.lines.first({ .starts-with("claimed\tlocal/operation/ops/2") && .contains('could not start') }), 'and the step says why, and is not tried again by itself';
     write-trust();
 };
 
 subtest 'nothing wakes 321 unless a person says yes' => {
-    my ($rc, $out) = t('--brief', 'tracks', 'wake', 'status');
+    my ($rc, $out) = t('--brief', 'operations', 'wake', 'status');
     is $out, "not-installed\n", 'not installed';
-    ($rc, $out) = t('tracks', 'wake', 'install');
+    ($rc, $out) = t('operations', 'wake', 'install');
     ok $out.contains('This adds one line to your crontab'), 'without --yes it only shows the line';
-    nok $tab.e && $tab.slurp.contains('tracks wake'), 'and changes nothing';
+    nok $tab.e && $tab.slurp.contains('operations wake'), 'and changes nothing';
     $tab.spurt("0 9 * * * echo mine\n");
-    ($rc, $out) = t('tracks', 'wake', 'install', '--yes');
+    ($rc, $out) = t('operations', 'wake', 'install', '--yes');
     is $rc, 0, 'with --yes';
     ok $tab.slurp.contains("0 9 * * * echo mine\n"), 'the person\'s own lines stay';
     ok $tab.slurp.lines.first(*.ends-with(CRON-MARK)), 'and one line of 321\'s is added';
-    t('tracks', 'wake', 'install', '--yes');
+    t('operations', 'wake', 'install', '--yes');
     is $tab.slurp.lines.grep(*.ends-with(CRON-MARK)).elems, 1, 'once, however often it is asked';
-    ($rc, $out) = t('--brief', 'tracks', 'wake', 'status');
+    ($rc, $out) = t('--brief', 'operations', 'wake', 'status');
     is $out, "installed\n", 'status says so';
-    t('tracks', 'wake', 'remove', '--yes');
+    t('operations', 'wake', 'remove', '--yes');
     is $tab.slurp, "0 9 * * * echo mine\n", 'remove takes out only its own line';
 };
 

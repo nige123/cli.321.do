@@ -1,7 +1,7 @@
-# An orchestration on a step: the plan is made knowing the step's horizon,
-# each unit is a step of its own on the same track, waiting on the step and
-# on the units it follows, each leaves its trail, and the orchestration's
-# end is a trail on the step linked to theirs.  Against the stand-in
+# An orchestration on a step: the plan is made knowing the step's dossier,
+# each unit is a step of its own on the same operation, waiting on the step and
+# on the units it follows, each leaves its report, and the orchestration's
+# end is a report on the step linked to theirs.  Against the stand-in
 # harness: no model is called.
 use Test;
 use lib 't/lib';
@@ -12,7 +12,7 @@ use Do321::Trust;
 use Do321::RunDir;
 use Do321::Host;
 use Do321::Orchestrate;
-use Do321::Tracks;
+use Do321::Operations;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('orchestrations are hosted like runs, on Linux for now');
@@ -49,11 +49,11 @@ my @orchs;
 END { for @orchs -> $o { try request-orchestration-stop($o); for all-runs($home) -> $r { try force-stop($r) if liveness($r)<phase> ne 'ended' } } }
 
 my $place = $repo.Str;
-new-track($place, 'suite', :title('make the suite reliable'));
+new-operation($place, 'suite', :title('make the suite reliable'));
 new-step($place, 'suite', 'make the suite reliable');
-add-trail($place, 'suite', 1, %( headline => 'The flaky test is t/09, under load only', findings => [%( text => 'passes alone', basis => 'evidence' ),] ));
+add-report($place, 'suite', 1, %( headline => 'The flaky test is t/09, under load only', findings => [%( text => 'passes alone', basis => 'evidence' ),] ));
 
-subtest 'an orchestration on a step: units become steps, each leaves a trail, and the end links them' => {
+subtest 'an orchestration on a step: units become steps, each leaves a report, and the end links them' => {
     temp %*ENV<FAKE_CLAUDE_UNITS> = encode-json([
         %( id => 'find', agent => 'helper', request => 'find the flaky test' ),
         %( id => 'fix', agent => 'helper', request => 'fix it', after => ['find'] ) ]);
@@ -63,35 +63,35 @@ subtest 'an orchestration on a step: units become steps, each leaves a trail, an
     @orchs.push($o);
     ok wait-for({ $o.receipt-file.e }), 'it ends' or diag $o.log-file.slurp;
     is $o.receipt<status>, 'completed', 'completed' or diag $o.receipt<summary>;
-    is $o.record<step>, 'local/track/suite/1', 'the orchestration says which step it is on';
-    ok $log.slurp.lines.first({ .contains('DONE suite/1/1') }), 'the planner was told the step\'s horizon';
+    is $o.record<step>, 'local/operation/suite/1', 'the orchestration says which step it is on';
+    ok $log.slurp.lines.first({ .contains('DONE suite/1/1') }), 'the planner was told the step\'s dossier';
     my @s = steps($place, 'suite');
     is @s.elems, 3, 'each unit is a step of its own';
     is @s[1]<objective>, 'find for helper: find the flaky test', 'named for its unit, its agent and its request';
     is-deeply @s[1]<after>.List, (1,), 'the first waits on the step';
     is-deeply @s[2]<after>.List, (1, 2), 'the second on the step and on the unit it follows';
-    is trails($place, 'suite', 2).elems, 1, 'the first unit left its trail on its step';
-    is trails($place, 'suite', 3).elems, 1, 'and so did the second';
+    is reports($place, 'suite', 2).elems, 1, 'the first unit left its report on its step';
+    is reports($place, 'suite', 3).elems, 1, 'and so did the second';
     my $fix = run-dir($o.receipt<units>[1]<attempts>[0]<runId>, $home);
-    ok $fix.run<request>.contains('among what you already know'), 'the unit that waits is pointed at its horizon';
+    ok $fix.run<request>.contains('among what you already know'), 'the unit that waits is pointed at its dossier';
     nok $fix.run<request>.contains('find, by helper:'), 'not given the summary a second time';
-    my @t = trails($place, 'suite', 1);
-    is @t.elems, 3, 'the step has its first trail, the plan\'s and the orchestration\'s';
-    ok @t[1]<run><runId>, 'the plan\'s trail names its run';
+    my @t = reports($place, 'suite', 1);
+    is @t.elems, 3, 'the step has its first report, the plan\'s and the orchestration\'s';
+    ok @t[1]<run><runId>, 'the plan\'s report names its run';
     my %end = @t[2];
     ok %end<headline>.starts-with('orchestration completed'), 'the end says what it came to';
     is %end<by><kind>, 'runtime', 'in the runtime\'s words';
-    is %end<links>.map(*<rel>).unique.join, 'derived_from', 'linked to each unit\'s trail';
-    is-deeply %end<links>.map(*<to>).sort.List, (|trails($place, 'suite', 2), |trails($place, 'suite', 3)).map(*<id>).sort.List, 'exactly those';
+    is %end<links>.map(*<rel>).unique.join, 'derived_from', 'linked to each unit\'s report';
+    is-deeply %end<links>.map(*<to>).sort.List, (|reports($place, 'suite', 2), |reports($place, 'suite', 3)).map(*<id>).sort.List, 'exactly those';
     is %end<run><receiptDigest>, $o.receipt<receiptDigest>, 'and names the orchestration receipt by digest';
-    ok tracks-dir($place).add('suite').add('steps').add('1').add('trails').add('000003.json').modified <= $o.receipt-file.modified,
-        'its trail was written before its receipt';
-    # whatever waits on a unit's receipt finds its trail already there
+    ok operations-dir($place).add('suite').add('steps').add('1').add('reports').add('000003.json').modified <= $o.receipt-file.modified,
+        'its report was written before its receipt';
+    # whatever waits on a unit's receipt finds its report already there
     for @($o.receipt<units>) -> %u {
         my $rd = run-dir(%u<attempts>[*-1]<runId>, $home);
         my $n = $rd.run<step>.split('/')[*-1].Int;
-        my $tf = tracks-dir($place).add('suite').add('steps').add(~$n).add('trails').add('000001.json');
-        ok $tf.modified <= $rd.receipt-file.modified, "unit %u<id>: its trail was written before its receipt";
+        my $tf = operations-dir($place).add('suite').add('steps').add(~$n).add('reports').add('000001.json');
+        ok $tf.modified <= $rd.receipt-file.modified, "unit %u<id>: its report was written before its receipt";
     }
     nok pending($place), 'nothing is left in flight';
     nok $home.add('steps').dir.elems, 'and no pointer is left in the home';
@@ -107,7 +107,7 @@ subtest 'a step that is not there is refused before anything starts' => {
 
 subtest 'an agent that delegates, asked for another kind of answer, runs once on the step' => {
     new-step($place, 'suite', 'review the digests');
-    my $say = '\n```trail\n{\"headline\":\"two findings are one\",\"findings\":[{\"text\":\"suite/1/1 and suite/1/2 say the same\",\"basis\":\"claim\"}]}\n```';
+    my $say = '\n```report\n{\"headline\":\"two findings are one\",\"findings\":[{\"text\":\"suite/1/1 and suite/1/2 say the same\",\"basis\":\"claim\"}]}\n```';
     temp %*ENV<FAKE_CLAUDE_SAY> = $say;
     temp %*ENV<FAKE_CLAUDE_STATUS> = 'no_change';
     $log.unlink if $log.e;
@@ -116,8 +116,8 @@ subtest 'an agent that delegates, asked for another kind of answer, runs once on
     nok all-orchestrations($home).first({ (.record<objective> // '') eq 'review the digests of suite' }), 'as one run, not an orchestration';
     my $argv = $log.lines.join("\n");
     ok $argv.contains('kind') && $argv.contains('same') && $argv.contains('contradiction'), 'answering in the schema its package names for it';
-    my @t = trails($place, 'suite', 4);
-    is @t.elems, 1, 'its trail is on the step';
+    my @t = reports($place, 'suite', 4);
+    is @t.elems, 1, 'its report is on the step';
     is @t[0]<headline>, 'two findings are one', 'from the block in its summary';
     is @t[0]<by><kind>, 'agent', 'in its word';
     ($rc, $out, $err) = mc('--workspace', $place, '--step', 'suite/4', '--schema', 'nothing', 'planner', 'x');

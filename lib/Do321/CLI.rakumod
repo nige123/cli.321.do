@@ -38,8 +38,8 @@ use Do321::Look;
 use Do321::Screens;
 use Do321::History :read;
 use Do321::Learn;
-use Do321::TrackCmds;
-use Do321::Handoff;
+use Do321::OperationCmds;
+use Do321::Dossier;
 use Do321::Recommend;
 use Do321::HarnessNotes;
 use Do321::Registry;
@@ -161,8 +161,8 @@ class Global {
     has @.attach is rw;
     #| --with: resources this run is given besides its workspace (Do321::Resources).
     has @.with is rw;
-    #| --step: the step of a track this run acts on, and --recall: trails
-    #| named for it whatever else is chosen (Do321::Handoff).
+    #| --step: the step of an operation this run acts on, and --recall: reports
+    #| named for it whatever else is chosen (Do321::Dossier).
     has Str $.step is rw = '';
     has @.recall is rw;
     #| --schema: the output schema the agent's package names for this kind
@@ -402,9 +402,9 @@ sub cli-run(Env $env is copy --> Int) {
         when 'value'    { return cmd-value($env, $g, @rest[1 .. *]) }
         when 'outcome'  { return cmd-outcome($env, $g, @rest[1 .. *]) }
         when 'lessons'  { return cmd-lessons($env, $g, @rest[1 .. *]) }
-        when 'tracks'   { return cmd-tracks($env, $g, @rest[1 .. *]) }
+        when 'operations'   { return cmd-operations($env, $g, @rest[1 .. *]) }
         when 'issuers'  { return cmd-issuers($env, $g, @rest[1 .. *]) }
-        when 'trails'   { return cmd-trails($env, $g, @rest[1 .. *]) }
+        when 'reports'   { return cmd-reports($env, $g, @rest[1 .. *]) }
         when 'resources' { return cmd-resources($env, $g, @rest[1 .. *]) }
         when 'skills'   { return cmd-skills($env, $g, @rest[1 .. *]) }
         when 'registry' { return cmd-registry($env, $g, @rest[1 .. *]) }
@@ -953,7 +953,7 @@ sub cmd-run(Env $env, Global $g, @args --> Int) {
                 when '--effort'      { %asked<effort> = need() }
                 when '--continue'    { %o<continue-from> = need() }
                 when '--follows'     { %o<follows-from> = need() }
-                when '--told'        { %o<told-path> = need() }
+                when '--dossier'        { %o<told-path> = need() }
                 when '--stop-first'  { %o<stop-first> = True }
                 default { X::Do321::Usage.new(message => "unknown option $name for run").throw }
             }
@@ -1667,25 +1667,25 @@ sub cmd-resources(Env $env, Global $g, @args --> Int) {
 #| `321 lessons`: what agents have learnt in this repository.  Add one,
 #| see whether it helps, keep it or revert it.  A lesson is a file in the
 #| repository it was learnt in, and is told to work there and nowhere else.
-#| `321 tracks` and `321 trails`: agent work in this repository, step by
-#| step, and what each action left.  The screens are Do321::TrackCmds.
-my sub track-flags(Global $g, @args --> List) {
+#| `321 operations` and `321 reports`: agent work in this repository, step by
+#| step, and what each action left.  The screens are Do321::OperationCmds.
+my sub operation-flags(Global $g, @args --> List) {
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
     my $brief = $g.brief || so @a.first('--brief');
     (@a.grep({ $_ ne '--json' && $_ ne '--brief' }).Array, $json, $brief);
 }
-sub cmd-tracks(Env $env, Global $g, @args --> Int) {
-    my ($a, $json, $brief) = track-flags($g, @args);
-    tracks-command($env, place-here($g), @$a, :$json, :$brief, home => home-of($env));
+sub cmd-operations(Env $env, Global $g, @args --> Int) {
+    my ($a, $json, $brief) = operation-flags($g, @args);
+    operations-command($env, place-here($g), @$a, :$json, :$brief, home => home-of($env));
 }
 sub cmd-issuers(Env $env, Global $g, @args --> Int) {
-    my ($a, $json, $brief) = track-flags($g, @args);
+    my ($a, $json, $brief) = operation-flags($g, @args);
     issuers-command($env, @$a, :$json, :$brief, home => home-of($env));
 }
-sub cmd-trails(Env $env, Global $g, @args --> Int) {
-    my ($a, $json, $brief) = track-flags($g, @args);
-    trails-command($env, place-here($g), home-of($env), @$a, :$json, :$brief);
+sub cmd-reports(Env $env, Global $g, @args --> Int) {
+    my ($a, $json, $brief) = operation-flags($g, @args);
+    reports-command($env, place-here($g), home-of($env), @$a, :$json, :$brief);
 }
 
 sub cmd-lessons(Env $env, Global $g, @args --> Int) {
@@ -3803,23 +3803,23 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
         with $only { @carried = $narrowed ?? @carried.grep({ $_ ∈ @$only }) !! @$only; $narrowed = True }
     }
     %wp<context><providers> = [ |@carried.unique.sort ] if $narrowed;
-    # The step this run acts on: its horizon, compiled now and not before,
+    # The step this run acts on: its dossier, compiled now and not before,
     # goes in as more of what is already known, and the run is asked to end
-    # with a trail.  It grants nothing and moves no limit.
-    my %handoff;
+    # with a report.  It grants nothing and moves no limit.
+    my %dossier;
     my $step-place = '';
     if $g.step ne '' {
         # an agent that touches no files acts on a step of the place it was asked in
         $step-place = $place || place-of(resolve-workspace($g.workspace)[0]);
-        X::Do321::Usage.new(message => "--step {$g.step}: a track lives in a repository, and this run works in none").throw if $step-place eq '';
-        %handoff = compile-handoff($step-place, $g.step, named => $g.recall.List);
-        X::Do321::Usage.new(message => "--step {$g.step}: %handoff<error>").throw if %handoff<error>;
-        X::Do321::Usage.new(message => "--recall: {%handoff<manifest><problems>.join('; ')}").throw
-            if %handoff<manifest><problems>.first({ !.contains('has left no trail yet') && !.contains('over the budget') });
-        %wp<context><lines> = [ |@(%wp<context><lines> // []), |%handoff<lines> ];
-        %wp<instructions> = ((%wp<instructions> // '') ne '' ?? "{%wp<instructions>}\n\n" !! '') ~ %handoff<instruction>;
+        X::Do321::Usage.new(message => "--step {$g.step}: an operation lives in a repository, and this run works in none").throw if $step-place eq '';
+        %dossier = compile-dossier($step-place, $g.step, named => $g.recall.List);
+        X::Do321::Usage.new(message => "--step {$g.step}: %dossier<error>").throw if %dossier<error>;
+        X::Do321::Usage.new(message => "--recall: {%dossier<manifest><problems>.join('; ')}").throw
+            if %dossier<manifest><problems>.first({ !.contains('has left no report yet') && !.contains('over the budget') });
+        %wp<context><lines> = [ |@(%wp<context><lines> // []), |%dossier<lines> ];
+        %wp<instructions> = ((%wp<instructions> // '') ne '' ?? "{%wp<instructions>}\n\n" !! '') ~ %dossier<instruction>;
     }
-    elsif $g.recall { X::Do321::Usage.new(message => '--recall names trails for a step: give --step too').throw }
+    elsif $g.recall { X::Do321::Usage.new(message => '--recall names reports for a step: give --step too').throw }
     # An output schema the package itself names for this kind of work: the
     # run answers in that shape.  Only a file the package lists is used.
     if $g.schema ne '' {
@@ -3839,7 +3839,7 @@ sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $work
     my $ps = validate-work-package(%wp);
     X::Do321::Usage.new(message => $ps.Str).throw if $ps;
     # only a run that will happen is marked in flight on its step
-    stage-handoff($step-place, %wp<packageId>, %handoff, :$home) if %handoff && $learn;
+    stage-dossier($step-place, %wp<packageId>, %dossier, :$home) if %dossier && $learn;
     if $learn {
         # What a run was told is relied on afterwards (a project's pins are
         # checked against its skills), so that is written or the run does
@@ -4184,8 +4184,8 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
     $ctx.cancel;
     $live.stop;
     %receipt = sign-receipt-if-keyed(%receipt, home-of($env));
-    # the trail before the receipt file, as a hosted run does
-    my $trail = (try leave-step-trail(%receipt, %wp, home => home-of($env))) // '';
+    # the report before the receipt file, as a hosted run does
+    my $report = (try leave-step-report(%receipt, %wp, home => home-of($env))) // '';
     try $run-dir.add('receipt.json').spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
     with %receipt<evidence><proposal> { try $run-dir.add('proposal.json').spurt(to-pretty('DeploymentProposal', $_) ~ "\n") }
     if $g.json-out { $out.say(to-wire('RunReceipt', %receipt)) }
@@ -4199,7 +4199,7 @@ sub cmd-agent(Env $env, Global $g, Str $name, @words --> Int) {
         my $invocation = $prefix ~ ' ' ~ ($request.contains("\n") ?? '-' !! $request);
         # the block opens with air only when a run's lines came before it
         render-receipt($out, %receipt, $run-dir, :$invocation, :$prefix, :$workspace, :lead($shown > 0), :verbose($g.verbose));
-        $out.say(row-lines('trail:', "left on {$trail.subst('local/track/', '')}: 321 trails show {$trail.subst('local/track/', '')}").join("\n")) if $trail ne '';
+        $out.say(row-lines('report:', "left on {$report.subst('local/operation/', '')}: 321 reports show {$report.subst('local/operation/', '')}").join("\n")) if $report ne '';
     }
     exit-for(%receipt<status>);
 }

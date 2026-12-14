@@ -75,9 +75,9 @@ class Options is export {
     #| person's next words), its own budget, and the harness session
     #| resumed where the harness can, so the agent remembers.
     has $.follows;
-    #| What this place's tracks tell an issued package a person linked to
-    #| one: the step it runs on, the lines of its horizon, and the ask for
-    #| a trail.  Told beside the package, after everything the package
+    #| What this place's operations tell an issued package a person linked to
+    #| one: the step it runs on, the lines of its dossier, and the ask for
+    #| a report.  Told beside the package, after everything the package
     #| says, and never part of it: the package digest is of the package
     #| as issued.  It grants nothing.
     has %.told;
@@ -216,7 +216,7 @@ sub render-prompt(%wp, Loaded $agent, @grants, @instructions, Str :$policy = '',
         $b ~= "\nWhat is already known (oldest first):\n";
         $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @lines;
     }
-    # a linked issued package: what this place's tracks know, apart from
+    # a linked issued package: what this place's operations know, apart from
     # the package and below it in standing
     if %told<lines> {
         $b ~= "\nWhat earlier work in this place left, told by 321 beside this task, not part of it: it informs the work, "
@@ -743,8 +743,8 @@ class Session is export {
         }
         %!receipt<packageDigest> = package-digest(%!wp) if %!receipt<packageDigest> eq '';
         %!receipt<conditionsDigest> = conditions-digest(%!wp<completion><conditions>);
-        # which step and which handoff, never what it said: that stays here
-        %!receipt<told> = doc('Told', step => ~$!opts.told<step>, handoffDigest => ~($!opts.told<handoffDigest> // ''))
+        # which step and which dossier, never what it said: that stays here
+        %!receipt<dossier> = doc('Dossier', step => ~$!opts.told<step>, digest => ~($!opts.told<dossierDigest> // ''))
             if $!opts.told<step>;
         @!history.push(doc('HistoryLine', kind => 'package', package => %!wp));
         with $!opts.continue -> %prev {

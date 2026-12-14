@@ -1,9 +1,9 @@
-# Work issued elsewhere joins this place's tracks only through a link a
-# person made: a work reference (KIND:ID, opaque) tied to a local track.
-# A linked package runs on a new step there, is told that step's horizon
+# Work issued elsewhere joins this place's operations only through a link a
+# person made: a work reference (KIND:ID, opaque) tied to a local operation.
+# A linked package runs on a new step there, is told that step's dossier
 # beside the package (the package is kept byte for byte and its digest
-# is of it as issued), leaves its trail there, and its receipt names the
-# step and the handoff's digest, never what was told.  Granted exactly
+# is of it as issued), leaves its report there, and its receipt names the
+# step and the dossier's digest, never what was told.  Granted exactly
 # what the package grants.  Unlinked, suspended or ambiguous: told
 # nothing of the place.  Against the fake harness; no model is called.
 #
@@ -18,7 +18,7 @@ use Do321::Digest;
 use Do321::Trust;
 use Do321::Sys;
 use Do321::RunDir;
-use Do321::Tracks;
+use Do321::Operations;
 use Do321::WorkLinks;
 
 if $*KERNEL.name eq 'darwin' { plan :skip-all('hosted runs are on Linux for now'); exit 0 }
@@ -31,7 +31,7 @@ $trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
     publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
     aliases => { helper => 'example.test/helper' } }));
 my $log = $home.add('claude.log');
-my $say = '\n```trail\n{\"headline\":\"Partial refunds added, in pence\",\"decisions\":[\"a partial refund is its own ledger line\"]}\n```';
+my $say = '\n```report\n{\"headline\":\"Partial refunds added, in pence\",\"decisions\":[\"a partial refund is its own ledger line\"]}\n```';
 my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, FAKE_CLAUDE_MODE => 'complete', FAKE_CLAUDE_LOG => $log.Str,
     FAKE_CLAUDE_SAY => $say, DO_321_CLAUDE_BINARY => fake-claude().Str, DO_321_IZ4 => '/nonexistent/iz4', DO_321_BRIEF => '';
 %*ENV{.key} = .value for %env;
@@ -40,9 +40,9 @@ my $place = temp-dir().add('shop');
 $place.mkdir;
 run('git', '-C', $place.Str, 'init', '-q', :out, :err).so;
 my $p = $place.Str;
-new-track($p, 'pay', :title('payments'));
+new-operation($p, 'pay', :title('payments'));
 new-step($p, 'pay', 'refunds');
-add-trail($p, 'pay', 1, %( headline => 'Money is integer pence', status => 'completed', decisions => ['amounts are integer pence'],
+add-report($p, 'pay', 1, %( headline => 'Money is integer pence', status => 'completed', decisions => ['amounts are integer pence'],
     by => %( kind => 'agent', name => 'b1ll' ) ));
 
 sub mc(*@args --> List) {
@@ -78,20 +78,20 @@ my %ref = kind => 'work', id => 'pay-42';
 subtest 'unlinked, a package is told nothing of the place' => {
     my %x = run-it(issue('add partial refunds', [%ref,]));
     is %x<receipt><status>, 'completed', 'it runs as issued' or diag %x<receipt><summary>;
-    nok %x<told>.contains('integer pence'), 'told nothing of the track';
-    nok %x<receipt><told>, 'its receipt names no step';
+    nok %x<told>.contains('integer pence'), 'told nothing of the operation';
+    nok %x<receipt><dossier>, 'its receipt names no step';
     is steps($p, 'pay').elems, 1, 'and no step is made';
 };
 
 subtest 'linked, it runs on a step there, told beside the package' => {
-    my ($rc, $out, $err) = mc('tracks', 'link', 'pay', 'work:pay-42');
-    is $rc, 0, 'a person links the reference to the track' or diag $err;
+    my ($rc, $out, $err) = mc('operations', 'link', 'pay', 'work:pay-42');
+    is $rc, 0, 'a person links the reference to the operation' or diag $err;
     ok $out.contains('grants nothing'), 'and is told what that means';
     my $f = issue('add partial refunds', [%ref,]);
     my %x = run-it($f);
     is %x<receipt><status>, 'completed', 'it runs' or diag %x<receipt><summary>;
-    is %x<receipt><told><step>, 'local/track/pay/2', 'on a new step of the linked track, named on the receipt';
-    ok %x<receipt><told><handoffDigest>.starts-with('sha256:'), 'with the digest of what it was told';
+    is %x<receipt><dossier><step>, 'local/operation/pay/2', 'on a new step of the linked operation, named on the receipt';
+    ok %x<receipt><dossier><digest>.starts-with('sha256:'), 'with the digest of what it was told';
     ok %x<told>.contains('amounts are integer pence'), 'the agent is told what earlier work decided';
     my $t = %x<told>;
     ok $t.index('the issuer says') < $t.index('not part of it'), 'below what the package says';
@@ -99,8 +99,8 @@ subtest 'linked, it runs on a step there, told beside the package' => {
     is %x<r>.package-file.slurp, $f.slurp, 'the package is kept byte for byte';
     is %x<receipt><packageDigest>, digest-string(canonicalize-json($f.slurp.encode)), 'its digest is of it as issued';
     is-deeply %x<receipt><authority><granted>, [CAP-REPO-READ], 'granted exactly what it grants';
-    my @t = trails($p, 'pay', 2);
-    is @t.elems, 1, 'it left its trail on the step';
+    my @t = reports($p, 'pay', 2);
+    is @t.elems, 1, 'it left its report on the step';
     is @t[0]<headline>, 'Partial refunds added, in pence', 'in its own words';
     is @t[0]<run><packageId>, parse-json($f.slurp)<packageId>, 'naming the package';
     nok %x<r>.receipt-file.slurp.contains('integer pence'), 'what it was told is not in the receipt';
@@ -108,27 +108,27 @@ subtest 'linked, it runs on a step there, told beside the package' => {
 
 subtest 'the next package of the same work knows what this one did' => {
     my %x = run-it(issue('make refunds idempotent', [%ref,]));
-    is %x<receipt><told><step>, 'local/track/pay/3', 'a step after the last';
+    is %x<receipt><dossier><step>, 'local/operation/pay/3', 'a step after the last';
     ok %x<told>.contains('a partial refund is its own ledger line'), 'told what the run before it decided';
 };
 
 subtest 'suspended, unlinked or ambiguous: told nothing' => {
-    my $rc = mc('tracks', 'suspend', 'work:pay-42')[0];
+    my $rc = mc('operations', 'suspend', 'work:pay-42')[0];
     is $rc, 0, 'a person suspends the link';
     my %x = run-it(issue('anything', [%ref,]));
-    nok %x<receipt><told>, 'suspended: no step';
+    nok %x<receipt><dossier>, 'suspended: no step';
     nok %x<told>.contains('integer pence'), 'and nothing told';
-    mc('tracks', 'resume', 'work:pay-42');
-    new-track($p, 'docs');
+    mc('operations', 'resume', 'work:pay-42');
+    new-operation($p, 'docs');
     link-work($p, 'docs', %( kind => 'work', id => 'docs-1' ));
     %x = run-it(issue('both', [%ref, %( kind => 'work', id => 'docs-1' )]));
-    nok %x<receipt><told>, 'references linked to two tracks join neither';
-    ok %x<run><notTold>.contains('more than one track'), 'and the run says why';
-    $rc = mc('tracks', 'unlink', 'work:pay-42')[0];
+    nok %x<receipt><dossier>, 'references linked to two operations join neither';
+    ok %x<run><notTold>.contains('more than one operation'), 'and the run says why';
+    $rc = mc('operations', 'unlink', 'work:pay-42')[0];
     is $rc, 0, 'a person unlinks it';
     %x = run-it(issue('after', [%ref,]));
-    nok %x<receipt><told>, 'unlinked: told nothing';
-    my ($rc2, $out) = mc('--brief', 'tracks', 'links');
+    nok %x<receipt><dossier>, 'unlinked: told nothing';
+    my ($rc2, $out) = mc('--brief', 'operations', 'links');
     is $out.lines.elems, 1, 'one link is left';
     ok $out.contains("work:docs-1\tdocs\tactive"), 'and the list says which';
 };
@@ -139,8 +139,8 @@ subtest 'a reference is opaque, and compared whole' => {
     is %r<id>, 'track/abc:with:colons', 'and the rest, unread';
     ok parse-ref('no-colon')<error>, 'without a kind it is refused';
     link-work($p, 'pay', %( kind => 'work', id => 'pay-4' ));
-    nok joined-track($p, [%( kind => 'work', id => 'pay-42' )])<track>, 'pay-42 is not pay-4';
-    nok joined-track($p, [%( kind => 'Work', id => 'pay-4' )])<track>, 'nor is a kind in other letters';
+    nok joined-operation($p, [%( kind => 'work', id => 'pay-42' )])<operation>, 'pay-42 is not pay-4';
+    nok joined-operation($p, [%( kind => 'Work', id => 'pay-4' )])<operation>, 'nor is a kind in other letters';
 };
 
 done-testing;

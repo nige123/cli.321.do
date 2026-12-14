@@ -1,24 +1,24 @@
-#| Links between a work system's references and this place's tracks.
+#| Links between a work system's references and this place's operations.
 #|
 #| An issued work package is run as issued.  It takes part in what this
-#| place has learnt (its tracks, trails and digests) only through a link
+#| place has learnt (its operations, reports and digests) only through a link
 #| a person made, or an integration acting for them: a work reference,
-#| a kind and an id said by whoever issues work, tied to a local track.
+#| a kind and an id said by whoever issues work, tied to a local operation.
 #| A package that carries a linked reference runs on a new step of that
-#| track; it is told the step's horizon beside the package, never in it,
-#| and leaves its trail there.  A package with no link is told nothing
+#| operation; it is told the step's dossier beside the package, never in it,
+#| and leaves its report there.  A package with no link is told nothing
 #| of this place.
 #|
 #| The reference is opaque: compared whole (kind and id, exactly), never
 #| read for meaning, never of one work system more than another.  What
-#| the horizon tells informs the work; it never changes the package's
+#| the dossier tells informs the work; it never changes the package's
 #| objective, authority or done conditions, and grants nothing.
 #|
 #| A link may be bound to an issuer (Do321::Issuers): then it is joined
 #| only by a package that issuer signed, and an unsigned one, or one
 #| another issuer signed, never joins it.  An issuer a person trusted to
-#| bring work here makes such links itself, one new track per reference,
-#| never onto a track something else made.  One a person unlinks is kept
+#| bring work here makes such links itself, one new operation per reference,
+#| never onto an operation something else made.  One a person unlinks is kept
 #| as unlinked, so it is never made again of itself.
 #|
 #| Kept in <place>/.321/work-links.json, written whole and atomically.
@@ -26,7 +26,7 @@ unit module Do321::WorkLinks;
 
 use Do321::JSON;
 use Do321::RunDir;
-use Do321::Tracks;
+use Do321::Operations;
 use Data::Native;
 
 constant SCHEMA-WORK-LINKS is export = 'work-links.v1';
@@ -61,18 +61,18 @@ my sub save(Str $place, @links) {
     write-atomic(file-of($place), encode-json-pretty(%( schema => SCHEMA-WORK-LINKS, links => @links.Array )) ~ "\n");
 }
 
-#| Tie a reference to a track.  One reference, one track: linking it
+#| Tie a reference to an operation.  One reference, one operation: linking it
 #| again moves it, and says what it was linked to before.
-sub link-work(Str $place, Str $track, %ref, Str :$by = '', Str :$via = 'a person', Str :$issuer = '' --> Hash) is export {
-    return %( error => "there is no track called '$track' here" ) unless track($place, $track);
+sub link-work(Str $place, Str $operation, %ref, Str :$by = '', Str :$via = 'a person', Str :$issuer = '' --> Hash) is export {
+    return %( error => "there is no operation called '$operation' here" ) unless operation($place, $operation);
     my @l = work-links($place);
     my %was = @l.first({ ours($_, %ref, $issuer) }) // %();
     @l = @l.grep({ !ours($_, %ref, $issuer) });
-    my %link = ref => %( kind => %ref<kind>, id => %ref<id> ), :$track, state => 'active', by => $by, :$via, at => stamp(),
+    my %link = ref => %( kind => %ref<kind>, id => %ref<id> ), :$operation, state => 'active', by => $by, :$via, at => stamp(),
         |($issuer ne '' ?? (:$issuer) !! ());
     @l.push(%link);
     save($place, @l);
-    %( link => %link, |(%was ?? (was => %was<track>) !! ()) );
+    %( link => %link, |(%was ?? (was => %was<operation>) !! ()) );
 }
 
 sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
@@ -95,24 +95,24 @@ sub set-link-state(Str $place, %ref, Str $state, Str :$issuer = '' --> Hash) is 
     %( link => @l[$i] );
 }
 
-#| The track a package's references join, if any: an active link of one
-#| of its references.  References linked to two tracks join neither, and
-#| say so: a package is never put on a track by a guess.
-sub joined-track(Str $place, *@refs, Str :$issuer = '' --> Hash) is export {
+#| The operation a package's references join, if any: an active link of one
+#| of its references.  References linked to two operations join neither, and
+#| say so: a package is never put on an operation by a guess.
+sub joined-operation(Str $place, *@refs, Str :$issuer = '' --> Hash) is export {
     # a reference is a kind and an id, whole; anything else joins nothing
     @refs = @refs.grep({ $_ ~~ Associative && (.<kind> // '') ne '' && (.<id> // '') ne '' }).List;
     return %() if $place eq '' || !@refs;
     my @hit = work-links($place).grep(-> %l { %l<state> eq 'active' && @refs.first({ ours(%l, $_, $issuer) }) });
     return %() unless @hit;
-    my @tracks = @hit.map(*<track>).unique;
-    return %( error => "its references are linked to more than one track ({@tracks.join(', ')}): it joins none" ) if @tracks > 1;
-    return %( error => "it is linked to '{@tracks[0]}', which is no longer here" ) unless track($place, @tracks[0]);
-    %( track => @tracks[0], refs => @hit.map(*<ref>).Array );
+    my @operations = @hit.map(*<operation>).unique;
+    return %( error => "its references are linked to more than one operation ({@operations.join(', ')}): it joins none" ) if @operations > 1;
+    return %( error => "it is linked to '{@operations[0]}', which is no longer here" ) unless operation($place, @operations[0]);
+    %( operation => @operations[0], refs => @hit.map(*<ref>).Array );
 }
 
 #| A trusted issuer's package whose reference of the kind it was trusted
-#| for has no link here yet: a new track for it, linked for that issuer.
-#| Never onto a track already here, never for a reference a person
+#| for has no link here yet: a new operation for it, linked for that issuer.
+#| Never onto an operation already here, never for a reference a person
 #| unlinked or suspended, and never when the package carries more than
 #| one reference of that kind.  Returns the link, or why not.
 sub auto-link(Str $place, @refs, %issuer --> Hash) is export {
@@ -126,10 +126,10 @@ sub auto-link(Str $place, @refs, %issuer --> Hash) is export {
     }
     # a name of its own, the same for the same reference from the same issuer, and nobody else's
     my $name = 'w-' ~ sha256-hex("{%issuer<name>}\n{%ref<kind>}\n{%ref<id>}".encode).substr(0, 10);
-    return %( why => "a track called $name is here already, and work is never put on a track something else made" ) if track($place, $name);
-    try new-track($place, $name, :title("work from %issuer<name>"));
-    return %( why => "a track for it could not be made: {$!.message}" ) if $!;
+    return %( why => "an operation called $name is here already, and work is never put on an operation something else made" ) if operation($place, $name);
+    try new-operation($place, $name, :title("work from %issuer<name>"));
+    return %( why => "an operation for it could not be made: {$!.message}" ) if $!;
     my %l = link-work($place, $name, %ref, :by(%issuer<name>), :via("issuer %issuer<name>, trusted by a person at %issuer<at>"), :issuer(%issuer<name>));
     return %( why => %l<error> ) if %l<error>;
-    %( link => %l<link>, track => $name );
+    %( link => %l<link>, operation => $name );
 }

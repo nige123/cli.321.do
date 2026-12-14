@@ -6,61 +6,74 @@ calling program will notice. Why a choice was made is in
 
 ## Unreleased
 
+### Changed
+
+- 321 speaks the agents' vernacular. A track is an **operation**, a trail a
+  **report**, the horizon and handoff the **dossier**, and the Careometer
+  **need to know**: `321 operations`, `321 reports`, `321 operations
+  dossier`, addresses `local/operation/NAME/STEP/REPORT`, kept under
+  `.321/operations`. A receipt names what was told as `dossier {step,
+  digest}` (was `told {step, handoffDigest}`), and a run keeps it as
+  `dossier.json`. A work system's own words are untouched: `--link-kind
+  track` and a reference such as `track:123/abc` read as before. A
+  `.321/tracks` from an earlier 321 is not read; `321 reports check` says
+  so. The words: `docs/terrain.md`. Why: `docs/decisions/0009-the-agents-vernacular.md`.
+
 ### Added
 
-- `321 tracks` and `321 trails`: agent work in this repository, step by
-  step, and what each action left. A track (`local/track/NAME`) has
-  numbered steps, and each step has trails (`NAME/STEP/TRAIL`), kept under
-  `.321/tracks` and written once. `321 trails show ADDRESS#summary` gives
+- `321 operations` and `321 reports`: agent work in this repository, step by
+  step, and what each action left. An operation (`local/operation/NAME`) has
+  numbered steps, and each step has reports (`NAME/STEP/REPORT`), kept under
+  `.321/operations` and written once. `321 reports show ADDRESS#summary` gives
   one part; `find` searches by words; `related` follows typed links;
-  `check` says whether everything is as written. `321 trails record RUN`
-  leaves a trail from a run's receipt, which it refers to by digest.
-  Their `--brief` records are pinned by t/82-tracks-cli.rakutest. Why: `docs/decisions/0007-tracks-and-trails.md`.
-- `321 --step TRACK/STEP <agent> <request>` (and `321 start --step`)
-  tells the run that step's horizon as more of what it already knows:
+  `check` says whether everything is as written. `321 reports record RUN`
+  leaves a report from a run's receipt, which it refers to by digest.
+  Their `--brief` records are pinned by t/82-operations-cli.rakutest. Why: `docs/decisions/0007-tracks-and-trails.md`.
+- `321 --step OPERATION/STEP <agent> <request>` (and `321 start --step`)
+  tells the run that step's dossier as more of what it already knows:
   what the steps it waits on found, what they left open, what waits on
-  it, and any trail named with `--recall`. The run is asked to end its
-  summary with a trail block, and when it ends its trail is left on the
-  step, with the handoff and a manifest of what was chosen and why.
-  `321 tracks horizon STEP` shows that choice without running anything.
+  it, and any report named with `--recall`. The run is asked to end its
+  summary with a report block, and when it ends its report is left on the
+  step, with the dossier and a manifest of what was chosen and why.
+  `321 operations dossier STEP` shows that choice without running anything.
 - An agent that delegates, given `--step`, plans knowing the step's
-  horizon. Each unit of its plan becomes a step on the same track, waiting
-  on the step and on the units it follows, and leaves its trail there. The
-  orchestration's end is a trail on the step, linked to each unit's.
-- Scheduled steps: `321 tracks step TRACK WORDS --agent A` with `--at
-  TIME` or `--every day --time HH:MM --tz ZONE`. `321 tracks due` says
+  dossier. Each unit of its plan becomes a step on the same operation, waiting
+  on the step and on the units it follows, and leaves its report there. The
+  orchestration's end is a report on the step, linked to each unit's.
+- Scheduled steps: `321 operations step OPERATION WORDS --agent A` with `--at
+  TIME` or `--every day --time HH:MM --tz ZONE`. `321 operations due` says
   where each stands (held, waiting, claimed, blocked, running or due).
-  `321 tracks wake` starts what is due, once per occurrence, under the
-  trust of that moment; a missed day is not made up. `321 tracks wake
+  `321 operations wake` starts what is due, once per occurrence, under the
+  trust of that moment; a missed day is not made up. `321 operations wake
   install --yes` adds one crontab line so this machine wakes every five
-  minutes; without it nothing wakes 321. `tracks hold` and `release`.
+  minutes; without it nothing wakes 321. `operations hold` and `release`.
 - `321 restart` keeps a run's step. `321 start --lease NAME` (and
   `--lease` on a scheduled step) holds a port, database or deployment
   target. Another run that needs it waits, and a holder that dies
-  releases it. A wake records a trail for any action on a step whose run
+  releases it. A wake records a report for any action on a step whose run
   died or never started.
-- `321 trails sweep [TRACK]` consolidates a track's trails into a digest
-  (`NAME/digest/N`), with no model: each item names its trails, findings
-  keep their basis, and superseded trails and contradictions are kept
-  apart. A run on a step takes the digest in place of the trails it
+- `321 reports sweep [OPERATION]` consolidates an operation's reports into a digest
+  (`NAME/digest/N`), with no model: each item names its reports, findings
+  keep their basis, and superseded reports and contradictions are kept
+  apart. A run on a step takes the digest in place of the reports it
   covers. `--sweep` on a step runs it on a schedule.
 - `--schema NAME` asks an agent for an answer in an output schema its
   package names (`outputSchemas.byProcedure`), on `321`, `start`,
   `restart` and scheduled steps. An agent that delegates, asked so, runs
   once and plans nothing. The work package's `outputSchema` is now
   honoured.
-- Mission Control has a tracks view (`/view mind`, `t`): tracks and
-  steps with where each stands, and the Horizon of Care of the step
-  under the lens, IZ4 at its centre. `Enter` says why each trail was
-  taken; `o` opens its trail.
-- A step waiting on a sweep is told the digests it made, whole: a trail
+- Mission Control has an operations view (`/view mind`, `t`): operations and
+  steps with where each stands, and the dossier of the step
+  under the lens, IZ4 at its centre. `Enter` says why each report was
+  taken; `o` opens its report.
+- A step waiting on a sweep is told the digests it made, whole: a report
   can name digests, `--recall` takes one, and a digest the action must
   have is never left out.
 - What a step must have is never past its budget in silence: the
-  horizon says so, and past eight times the budget the action is
-  refused with what to do (name fewer trails, or sweep).
-- A run on a step writes its trail before its receipt, so whatever
-  waits on the receipt finds the trail there (an orchestration under
+  dossier says so, and past eight times the budget the action is
+  refused with what to do (name fewer reports, or sweep).
+- A run on a step writes its report before its receipt, so whatever
+  waits on the receipt finds the report there (an orchestration under
   load did not).
 - A start that fails after its action was compiled takes the action
   back: the step no longer looks in flight.
@@ -68,21 +81,21 @@ calling program will notice. Why a choice was made is in
   package raku.land carries.
 - t/09's stop under a full stdout waits for the runtime to say it is
   coalescing, instead of a fixed sleep that failed under load.
-- An orchestration and a foreground run on a step also write the trail
+- An orchestration and a foreground run on a step also write the report
   before the receipt.
-- The tracks view says at a glance what is done, in hand, next and
+- The operations view says at a glance what is done, in hand, next and
   waiting on you, opens on what needs you, and says what it asks.
-- What earlier work is told: a waited-on step's routine trails are
-  ranked after the track's digest, as headlines; a digest is told whole
-  when it fits; a trail's line says what it contradicts or supersedes
+- What earlier work is told: a waited-on step's routine reports are
+  ranked after the operation's digest, as headlines; a digest is told whole
+  when it fits; a report's line says what it contradicts or supersedes
   and where a finding's evidence is; the budget counts the whole line.
 - A finding written as `[ %h ]` keeps its basis (the hash was read as
   two findings, and the basis lost).
 - An issuer a person trusts once (`321 issuers trust NAME --key BASE64
   --link-kind KIND --place DIR`) brings its signed work into Terrain
   without anyone linking each piece. A package it signed (`321 start
-  --package FILE --signature FILE`) gets a track of its own the first
-  time and joins it after. It never joins a track something else made,
+  --package FILE --signature FILE`) gets an operation of its own the first
+  time and joins it after. It never joins an operation something else made,
   and never one a person unlinked. Unsigned, a signature that does not
   hold, or an issuer not trusted: it runs as issued, told nothing, and
   says why. `321 issuers` lists, suspends, resumes and forgets. It grants
@@ -105,40 +118,40 @@ calling program will notice. Why a choice was made is in
   the run. The words are kept only when the person sets
   `DO_321_KEEP_INPUT=1`, beside the run and readable by them alone. A
   hash shows that material matched, not what it said.
-- `321 tracks release` lets go an occurrence whose run could not start,
+- `321 operations release` lets go an occurrence whose run could not start,
   so the next wake tries it again. A step set to run once that someone
   has since completed shows as done, and no wake starts it again.
-- The horizon tells what superseded a trail it would tell, in its place
-  and as much a must; says a trail left out as superseded is so, not
+- The dossier tells what superseded a report it would tell, in its place
+  and as much a must; says a report left out as superseded is so, not
   short of room; tells a question earlier work left open as `OPEN`, the
   action's to settle, never as someone else's `NEXT`. A sweep's digest
   marks a decision contradicted since. Found by the paid Terrain bench
-  (docs/terrain-measurement.md): the horizon went from 9 of 12 accepted to
+  (docs/terrain-measurement.md): the dossier went from 9 of 12 accepted to
   12 of 12, matching whole history on a fifth of the words.
-- `321 tracks show TRACK` no longer fails on a track with steps.
+- `321 operations show OPERATION` no longer fails on an operation with steps.
 - A run refused because no harness can hold its spend limit says that,
   and no longer advises opening the network.
 - Accumulated understanding is called Terrain (`docs/terrain.md`), no
   longer Mindspace. The Mission Control view is `/view terrain`;
   `/view mind` and `DO_321_VIEW=mind` still open it. Nothing stored
   changes.
-- Work issued elsewhere joins a track only through a link a person
-  makes: `321 tracks link TRACK KIND:ID` (and `links`, `unlink`,
+- Work issued elsewhere joins an operation only through a link a person
+  makes: `321 operations link OPERATION KIND:ID` (and `links`, `unlink`,
   `suspend`, `resume`). A package carrying a linked reference runs on a
-  new step there, is told that step's horizon beside the package (kept
-  byte for byte as issued), and leaves its trail there; its receipt has
-  `told` (the step and the handoff's digest), never what was told. An
+  new step there, is told that step's dossier beside the package (kept
+  byte for byte as issued), and leaves its report there; its receipt has
+  `told` (the step and the dossier's digest), never what was told. An
   unlinked package is told nothing of the place.
-- A step's horizon follows what it waits on all the way back, so a
+- A step's dossier follows what it waits on all the way back, so a
   question an earlier step left open reaches the step that settles it;
-  a trail that did not complete says how it ended.
+  a report that did not complete says how it ended.
 - A foreground run makes the runs directory private: under a
   group-writable umask a later `321 start` refused it.
 - `t/92-end-to-end.rakutest`: one piece of work across claude_code and
-  codex, a run killed and recovered, a sweep, the tracks view, and a
+  codex, a run killed and recovered, a sweep, the operations view, and a
   linked issued package.
 - `bench/terrain.raku` measures, without a model, what reaches an
-  agent's context three ways (conventional, horizon, horizon after a
+  agent's context three ways (conventional, dossier, dossier after a
   sweep): docs/terrain-measurement.md has the results, the negatives,
   and a costed plan for paid runs.
 

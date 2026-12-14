@@ -1,0 +1,150 @@
+# Operations and reports: agent work in one place, step by step, and
+# what each action left behind.  Kept in the repository, written once,
+# addressable as local/operation/NAME/STEP/REPORT.  No model is called.
+#
+# The work system's own reference is carried verbatim and never read:
+# tests of the promise work-references-stay-opaque.cli.321.do.  A report
+# found in one repository is never found from another: tests of the
+# promise confidential-learning.cli.321.do.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Operations;
+
+my sub repo(Str $name --> Str) {
+    my $d = temp-dir().add($name);
+    $d.mkdir;
+    my $p = run 'git', '-C', $d.Str, 'init', '-q', :out, :err;
+    $p.out.slurp(:close); $p.err.slurp(:close);
+    $d.Str;
+}
+
+my $place = repo('paydance');
+
+subtest 'an operation, its steps and reports are addressable for life' => {
+    my %t = new-operation($place, 'paydance', :title('Invoice validation'));
+    is %t<address>, 'local/operation/paydance', 'an operation is local/operation/NAME';
+    ok %t<id> ~~ /^ <[0..9A..Z]> ** 26 $/, 'and has a stable id';
+    nok (try new-operation($place, 'paydance')), 'a name is never given twice';
+    nok (try new-operation($place, '7up')), 'a name starts with a letter, so a number is never a name';
+    my %s = new-step($place, 'paydance', 'find why duplicate invoices get through');
+    is %s<address>, 'local/operation/paydance/1', 'steps are numbered from one';
+    is new-step($place, 'paydance', 'add the constraint', :after(1))<n>, 2, 'and the next takes the next number';
+    my %tr = add-report($place, 'paydance', 1, %( headline => 'Concurrent submissions bypass the duplicate check',
+        summary => "Two requests in the same millisecond both pass.\e[31m", findings => [%( text => 'app-level check is racy', basis => 'evidence', evidence => [q{t/race.t}] ),],
+        decisions => ['use a unique index'], unresolved => ['existing duplicates'], by => %( kind => 'agent', name => 'b1ll' ) ));
+    is %tr<address>, 'local/operation/paydance/1/1', 'a report is NAME/STEP/REPORT';
+    nok %tr<summary>.contains("\e"), 'terminal escapes in what an agent wrote are not kept';
+    is %tr<findings>[0]<basis>, 'evidence', 'a finding keeps its basis';
+    is %tr<by><kind>, 'agent', 'and the report says whose word it is';
+    my $file = "$place/.321/operations/paydance/steps/1/reports/000001.json".IO;
+    ok $file.e, 'the report is a file in the repository';
+    nok (try add-report($place, 'paydance', 1, %( summary => 'no headline' ))), 'a report without a headline is refused';
+    nok (try add-report($place, 'paydance', 1, %( headline => 'x', findings => [%( text => q{y}, basis => q{certain} ),] ))), 'a finding has a basis that is evidence, claim or hypothesis';
+};
+
+subtest 'an address resolves the same way every time, and never by a guess' => {
+    is resolve($place, 'local/operation/paydance/1/1')<kind>, 'report', 'the whole address';
+    is resolve($place, 'paydance/1/1')<address>, 'local/operation/paydance/1/1', 'the name-led form';
+    is resolve($place, 'paydance/1/1#summary')<part>, 'summary', 'a part of a report';
+    ok resolve($place, '1/1')<error>.contains('no operation is in use'), 'a relative address with nothing in use says what to write';
+    set-current($place, 'paydance');
+    is resolve($place, '1/1')<address>, 'local/operation/paydance/1/1', 'STEP/REPORT under the operation in use';
+    is resolve($place, '2')<address>, 'local/operation/paydance/2', 'a number under an operation is a step';
+    set-current($place, 'paydance', 1);
+    is resolve($place, '1')<address>, 'local/operation/paydance/1/1', 'a number under a step is a report';
+    my $id = resolve($place, 'paydance/1/1')<report><id>;
+    is resolve($place, $id)<address>, 'local/operation/paydance/1/1', 'a report by its id';
+    ok resolve($place, 'paydance/9')<error>.contains('no step'), 'a step that is not there';
+    ok resolve($place, 'paydance/1/1#everything')<error>.contains('not a part'), 'a part that is not one';
+    ok resolve($place, 'nope')<error>.contains("no operation called 'nope'"), 'an operation that is not there';
+    ok resolve('', 'paydance')<error>.contains('in none'), 'outside a repository there are no operations';
+    set-current($place, 'paydance');
+};
+
+subtest 'reports link to earlier ones, and old understanding is recalled by relation' => {
+    my $first = resolve($place, 'paydance/1/1')<report>;
+    for ^30 { add-report($place, 'paydance', 1, %( headline => "routine note $_", summary => 'nothing of interest' )) }
+    my %new = add-report($place, 'paydance', 2, %( headline => 'Unique index added', decisions => ['index on (customer, number)'],
+        links => [%( rel => 'informed_by', to => 'paydance/1/1' ), %( rel => 'confirms', to => $first<id> )] ));
+    is %new<links>.elems, 2, 'a link by address and a link by id';
+    is %new<links>[0]<to>, $first<id>, 'a link is kept by id';
+    my @r = related($place, $first);
+    is @r.elems, 2, 'the old report knows both reports that point at it';
+    is @r.map(*<rel>).sort.join(','), 'confirms,informed_by', 'with the relation each was given';
+    nok (try add-report($place, 'paydance', 2, %( headline => 'x', links => [%( rel => q{likes}, to => q{paydance/1/1} ),] ))), 'a relation is one of the known ones';
+    nok (try add-report($place, 'paydance', 2, %( headline => 'x', links => [%( rel => q{follows}, to => q{paydance/1/99} ),] ))), 'a link to a report that is not there is refused';
+    my @f = find-reports($place, 'duplicate check');
+    is @f[0]<address>, 'local/operation/paydance/1/1', 'words find the report that says them';
+    nok @f.first({ .<headline>.starts-with('routine') }), 'and leave out the reports that do not';
+};
+
+subtest 'a report is written once, and writers at once never share a number' => {
+    new-operation($place, 'race');
+    new-step($place, 'race', 'many writers');
+    my $root = repo-root();
+    my @procs = (^6).map(-> $w {
+        Proc::Async.new($*EXECUTABLE, '-I', $root.add('lib').Str, '-e',
+            'use Do321::Operations; add-report(@*ARGS[0], "race", 1, %( headline => "writer @*ARGS[1] note $_" )) for ^10;', $place, ~$w)
+    });
+    await @procs.map(*.start);
+    my @t = reports($place, 'race', 1);
+    is @t.elems, 60, 'sixty reports from six writers';
+    is @t.map(*<seq>).unique.elems, 60, 'each with its own number';
+    is @t.map(*<headline>).unique.elems, 60, 'and none written over another';
+    is check-operations($place).elems, 0, 'and nothing is left half done';
+    "$place/.321/operations/race/steps/1/reports/.tmp-01AAAAAAAAAAAAAAAAAAAAAAAA".IO.spurt('{"half');
+    is reports($place, 'race', 1).elems, 60, 'a write a crash left half done is never read as a report';
+    ok check-operations($place).first(*.contains('half done')), 'and the check says it is there';
+};
+
+subtest 'a dossier is kept once by its digest, and a changed one is caught' => {
+    my $ref = put-object($place, "YOUR ACTION\nadd the index\n".encode);
+    ok $ref.starts-with('sha256:'), 'kept by digest';
+    is put-object($place, "YOUR ACTION\nadd the index\n".encode), $ref, 'the same bytes are kept once';
+    my %t = add-report($place, 'paydance', 2, %( headline => 'index migration written', dossier => $ref ));
+    is report-part($place, %t, 'dossier'), "YOUR ACTION\nadd the index\n", 'the report gives back the dossier it was given';
+    my $d = $ref.substr(7);
+    "$place/.321/objects/sha256/{$d.substr(0,2)}/{$d.substr(2)}".IO.spurt('tampered');
+    nok report-part($place, %t, 'dossier').defined, 'a dossier whose bytes changed is not given back';
+    ok check-operations($place).first(*.contains('no longer matches')), 'and the check names it';
+};
+
+subtest 'a work system\'s reference is carried verbatim and never read' => {
+    my @refs = %( kind => 'track', id => '123.do/T-9#weird/../step 4' ), %( kind => 'step', id => '7.paydance.tracks.321.do' );
+    my %t = add-report($place, 'paydance', 2, %( headline => 'carried', correlation => %( refs => @refs ) ));
+    is-deeply %t<correlation><refs>.List, @refs.List, 'the refs are kept as given';
+    nok resolve($place, '7.paydance.tracks.321.do')<kind>, 'and a work system\'s id is never resolved as an address here';
+};
+
+subtest 'a report found in one repository is never found from another' => {
+    my $other = repo('elsewhere');
+    new-operation($other, 'paydance');
+    new-step($other, 'paydance', 'unrelated');
+    add-report($other, 'paydance', 1, %( headline => 'OSPREY-TUNGSTEN-9K2 lives here' ));
+    nok find-reports($place, 'OSPREY-TUNGSTEN-9K2'), 'the other repository\'s words are not found here';
+    ok find-reports($other, 'OSPREY-TUNGSTEN-9K2'), 'and are found there';
+    nok resolve($place, 'paydance/1/1')<report><headline>.contains('OSPREY'), 'the same address here is this repository\'s report';
+};
+
+subtest 'a report says what it was given, never what it was not' => {
+    my %t = add-report($place, 'paydance', 2, %( headline => 'only a headline' ));
+    is report-part($place, %t, 'summary'), 'only a headline', 'a summary that was not written is the headline';
+    nok report-part($place, %t, 'dossier').defined, 'no dossier when none was given';
+    is-deeply report-part($place, %t, 'digest'), %(), 'and an empty digest';
+    is %t<by><kind>, 'unstated', 'a writer who did not say is unstated';
+    my %s = add-report($place, 'paydance', 2, %( headline => 'suggests', suggestedLessons => ['always run the race test'] ));
+    is %s<suggestedLessons>[0], 'always run the race test', 'a suggested lesson stays on the report';
+    nok "$place/.321/lessons".IO.e, 'and becomes no lesson';
+};
+
+subtest 'a store an earlier 321 left is said, not read' => {
+    my $p = repo('earlier');
+    "$p/.321/tracks/old".IO.mkdir;
+    is operations($p).elems, 0, 'nothing of it is taken for an operation';
+    ok check-operations($p).first(*.contains('.321/tracks')), 'and the check says it is there';
+};
+
+done-testing;

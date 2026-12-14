@@ -73,7 +73,7 @@ The rule is the same in both, and each side keeps what is its own:
 | Who builds the package | 321 | the work system |
 | Whose lessons are in it | the repository's, and its knowledge stores' | the work system's own, for its own place of work (in 123, a Track) |
 | Where those are kept | where each scope's owner keeps them, on this machine | in the work system |
-| What 321 adds | everything above | nothing in the package, which runs as issued; only when a person linked its work reference to a track, that step's horizon, told beside it. It teaches no lesson here |
+| What 321 adds | everything above | nothing in the package, which runs as issued; only when a person linked its work reference to an operation, that step's dossier, told beside it. It teaches no lesson here |
 | Where its contents may go | `context.providers`, set from the stores drawn on | `context.providers`, set by the work system |
 
 `context.providers` on a work package is the one mechanism both use: the

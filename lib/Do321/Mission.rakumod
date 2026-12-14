@@ -93,7 +93,7 @@ sub mc-main(@argv --> Int) is export {
             when '--workspace' { return usage('--workspace needs a directory') if $i + 1 >= @args; %o<workspace> = @args[++$i] }
             when '--harness'   { return usage('--harness needs a name; 321 harness can lists them') if $i + 1 >= @args; %o<harness> = @args[++$i] }
             when '--isolate'   { %o<isolate> = True }
-            when '--step'      { return usage('--step needs a step: TRACK/STEP') if $i + 1 >= @args; %o<step> = @args[++$i] }
+            when '--step'      { return usage('--step needs a step: OPERATION/STEP') if $i + 1 >= @args; %o<step> = @args[++$i] }
             default            { @rest.append(@args[$i .. *]); last }
         }
         $i++;

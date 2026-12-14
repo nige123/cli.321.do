@@ -34,7 +34,7 @@ use Do321::Keys;
 use Do321::Choose;
 use Do321::Resources;
 use Do321::Learn;
-use Do321::Handoff :hook;
+use Do321::Dossier :hook;
 
 constant EXIT-COMPLETED is export = 0;
 constant EXIT-BLOCKED   is export = 2;
@@ -74,7 +74,7 @@ class WireOptions is export {
     has Str $.continue-from = '';       # path of the terminal receipt this run continues
     has Str $.follows-from = '';        # path of the terminal receipt whose conversation this run goes on from
     has Bool $.stop-first = False;      # a stop is on its way: attempt nothing before it
-    has Str $.told-path = '';           # what this place's tracks tell a linked issued package, beside it
+    has Str $.told-path = '';           # what this place's operations tell a linked issued package, beside it
     has $.stdin;                        # a LineSource
     has $.stdout;                       # an IO::Handle
     has $.stderr;                       # an IO::Handle
@@ -309,7 +309,7 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
     }
     if $opts.told-path ne '' {
         my $t = try parse-json($opts.told-path.IO.slurp);
-        if $! || $t !~~ Associative || ($t<schema> // '') ne 'told.v1' {
+        if $! || $t !~~ Associative || ($t<schema> // '') ne 'dossier.v1' {
             $out.frame('ProtocolError', protocol-error('told_unreadable', "{$opts.told-path} is not what a linked package is told"));
             return EXIT-MALFORMED;
         }
@@ -361,10 +361,10 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
     $run-ctx.cancel;
     %receipt = sign-receipt-if-keyed(%receipt, ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO);
     trace('serve: run ended ' ~ %receipt<status>);
-    # A run compiled for a step leaves its trail there, whoever hosts it,
+    # A run compiled for a step leaves its report there, whoever hosts it,
     # and before its receipt is seen: whatever waits on the receipt (an
-    # orchestration, a wake, a person) then finds the trail already there.
-    try leave-step-trail(%receipt, %$wp, home => ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO) if $wp ~~ Associative;
+    # orchestration, a wake, a person) then finds the report already there.
+    try leave-step-report(%receipt, %$wp, home => ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO) if $wp ~~ Associative;
     if $opts.receipt-path ne '' {
         try $opts.receipt-path.IO.spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
         with $! { try $opts.stderr.say("321: receipt file: {.message}") }

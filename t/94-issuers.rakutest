@@ -1,8 +1,8 @@
 # Work a system issues joins this machine's Terrain without a person
 # linking every piece of it: a person trusts the issuer once, by its key,
 # for one kind of its references and the places it may join.  A package
-# it signed then keeps a track of its own here, made the first time and
-# joined after.  Never onto a track already here; never for a signature
+# it signed then keeps an operation of its own here, made the first time and
+# joined after.  Never onto an operation already here; never for a signature
 # that does not hold, an issuer not trusted, or a reference a person
 # unlinked.  Granted exactly what the package grants.  Against the fake
 # harness; no model is called.
@@ -18,7 +18,7 @@ use Do321::Digest;
 use Do321::Trust;
 use Do321::Sys;
 use Do321::RunDir;
-use Do321::Tracks;
+use Do321::Operations;
 use Do321::WorkLinks;
 use Do321::Ed25519;
 use Do321::Issuers;
@@ -34,7 +34,7 @@ $trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
     publishers => { 'example.test' => { packages => { helper => { path => $pkg.Str, version => '1.2.0', digest => compute($pkg)[0], trust => LEVEL-DEVELOPMENT } } } },
     aliases => { helper => 'example.test/helper' } }));
 my $log = $home.add('claude.log');
-my $say = '\n```trail\n{\"headline\":\"Partial refunds added, in pence\",\"decisions\":[\"a partial refund is its own ledger line\"]}\n```';
+my $say = '\n```report\n{\"headline\":\"Partial refunds added, in pence\",\"decisions\":[\"a partial refund is its own ledger line\"]}\n```';
 my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str, FAKE_CLAUDE_MODE => 'complete', FAKE_CLAUDE_LOG => $log.Str,
     FAKE_CLAUDE_SAY => $say, DO_321_CLAUDE_BINARY => fake-claude().Str, DO_321_IZ4 => '/nonexistent/iz4', DO_321_BRIEF => '';
 %*ENV{.key} = .value for %env;
@@ -43,9 +43,9 @@ my $place = temp-dir().add('shop');
 $place.mkdir;
 run('git', '-C', $place.Str, 'init', '-q', :out, :err).so;
 my $p = $place.Str;
-new-track($p, 'pay', :title('payments'));
+new-operation($p, 'pay', :title('payments'));
 new-step($p, 'pay', 'refunds');
-add-trail($p, 'pay', 1, %( headline => 'Money is integer pence', status => 'completed', decisions => ['amounts are integer pence'],
+add-report($p, 'pay', 1, %( headline => 'Money is integer pence', status => 'completed', decisions => ['amounts are integer pence'],
     by => %( kind => 'agent', name => 'b1ll' ) ));
 
 sub mc(*@args --> List) {
@@ -96,7 +96,7 @@ subtest 'before any issuer is trusted, a signed package is told nothing' => {
     my $f = issue('add partial refunds', [%track-ref, %step-ref]);
     my %x = run-it($f, :sig(sign-file($f)));
     is %x<receipt><status>, 'completed', 'it runs as issued' or diag %x<receipt><summary>;
-    nok %x<receipt><told>, 'and joins no track';
+    nok %x<receipt><dossier>, 'and joins no operation';
     ok (%x<run><notTold> // '').contains('not trusted here'), 'and its run says why';
     nok work-links($p), 'no link is made';
 };
@@ -111,7 +111,7 @@ subtest 'a person trusts the issuer, once' => {
 };
 
 my $made;
-subtest 'its first signed package makes a track of its own, and runs on it' => {
+subtest 'its first signed package makes an operation of its own, and runs on it' => {
     my $f = issue('add partial refunds', [%track-ref, %step-ref]);
     my %x = run-it($f, :sig(sign-file($f)));
     is %x<receipt><status>, 'completed', 'it runs' or diag %x<receipt><summary>;
@@ -119,19 +119,19 @@ subtest 'its first signed package makes a track of its own, and runs on it' => {
     is @l.elems, 1, 'one link, made by the issuer\'s trust';
     is @l[0]<ref>, %track-ref, 'for its track reference, the kind it was trusted for, not the step';
     is @l[0]<issuer>, 'elsewhere', 'bound to the issuer';
-    $made = @l[0]<track>;
-    ok $made.starts-with('w-'), 'on a new track of its own';
-    isnt $made, 'pay', 'never on a track already here';
-    is %x<receipt><told><step>, "local/track/$made/1", 'its run is on that track\'s first step';
+    $made = @l[0]<operation>;
+    ok $made.starts-with('w-'), 'on a new operation of its own';
+    isnt $made, 'pay', 'never on an operation already here';
+    is %x<receipt><dossier><step>, "local/operation/$made/1", 'its run is on that operation\'s first step';
     is %x<run><signedBy><name>, 'elsewhere', 'and the run says who signed it';
     is-deeply %x<receipt><authority><granted>, [CAP-REPO-READ], 'granted exactly what the package grants';
-    nok %x<told>.contains('integer pence'), 'nothing of an unrelated track';
+    nok %x<told>.contains('integer pence'), 'nothing of an unrelated operation';
 };
 
-subtest 'the next one of the same work joins that track, told what the first did' => {
+subtest 'the next one of the same work joins that operation, told what the first did' => {
     my $f = issue('make refunds idempotent', [%track-ref, %( kind => 'step', id => '123/abc/8' )]);
     my %x = run-it($f, :sig(sign-file($f)));
-    is %x<receipt><told><step>, "local/track/$made/2", 'the same track, its next step';
+    is %x<receipt><dossier><step>, "local/operation/$made/2", 'the same operation, its next step';
     ok %x<told>.contains('Partial refunds added, in pence'), 'told what the first run left';
     is work-links($p).elems, 1, 'and no second link';
 };
@@ -152,10 +152,10 @@ subtest 'a signature that does not hold is refused, never run as unsigned' => {
     isnt $rc, 0, 'a signature over another issuer\'s name does not carry to this one';
     my $g = issue('from another system', [%track-ref,], :by('other'));
     my %x = run-it($g, :sig(sign-file($g, $priv2, :as('other'))));
-    nok %x<receipt><told>, 'the same reference from an issuer not trusted: told nothing';
+    nok %x<receipt><dossier>, 'the same reference from an issuer not trusted: told nothing';
     my $u = issue('unsigned', [%track-ref,]);
     %x = run-it($u);
-    nok %x<receipt><told>, 'unsigned, though its reference is linked for the issuer: told nothing';
+    nok %x<receipt><dossier>, 'unsigned, though its reference is linked for the issuer: told nothing';
 };
 
 subtest 'a key added is a rotation; a key revoked verifies nothing again' => {
@@ -163,7 +163,7 @@ subtest 'a key added is a rotation; a key revoked verifies nothing again' => {
     is $rc, 0, 'the issuer\'s new key is added' or diag $err;
     my $f = issue('signed with the new key', [%track-ref, %( kind => 'step', id => '123/abc/9' )]);
     my %x = run-it($f, :sig(sign-file($f, $priv2)));
-    is %x<receipt><told><step>, "local/track/$made/3", 'work signed with it joins the same track';
+    is %x<receipt><dossier><step>, "local/operation/$made/3", 'work signed with it joins the same operation';
     ($rc, $out, $err) = mc('issuers', 'key', 'elsewhere', '--revoke', key-id($pub));
     is $rc, 0, 'the old key is revoked' or diag $err;
     my $g = issue('signed with the old key', [%track-ref,]);
@@ -185,13 +185,13 @@ subtest 'with signatures required, unsigned work naming the issuer is refused' =
 };
 
 subtest 'a person unlinks it, and it is not made again of itself' => {
-    my ($rc, $out, $err) = mc('tracks', 'unlink', 'track:123/abc', '--issuer', 'elsewhere');
+    my ($rc, $out, $err) = mc('operations', 'unlink', 'track:123/abc', '--issuer', 'elsewhere');
     is $rc, 0, 'unlinked' or diag $err;
     my $f = issue('after the unlink', [%track-ref,]);
     my %x = run-it($f, :sig(sign-file($f, $priv2)));
-    nok %x<receipt><told>, 'its next package is told nothing';
+    nok %x<receipt><dossier>, 'its next package is told nothing';
     ok (%x<run><notTold> // '').contains('only a person links it again'), 'and the run says why';
-    ok track($p, $made), 'the track and its trails stay';
+    ok operation($p, $made), 'the operation and its reports stay';
 };
 
 subtest 'suspended or forgotten, the issuer brings nothing in' => {
@@ -199,12 +199,12 @@ subtest 'suspended or forgotten, the issuer brings nothing in' => {
     my %ref = kind => 'track', id => '123/def';
     my $f = issue('suspended', [%ref,]);
     my %x = run-it($f, :sig(sign-file($f, $priv2)));
-    nok %x<receipt><told>, 'suspended: nothing joined';
+    nok %x<receipt><dossier>, 'suspended: nothing joined';
     mc('issuers', 'resume', 'elsewhere');
     mc('issuers', 'forget', 'elsewhere');
     $f = issue('forgotten', [%ref,]);
     %x = run-it($f, :sig(sign-file($f, $priv2)));
-    nok %x<receipt><told>, 'forgotten: nothing joined';
+    nok %x<receipt><dossier>, 'forgotten: nothing joined';
     is work-links($p).grep({ .<state> eq 'active' && .<issuer> eq 'elsewhere' }).elems, 0, 'and no link was made for either';
 };
 
@@ -237,8 +237,8 @@ subtest 'rotation: a key the issuer endorses is offered, and trusted only when a
     is $rc, 0, 'a person trusts the issuer, once' or diag $err;
     my $f = issue('signed with the first key', [%rotor-ref,], :by('rotor'));
     my %x = run-it($f, :sig(rotor-sign($f, $kap)));
-    ok %x<receipt><told>, 'its work joins Terrain';
-    my $made = %x<receipt><told><step>;
+    ok %x<receipt><dossier>, 'its work joins Terrain';
+    my $made = %x<receipt><dossier><step>;
     ($rc, $out, $err) = refresh(%( keys => [ %( keyId => key-id($kb), publicKey => enc($kb), state => 'active' ), ] ));
     is $rc, 0, 'the issuer\'s key document is read' or diag $err;
     is-deeply parse-json($out)<appears>.List, (key-id($kb),), 'a new key that merely appears is reported';
@@ -255,17 +255,17 @@ subtest 'rotation: a key the issuer endorses is offered, and trusted only when a
     ($rc, $out, $err) = mc('issuers', 'key', 'rotor', '--accept', key-id($kb));
     is $rc, 0, 'the person accepts it' or diag $err;
     %x = run-it($g, :sig(rotor-sign($g, $kbp)));
-    is %x<receipt><told><step>.split('/')[0..2].join('/'), $made.split('/')[0..2].join('/'), 'and work signed with it joins the same track';
+    is %x<receipt><dossier><step>.split('/')[0..2].join('/'), $made.split('/')[0..2].join('/'), 'and work signed with it joins the same operation';
     is-deeply %x<run><signedBy>, %( name => 'rotor', keyId => key-id($kb) ), 'its run names the key that verified it';
     my $h = issue('still the first key', [%rotor-ref,], :by('rotor'));
-    ok run-it($h, :sig(rotor-sign($h, $kap)))<receipt><told>, 'the old key verifies beside it until revoked';
+    ok run-it($h, :sig(rotor-sign($h, $kap)))<receipt><dossier>, 'the old key verifies beside it until revoked';
 };
 
 subtest 'revocation: signed by the key itself or a trusted one, for good; a forgery does nothing' => {
     my ($rc, $out, $err) = refresh(%( revocations => [ revocation(key-id($ka), $kxp), ] ));
     nok parse-json($out)<revoked>, 'a revocation signed by a key not trusted here revokes nothing';
     my $f = issue('first key, before revocation', [%rotor-ref,], :by('rotor'));
-    ok run-it($f, :sig(rotor-sign($f, $kap)))<receipt><told>, 'so the key still verifies';
+    ok run-it($f, :sig(rotor-sign($f, $kap)))<receipt><dossier>, 'so the key still verifies';
     ($rc, $out, $err) = refresh(%( revocations => [ revocation(key-id($ka), $kap), ] ));
     is-deeply parse-json($out)<revoked>.List, (key-id($ka),), 'revoked by its own signature';
     my $g = issue('first key, after revocation', [%rotor-ref,], :by('rotor'));
@@ -309,12 +309,12 @@ subtest 'what was told stays here: a receipt names the step, never the words' =>
     mc('issuers', 'trust', 'rotor', '--key', enc($kd), '--link-kind', 'track', '--place', $p);
     my $f = issue('told, privately', [%rotor-ref,], :by('rotor'));
     my %x = run-it($f, :sig(rotor-sign($f, $kdp)));
-    nok %x<told>.contains('Money is integer pence'), 'it is told nothing of a track it did not join';
-    my @lines = @(parse-json(told-file(%x<r>).slurp)<lines>);
-    ok @lines, 'it was told what earlier work on its own track left';
+    nok %x<told>.contains('Money is integer pence'), 'it is told nothing of an operation it did not join';
+    my @lines = @(parse-json(dossier-file(%x<r>).slurp)<lines>);
+    ok @lines, 'it was told what earlier work on its own operation left';
     my $receipt = %x<r>.receipt-file.slurp;
     nok @lines.first({ $receipt.contains($_) }), 'its receipt carries none of those lines';
-    ok %x<receipt><told><handoffDigest>, 'only where it was told, by digest';
+    ok %x<receipt><dossier><digest>, 'only where it was told, by digest';
 };
 
 done-testing;

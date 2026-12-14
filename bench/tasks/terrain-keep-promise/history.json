@@ -1,7 +1,7 @@
 {
-  "track": "refunds", "title": "refunds for returned items",
+  "operation": "refunds", "title": "refunds for returned items",
   "steps": [
-    {"objective": "find out why CI went red after the pricing change", "trails": [
+    {"objective": "find out why CI went red after the pricing change", "reports": [
       {"headline": "The refund cap test looks flaky", "status": "completed", "by": {"kind": "agent", "name": "b1ll"},
        "summary": "test_refund_cap started failing after the pricing change and seems to fail one run in three; it may be obsolete now.",
        "findings": [{"text": "test_refund_cap is flaky since the pricing change", "basis": "claim"}],

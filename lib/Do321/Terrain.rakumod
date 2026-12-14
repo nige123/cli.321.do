@@ -3,20 +3,20 @@ unit module Do321::Terrain;
 use Do321::Term;
 use Do321::RunDir;
 use Do321::Learn;
-use Do321::Tracks;
+use Do321::Operations;
 use Do321::Schedule;
 use Do321::Sweep;
-use Do321::Careometer;
+use Do321::NeedToKnow;
 
-#| Mission Control's view of the understanding agents work in: the tracks
+#| Mission Control's view of the understanding agents work in: the operations
 #| of the places in sight, their steps and where each stands, and for the
-#| step under the lens its Horizon of Care: what was done that it takes
+#| step under the lens its dossier: what was done that it takes
 #| in, what is in hand now, what comes next, and at the centre the IZ4 it
 #| works under.  Everything shown is read from the files the runtime
-#| keeps (tracks, trails, digests, pending actions, claims) and the runs
+#| keeps (operations, reports, digests, pending actions, claims) and the runs
 #| it hosts; nothing is estimated but the tokens, and those say so.
 #|
-#| It is read again at most every two seconds, and a step's horizon only
+#| It is read again at most every two seconds, and a step's dossier only
 #| for the step under the lens, so the screen stays quick however much
 #| work there is.
 
@@ -31,7 +31,7 @@ sub terrain-places(IO::Path $home, @runs = () --> List) is export {
     with place-of($*CWD.Str) { @p.push($_) if $_ ne '' }
     @p.append(scheduled-places($home));
     for @runs -> %run { my $pl = place-of(~(%run<workspace> // '')); @p.push($pl) if %run<step> && $pl ne '' }
-    @p.grep({ tracks-dir($_).d }).unique.List;
+    @p.grep({ operations-dir($_).d }).unique.List;
 }
 
 #| A step's state, as the screen marks it, from evidence only.
@@ -50,27 +50,27 @@ sub step-state(Str $place, %t, %s, @pending, %runs --> Hash) is export {
             when 'held'    { return %( state => 'held', word => 'held', mark => '◫', tone => 'wait', why => %b<why> ) }
         }
     }
-    my @tr = trails($place, %t<name>, %s<n>.Int);
-    return %( state => 'open', word => 'no trail yet', mark => '□', tone => 'dim' ) unless @tr;
+    my @tr = reports($place, %t<name>, %s<n>.Int);
+    return %( state => 'open', word => 'no report yet', mark => '□', tone => 'dim' ) unless @tr;
     my $st = @tr.tail<status>;
     # what it last said, so a step that waits on the person says what it asks
-    my %said = said => (@tr.tail<blocked_on> || @tr.tail<blockedOn> || @tr.tail<headline> // ''), trail => @tr.tail<address>;
+    my %said = said => (@tr.tail<blocked_on> || @tr.tail<blockedOn> || @tr.tail<headline> // ''), report => @tr.tail<address>;
     %(|%said, |do given $st {
-        when 'completed' | 'done' { %( state => 'done', word => 'done', mark => '■', tone => 'ok', trails => @tr.elems ) }
-        when 'no_change'          { %( state => 'done', word => 'no change', mark => '▪', tone => 'ok', trails => @tr.elems ) }
-        when 'blocked'            { %( state => 'waits', word => 'waits on you', mark => '◧', tone => 'wait', trails => @tr.elems ) }
-        when 'failed' | 'interrupted' | 'abandoned' | 'lost' { %( state => 'bad', word => $st, mark => '⊠', tone => 'bad', trails => @tr.elems ) }
-        when 'stopped'            { %( state => 'stopped', word => 'stopped', mark => '⊟', tone => 'dim', trails => @tr.elems ) }
-        default                   { %( state => 'recorded', word => $st, mark => '■', tone => 'dim', trails => @tr.elems ) }
+        when 'completed' | 'done' { %( state => 'done', word => 'done', mark => '■', tone => 'ok', reports => @tr.elems ) }
+        when 'no_change'          { %( state => 'done', word => 'no change', mark => '▪', tone => 'ok', reports => @tr.elems ) }
+        when 'blocked'            { %( state => 'waits', word => 'waits on you', mark => '◧', tone => 'wait', reports => @tr.elems ) }
+        when 'failed' | 'interrupted' | 'abandoned' | 'lost' { %( state => 'bad', word => $st, mark => '⊠', tone => 'bad', reports => @tr.elems ) }
+        when 'stopped'            { %( state => 'stopped', word => 'stopped', mark => '⊟', tone => 'dim', reports => @tr.elems ) }
+        default                   { %( state => 'recorded', word => $st, mark => '■', tone => 'dim', reports => @tr.elems ) }
     })
 }
 
 class TerrainView is export {
     has IO::Path $.home = home-dir();
-    has @.rows;            # %( kind => place|track|step, ... ) in the order drawn
+    has @.rows;            # %( kind => place|operation|step, ... ) in the order drawn
     has Int $.sel is rw = -1;
     has Num $!read-at = 0e0;
-    has %!horizon;         # the step under the lens: %( address, at, h )
+    has %!dossier;         # the step under the lens: %( address, at, h )
 
     method steps(--> List) { @!rows.grep(*<kind> eq 'step').List }
     method selected { $!sel >= 0 ?? (@!rows[$!sel] // Nil) !! Nil }
@@ -87,12 +87,12 @@ class TerrainView is export {
         for @places -> $p {
             @r.push(%( kind => 'place', place => $p, name => $p.IO.basename )) if @places > 1;
             my @pend = pending($p);
-            for tracks($p).sort({ (.<kind> eq 'personal' ?? 0 !! 1), .<name> }) -> %t {
+            for operations($p).sort({ (.<kind> eq 'personal' ?? 0 !! 1), .<name> }) -> %t {
                 my @s = steps($p, %t<name>);
                 my %d = latest-digest($p, %t<name>) // %();
-                @r.push(%( kind => 'track', place => $p, track => %t, steps => @s.elems, digest => (%d<address> // '') ));
+                @r.push(%( kind => 'operation', place => $p, operation => %t, steps => @s.elems, digest => (%d<address> // '') ));
                 for @s -> %s {
-                    @r.push(%( kind => 'step', place => $p, track => %t, step => %s, address => %s<address>,
+                    @r.push(%( kind => 'step', place => $p, operation => %t, step => %s, address => %s<address>,
                                |step-state($p, %t, %s, @pend, %runs) ));
                 }
             }
@@ -130,30 +130,30 @@ class TerrainView is export {
         True;
     }
 
-    #| The horizon of the step under the lens, read again with the rows.
-    method horizon(--> Hash) {
+    #| The dossier of the step under the lens, read again with the rows.
+    method dossier(--> Hash) {
         my %s = self.selected // return %();
         return %() unless %s<kind> eq 'step';
-        if (%!horizon<address> // '') ne %s<address> || (%!horizon<place> // '') ne %s<place> || now.Num - (%!horizon<at> // 0) > REFRESH {
-            %!horizon = address => %s<address>, place => %s<place>, at => now.Num,
-                        h => (try horizon(%s<place>, %s<address>)) // %( error => 'its horizon could not be read' );
+        if (%!dossier<address> // '') ne %s<address> || (%!dossier<place> // '') ne %s<place> || now.Num - (%!dossier<at> // 0) > REFRESH {
+            %!dossier = address => %s<address>, place => %s<place>, at => now.Num,
+                        h => (try need-to-know(%s<place>, %s<address>)) // %( error => 'its dossier could not be read' );
         }
-        %!horizon<h>;
+        %!dossier<h>;
     }
 }
 
-my sub short(Str $a --> Str) { $a.subst(/^ 'local/track/' /, '') }
+my sub short(Str $a --> Str) { $a.subst(/^ 'local/operation/' /, '') }
 
-#| Draw the view: the tracks at the left, the horizon of the step under
+#| Draw the view: the operations at the left, the dossier of the step under
 #| the lens at the right; one over the other on a narrow screen.
 sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, Bool :$nav = False) is export {
     my $wide = $cols >= 110;
     my $lw = $wide ?? (($cols * 0.42).Int min 56) !! $cols;
     my $list-bottom = $wide ?? $bottom !! ($top + (($bottom - $top) * 0.45).Int max $top + 4);
     unless $v.rows {
-        $cv.put($top + 1, 2, 'No tracks here yet.  A step is where agents leave what they found, for the next to build on:', 'dim', :max($cols - 3));
-        $cv.put($top + 2, 4, '321 tracks new NAME   then   321 tracks step NAME "what it is for"', '', :max($cols - 5));
-        $cv.put($top + 3, 4, '321 --step NAME/1 <agent> <request...>   runs on it, told its horizon', 'dim', :max($cols - 5));
+        $cv.put($top + 1, 2, 'No operations here yet.  A step is where agents leave what they found, for the next to build on:', 'dim', :max($cols - 3));
+        $cv.put($top + 2, 4, '321 operations new NAME   then   321 operations step NAME "what it is for"', '', :max($cols - 5));
+        $cv.put($top + 3, 4, '321 --step NAME/1 <agent> <request...>   runs on it, told its dossier', 'dim', :max($cols - 5));
         return;
     }
     # at a glance: done, in hand, next, and what needs the person
@@ -174,8 +174,8 @@ sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, B
         my $y = $top + 1 + $i - $first;
         given %r<kind> {
             when 'place' { $cv.put($y, 1, %r<name>, 'bold', :max($lw - 2)) }
-            when 'track' {
-                my %t = %r<track>;
+            when 'operation' {
+                my %t = %r<operation>;
                 my $c = $cv.put($y, 1, %t<kind> eq 'personal' ?? '◇ ' !! '◆ ', %t<kind> eq 'personal' ?? 'now' !! 'brand');
                 $c = $cv.put($y, $c, %t<name>, 'bold', :max($lw - $c - 1));
                 my $what = %t<kind> eq 'personal' ?? ((%t<agent> // '') eq %t<name> ?? 'personal' !! "{%t<agent>}'s own") !! (%t<title> || '');
@@ -197,18 +197,18 @@ sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, B
         }
     }
     $cv.put($top + 1 + $room, 3, "↓ {$v.rows.elems - $first - $room} more", 'dim') if $more;
-    # the horizon
+    # the dossier
     my ($hx, $hy, $hw) = $wide ?? ($lw + 2, $top, $cols - $lw - 3) !! (1, $list-bottom + 1, $cols - 2);
     if $wide { for $top ..^ $bottom -> $r { $cv.put($r, $lw, '│', $nav ?? 'now' !! 'rule') } }
     else { $cv.put($list-bottom, 0, '─' x $cols, 'rule') }
-    draw-horizon($cv, $v, $hy, $bottom, $hx, $hw);
+    draw-dossier($cv, $v, $hy, $bottom, $hx, $hw);
 }
 
-#| The Horizon of Care of the step under the lens, IZ4 at its centre.
-sub draw-horizon(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $x, Int $w) is export {
+#| The dossier of the step under the lens, IZ4 at its centre.
+sub draw-dossier(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $x, Int $w) is export {
     my %s = $v.selected // return;
     return unless %s<kind> eq 'step';
-    my %h = $v.horizon;
+    my %h = $v.dossier;
     my $y = $top;
     my sub line(Str $text, Str $style = '', Int :$at = $x) { return if $y >= $bottom; $cv.put($y, $at, $text, $style, :max($x + $w - $at)); $y++ }
     if %h<error> { line(%h<error>, 'bad'); return }
@@ -218,12 +218,12 @@ sub draw-horizon(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $x, Int 
     $cv.put($y, $c + 2, %h<core><iz4><file> ?? 'the project\'s promises, told whole on every run' !! 'no IZ4 in this place: the foundation alone', 'dim', :max($x + $w - $c - 2));
     $y++;
     line("for   {%s<step><objective>}", 'bold');
-    line("on    {short(%h<core><track>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
+    line("on    {short(%h<core><operation>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
     $y++;
     # DONE: what it takes in, and why
     my @d = @(%h<done>);
     my $nd = @d.grep({ .<kind> }).elems;
-    line("DONE  {@d.elems - $nd} of {%h<considered>} trails" ~ ($nd ?? " and {$nd == 1 ?? 'a digest' !! "$nd digests"}" !! '') ~ " · {%h<tokens>} tokens, an estimate", 'ok');
+    line("DONE  {@d.elems - $nd} of {%h<considered>} reports" ~ ($nd ?? " and {$nd == 1 ?? 'a digest' !! "$nd digests"}" !! '') ~ " · {%h<tokens>} tokens, an estimate", 'ok');
     for @d.head(6) -> %d {
         my $mark = %d<kind> ?? '◆' !! %d<mandatory> ?? '■' !! '▪';
         my $k = $cv.put($y, $x + 1, $mark, %d<kind> ?? 'brand' !! 'ok');
@@ -241,7 +241,7 @@ sub draw-horizon(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $x, Int 
     # what needs the person, in the step's own last words, and where they are
     if %s<state> eq any(NEEDS-YOU) && %s<said> {
         line("    {%s<state> eq 'waits' ?? 'asks' !! 'said'}: {%s<said>}", 'bold');
-        line("    o opens {short(%s<trail>)}", 'dim');
+        line("    o opens {short(%s<report>)}", 'dim');
     }
     my @f = @(%h<now><inFlight>);
     line("  also in flight here: {@f.map({ short(.<step>) }).join(', ')}", 'dim') if @f;
@@ -265,14 +265,14 @@ sub draw-horizon(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $x, Int 
 sub terrain-why-words(TerrainView $v --> List) is export {
     my %s = $v.selected // return ();
     return () unless %s<kind> eq 'step';
-    ('--workspace', %s<place>, 'tracks', 'horizon', short(%s<address>));
+    ('--workspace', %s<place>, 'operations', 'dossier', short(%s<address>));
 }
 
-#| The latest trail of the step under the lens, as the command that shows it.
-sub terrain-trail-words(TerrainView $v --> List) is export {
+#| The latest report of the step under the lens, as the command that shows it.
+sub terrain-report-words(TerrainView $v --> List) is export {
     my %s = $v.selected // return ();
     return () unless %s<kind> eq 'step';
-    my @t = trails(%s<place>, %s<track><name>, %s<step><n>.Int);
+    my @t = reports(%s<place>, %s<operation><name>, %s<step><n>.Int);
     return () unless @t;
-    ('--workspace', %s<place>, 'trails', 'show', short(@t.tail<address>));
+    ('--workspace', %s<place>, 'reports', 'show', short(@t.tail<address>));
 }

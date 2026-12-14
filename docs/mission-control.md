@@ -337,7 +337,7 @@ one. A large screen (140 columns by 30 rows, or more) has a panel at
 the right instead: the shapes a row each, with the cursor's own picked
 out, then the keys for where the person is and how
 to move. The screen is kept quiet on purpose: no rules along the rows. A mark's shape says its state and its
-colour says where on the track it is: green for done, blue for now,
+colour says where on the operation it is: green for done, blue for now,
 orange for next. What did not happen is red, so it is never read as
 done. An agent's own colour is on its name. Every mark holds still
 and keeps its shape. The one the lens is on is lit by what its run
@@ -348,7 +348,7 @@ as it finishes, then steady. One thing moves on the screen at most.
 `DO_321_MOTION=0`, or a terminal of sixteen colours, keeps it steady.
 
 The lens, `❮ ❯` in the family blue about the thing's own mark, is the
-one selection on every layout: the track lines, the table, the rail,
+one selection on every layout: the operation lines, the table, the rail,
 the strip, the 3 2 1 (`1.` lit is `❮1❯`) and the field (`❮DO❯`, in the same
 column). One is lit at a time: where the keys have gone in, the place
 they came from keeps its brackets dim. Nothing is painted behind a row.
@@ -386,24 +386,24 @@ flow`, `/view lines` and `/view table` go straight there;
 `DO_321_VIEW=lines` or `DO_321_VIEW=table` opens on that view. Below 80
 columns the crew is one line, as before.
 
-## The terrain: tracks and their horizons
+## The terrain: operations and their dossiers
 
 `t` cycles to the fourth view, or `/view terrain` goes straight to it,
 and `DO_321_VIEW=terrain` opens on it (`mind`, its first name, still
 works for both). It shows the terrain agents work in, not the runs:
 
-- **At the left, the tracks in sight**: those of the repository the
+- **At the left, the operations in sight**: those of the repository the
   screen was opened in, of every place with something scheduled, and of
-  places where runs on a step are working. A personal track is `◇`
-  (whose it is), a work track `◆` (its title, and its latest digest).
-  Under each track are its steps, each with a mark and a word from
+  places where runs on a step are working. A personal operation is `◇`
+  (whose it is), a work operation `◆` (its title, and its latest digest).
+  Under each operation are its steps, each with a mark and a word from
   evidence: `▣` in hand (an action compiled for it has not ended, with
-  the agent), `□` due or with no trail yet, `◷` scheduled, `◫` waiting
+  the agent), `□` due or with no report yet, `◷` scheduled, `◫` waiting
   on a step or held, `■` done, `⊠` failed or interrupted.
-- **At the right, the Horizon of Care of the step under the lens**, with
+- **At the right, the dossier of the step under the lens**, with
   the IZ4 diamond `◈` at its centre:
   - IZ4: the promises it works under, told whole on every run;
-  - DONE: the trails and digests it takes in, why each, and the tokens
+  - DONE: the reports and digests it takes in, why each, and the tokens
     (said to be an estimate);
   - NOW: the action in hand on it, and what else is in flight here;
   - NEXT: what waits on it and what was left open, marked as to
@@ -411,14 +411,14 @@ works for both). It shows the terrain agents work in, not the runs:
   - what was left out, and why in a word (a digest, superseded, the
     budget).
 
-  On a narrow screen the horizon sits under the list.
-- **Keys:** `↑↓` walk the steps. `Enter` shows why each trail was taken
-  or left out (`321 tracks horizon`), and `o` the trail the step last
-  left (`321 trails show`), over the work, with no model.
+  On a narrow screen the dossier sits under the list.
+- **Keys:** `↑↓` walk the steps. `Enter` shows why each report was taken
+  or left out (`321 operations dossier`), and `o` the report the step last
+  left (`321 reports show`), over the work, with no model.
 
 The view reads the files again at most every two seconds, and computes
-a horizon only for the step under the lens. Nothing on it is made up:
-it is what the tracks, trails, digests, claims and pending actions say.
+a dossier only for the step under the lens. Nothing on it is made up:
+it is what the operations, reports, digests, claims and pending actions say.
 
 ## Waiting its turn
 

@@ -195,8 +195,8 @@ class Model is export {
     has Bool $.evidence is rw = False;    # on tracklines: the run's evidence beside its conversation, when asked for
     has Bool $.help is rw = False;        # the words and keys of this screen, over the work, until a key is pressed
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
-    has Str $.layout is rw = 'table';     # table | lines | flow | mind: a row a run, a trackline an agent, the flow, or the tracks and their horizons
-    has $.terrain is rw;                     # the tracks view, when it has been opened (Do321::Terrain)
+    has Str $.layout is rw = 'table';     # table | lines | flow | mind: a row a run, a trackline an agent, the flow, or the operations and their dossiers
+    has $.terrain is rw;                     # the operations view, when it has been opened (Do321::Terrain)
     has Str $.on-agent is rw = '';        # in the flow: the lens on an agent, not a run
     has Str $.on-harness is rw = '';      # in the flow: the lens on a harness
     has @.commands is rw;                 # the slash commands, read again each time '/' begins a line
@@ -725,8 +725,8 @@ sub help-lines(--> List) is export {
         ('word', 'PgUp  ', 'and PgDn: read back through the conversation'),
         ('word', 'Ctrl-G', 'write a long thought in your own editor'),
         ('dim', 'On the runs:'),
-        ('word', 'n v t ', 'a new run, which runs show, the flow, lines, a table or the tracks'),
-        ('word', '↵ o   ', 'on the tracks: why each trail was taken for a step, and the trail it left'),
+        ('word', 'n v t ', 'a new run, which runs show, the flow, lines, a table or the operations'),
+        ('word', '↵ o   ', 'on the operations: why each report was taken for a step, and the report it left'),
         ('word', 'e q   ', 'a run\'s evidence, leave'),
         ('', ''),
         ('dim', 'Any key closes this.   more: 321 help tui'),
@@ -808,16 +808,16 @@ sub draw-sheet(Canvas $cv, Model $m, Int $top, Int $bottom, Int $cols) {
     $cv.put($bottom - 1, 1, 'Any key closes this.' ~ ($cut ?? "   all of it: 321 {$m.sheet<words>}" !! ''), 'dim', :max($cols - 2));
 }
 
-#| In the tracks view, the step under the lens explained in full: why
-#| each trail was taken or left out (321 tracks horizon), or the trail it
-#| last left (321 trails show).  Read as any native command is, with no
+#| In the operations view, the step under the lens explained in full: why
+#| each report was taken or left out (321 operations dossier), or the report it
+#| last left (321 reports show).  Read as any native command is, with no
 #| model, and shown over the work.
 sub terrain-sheet(Model $m, Str $what) is export {
     my $v = $m.terrain // return;
-    my @words = $what eq 'trail' ?? terrain-trail-words($v) !! terrain-why-words($v);
-    unless @words { $m.tell($what eq 'trail' ?? 'this step has left no trail yet' !! 'the lens is on no step'); return }
+    my @words = $what eq 'report' ?? terrain-report-words($v) !! terrain-why-words($v);
+    unless @words { $m.tell($what eq 'report' ?? 'this step has left no report yet' !! 'the lens is on no step'); return }
     my @argv = |mission-argv(), '--plain', |@words;
-    my $title = $what eq 'trail' ?? 'its trail' !! 'why';
+    my $title = $what eq 'report' ?? 'its report' !! 'why';
     $m.sheet-job = [ $title, @words.join(' '), start { my $p = run(|@argv, :out, :err); my $o = $p.out.slurp(:close); my $e = $p.err.slurp(:close); $o ~ $e } ];
     $m.tell("reading {$title}…");
 }
@@ -894,7 +894,7 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
 #| its tone and its zone: done, now or next.
 sub track-mark(Crew $c, Int $tick, Bool :$answered = False --> List) is export {
     my $zone = track-zone($c, :$answered);
-    # the shape says the state; the colour says where on the track it
+    # the shape says the state; the colour says where on the trackline it
     # is: green for done, blue for now, orange for next.  One exception:
     # what did not happen is red, so it is never read as done.
     my $tone = %( done => 'ok', now => 'now', next => 'wait' ){$zone};
@@ -1760,7 +1760,7 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
             # under [h] and /help
             # in the flow, what the lens is on says what can be done
             if $m.layout eq 'terrain' {
-                return ($to, keys('[↑↓] steps', '[enter] why each was taken', '[o] its trail', '[t] next view', '[h] more'));
+                return ($to, keys('[↑↓] steps', '[enter] why each was taken', '[o] its report', '[t] next view', '[h] more'));
             }
             if $m.layout eq 'flow' && !$m.zoom {
                 return ($to, keys('[←→↑↓] move', '[enter] ' ~ ($m.only ne '' ?? 'every agent' !! 'only its runs'), '[tab] next part', '[h] more')) if $m.on-agent ne '';
@@ -2036,7 +2036,7 @@ sub set-layout(Model $m, Str $layout) is export {
     $m.tell(do given $layout {
         when 'flow'  { 'the flow: agents, harnesses at work, done   the arrows walk it all' }
         when 'lines' { 'a line for each agent: done, now, next   ←→ through time   ↑↓ between agents   /view flow, /view table' }
-        when 'terrain' { 'tracks and steps, and the horizon of the step under the lens   [enter] why   [o] its trail   /view flow' }
+        when 'terrain' { 'operations and steps, and the dossier of the step under the lens   [enter] why   [o] its report   /view flow' }
         default      { 'a row for each run   /view flow, /view lines' }
     });
 }
@@ -2100,7 +2100,7 @@ sub pft-path(--> IO::Path) is export { tui-log-path().parent.add('pft.log') }
 sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
     my $file = pft-path();
     my $c = $m.selected;
-    my @trail = (try tui-log-path().lines.tail(30)) // ();
+    my @tail = (try tui-log-path().lines.tail(30)) // ();
     my $cv = render($m, $rows, $cols);
     my $text = (
         '=== pft ' ~ DateTime.now(:timezone(0)).truncated-to('second'),
@@ -2109,7 +2109,7 @@ sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
             ~ ($c.defined ?? " run={$c.short} agent={$c.name} phase={$c.phase}" ~ ($c.outcome ne '' ?? " outcome={$c.outcome}" !! '') !! ' no run')
             ~ " size={$cols}x$rows",
         'said back before: ' ~ (%note<said> // ''),
-        'keys:', |@trail.map({ '  ' ~ $_ }),
+        'keys:', |@tail.map({ '  ' ~ $_ }),
         'screen:', |(^$rows).map({ '  |' ~ $cv.line($_) }),
         '', '',
     ).join("\n");
@@ -2462,7 +2462,7 @@ sub handle-key(Model $m, Key $k, Int :$page = 10) is export {
                         when 'v' { cycle-filter($m) }
                         when 'e' { show-evidence($m) }
                         when 't' { set-layout($m, %( flow => 'lines', lines => 'table', table => 'terrain', terrain => 'flow' ){$m.layout} // 'flow') }
-                        when 'o' { terrain-sheet($m, 'trail') if $m.layout eq 'terrain' }
+                        when 'o' { terrain-sheet($m, 'report') if $m.layout eq 'terrain' }
                         when 'q' { $m.quit = True }
                         when 'i' { $m.mode = 'input' }
                         when 'k' { line(-1) }

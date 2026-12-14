@@ -287,7 +287,7 @@ The receipt keeps what 321 saw apart from what the agent said:
   the run as `input/<sha256>`, readable by them alone, and its log line
   names it (`kept`). Nothing is kept unless they ask. Hook replies are
   only ever hashed. What a run was told of Terrain is kept in either
-  case, as `told.json` beside the run.
+  case, as `dossier.json` beside the run.
 
 A receipt can also be signed. `321 key new` makes this 321 an Ed25519 key
 under `~/.321/key.json` (or `DO_321_HOME`); from then on every receipt it

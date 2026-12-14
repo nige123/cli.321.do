@@ -4,20 +4,20 @@ use Do321::JSON;
 use Do321::Protocol;
 use Do321::RunDir;
 use Do321::Sys;
-use Do321::Tracks;
+use Do321::Operations;
 
 #| Future work is NEXT work with a time on it.  A step may say who runs it
 #| (`run`: an agent and a request) and when (`schedule`: once at a time,
 #| or every day at a time in a zone).  Nothing here wakes by itself: a
-#| time kept in a file wakes no process.  `321 tracks wake` starts what is
+#| time kept in a file wakes no process.  `321 operations wake` starts what is
 #| due, and something must call it: a person, or a line in their crontab
-#| that `321 tracks wake install` writes only when they say yes.
+#| that `321 operations wake install` writes only when they say yes.
 #|
 #| What is due is decided without a model, in this order:
 #|   held      a person held the step; nothing starts until it is released
 #|   waiting   its time has not come
 #|   claimed   this occurrence was already claimed, by this or another waker
-#|   blocked   a step it waits on has no trail that completed
+#|   blocked   a step it waits on has no report that completed
 #|   running   an action on it is in flight
 #|   due       none of these
 #|
@@ -75,7 +75,7 @@ sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 
 
 # ------------------------------------------------------------ step state
 
-my sub step-dir(Str $place, Str $name, Int $n --> IO::Path) { tracks-dir($place).add($name).add('steps').add(~$n) }
+my sub step-dir(Str $place, Str $name, Int $n --> IO::Path) { operations-dir($place).add($name).add('steps').add(~$n) }
 my sub claims-dir(Str $place, Str $name, Int $n --> IO::Path) { step-dir($place, $name, $n).add('claims') }
 
 sub held(Str $place, Str $name, Int $n --> Bool) is export { step-dir($place, $name, $n).add('held').e }
@@ -132,30 +132,30 @@ sub occurrence(%step, Int $now = time --> Hash) is export {
 }
 
 #| Where a step stands, by the rules above, with the reason in words.
-sub standing(Str $place, %track, %step, Int $now = time --> Hash) is export {
-    my $name = %track<name>;
+sub standing(Str $place, %operation, %step, Int $now = time --> Hash) is export {
+    my $name = %operation<name>;
     my $n = %step<n>.Int;
     return %( state => 'unscheduled', why => 'no one is set to run it' ) unless %step<run>;
-    return %( state => 'held', why => 'a person held it: 321 tracks release ' ~ "$name/$n" ) if held($place, $name, $n);
+    return %( state => 'held', why => 'a person held it: 321 operations release ' ~ "$name/$n" ) if held($place, $name, $n);
     my %o = %step<schedule> ?? (occurrence(%step, $now) // %()) !! %( slot => 'once', at => DateTime.new(%step<created>).posix, missed => 0 );
     return %( state => 'waiting', why => "its time is {DateTime.new(%o<next>).Str}", next => %o<next> ) unless %o<slot>;
     my @c = claims($place, $name, $n);
     my %mine = @c.first({ .<slot> eq %o<slot> }) // %();
     if %mine {
         my $then = %o<next> ?? "; next {DateTime.new(%o<next>).Str}" !! '';
-        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>; 321 tracks release $name/$n lets the next wake try again" !! %mine<run><swept> ?? "swept, %mine<run><trail>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
+        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>; 321 operations release $name/$n lets the next wake try again" !! %mine<run><swept> ?? "swept, %mine<run><report>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
         return %( state => 'claimed', why => "the {%o<slot>} occurrence is claimed: $how$then", slot => %o<slot>, |(%o<next> ?? (next => %o<next>) !! ()) );
     }
     for @(%step<after> // []) -> $a {
-        my @t = trails($place, $name, $a.Int);
-        return %( state => 'blocked', why => "it waits on $name/$a, which has no completed trail yet" ) unless @t && @t[*-1]<status> eq any(DONE-STATES);
+        my @t = reports($place, $name, $a.Int);
+        return %( state => 'blocked', why => "it waits on $name/$a, which has no completed report yet" ) unless @t && @t[*-1]<status> eq any(DONE-STATES);
     }
     return %( state => 'running', why => 'an action on it is in flight' ) if pending($place).first({ .<step> eq %step<address> });
     # a step to run once that someone has since done (a person, or a run
     # started by hand) is done: the wake does not do it again
     if %o<slot> eq 'once' && !%mine {
         my $since = DateTime.new(%step<created>).posix;
-        my %done = trails($place, $name, $n).first({ .<status> eq any(DONE-STATES) && DateTime.new(.<recorded>).posix >= $since }) // %();
+        my %done = reports($place, $name, $n).first({ .<status> eq any(DONE-STATES) && DateTime.new(.<recorded>).posix >= $since }) // %();
         return %( state => 'done', why => "done since it was set to run: %done<address>" ) if %done;
     }
     my $missed = %step<schedule> && %step<schedule><every> && @c
@@ -184,9 +184,9 @@ sub record-start(Str $place, Str $name, Int $n, Str $slot, %what) is export {
 #| Every step here that someone is set to run, with where it stands.
 sub schedule-board(Str $place, Int $now = time --> List) is export {
     my @b;
-    for tracks($place) -> %t {
+    for operations($place) -> %t {
         for steps($place, %t<name>).grep(*<run>) -> %s {
-            @b.push(%( track => %t, step => %s, |standing($place, %t, %s, $now) ));
+            @b.push(%( operation => %t, step => %s, |standing($place, %t, %s, $now) ));
         }
     }
     @b.List;
@@ -211,7 +211,7 @@ sub note-place(IO::Path $home, Str $place) is export {
 
 # ------------------------------------------------------------ the wake mechanism
 
-constant CRON-MARK is export = '# 321 tracks wake';
+constant CRON-MARK is export = '# 321 operations wake';
 
 sub crontab-bin(--> Str) { %*ENV<DO_321_CRONTAB> // 'crontab' }
 
@@ -226,7 +226,7 @@ sub crontab-now(--> Str) is export {
 
 sub wake-line(--> Str) is export {
     my @argv = runtime-argv().map({ .contains(' ') ?? "'$_'" !! $_ });
-    "*/5 * * * * {@argv.join(' ')} --brief tracks wake >/dev/null 2>&1 {CRON-MARK}";
+    "*/5 * * * * {@argv.join(' ')} --brief operations wake >/dev/null 2>&1 {CRON-MARK}";
 }
 
 #| Whether this machine wakes 321 to start what is due: only a line in

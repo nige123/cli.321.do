@@ -72,8 +72,8 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
                     when '--isolate'   { %r<isolate> = True }
                     when '--grant'     { return err('--grant needs a capability the agent lists as optional') unless @a; %r<grant>.push(@a.shift) }
                     when '--with'      { return err('--with needs a resource name; 321 resources lists them') unless @a; %r<with>.push(@a.shift) }
-                    when '--step'      { return err('--step needs a step: TRACK/STEP') unless @a; %r<step> = @a.shift }
-                    when '--recall'    { return err('--recall needs a trail\'s address') unless @a; %r<recall>.push(@a.shift) }
+                    when '--step'      { return err('--step needs a step: OPERATION/STEP') unless @a; %r<step> = @a.shift }
+                    when '--recall'    { return err('--recall needs a report\'s address') unless @a; %r<recall>.push(@a.shift) }
                     when '--schema'    { return err('--schema needs the name of an output schema the agent\'s package lists') unless @a; %r<schema> = @a.shift }
                     when '--lease'     {
                         return err('--lease needs the name of what it holds, as port:3000 or db:dev') unless @a;

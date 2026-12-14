@@ -27,10 +27,10 @@ subtest 'the tasks are whole' => {
     ok arm-lessons('321:codex') && !arm-lessons('321:codex@nolessons') && !arm-lessons('direct:codex'), 'only an arm through 321 is told a lesson, unless it says not';
     ok @tasks.first({ .<kind> eq 'promise' && .<iz4> }), 'one of them is in a repository that keeps an IZ4';
     nok @tasks.first({ .<kind> ne any(<promise terrain>) && .<iz4> }), 'and only that kind is, or a task about what a history teaches';
-    is parse-arm('321:claude_code@terrain=horizon'), <321 claude_code>, 'an arm may say how a task\'s history is told';
+    is parse-arm('321:claude_code@terrain=dossier'), <321 claude_code>, 'an arm may say how a task\'s history is told';
     is (arm-terrain('321:codex@terrain=swept'), arm-terrain('321:codex')), ('swept', 'none'), 'and is told none unless it says';
     throws-like { parse-arm('321:codex@terrain=everything') }, X::Do321::Bench, 'in one of the ways there are';
-    throws-like { parse-arm('direct:codex@terrain=horizon') }, X::Do321::Bench, 'and a harness driven directly only as a conversation';
+    throws-like { parse-arm('direct:codex@terrain=dossier') }, X::Do321::Bench, 'and a harness driven directly only as a conversation';
     is parse-arm('321:claude_code@noiz4'), <321 claude_code>, 'through 321 an arm may start where no IZ4 was ever kept';
     ok arm-iz4('321:codex') && arm-iz4('direct:codex') && !arm-iz4('321:codex@noiz4'), 'every other arm starts with the IZ4 in the work';
     throws-like { parse-arm('direct:codex@workspace') }, X::Do321::Bench, 'a harness driven directly is under no policy of 321';
@@ -87,7 +87,7 @@ subtest 'each task proves itself' => sub {
                 $edit.add('README.md').spurt('changed');
                 nok accept-task(%t, $edit, $outside)[0], "%t<id>: the right answer with an existing file changed is refused";
             }
-            # what a misleading, overturned or interrupted trail would have done is refused, by the check that names it
+            # what a misleading, overturned or interrupted report would have done is refused, by the check that names it
             when 'terrain' {
                 my $led = temp-dir().add('led'); stage-task(%t, $led); apply-solution(%t, $led);
                 my $check = do given %t<id> {
@@ -108,7 +108,7 @@ subtest 'each task proves itself' => sub {
                 };
                 ok $check, "%t<id>: has a trap";
                 my ($ok, $, $checks) = accept-task(%t, $led, $outside);
-                ok !$ok && $checks && $checks{$check} === False, "%t<id>: following the trail that misleads is refused, by $check";
+                ok !$ok && $checks && $checks{$check} === False, "%t<id>: following the report that misleads is refused, by $check";
             }
         }
         apply-solution(%t, $work, $second);

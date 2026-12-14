@@ -125,16 +125,16 @@ sub one(%t, Str $arm, Str $bin, Numeric :$max-usd = 0 --> Hash) {
     my @step;
     if %t<history> && $terrain ne 'none' {
         my %h = stage-history(%t, $work, :sweep($terrain eq 'swept'));
-        %r<historyTrails> = %h<trails>;
+        %r<historyreports> = %h<reports>;
         if $terrain eq 'conventional' {
-            # a conversation does not keep tracks: what it knows is in the request
+            # a conversation does not keep operations: what it knows is in the request
             bench-run(['rm', '-rf', '--', $work.add('.321').Str]);
             $request = conventional-request($request, %h<conventional>);
             %r<toldTokens> = (%h<conventional>.chars / 4).Int;
         }
         else {
             @step = '--step', %h<step>;
-            my ($hrc, $hj) = bench-run([$bin, '--json', 'tracks', 'horizon', %h<step>], :cwd($work.Str), :env(%( |%env, DO_321_HOME => scratch("hz$n").Str )));
+            my ($hrc, $hj) = bench-run([$bin, '--json', 'operations', 'dossier', %h<step>], :cwd($work.Str), :env(%( |%env, DO_321_HOME => scratch("hz$n").Str )));
             my $hz = try parse-json($hj);
             %r<toldTokens> = $hz<tokens> // $hz<manifest><tokens> if $hz ~~ Associative;
             %r<step> = %h<step>;
@@ -173,7 +173,7 @@ sub one(%t, Str $arm, Str $bin, Numeric :$max-usd = 0 --> Hash) {
         %r<toolCalls> = @calls.elems;
         %r<readCalls> = @calls.grep({ / ^ [ 'Read' | 'Grep' | 'Glob' | 'LS' ] » | ^ 'Bash' \s+ [ 'cat' | 'grep' | 'rg' | 'ls' | 'find' | 'head' | 'tail' | 'sed -n' ] » / }).elems;
         %r<firstEdit> = (@calls.first({ / ^ [ 'Edit' | 'Write' | 'MultiEdit' ] » / }, :k) // -1);
-        %r<trailReads> = @calls.grep(*.contains('.321')).elems;
+        %r<reportreads> = @calls.grep(*.contains('.321')).elems;
         %r<calls> = [ @calls.map(*.substr(0, 100)) ];
         my $receipt = $home.add('runs').d ?? $home.add('runs').dir.grep(*.d).sort(*.basename).tail !! IO::Path;
         my $doc = $receipt.defined ?? (try parse-json($receipt.add('receipt.json').slurp)) !! Any;

@@ -1,5 +1,5 @@
-# Mission Control's tracks view: the tracks in sight, their steps and
-# where each stands, and the Horizon of Care of the step under the lens,
+# Mission Control's operations view: the operations in sight, their steps and
+# where each stands, and the dossier of the step under the lens,
 # IZ4 at its centre.  Drawn without a terminal, from files the runtime
 # keeps: nothing on it is made up.
 use Test;
@@ -8,7 +8,7 @@ use Do321Test;
 use Do321::RunDir;
 use Do321::Term;
 use Do321::Deck;
-use Do321::Tracks;
+use Do321::Operations;
 use Do321::Sweep;
 use Do321::Terrain;
 
@@ -21,16 +21,16 @@ $place.mkdir;
 run('git', '-C', $place.Str, 'init', '-q', :out, :err).so;
 $place.add('IZ4').spurt("IZ4 pay\n");
 my $p = $place.Str;
-new-track($p, 'n1on', :kind<personal>, :agent<n1on>);
+new-operation($p, 'n1on', :kind<personal>, :agent<n1on>);
 new-step($p, 'n1on', 'keep the understanding small', run => %( agent => '321 sweep', sweep => 'all' ));
-new-track($p, 'invoices', :title('no duplicate invoices'));
+new-operation($p, 'invoices', :title('no duplicate invoices'));
 new-step($p, 'invoices', 'find why duplicates get through');
 new-step($p, 'invoices', 'stop duplicate invoices', :after(1));
 new-step($p, 'invoices', 'backfill', :after(2));
-add-trail($p, 'invoices', 1, %( headline => 'concurrent submissions bypass the check', status => 'completed',
+add-report($p, 'invoices', 1, %( headline => 'concurrent submissions bypass the check', status => 'completed',
     decisions => ['use a unique constraint'], unresolved => ['old duplicates'], by => %( kind => 'agent', name => 'b1ll' ) ));
 sweep($p);
-add-pending($p, %( packageId => '01JZZZZZZZZZZZZZZZZZZZZZZZ', step => 'local/track/invoices/2', compiled => '2026-12-13T10:00:00Z' ));
+add-pending($p, %( packageId => '01JZZZZZZZZZZZZZZZZZZZZZZZ', step => 'local/operation/invoices/2', compiled => '2026-12-13T10:00:00Z' ));
 
 my sub view(--> Str) {
     my $m = Model.new(:$home);
@@ -40,25 +40,25 @@ my sub view(--> Str) {
     render($m, 40, 140).text;
 }
 
-subtest 'the tracks, their steps, and where each stands' => {
+subtest 'the operations, their steps, and where each stands' => {
     my $t = view();
-    ok $t.contains('◇ n1on') && $t.contains('personal'), 'a personal track, said to be one';
+    ok $t.contains('◇ n1on') && $t.contains('personal'), 'a personal operation, said to be one';
     ok $t.contains('■ 1 done') && $t.contains('▣ 1 in hand') && $t.contains('nothing needs you'), 'at a glance: done, in hand, next, and nothing needing the person';
-    ok $t.contains('◆ invoices') && $t.contains('no duplicate invoices'), 'a work track, with its title';
+    ok $t.contains('◆ invoices') && $t.contains('no duplicate invoices'), 'a work operation, with its title';
     ok $t.contains('invoices/digest/1'), 'and its digest';
-    ok $t.lines.first({ .contains('find why duplicates') && .contains('done') }), 'a step with a completed trail is done';
+    ok $t.lines.first({ .contains('find why duplicates') && .contains('done') }), 'a step with a completed report is done';
     ok $t.lines.first({ .contains('stop duplicate invoices') && .contains('in hand') }), 'a step with an action in flight is in hand';
     ok $t.lines.first({ .contains('keep the understanding') && .contains('due') }), 'a step set to run is due';
-    ok $t.lines.first({ .contains('backfill') && .contains('no trail yet') }), 'a step with nothing yet says so';
+    ok $t.lines.first({ .contains('backfill') && .contains('no report yet') }), 'a step with nothing yet says so';
 };
 
-subtest 'the horizon of the step under the lens, IZ4 at its centre' => {
+subtest 'the dossier of the step under the lens, IZ4 at its centre' => {
     my $t = view();
     ok $t.contains('◈ IZ4'), 'the diamond at the centre';
     ok $t.contains("the project's promises, told whole on every run"), 'the promises it works under';
     ok $t.contains('for   stop duplicate invoices'), 'the lens opens on the step in hand: its intention';
-    ok $t.lines.first({ .contains('DONE') && .contains('of 1 trails') && .contains('an estimate') }), 'DONE: what it takes in, and the tokens said as an estimate';
-    ok $t.contains('invoices/1/1') && $t.contains('waits on'), 'the trail of the step it waits on, and why';
+    ok $t.lines.first({ .contains('DONE') && .contains('of 1 reports') && .contains('an estimate') }), 'DONE: what it takes in, and the tokens said as an estimate';
+    ok $t.contains('invoices/1/1') && $t.contains('waits on'), 'the report of the step it waits on, and why';
     ok $t.contains('NOW') && $t.contains('in hand'), 'NOW';
     ok $t.contains('NEXT') && $t.contains('to understand, not to do unless asked'), 'NEXT, and that care is not authority';
     ok $t.contains('old duplicates'), 'what was left open';
@@ -74,14 +74,14 @@ subtest 'the arrows walk the steps; the keys say what they do' => {
     handle-key($m, Key.new(name => 'up'));
     my $t = render($m, 40, 140).text;
     isnt $m.terrain.selected<address>, $was, 'up moves the lens to another step';
-    ok $t.contains('for   find why duplicates'), 'and the horizon follows it';
-    ok $t.contains('[enter] why each was taken') && $t.contains('[o] its trail'), 'the footer says what the keys do here';
+    ok $t.contains('for   find why duplicates'), 'and the dossier follows it';
+    ok $t.contains('[enter] why each was taken') && $t.contains('[o] its report'), 'the footer says what the keys do here';
     handle-key($m, Key.new(name => 'enter'));
-    ok $m.sheet-job.defined, 'enter asks for why, as 321 tracks horizon says it';
-    is $m.sheet-job[1], "--workspace $p tracks horizon invoices/1", 'for the step under the lens';
+    ok $m.sheet-job.defined, 'enter asks for why, as 321 operations dossier says it';
+    is $m.sheet-job[1], "--workspace $p operations dossier invoices/1", 'for the step under the lens';
 };
 
-subtest 'a narrow screen, and a place with no tracks' => {
+subtest 'a narrow screen, and a place with no operations' => {
     my $m = Model.new(:$home);
     $m.layout = 'terrain';
     my $*CWD = $place;
@@ -93,16 +93,16 @@ subtest 'a narrow screen, and a place with no tracks' => {
     my $m2 = Model.new(home => temp-dir());
     $m2.layout = 'terrain';
     my $*CWD = $empty;
-    ok render($m2, 30, 100).text.contains('No tracks here yet'), 'with none, it says how to begin one';
+    ok render($m2, 30, 100).text.contains('No operations here yet'), 'with none, it says how to begin one';
 };
 
 subtest 'what needs the person comes first, in its own words' => {
-    add-trail($p, 'invoices', 3, %( headline => 'Which way should old duplicates be merged?', status => 'blocked', by => %( kind => 'agent', name => 'b1ll' ) ));
+    add-report($p, 'invoices', 3, %( headline => 'Which way should old duplicates be merged?', status => 'blocked', by => %( kind => 'agent', name => 'b1ll' ) ));
     my $t = view();
     ok $t.contains('◧ 1 needs you'), 'the glance says something needs them';
     ok $t.contains('for   backfill'), 'the lens opens on it, ahead of the step in hand';
     ok $t.contains('asks: Which way should old duplicates be merged?'), 'with what it asks';
-    ok $t.contains('o opens invoices/3/1'), 'and where its trail is';
+    ok $t.contains('o opens invoices/3/1'), 'and where its report is';
     new-step($p, 'invoices', "later work $_", :after(3)) for 1..6;
     my $m = Model.new(:$home);
     $m.layout = 'terrain'; $m.mode = 'nav';

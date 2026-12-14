@@ -112,7 +112,7 @@ define 'SkillFileSeen', (path => 'str', digest => 'str', times => 'int?');
 define 'RunReceipt', (
     schema => 'str', receiptId => 'str', packageId => 'str', supersedesPackageId => 'str?', runId => 'str',
     issuer => 'obj:Issuer', correlation => 'obj:Correlation', packageDigest => 'str', conditionsDigest => 'str',
-    continues => 'ptr:Continuation?', follows => 'ptr:RunLink?', told => 'ptr:Told?', agent => 'obj:AgentRef', harness => 'obj:HarnessInfo',
+    continues => 'ptr:Continuation?', follows => 'ptr:RunLink?', dossier => 'ptr:Dossier?', agent => 'obj:AgentRef', harness => 'obj:HarnessInfo',
     attempts => 'list:Attempt', directives => 'obj:DirectiveSummary', instructionHistory => 'obj:HistoryRef',
     events => 'obj:EventSummary', startedAt => 'str', endedAt => 'str', status => 'str', summary => 'str?',
     blockedOn => 'str?', blockedEvidence => 'str?', conditions => 'list:ConditionProof', evidence => 'obj:Evidence', cost => 'obj:Cost',
@@ -146,7 +146,7 @@ define 'PlanEvidence', (comparable => 'int', judged => 'int', accepted => 'int',
     usdRuns => 'int?', basis => 'str');
 define 'Continuation', (runId => 'str', receiptId => 'str', receiptDigest => 'str', attempts => 'int');
 define 'RunLink', (runId => 'str', receiptId => 'str', receiptDigest => 'str');
-define 'Told', (step => 'str', handoffDigest => 'str');
+define 'Dossier', (step => 'str', digest => 'str');
 define 'HarnessInfo', (adapter => 'str', version => 'str?', procedure => 'str?', sessionRefs => 'strs?', held => 'ptr:HarnessHeld?');
 # What policy held the harness to for this run, beyond the grants: only
 # what was in force is named.  The run was given to no harness that
