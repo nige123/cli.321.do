@@ -27,13 +27,19 @@ unit module Do321::WorkLinks;
 use Do321::JSON;
 use Do321::RunDir;
 use Do321::Operations;
+use Do321::Operations::Earlier;
 use Data::Native;
 
 constant SCHEMA-WORK-LINKS is export = 'work-links.v1';
 constant LINK-STATES       is export = <active suspended>;
 constant LINK-UNLINKED     is export = 'unlinked';
 
-my sub file-of(Str $place --> IO::Path) { $place.IO.add('.321').add('work-links.json') }
+#| Where a place keeps its links.  Links an earlier 321 wrote are carried
+#| over with its store, the first time anything looks here.
+my sub file-of(Str $place --> IO::Path) {
+    carry-earlier-store-over($place);
+    $place.IO.add('.321').add('work-links.json');
+}
 my sub stamp(--> Str) { DateTime.now(:timezone(0)).truncated-to('second').Str }
 
 #| A reference as a person writes it: KIND:ID, split at the first colon.

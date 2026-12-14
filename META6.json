@@ -61,6 +61,7 @@
     "Do321::Learn": "lib/Do321/Learn.rakumod",
     "Do321::OperationCmds": "lib/Do321/OperationCmds.rakumod",
     "Do321::Operations": "lib/Do321/Operations.rakumod",
+    "Do321::Operations::Earlier": "lib/Do321/Operations/Earlier.rakumod",
     "Do321::Look": "lib/Do321/Look.rakumod",
     "Do321::Issuers": "lib/Do321/Issuers.rakumod",
     "Do321::Terrain": "lib/Do321/Terrain.rakumod",

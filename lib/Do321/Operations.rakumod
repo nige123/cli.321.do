@@ -4,6 +4,7 @@ use Data::Native;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::RunDir;
+use Do321::Operations::Earlier;
 
 #| Operations and their reports: what agent work in one place set out
 #| to do, step by step, and what each action left behind.
@@ -67,7 +68,12 @@ sub clean(Str $s --> Str) is export {
 
 sub valid-operation-name(Str $n --> Bool) is export { so $n ~~ NAME-RX }
 
-sub operations-dir(Str $place --> IO::Path) is export { $place.IO.add('.321').add('operations') }
+#| Where a place keeps its operations.  A store an earlier 321 kept as
+#| tracks is carried over the first time anything looks here.
+sub operations-dir(Str $place --> IO::Path) is export {
+    carry-earlier-store-over($place);
+    $place.IO.add('.321').add('operations');
+}
 sub objects-dir(Str $place --> IO::Path) is export { $place.IO.add('.321').add('objects').add('sha256') }
 
 sub operation-address(Str $name --> Str) is export { "local/operation/$name" }
@@ -461,7 +467,7 @@ sub related(Str $place, %t --> List) is export {
 #| its digest, and no write left half done.  Reports; changes nothing.
 sub check-operations(Str $place --> List) is export {
     my @found;
-    # an earlier 321 kept these as tracks; that form is not read (decision 0009)
+    # an earlier store is carried over where it can be (Do321::Operations::Earlier); one still here was not
     @found.push("an earlier 321 left .321/tracks here; it is no longer read") if $place.IO.add('.321').add('tracks').d;
     my %ids;
     for operations($place) -> %t {

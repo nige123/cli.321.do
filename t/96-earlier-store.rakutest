@@ -1,0 +1,90 @@
+# A store an earlier 321 kept as tracks and trails is carried over to
+# today's words the first time anything looks at it: the names, the
+# keys, the schema names and the addresses.  What a report says, and a
+# work system's own reference, are left word for word.  No model is called.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Operations;
+use Do321::WorkLinks;
+
+my constant WORK-REF = %( kind => 'track', id => 'shop.example' );
+
+my sub keep(IO::Path $file, %document) {
+    $file.parent.mkdir;
+    $file.spurt(encode-json-pretty(%document) ~ "\n");
+}
+
+#| A place holding what an earlier 321 left: one track, one step, one trail, one link.
+my sub place-with-an-earlier-store(Str $name --> Str) {
+    my $place = temp-dir().add($name);
+    my $track = $place.add('.321/tracks/pay');
+    keep($track.add('track.json'), %( schema => 'track.v1', name => 'pay', kind => 'work', id => '01TRACK',
+        address => 'local/track/pay', title => 'payments', created => '2026-12-14T09:11:33Z' ));
+    keep($track.add('steps/1/step.json'), %( schema => 'step.v1', n => 1, id => '01STEP', track => '01TRACK',
+        address => 'local/track/pay/1', objective => 'keep track of refunds', created => '2026-12-14T09:11:33Z' ));
+    keep($track.add('steps/1/trails/000001.json'), %( schema => 'trail.v1', id => '01TRAIL', n => 1, step => 1,
+        address => 'local/track/pay/1/1', status => 'completed', recorded => '2026-12-14T09:12:00Z',
+        headline => 'The trail of refunds is on track', summary => 'Amounts are integer pence.',
+        handoff => 'sha256:' ~ 'c' x 64, correlation => %( refs => [WORK-REF,] ),
+        links => [ %( rel => 'follows', to => '01OTHER', address => 'local/track/pay/1/0' ), ],
+        by => %( kind => 'agent', name => 'b1ll' ) ));
+    keep($place.add('.321/tracks/.current'), %( track => 'pay', step => 1 ));
+    keep($place.add('.321/work-links.json'), %( schema => 'work-links.v1', links => [
+        %( ref => WORK-REF, track => 'pay', state => 'active', by => 'someone', via => 'a person', at => '2026-12-14T09:11:33Z', issuer => '' ), ] ));
+    $place.Str;
+}
+
+subtest 'an earlier store is carried over the first time it is looked at' => {
+    my $place = place-with-an-earlier-store('carried');
+    is operations($place).map(*<name>), ('pay',), 'its track is an operation';
+    nok "$place/.321/tracks".IO.e, 'the earlier directory is gone';
+    ok "$place/.321/operations/pay/steps/1/reports/000001.json".IO.e, 'and its trail is a report, where reports are kept';
+
+    my %operation = operation($place, 'pay');
+    is %operation<schema>, 'operation.v1', 'the operation says today\'s schema';
+    is %operation<address>, 'local/operation/pay', 'and today\'s address';
+    is step($place, 'pay', 1)<operation>, '01TRACK', 'a step names its operation by the same id';
+
+    my %report = reports($place, 'pay', 1)[0];
+    is %report<schema>, 'report.v1', 'the report says today\'s schema';
+    is %report<address>, 'local/operation/pay/1/1', 'its address is today\'s';
+    is %report<id>, '01TRAIL', 'its id is the one it always had';
+    is %report<dossier>, 'sha256:' ~ 'c' x 64, 'what it was told is named by the same digest';
+    is %report<links>[0]<address>, 'local/operation/pay/1/0', 'a link to another report follows it';
+    is current($place)<operation>, 'pay', 'the operation in use is still in use';
+};
+
+subtest 'what was said is left word for word' => {
+    my $place = place-with-an-earlier-store('worded');
+    my %report = reports($place, 'pay', 1)[0];
+    is %report<headline>, 'The trail of refunds is on track', 'a headline keeps its own words';
+    is step($place, 'pay', 1)<objective>, 'keep track of refunds', 'so does an objective';
+    is-deeply %report<correlation><refs>[0], WORK-REF, 'and a work system\'s reference is as it was issued';
+};
+
+subtest 'a link made before is still the link' => {
+    my $place = place-with-an-earlier-store('linked');
+    my %joined = joined-operation($place, [WORK-REF,]);
+    is %joined<operation>, 'pay', 'work issued with that reference joins the same operation';
+    is-deeply work-links($place)[0]<ref>, WORK-REF, 'by the reference as the work system wrote it';
+};
+
+subtest 'carried once, and nothing is touched where both are here' => {
+    my $place = place-with-an-earlier-store('twice');
+    operations($place);
+    my $report = "$place/.321/operations/pay/steps/1/reports/000001.json".IO;
+    my $carried = $report.slurp;
+    operations($place);
+    is $report.slurp, $carried, 'a second look changes nothing';
+
+    "$place/.321/tracks/old".IO.mkdir;
+    "$place/.321/tracks/old/track.json".IO.spurt('{"schema":"track.v1","name":"old"}');
+    is operations($place).map(*<name>), ('pay',), 'an earlier store beside today\'s is not merged in';
+    ok "$place/.321/tracks/old/track.json".IO.e, 'nor removed';
+    ok check-operations($place).first(*.contains('.321/tracks')), 'and the check says it is there';
+};
+
+done-testing;

@@ -40,8 +40,16 @@ bench evidence are left as they were written.
 
 ## What it costs
 
-No earlier form is read. A `.321/tracks` left by an earlier 321 is not
-migrated; `321 reports check` says it is there. None was in use.
+A store an earlier 321 kept under `.321/tracks` is carried over the first
+time anything looks at it (`lib/Do321/Operations/Earlier.rakumod`, the only
+code that reads the earlier form): the directory and file names, the keys,
+the schema names and the addresses take today's words, and the links in
+`work-links.json` with them, so work an issuer sends next joins the same
+operation. What a report says, a work system's own reference and anything
+kept by digest are left as they were. Ids do not change. Where both
+`.321/tracks` and `.321/operations` are in a place, neither is touched and
+`321 reports check` says so. One such store was in use: a repository that
+had taken signed work that morning.
 
 api.123.do accepts `receipt.dossier` (and still the earlier `told` from an
 older 321).

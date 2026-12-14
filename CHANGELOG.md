@@ -16,8 +16,9 @@ calling program will notice. Why a choice was made is in
   digest}` (was `told {step, handoffDigest}`), and a run keeps it as
   `dossier.json`. A work system's own words are untouched: `--link-kind
   track` and a reference such as `track:123/abc` read as before. A
-  `.321/tracks` from an earlier 321 is not read; `321 reports check` says
-  so. The words: `docs/terrain.md`. Why: `docs/decisions/0009-the-agents-vernacular.md`.
+  `.321/tracks` an earlier 321 kept is carried over the first time
+  anything looks at it, its links with it; ids and what each report says
+  do not change. The words: `docs/terrain.md`. Why: `docs/decisions/0009-the-agents-vernacular.md`.
 
 ### Added
 

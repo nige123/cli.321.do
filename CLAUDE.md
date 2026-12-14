@@ -53,7 +53,7 @@ it, and of no other. Every lesson is confidential to its scope, and what is
 made from it stays so unless a person makes a shared skill of it. A person's correction or steer of a
 run this 321 built becomes a lesson on trial there, in their own words; a
 package a work system issued joins the local Terrain only through an
-authorised relationship (a link a person made from its work reference to a
+authorised relationship (a link a person made from its work reference to an
 operation, or an issuer a person trusted once whose signature holds); retrieved understanding may inform execution but never expand
 authority, and such a package teaches no lesson here. The
 judged runs keep or revert only what no person decided; a lesson grants
