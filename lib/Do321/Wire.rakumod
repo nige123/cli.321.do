@@ -283,92 +283,29 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
     my ($wp, $raw, $perr) = load-package($opts);
     with $perr { $out.frame('ProtocolError', $perr); return EXIT-MALFORMED }
     trace('serve: package ' ~ $wp<packageId>);
-    # The workspace path is the caller's to supply and is NOT part of the
-    # issued document: the digest is taken over the bytes as received,
-    # before the path is filled in.
-    $wp<workspace><path> = $opts.workspace if $opts.workspace ne '' && $wp<workspace><path> eq '';
-    $wp<workspace><path> = $wp<workspace><path>.IO.absolute if $wp<workspace><path> ne '';
+    place-the-workspace($wp, $opts);
 
     my $run-ctx = $ctx.child;
     my $directives = Mailbox.new(:capacity(256));
     my $src = $opts.stdin;
     start { read-directives($run-ctx, $src, $directives, $out) }
-    my Mailbox $signals;
-    if $opts.signals {
-        my $pid = $wp<packageId>;
-        $signals = Mailbox.new(:capacity(8));
-        signal(SIGTERM, SIGINT).tap(-> $s { $signals.try-send(signal-directive($pid, $s.Str)) });
-    }
+    my Mailbox $signals = $opts.signals ?? signals-as-directives($wp<packageId>) !! Mailbox;
 
     my %run-opts = directives => $directives, signals => $signals, sink => $out, run-id => $opts.run-id, history-dir => $opts.history-dir,
         adapter => $opts.adapter, package-raw => $raw, stop-first => $opts.stop-first;
-    if $opts.continue-from ne '' {
-        my $prev = try read-receipt($opts.continue-from);
-        if $! { $out.frame('ProtocolError', protocol-error('continue_unreadable', $!.message)); return EXIT-MALFORMED }
-        %run-opts<continue> = $prev;
-    }
-    if $opts.told-path ne '' {
-        my $t = try parse-json($opts.told-path.IO.slurp);
-        if $! || $t !~~ Associative || ($t<schema> // '') ne 'dossier.v1' {
-            $out.frame('ProtocolError', protocol-error('told_unreadable', "{$opts.told-path} is not what a linked package is told"));
-            return EXIT-MALFORMED;
-        }
-        %run-opts<told> = $t;
-    }
-    if $opts.follows-from ne '' {
-        my $prev = try read-receipt($opts.follows-from);
-        if $! { $out.frame('ProtocolError', protocol-error('follows_unreadable', $!.message)); return EXIT-MALFORMED }
-        %run-opts<follows> = $prev;
-    }
+    with read-what-it-rests-on($opts, %run-opts) -> $unreadable { $out.frame('ProtocolError', $unreadable); return EXIT-MALFORMED }
     %run-opts<policy> = $opts.trust.policy with $opts.trust;
-    # A package from anywhere names its resources; this machine says
-    # where they are, and a run started with worktrees of its own says
-    # where those are.  Where the run works is noted beside it, and no
-    # more: what a package issued elsewhere was told is its issuer's to
-    # know, and nothing is learnt from it here.
-    if $opts.home ne '' {
-        my ($found, $absent) = resolve-resources($opts.home.IO, @(($wp<resources> // [])), at => read-run-resources($opts.history-dir));
-        %run-opts<resources> = @$found;
-        %run-opts<resource-problems> = @$absent;
-        # and where the skill releases a package may pin are kept
-        %run-opts<skills-home> = $opts.home.IO;
-        try record-place($opts.home.IO, ($opts.run-id ne '' ?? $opts.run-id !! ($wp<packageId> // '').Str), agent => (($wp<agent> // {})<id> // '').Str,
-            workspace => (($wp<workspace> // {})<path> // '').Str);
-    }
-    my $run-options = Options.new(|%run-opts);
+    find-its-resources($opts, $wp, %run-opts) if $opts.home ne '';
 
-    my %receipt;
-    my $agent = try load-agent($opts, $wp);
-    if $! { %receipt = $opts.runner.deny($wp, 'the agent package could not be loaded', [$!.message], $run-options) }
-    else {
-        # The agent's curation is asked here, for a package from anywhere:
-        # what it wants goes to the runtime with the run, and the runtime
-        # decides.
-        my $curation-error = '';
-        if $agent.defined && $opts.home ne '' {
-            # what the project pins is checked first: a run on another version is refused, and told why
-            my @differs = package-pin-problems($opts.home.IO, $agent, %$wp);
-            $curation-error = @differs.join('; ') ~ '. To fix: pin that version here, or change .321/pins.json with the team' if @differs;
-        }
-        if $curation-error eq '' && $agent.defined && $opts.home ne '' {
-            my $want = try want-for($opts.home.IO, $agent, %$wp, $opts.asked // Asked.new);
-            if $! { $curation-error = $!.message }
-            else { $run-options = Options.new(|%run-opts, :$want, :models(models-here($opts.home.IO))) }
-        }
-        if $curation-error ne '' { %receipt = $opts.runner.deny($wp, 'the run could not be planned', [$curation-error], $run-options) }
-        else { %receipt = $opts.runner.run($run-ctx, $wp, $agent, $run-options) }
-    }
+    my %receipt = receipt-of-the-run($opts, $wp, $run-ctx, %run-opts);
     $run-ctx.cancel;
-    %receipt = sign-receipt-if-keyed(%receipt, ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO);
+    %receipt = sign-receipt-if-keyed(%receipt, the-home($opts));
     trace('serve: run ended ' ~ %receipt<status>);
     # A run compiled for a step leaves its report there, whoever hosts it,
     # and before its receipt is seen: whatever waits on the receipt (an
     # orchestration, a wake, a person) then finds the report already there.
-    try leave-step-report(%receipt, %$wp, home => ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO) if $wp ~~ Associative;
-    if $opts.receipt-path ne '' {
-        try $opts.receipt-path.IO.spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
-        with $! { try $opts.stderr.say("321: receipt file: {.message}") }
-    }
+    try leave-step-report(%receipt, %$wp, home => the-home($opts)) if $wp ~~ Associative;
+    write-the-receipt-file($opts, %receipt) if $opts.receipt-path ne '';
     trace('serve: draining');
     unless $out.drain(DRAIN-TIMEOUT) {
         try $opts.stderr.say('321: stdout did not drain; the receipt was still written to --receipt if given');
@@ -377,4 +314,88 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
     $out.frame('RunReceipt', %receipt);
     trace('serve: done');
     exit-for(%receipt<status>);
+}
+
+#| The workspace path is the caller's to supply and is NOT part of the
+#| issued document: the digest is taken over the bytes as received,
+#| before the path is filled in.
+my sub place-the-workspace($wp, WireOptions $opts) {
+    $wp<workspace><path> = $opts.workspace if $opts.workspace ne '' && $wp<workspace><path> eq '';
+    $wp<workspace><path> = $wp<workspace><path>.IO.absolute if $wp<workspace><path> ne '';
+}
+
+#| SIGTERM and SIGINT reach the run as stop directives, in a mailbox of
+#| their own.
+my sub signals-as-directives($package-id --> Mailbox) {
+    my $signals = Mailbox.new(:capacity(8));
+    signal(SIGTERM, SIGINT).tap(-> $s { $signals.try-send(signal-directive($package-id, $s.Str)) });
+    $signals;
+}
+
+#| The 321 home this run keeps its key and its places in.
+my sub the-home(WireOptions $opts --> IO::Path) {
+    ($opts.home ne '' ?? $opts.home !! (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str)).IO;
+}
+
+#| The receipt a run carries on from, the one it follows, and what a
+#| linked package is told, read into the run's options.  Gives the
+#| protocol error when one of them cannot be read, and nothing otherwise.
+my sub read-what-it-rests-on(WireOptions $opts, %run-opts) {
+    if $opts.continue-from ne '' {
+        my $prev = try read-receipt($opts.continue-from);
+        return protocol-error('continue_unreadable', $!.message) if $!;
+        %run-opts<continue> = $prev;
+    }
+    if $opts.told-path ne '' {
+        my $t = try parse-json($opts.told-path.IO.slurp);
+        return protocol-error('told_unreadable', "{$opts.told-path} is not what a linked package is told")
+            if $! || $t !~~ Associative || ($t<schema> // '') ne 'dossier.v1';
+        %run-opts<told> = $t;
+    }
+    if $opts.follows-from ne '' {
+        my $prev = try read-receipt($opts.follows-from);
+        return protocol-error('follows_unreadable', $!.message) if $!;
+        %run-opts<follows> = $prev;
+    }
+    Nil;
+}
+
+#| A package from anywhere names its resources; this machine says where
+#| they are, and a run started with worktrees of its own says where
+#| those are.  Where the run works is noted beside it, and no more: what
+#| a package issued elsewhere was told is its issuer's to know, and
+#| nothing is learnt from it here.
+my sub find-its-resources(WireOptions $opts, $wp, %run-opts) {
+    my ($found, $absent) = resolve-resources($opts.home.IO, @(($wp<resources> // [])), at => read-run-resources($opts.history-dir));
+    %run-opts<resources> = @$found;
+    %run-opts<resource-problems> = @$absent;
+    # and where the skill releases a package may pin are kept
+    %run-opts<skills-home> = $opts.home.IO;
+    try record-place($opts.home.IO, ($opts.run-id ne '' ?? $opts.run-id !! ($wp<packageId> // '').Str), agent => (($wp<agent> // {})<id> // '').Str,
+        workspace => (($wp<workspace> // {})<path> // '').Str);
+}
+
+#| The receipt of the run.  The agent is loaded, what the project pins
+#| is checked, the agent's curation is asked (for a package from
+#| anywhere: what it wants goes to the runtime with the run, and the
+#| runtime decides), and the runtime runs it.  A step that cannot be
+#| done is a denial that says which.
+my sub receipt-of-the-run(WireOptions $opts, $wp, $run-ctx, %run-opts) {
+    my $run-options = Options.new(|%run-opts);
+    my $agent = try load-agent($opts, $wp);
+    return $opts.runner.deny($wp, 'the agent package could not be loaded', [$!.message], $run-options) if $!;
+    return $opts.runner.run($run-ctx, $wp, $agent, $run-options) unless $agent.defined && $opts.home ne '';
+
+    # what the project pins is checked first: a run on another version is refused, and told why
+    my @differs = package-pin-problems($opts.home.IO, $agent, %$wp);
+    return $opts.runner.deny($wp, 'the run could not be planned',
+        [@differs.join('; ') ~ '. To fix: pin that version here, or change .321/pins.json with the team'], $run-options) if @differs;
+    my $want = try want-for($opts.home.IO, $agent, %$wp, $opts.asked // Asked.new);
+    return $opts.runner.deny($wp, 'the run could not be planned', [$!.message], $run-options) if $!;
+    $opts.runner.run($run-ctx, $wp, $agent, Options.new(|%run-opts, :$want, :models(models-here($opts.home.IO))));
+}
+
+my sub write-the-receipt-file(WireOptions $opts, %receipt) {
+    try $opts.receipt-path.IO.spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
+    with $! { try $opts.stderr.say("321: receipt file: {.message}") }
 }
