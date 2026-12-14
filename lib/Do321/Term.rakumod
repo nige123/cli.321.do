@@ -191,59 +191,85 @@ class Key is export {
 
 #| Bytes from the terminal as keys.  Returns (keys, leftover bytes that
 #| are the start of a sequence or a character not yet complete).
-sub decode-keys(Blob $b --> List) is export {
-    my @k;
-    my $i = 0;
-    my $n = $b.elems;
-    my sub rest() { $b.subbuf($i) }
-    while $i < $n {
-        my $x = $b[$i];
-        if $x == 0x1b {
-            # bracketed paste: everything to the closing marker is text
-            if $i + 5 < $n && $b.subbuf($i, 6).decode('latin1') eq "\e[200~" {
-                my $s = $b.subbuf($i + 6).decode('utf8-c8');
-                my $close = $s.index("\e[201~");
-                return (@k.List, rest()) without $close;
-                @k.push(Key.new(:name<paste>, :text($s.substr(0, $close))));
-                $i += 6 + $s.substr(0, $close).encode('utf8-c8').elems + 6;
-                next;
-            }
-            if $i + 1 >= $n { @k.push(Key.new(:name<esc>)); $i++; next }
-            my $y = $b[$i + 1];
-            if $y == 0x5b || $y == 0x4f {     # CSI or SS3
-                my $j = $i + 2;
-                $j++ while $j < $n && (($b[$j] >= 0x30 && $b[$j] <= 0x3f) || $b[$j] == 0x3b);
-                return (@k.List, rest()) if $j >= $n;
-                my $params = $b.subbuf($i + 2, $j - $i - 2).decode('latin1');
-                my $final = $b[$j].chr;
-                my $name = do given $final {
-                    when 'A' { 'up' }; when 'B' { 'down' }; when 'C' { 'right' }; when 'D' { 'left' };
-                    when 'H' { 'home' }; when 'F' { 'end' }; when 'Z' { 'shift-tab' };
-                    when '~' { given $params { when '5' { 'pgup' }; when '6' { 'pgdn' }; when '3' { 'delete' };
-                                               when '1' | '7' { 'home' }; when '4' | '8' { 'end' }; default { '' } } }
-                    default { '' }
-                };
-                @k.push(Key.new(:$name)) if $name ne '';
-                $i = $j + 1;
-                next;
-            }
-            if $y == 0x0d || $y == 0x0a { @k.push(Key.new(:name<alt-enter>)); $i += 2; next }
-            @k.push(Key.new(:name<esc>));
-            $i++;
-            next;
-        }
-        if $x == 0x0d || $x == 0x0a { @k.push(Key.new(:name<enter>)); $i++; next }
-        if $x == 0x09 { @k.push(Key.new(:name<tab>)); $i++; next }
-        if $x == 0x7f || $x == 0x08 { @k.push(Key.new(:name<backspace>)); $i++; next }
-        if $x < 0x20 { @k.push(Key.new(:name('ctrl-' ~ (0x60 + $x).chr))); $i++; next }
-        # one UTF-8 character
-        my $len = $x < 0x80 ?? 1 !! $x < 0xe0 ?? 2 !! $x < 0xf0 ?? 3 !! 4;
-        return (@k.List, rest()) if $i + $len > $n;
-        my $ch = try $b.subbuf($i, $len).decode('utf8');
-        @k.push(Key.new(:name<char>, :text($ch // '?')));
-        $i += $len;
+sub decode-keys(Blob $b --> List) is export { KeyReading.new(:$b).keys-and-rest }
+
+#| The keys a control sequence names: by its last letter, and for one
+#| that ends in ~, by its number.
+my constant %KEY-BY-LETTER = A => 'up', B => 'down', C => 'right', D => 'left', H => 'home', F => 'end', Z => 'shift-tab';
+my constant %KEY-BY-NUMBER = '5' => 'pgup', '6' => 'pgdn', '3' => 'delete', '1' => 'home', '7' => 'home', '4' => 'end', '8' => 'end';
+
+#| Bytes being read as keys: how far the reading has got, the keys so
+#| far, and whether what is left is cut short (the start of a sequence
+#| or of a character whose other bytes have not come yet).
+my class KeyReading {
+    has Blob $.b;
+    has Int $!i = 0;
+    has @!k;
+    has Bool $!cut-short = False;
+
+    method keys-and-rest(--> List) {
+        self.take-one while $!i < $!b.elems && !$!cut-short;
+        (@!k.List, $!cut-short ?? $!b.subbuf($!i) !! Buf.new);
     }
-    (@k.List, Buf.new);
+
+    #| A key is read: it took this many bytes.
+    method key(Str $name, Int $took, Str $text = '') {
+        @!k.push(Key.new(:$name, :$text));
+        $!i += $took;
+    }
+
+    method take-one {
+        my $x = $!b[$!i];
+        return self.take-escape                        if $x == 0x1b;
+        return self.key('enter', 1)                    if $x == 0x0d || $x == 0x0a;
+        return self.key('tab', 1)                      if $x == 0x09;
+        return self.key('backspace', 1)                if $x == 0x7f || $x == 0x08;
+        return self.key('ctrl-' ~ (0x60 + $x).chr, 1)  if $x < 0x20;
+        self.take-character;
+    }
+
+    #| One UTF-8 character.
+    method take-character {
+        my $x = $!b[$!i];
+        my $len = $x < 0x80 ?? 1 !! $x < 0xe0 ?? 2 !! $x < 0xf0 ?? 3 !! 4;
+        if $!i + $len > $!b.elems { $!cut-short = True; return }
+        my $ch = try $!b.subbuf($!i, $len).decode('utf8');
+        self.key('char', $len, $ch // '?');
+    }
+
+    #| Escape: the start of a paste, of a control sequence, alt-enter, or the key itself.
+    method take-escape {
+        my $n = $!b.elems;
+        return self.take-paste          if $!i + 5 < $n && $!b.subbuf($!i, 6).decode('latin1') eq "\e[200~";
+        return self.key('esc', 1)       if $!i + 1 >= $n;
+        my $y = $!b[$!i + 1];
+        return self.take-sequence       if $y == 0x5b || $y == 0x4f;     # CSI or SS3
+        return self.key('alt-enter', 2) if $y == 0x0d || $y == 0x0a;
+        self.key('esc', 1);
+    }
+
+    #| Bracketed paste: everything to the closing marker is text.
+    method take-paste {
+        my $s = $!b.subbuf($!i + 6).decode('utf8-c8');
+        my $close = $s.index("\e[201~");
+        without $close { $!cut-short = True; return }
+        my $text = $s.substr(0, $close);
+        self.key('paste', 6 + $text.encode('utf8-c8').elems + 6, $text);
+    }
+
+    #| A control sequence: its numbers, then the letter that ends it.  One
+    #| that names no key here is passed over.
+    method take-sequence {
+        my $n = $!b.elems;
+        my $j = $!i + 2;
+        $j++ while $j < $n && (($!b[$j] >= 0x30 && $!b[$j] <= 0x3f) || $!b[$j] == 0x3b);
+        if $j >= $n { $!cut-short = True; return }
+        my $params = $!b.subbuf($!i + 2, $j - $!i - 2).decode('latin1');
+        my $final = $!b[$j].chr;
+        my $name = ($final eq '~' ?? %KEY-BY-NUMBER{$params} !! %KEY-BY-LETTER{$final}) // '';
+        @!k.push(Key.new(:$name)) if $name ne '';
+        $!i = $j + 1;
+    }
 }
 
 # ------------------------------------------------------------ the terminal
