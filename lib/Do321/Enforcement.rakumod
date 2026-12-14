@@ -70,34 +70,13 @@ sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $works
     my $det = $adapter.detect;
     my (@rows, %operating, @warnings);
     for controls() -> $c {
-        my $strength = control-strength(%caps, $c);
-        my $wanted = is-in($c, @wants);
-        my $state = !$wanted ?? 'not used'
-            !! $strength eq STRENGTH-NONE ?? 'unavailable'
-            !! (%wired{$c} // 'missing');
-        # The old direct wiring delivers the context and looks for a report;
-        # it does not put actions or the change to the controller, so it
-        # counts for context and nothing more.
-        %operating{$c} = $strength if $wanted && $strength ne STRENGTH-NONE
-            && ($state eq 'installed' || ($state eq 'legacy' && $c eq CTRL-AUTHORITATIVE-CONTEXT));
-        @rows.push(%( control => $c, label => control-label($c), harness => $strength, wanted => $wanted, state => $state ));
-        @warnings.push("{control-label($c)} is not available in {$adapter.name}: this harness cannot intercept it.")
-            if $strength eq STRENGTH-NONE && ($wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]));
-        @warnings.push("{control-label($c)} is wired the old way (the controller's own hook command): {legacy-does($c)}. It is still active and is left exactly as it is; install to route it through 321.")
-            if $state eq 'legacy';
-        # Telling is all a context ever is, in any harness, so that one needs
-        # no warning; a guard or an end check that can only advise does.
-        @warnings.push("{control-label($c)} only advises in {$adapter.name}: text reaches the model, nothing is refused.")
-            if $wanted && $strength eq STRENGTH-ADVISES && $c ne CTRL-AUTHORITATIVE-CONTEXT;
+        my %row = control-row($c, %caps, @wants, %wired);
+        %operating{$c} = %row<harness> if is-operating(%row);
+        @rows.push(%row);
+        @warnings.append(control-warnings(%row, $adapter.name));
     }
     my @levels = (%found && %found<available>) ?? levels-from(%operating, $controller.answers) !! ();
-    # Asking a person is not wired separately: a guard that meets
-    # needs_human asks through the harness, where the harness can.
-    my $guarding = so @GUARDS.grep({ (%operating{$_} // '') eq STRENGTH-ENFORCES });
-    for @rows -> %row {
-        next unless %row<control> eq CTRL-HUMAN-APPROVAL && %row<harness> ne STRENGTH-NONE;
-        %row<state> = $guarding ?? 'through the guards' !! 'no guard installed to ask through';
-    }
+    say-how-approval-is-asked(@rows, %operating);
     @warnings.unshift("{$controller.name} cannot be driven here: {%found<reason>}") if %found && !%found<available>;
     @warnings.unshift("{$adapter.name} was not detected here ({$det.reason}); the wiring is written for when it is.") if %found && !$det.available;
     %(
@@ -110,20 +89,76 @@ sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $works
         digest     => (%found<digest> // ''),
         available  => so (%found<available> // False),
         wiring     => $adapter.wiring-path,
-        managedBy  => (@rows.grep({ $_<state> eq 'installed' }) ?? '321'
-                        !! @rows.grep({ $_<state> eq 'legacy' }) ?? "legacy {$controller.name} wiring" !! ''),
+        managedBy  => managed-by(@rows, $controller.name),
         legacy     => [ |@rows.grep({ $_<state> eq 'legacy' }).map(*<control>) ],
-        # How strong the old wiring is, said separately from the levels: it
-        # refuses things of its own (strict) or only tells (advisory), and
-        # either way it puts no action and no change to the controller.
-        legacyMode => (@rows.grep({ $_<state> eq 'legacy' && $_<control> ne CTRL-AUTHORITATIVE-CONTEXT }) ?? 'strict'
-                        !! @rows.grep({ $_<state> eq 'legacy' }) ?? 'advisory' !! ''),
+        legacyMode => legacy-mode(@rows),
         controls   => @rows,
         levels     => [ |@levels ],
         headline   => headline(@levels),
         warnings   => @warnings,
         note       => 'what is wired, and (exercised) what the hooks really did here; a run\'s receipt records the checks of one run and whether its result was verified',
     );
+}
+
+#| One control: how strongly the harness holds it, whether the controller
+#| wants it, and how it is wired here.
+my sub control-row($c, %caps, @wants, %wired --> Hash) {
+    my $strength = control-strength(%caps, $c);
+    my $wanted = is-in($c, @wants);
+    my $state = !$wanted ?? 'not used'
+        !! $strength eq STRENGTH-NONE ?? 'unavailable'
+        !! (%wired{$c} // 'missing');
+    %( control => $c, label => control-label($c), harness => $strength, wanted => $wanted, state => $state );
+}
+
+#| A wanted control operates when it is installed.  The old direct wiring
+#| delivers the context and looks for a report; it does not put actions or
+#| the change to the controller, so it counts for context and nothing more.
+my sub is-operating(%row) {
+    return False unless %row<wanted> && %row<harness> ne STRENGTH-NONE;
+    %row<state> eq 'installed' || (%row<state> eq 'legacy' && %row<control> eq CTRL-AUTHORITATIVE-CONTEXT);
+}
+
+#| What a person should know about one control in this harness.
+my sub control-warnings(%row, Str $harness --> List) {
+    my $c = %row<control>;
+    my $label = %row<label>;
+    my $strength = %row<harness>;
+    my $wanted = %row<wanted>;
+    my @w;
+    @w.push("$label is not available in $harness: this harness cannot intercept it.")
+        if $strength eq STRENGTH-NONE && ($wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]));
+    @w.push("$label is wired the old way (the controller's own hook command): {legacy-does($c)}. It is still active and is left exactly as it is; install to route it through 321.")
+        if %row<state> eq 'legacy';
+    # Telling is all a context ever is, in any harness, so that one needs
+    # no warning; a guard or an end check that can only advise does.
+    @w.push("$label only advises in $harness: text reaches the model, nothing is refused.")
+        if $wanted && $strength eq STRENGTH-ADVISES && $c ne CTRL-AUTHORITATIVE-CONTEXT;
+    @w.List;
+}
+
+#| Asking a person is not wired separately: a guard that meets
+#| needs_human asks through the harness, where the harness can.
+my sub say-how-approval-is-asked(@rows, %operating) {
+    my $guarding = so @GUARDS.grep({ (%operating{$_} // '') eq STRENGTH-ENFORCES });
+    for @rows -> %row {
+        next unless %row<control> eq CTRL-HUMAN-APPROVAL && %row<harness> ne STRENGTH-NONE;
+        %row<state> = $guarding ?? 'through the guards' !! 'no guard installed to ask through';
+    }
+}
+
+#| Who keeps the wiring here: 321, or the controller's own older wiring.
+my sub managed-by(@rows, Str $controller --> Str) {
+    @rows.grep({ $_<state> eq 'installed' }) ?? '321'
+        !! @rows.grep({ $_<state> eq 'legacy' }) ?? "legacy $controller wiring" !! '';
+}
+
+#| How strong the old wiring is, said separately from the levels: it
+#| refuses things of its own (strict) or only tells (advisory), and
+#| either way it puts no action and no change to the controller.
+my sub legacy-mode(@rows --> Str) {
+    @rows.grep({ $_<state> eq 'legacy' && $_<control> ne CTRL-AUTHORITATIVE-CONTEXT }) ?? 'strict'
+        !! @rows.grep({ $_<state> eq 'legacy' }) ?? 'advisory' !! '';
 }
 
 #| Add what the hooks really did (Do321::Exercised) to a status.  Calls
