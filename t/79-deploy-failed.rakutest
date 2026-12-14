@@ -1,0 +1,49 @@
+# A deployment that was approved, ran, and failed is said as exactly that:
+# executed and failed (rolled back, when the engine says so), the approval
+# matched, nothing denied.  Never "not executed", which is for an action
+# that was never attempted.  The engine is the recording stand-in.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Wire;
+
+sub trust-file(%cfg --> IO::Path) {
+    my $p = temp-dir().add('trust.json');
+    $p.spurt(to-wire('TrustConfig', load('TrustConfig', %cfg)));
+    $p;
+}
+
+sub cli(IO::Path $trust, *@args, :%env --> List) {
+    my $home = temp-dir();
+    my ($rc, $out, $err) = x321('--trust', $trust.Str, |@args, :env(%( DO_321_HOME => $home.Str, |%env )));
+    ($rc, $out, $err, $home);
+}
+
+my $dir = fixture('example.test/operator');
+my $tp = trust-file({ schema => SCHEMA-TRUST-CONFIG,
+    publishers => { 'example.test' => { packages => { operator => { path => $dir.Str, version => '0.1.0', digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } },
+    aliases => { op => 'example.test/operator' } });
+my $log = temp-dir().add('engine.log');
+my %env = DP_BIN => fake-engine().Str, FAKE_ENGINE_LOG => $log.Str, FAKE_ENGINE_ALLOW_GO => '1', FAKE_ENGINE_GO_FAILS => '1',
+    DP_EXECUTE => 'live', DO_321_INTERACTIVE => '1';
+
+my ($rc, $out, $err, $home) = cli($tp, 'op', 'go', 'alpha.web', 'live', :%env);
+isnt $rc, 0, 'the go did not succeed' or diag "$out\n$err";
+is read-lines($log).grep(*.starts-with('go ')).elems, 1, 'the engine was asked to go once';
+my %r = load('RunReceipt', parse-json($home.add('runs').dir.head.add('receipt.json').slurp));
+is %r<status>, STATUS-FAILED, 'the run failed';
+ok %r<summary>.starts-with('executed under approval') && %r<summary>.contains('rolled back'), 'and says it was executed, and rolled back' or diag %r<summary>;
+nok %r<summary>.contains('not executed'), 'never that it was not executed';
+ok %r<evidence><approvalCheck><operationMatched> && %r<evidence><approvalCheck><paramsHashMatched>, 'the approval matched' or diag %r<evidence><approvalCheck>.raku;
+nok @(%r<evidence><denials> // []), 'nothing was denied' or diag %r<evidence><denials>.raku;
+my %a = %r<evidence><externalAction> // {};
+ok %a<outcome> eq 'failed' && %a<rolledBack>, 'the attempt is on the receipt: failed, rolled back' or diag %a.raku;
+my $call = @(%r<evidence><toolCalls> // []).first({ .<op> eq 'execute' });
+ok $call && !$call<ok> && ($call<summary> // '').contains('rolled back') && !$call<unavailable>, 'the call ran, failed, and says how' or diag $call.raku;
+
+done-testing;

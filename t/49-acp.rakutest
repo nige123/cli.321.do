@@ -94,6 +94,17 @@ subtest 'a conversation, start to finish' => {
     is $out.status, STATUS-COMPLETED, 'a line that is not a message is passed over';
 }
 
+subtest 'what the agent logs on standard error is not shown while it works' => {
+    my class Sink { has $.got = ''; method print($s) { $!got ~= $s } }
+    my $sink = Sink.new;
+    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :stderr($sink),
+                    :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
+                    :env(%( %*ENV, FAKE_ACP_MODE => 'chatty' )));
+    my $out = $a.run(Cancel.new, Spec.new(:prompt('rename the helper'), :workspace($dir.Str)), Control.new(:emit(-> $k, %p { })));
+    is $out.status, STATUS-COMPLETED, 'the turn finished';
+    is $sink.got, '', 'and the log it wrote was not printed under the screen';
+}
+
 subtest 'the result must be the document asked for' => {
     my ($out, $ev, $got) = drive('structured', :$schema);
     is ($out.status, $out.summary, $out.conditions[0]<met>), (STATUS-COMPLETED, 'renamed the helper', True), 'a document is read as the result';

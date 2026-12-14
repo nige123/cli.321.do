@@ -166,7 +166,7 @@ sub cmd-start(%o, @args --> Int) {
     # a package something else issued is hosted as it stands; an agent
     # and a request are built into one here
     my ($r, $err) = %w<package> ne ''
-        ?? launch-package(%w<package>.IO, :workspace($ws), :continue(%w<continue>), :signature(%w<signature> // ''), :$harness)
+        ?? launch-package(%w<package>.IO, :workspace($ws), :continue(%w<continue>), :follows(%w<follows>), :signature(%w<signature> // ''), :$harness)
         !! launch-run(%w<agent>, %w<words>, :workspace($ws), :via('321 start'), :$harness, :isolate(%w<isolate> || %o<isolate>), with => @(%w<with> // []).List, grant => @(%w<grant> // []).List,
             step => (%w<step> || %o<step> // ''), recall => @(%w<recall> // []).List, lease => @(%w<lease> // []).List,
             schema => (%w<schema> // ''));
@@ -518,7 +518,7 @@ sub cmd-orchestration(%o, @args --> Int) {
                 say sprintf('  %s  %-10s %-6s %s', $o.short, $p eq 'ended' ?? ($o.receipt<status> // 'ended') !! $p, ($o.record<agent> // ''), ($o.record<objective> // '').substr(0, 60));
             }
             say '' if @all;
-            say next-text(@all ?? 'read one' !! 'start one with an agent that delegates', @all ?? "$ME orchestration show {@all[0].short}" !! "$ME d1on <what should be done>");
+            say next-text(@all ?? 'read one' !! 'start one with an agent that delegates', @all ?? "$ME orchestration show {@all[0].short}" !! "$ME n1on <what should be done>");
             return EXIT-OK;
         }
         when 'host' { return @w == 2 ?? orchestration-host(@w[1]) !! usage('orchestration host takes one directory') }

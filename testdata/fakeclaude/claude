@@ -11,7 +11,9 @@
 #                           then stdin=<the prompt read from stdin>
 #   FAKE_CLAUDE_SAY         words added to its message and its summary
 #   FAKE_CLAUDE_ENV_LOG     append the names of the *_API_KEY variables it was given
-#   FAKE_CLAUDE_MODE        complete (default) | hang-until-resumed | hang
+#   FAKE_CLAUDE_MODE        complete (default) | hang-until-resumed | hang | max-turns
+#                           max-turns: ends as Claude Code does at --max-turns,
+#                           error_max_turns after FAKE_CLAUDE_TURNS turns (default 3)
 #                           hang-until-resumed: a fresh session waits for
 #                           SIGTERM; a `--resume` invocation completes
 #   FAKE_CLAUDE_WRITE       a path to write a small Go function to before
@@ -45,7 +47,7 @@ elif [ ! -t 0 ]; then prompt=$(cat); fi
 if [ -n "${FAKE_CLAUDE_LOG:-}" ]; then printf '%q ' "$@" >> "$FAKE_CLAUDE_LOG"; printf 'stdin=%q' "$prompt" >> "$FAKE_CLAUDE_LOG"; printf '\n' >> "$FAKE_CLAUDE_LOG"; fi
 if [ -n "${FAKE_CLAUDE_ENV_LOG:-}" ]; then env | sed -n 's/^\([A-Z_]*_API_KEY\)=.*/\1/p' | sort >> "$FAKE_CLAUDE_ENV_LOG"; fi
 session=${resume:-fake-session-$$}
-printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
+printf '{"type":"system","subtype":"init","session_id":"%s","model":"%s"}\n' "$session" "${FAKE_CLAUDE_MODEL:-claude-fake-1}"
 printf '{"type":"assistant","message":{"content":[{"type":"text","text":"working on it %s"}]}}\n' "${FAKE_CLAUDE_SAY:-}"
 mode=${FAKE_CLAUDE_MODE:-complete}
 # FAKE_CLAUDE_HANG_WORK: hang, except when asked for a plan
@@ -83,6 +85,10 @@ fi
 units=""
 if [ -n "${FAKE_CLAUDE_UNITS:-}" ] && [[ "$prompt" == *"You may hand this work"* ]]; then units=",\"units\":$FAKE_CLAUDE_UNITS"; fi
 if [ -n "${FAKE_CLAUDE_NEEDS:-}" ] && [[ "$prompt" == *"name each in needs"* ]]; then units="$units,\"needs\":$FAKE_CLAUDE_NEEDS"; fi
+if [ "${FAKE_CLAUDE_MODE:-}" = "max-turns" ]; then
+  printf '{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"%s","total_cost_usd":%s,"num_turns":%s}\n' "$session" "${FAKE_CLAUDE_COST:-0.0}" "${FAKE_CLAUDE_TURNS:-3}"
+  exit 1
+fi
 # The prompt excerpt lets a test prove which instructions this attempt saw.
 excerpt=$(printf '%s' "$prompt" | tail -c 120 | tr '\n"\\' '   ')
 printf '{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"%s","total_cost_usd":%s,"num_turns":1,"structured_output":{"status":"%s","summary":"fake claude finished (%s)%s","conditions":[%s]%s}}\n' "$session" "${FAKE_CLAUDE_COST:-0.0}" "$status" "$excerpt" "${FAKE_CLAUDE_SAY:+ $FAKE_CLAUDE_SAY}" "$conds" "$units"

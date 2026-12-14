@@ -156,6 +156,64 @@ calling program will notice. Why a choice was made is in
   sweep): docs/terrain-measurement.md has the results, the negatives,
   and a costed plan for paid runs.
 
+## 0.22.2, 2026-12-12
+
+### Changed
+
+- A receipt's `cost.usd` is null when its basis is `unreported`, on the
+  run and on each attempt: money nobody reported is unknown, and a zero
+  read as free. `run-receipt.v1` allows the null.
+
+### Added
+
+- A completion check with `observe: true` is run and recorded like any
+  other, with `observe` on its result, and decides nothing: the run ends
+  as it would without it, the condition it names included.
+- The receipt names the agent's own IZ4 as facts, in `agent.iz4`: the
+  file's `sha256` and, read by `iz4 discover`, its `namespace` and the
+  ids of its own `promises`. Never a claim they were kept: none is listed
+  under `guarantees` unless a controller holds it. Where iz4 cannot be
+  asked, `read` is false and the receipt says why. A package whose IZ4
+  iz4 reads as invalid is refused before any harness starts.
+- When a limit ends a run, the receipt's `stop` says so: `reason`
+  (`turn_limit`, `spend_limit` or `timeout`), `limit`, `reached`, and
+  `issuer` (the harness that stopped at it, or the runtime between
+  attempts). That limit's guarantee is then `observed`. Claude Code's
+  `error_max_turns` and `error_max_budget_usd` end an attempt as
+  `turn_limit` or `spend_limit`, no longer as `harness_error`. Claude Code
+  counts the turn that crosses `--max-turns`, so `reached` can be one over.
+
+### Fixed
+
+- A deployment that was approved, reached the engine, and failed is said
+  as that: `executed under approval …, and it failed` (and that the engine
+  rolled back, when it says so). The approval check stays matched, nothing
+  is listed as denied, and `evidence.externalAction` records the attempt
+  with `outcome: failed` and `rolledBack`. A performed one has `outcome:
+  performed`. "not executed" is kept for an action never attempted.
+- A Codex attempt names the model it ran on, read from the session file
+  Codex keeps for the thread; its `--json` stream never says.
+- A Claude Code attempt names the model it ran on, as its init event
+  says, where none was pinned. Before, `attempts[].model` was empty.
+- Help and Mission Control name n1on as the agent that divides work in
+  321. d1on is 123.do's agent and divides work with people in mind; the
+  runtime knows no planner by name and reads `delegates`.
+- A relative `DO_321_HOME` is made absolute when 321 starts, so the
+  sandbox and every process it starts see the same home. Before, every
+  check run in the sandbox failed.
+
+## 0.22.1, 2026-12-12
+
+### Added
+
+- `321 start --package NEW --follows RECEIPT` hosts a new package as the follow-up of an earlier run, such as the next turn of one talk with an agent. The run keeps the new package's id and its own budget; the receipt says which run it follows, and on the same harness, in the same workspace, the earlier harness session is taken on. A receipt of the same package is a continuation and takes `--continue`; the two are not given together.
+
+### Fixed
+
+- A run on Gemini CLI, OpenCode or Copilot CLI no longer prints the harness's own log lines under the screen. An ACP agent's standard output is the protocol, so its standard error is its log; it is still kept, and its end goes into the run's errors when the harness fails.
+- `321 --harness NAME <agent> ...` runs on that harness, as `start`, `restart`, slash commands and the advice already said; it was refused as an unknown option. `--adapter` stays the same flag.
+- The completion-check tests skip where there is no bwrap (macOS, and CI runners without it) instead of failing: Raku++ 5.12.0 allows `plan :skip-all` only in a subtest that is a sub. 0.22.0's release files were not built because of this.
+
 ## 0.22.0, 2026-12-12
 
 ### Added

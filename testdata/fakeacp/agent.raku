@@ -1,7 +1,7 @@
 # A stand-in for an agent that speaks the Agent Client Protocol: JSON-RPC,
 # a message a line, on standard input and output.  No model.
 #   FAKE_ACP_MODE  answer (default) | structured | prose-then-structured | prose |
-#                  tool | ask | usage | auth | oldproto | noise | hang | deaf | crash | refusal
+#                  tool | ask | usage | auth | oldproto | noise | chatty | hang | deaf | crash | refusal
 #   FAKE_ACP_LOG   where to write every message received, a line each
 use Do321::JSON;
 
@@ -23,6 +23,7 @@ for $*IN.lines -> $line {
     given ($m<method> // '') {
         when 'initialize' {
             $*OUT.say('starting up, pay no attention') if $mode eq 'noise';
+            $*ERR.say('Skipping project agents due to untrusted folder.') if $mode eq 'chatty';
             out(%( id => $m<id>, result => %( protocolVersion => ($mode eq 'oldproto' ?? 99 !! 1),
                 agentCapabilities => %( loadSession => False ), agentInfo => %( name => 'fake-acp', version => '0.0.1' ), authMethods => [] ) ));
         }

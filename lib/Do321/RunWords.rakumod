@@ -55,7 +55,7 @@ sub run-words-starting(Str $prefix, Bool :$screen = True --> List) is export {
 #| Also under the :parse tag, for a module that wants the parser alone.
 sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(:DEFAULT, :parse) {
     my %r = verb => $verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [], skill => [], step => '', recall => [], lease => [], schema => '',
-            force => False, yes => False, view => '', package => '', continue => '', signature => '', json => False, brief => False;
+            force => False, yes => False, view => '', package => '', continue => '', follows => '', signature => '', json => False, brief => False;
     my $w = run-word($verb);
     return %( |%r, error => "'$verb' is not a run word" ) without $w;
     return %( |%r, error => "'$verb' is for Mission Control's screen" ) if $w.screen-only && !$screen;
@@ -84,6 +84,7 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
                     when '--workspace' { return err('--workspace needs a directory') unless @a; %r<workspace> = @a.shift }
                     when '--package'   { return err('--package needs a work package file') unless @a; %r<package> = @a.shift }
                     when '--continue'  { return err('--continue needs a receipt file') unless @a; %r<continue> = @a.shift }
+                    when '--follows'   { return err('--follows needs a receipt file') unless @a; %r<follows> = @a.shift }
                     when '--signature' { return err('--signature needs the file of the package\'s signature') unless @a; %r<signature> = @a.shift }
                     # the forms a pipe asks for are accepted anywhere around
                     # the word; after the agent they are the request's own
@@ -97,9 +98,11 @@ sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(
             if %r<package> ne '' {
                 return err('--package takes the package file alone, not an agent and a request') if @a;
                 return err('--isolate is for a run 321 builds; a package names its own workspace') if %r<isolate>;
+                return err('--continue goes on with the same package, --follows comes after another: give one') if %r<continue> ne '' && %r<follows> ne '';
                 return %r;
             }
             return err('--continue goes with --package') if %r<continue> ne '';
+            return err('--follows goes with --package') if %r<follows> ne '';
             return err('say which agent and what it should do') if @a < 2;
             %r<run> = '';
             # '@b1ll' is the agent b1ll: a mention is a label, and names it as

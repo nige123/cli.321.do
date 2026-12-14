@@ -78,6 +78,8 @@ class Outcome is export {
     has Str $.blocked-on is rw = '';
     has @.conditions is rw;      # ConditionProof documents
     has Str $.session-ref is rw = '';
+    has %.stop is rw;            # when a limit ended it: reason (turn_limit, spend_limit), limit, reached
+    has Str $.model is rw = '';  # the model the harness said it ran on; '' when it did not say
     has %.cost is rw;            # a Cost document
     has @.denials is rw;
     has @.errors is rw;
@@ -681,6 +683,7 @@ class ProcedureAdapter does Adapter is export {
             $turns++;
             if ($spec.limits<maxTurns> // 0) > 0 && $turns > $spec.limits<maxTurns> {
                 $out.status = STATUS-FAILED; $out.end-reason = 'turn_limit';
+                $out.stop = %( reason => FEAT-TURN-LIMIT, limit => $spec.limits<maxTurns>, reached => $turns - 1 );
                 $out.errors.push("turn limit {$spec.limits<maxTurns>} reached");
                 return finish($out, @conds, $touched, $turns);
             }
@@ -999,11 +1002,14 @@ class ProcedureAdapter does Adapter is export {
             return (True, False);
         }
         my $result = '';
+        my $failed;
         without $err {
             # the long step, and a silent one: say it has begun
             $ctl.emit.(EVENT-PROGRESS, %( notice => "checking the approval, then deploying {$approved<service>} to {$approved<target>}" ));
             $result = try gate($approved, $approval, state-from($fresh, $approved), $ex);
-            $err = $!.message if $!;
+            # the engine ran and did not succeed: attempted, not refused
+            if $! ~~ X::Do321::EngineFailed { $failed = $! }
+            elsif $! { $err = $!.message }
         }
         with $err {
             %check<operationMatched> = False; %check<detail> = $err;
@@ -1019,11 +1025,26 @@ class ProcedureAdapter does Adapter is export {
         %check<operationMatched> = True;
         %check<detail> = "the fresh plan matches the approved proposal {$approved<proposalId>} and the approval {$approval<approvalRef>}";
         $out.approval-check = %check;
+        with $failed -> $f {
+            # Executed, and it failed: the approval held, nothing was
+            # denied, and the attempt is on the receipt as an attempt.
+            %call<summary> = $f.message;
+            $out.tool-calls.push(%call);
+            $out.external-action = doc('ExternalAction', proposalRef => $approval<proposalRef>, approvalRef => $approval<approvalRef>,
+                action => 'deploy', target => $approved<service> ~ '@' ~ $approved<target>, params => $approval<params>,
+                performedAt => now-stamp(), result => "{$f.message} (executor: {$ex.name})", outcome => 'failed', rolledBack => $f.rolled-back);
+            $ctl.emit.(EVENT-TOOL-RESULT, %( tool => %step<tool>, op => %step<op>, ok => False, executor => $ex.name, result => $f.message ));
+            $out.status = STATUS-FAILED; $out.end-reason = 'deploy_failed';
+            $out.errors.push($f.message);
+            $out.summary = "executed under approval {$approval<approvalRef>}, and it failed"
+                ~ ($f.rolled-back ?? '; the engine rolled back to the earlier release' !! '; the engine said why, below');
+            return (True, False);
+        }
         %call<ok> = True; %call<exitCode> = 0; %call<summary> = $result;
         $out.tool-calls.push(%call);
         $out.external-action = doc('ExternalAction', proposalRef => $approval<proposalRef>, approvalRef => $approval<approvalRef>,
             action => 'deploy', target => $approved<service> ~ '@' ~ $approved<target>, params => $approval<params>,
-            performedAt => now-stamp(), result => "$result (executor: {$ex.name})");
+            performedAt => now-stamp(), result => "$result (executor: {$ex.name})", outcome => 'performed');
         $ctl.emit.(EVENT-TOOL-RESULT, %( tool => %step<tool>, op => %step<op>, ok => True, executor => $ex.name, result => $result ));
         $out.summary = "executed under approval {$approval<approvalRef>}: $result";
         (False, False);
@@ -1130,6 +1151,7 @@ class Summary is export {
     has Str $.summary = '';
     has Str $.stop-reason = '';
     has Str $.terminal-reason = '';
+    has Str $.subtype = '';
     has Bool $.is-error = False;
     has Str $.session-ref = '';
     has Numeric $.cost-usd = 0;
@@ -1148,6 +1170,14 @@ class Summary is export {
 
 sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
 
+#| Which limit a harness says it stopped at, from its own words for it;
+#| Str:U when it names none.
+sub limit-hit(Str $said --> Str) is export {
+    return FEAT-TURN-LIMIT if $said ~~ /max_turns/;
+    return FEAT-SPEND-LIMIT if $said ~~ /max_budget/;
+    Str;
+}
+
 #| A result object read out of one line; Summary:U for anything that is
 #| not one.
 sub parse-envelope(Str $line --> Summary) is export {
@@ -1160,7 +1190,7 @@ sub parse-envelope(Str $line --> Summary) is export {
         else { @denials.push(encode-json($d)) }
     }
     my %args = summary => str-of($env<result>), stop-reason => str-of($env<stop_reason>), terminal-reason => str-of($env<terminal_reason>),
-        is-error => so $env<is_error>, session-ref => str-of($env<session_id>),
+        subtype => str-of($env<subtype>), is-error => so $env<is_error>, session-ref => str-of($env<session_id>),
         cost-usd => ($env<total_cost_usd> ~~ Numeric ?? $env<total_cost_usd> !! 0),
         turns => ($env<num_turns> ~~ Numeric ?? $env<num_turns>.Int !! 0),
         denials => @denials, errors => [ |@($env<errors> // []).grep(Str) ];
@@ -1231,6 +1261,7 @@ class StreamConsumer is export {
     has Control $.ctl;
     has Summary $.envelope;
     has Str $.session = '';
+    has Str $.model = '';      # the model the init event names, as Claude Code names it
     has @.said;                # the assistant's own text, in order
     has %!tool-names;          # tool_use id => tool name, to name a result
 
@@ -1241,7 +1272,10 @@ class StreamConsumer is export {
         return if $! || $ev !~~ Associative;
         given str-of($ev<type>) {
             when 'system' {
-                $!session = $ev<session_id> if str-of($ev<subtype>) eq 'init' && str-of($ev<session_id>) ne '';
+                if str-of($ev<subtype>) eq 'init' {
+                    $!session = $ev<session_id> if str-of($ev<session_id>) ne '';
+                    $!model = str-of($ev<model>);
+                }
             }
             when 'rate_limit_event' {
                 self!say("  · rate limited, waiting");
@@ -1599,9 +1633,9 @@ class ClaudeCode does Adapter is export {
         }
         my $result = await $done;
         my $exit = $result.defined ?? $result.exitcode !! -1;
-        my ($env, $session, $said) = $lock.protect({ ($consumer.envelope, $consumer.session, $consumer.said.join("\n\n")) });
+        my ($env, $session, $said, $model) = $lock.protect({ ($consumer.envelope, $consumer.session, $consumer.said.join("\n\n"), $consumer.model) });
         my %usage;
-        my $out = Outcome.new(:cost(doc('Cost', basis => COST-UNREPORTED)), :session-ref($session));
+        my $out = Outcome.new(:cost(doc('Cost', basis => COST-UNREPORTED)), :session-ref($session), :$model);
         # What the model said in its messages, not only the short summary
         # field: a controller looks there for what it asked the agent to say.
         $out.final-words = cap-tail($said, 32 * 1024);
@@ -1628,6 +1662,15 @@ class ClaudeCode does Adapter is export {
         elsif $env.defined && $env.blocked { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
         elsif $env.defined && $env.is-error {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
+            # Claude Code names a limit it stopped at in the result's
+            # subtype (error_max_turns, error_max_budget_usd): the run ended
+            # there, and the receipt says which limit, and how far it got.
+            with limit-hit($env.subtype ~ ' ' ~ $env.terminal-reason) -> $hit {
+                $out.end-reason = $hit;
+                $out.stop = $hit eq FEAT-TURN-LIMIT
+                    ?? %( reason => $hit, limit => ($spec.limits<maxTurns> // 0), reached => $env.turns )
+                    !! %( reason => $hit, limit => ($spec.limits<maxUsd> // 0), reached => $env.cost-usd );
+            }
             $out.errors.push('the harness stopped: ' ~ $env.terminal-reason) if !$out.errors && $env.terminal-reason ne '';
         }
         elsif $env.defined && $env.no-change { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }

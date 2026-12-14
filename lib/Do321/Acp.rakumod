@@ -535,7 +535,10 @@ class Acp does Adapter is export {
                 $over.keep(True) if $talk.finished && $over.status ~~ Planned;
             });
         });
-        $proc.stderr.tap(-> $s { $err ~= $s; with $!stderr { .print($s) } });
+        # An ACP agent's standard output is the protocol, so its standard
+        # error is its log: kept for the run's errors when it fails, never
+        # printed under the screen while it works.
+        $proc.stderr.tap(-> $s { $err ~= $s });
         my $started = try $proc.start(|($spec.workspace ne '' ?? (:cwd($spec.workspace)) !! ()));
         if $! {
             my $out = Outcome.new;

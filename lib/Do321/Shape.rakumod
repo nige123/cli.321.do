@@ -74,6 +74,11 @@ define 'Issuer', (kind => 'str', id => 'str', url => 'str?');
 define 'Correlation', (refs => 'list:Ref?',);
 define 'Ref', (kind => 'str', id => 'str');
 define 'AgentRef', (id => 'str', version => 'str?', digest => 'str?');
+# The agent as a receipt names it: what it was loaded as, and its own IZ4.
+define 'RunAgentRef', (id => 'str', version => 'str?', digest => 'str?', iz4 => 'ptr:AgentIZ4?');
+# The agent's own IZ4 as iz4 read it, on a receipt: facts about the file,
+# never a claim that its promises were kept.
+define 'AgentIZ4', (namespace => 'str?', sha256 => 'str', promises => 'strs', read => 'bool');
 define 'Workspace', (kind => 'str', path => 'str?', branch => 'str?', ownership => 'str');
 define 'Context', (lines => 'strs?', attachments => 'list:Attachment?', providers => 'strs?', team => 'list:TeamMember?');
 # An agent a delegating run may hand work to, as the issuer knows it:
@@ -85,7 +90,7 @@ define 'Completion', (conditions => 'strs', expectedEvidence => 'strs?', landing
 # the agent has stopped and never by the agent: files the work must leave
 # exactly as pinned (the tests that judge it, say), and a command that
 # must exit 0.  condition names the done condition it decides, from 1.
-define 'CompletionCheck', (name => 'str', condition => 'int?', argv => 'strs?', files => 'map:str?', timeout => 'str?');
+define 'CompletionCheck', (name => 'str', condition => 'int?', argv => 'strs?', files => 'map:str?', timeout => 'str?', observe => 'bool?');
 define 'Grants', (granted => 'strs', limits => 'obj:Limits', delegable => 'strs?');
 define 'Limits', (maxUsd => 'num?', maxTurns => 'int?', timeout => 'str?', network => 'str?');
 define 'Authority', (may => 'list:AuthorityGrant?', mayNot => 'strs?', approvalRequired => 'strs?');
@@ -112,7 +117,7 @@ define 'SkillFileSeen', (path => 'str', digest => 'str', times => 'int?');
 define 'RunReceipt', (
     schema => 'str', receiptId => 'str', packageId => 'str', supersedesPackageId => 'str?', runId => 'str',
     issuer => 'obj:Issuer', correlation => 'obj:Correlation', packageDigest => 'str', conditionsDigest => 'str',
-    continues => 'ptr:Continuation?', follows => 'ptr:RunLink?', dossier => 'ptr:Dossier?', agent => 'obj:AgentRef', harness => 'obj:HarnessInfo',
+    continues => 'ptr:Continuation?', follows => 'ptr:RunLink?', dossier => 'ptr:Dossier?', agent => 'obj:RunAgentRef', harness => 'obj:HarnessInfo',
     attempts => 'list:Attempt', directives => 'obj:DirectiveSummary', instructionHistory => 'obj:HistoryRef',
     events => 'obj:EventSummary', startedAt => 'str', endedAt => 'str', status => 'str', summary => 'str?',
     blockedOn => 'str?', blockedEvidence => 'str?', conditions => 'list:ConditionProof', evidence => 'obj:Evidence', cost => 'obj:Cost',
@@ -164,7 +169,7 @@ define 'EventSummary', (emitted => 'int', coalesced => 'int');
 define 'ConditionProof', (met => 'bool', proof => 'str?');
 # What came of one of the package's own checks.  by is always runtime:
 # the result is 321's observation, never the agent's word.
-define 'CheckResult', (name => 'str', condition => 'int?', result => 'str', by => 'str', reason => 'str', exitCode => 'int?',
+define 'CheckResult', (name => 'str', condition => 'int?', observe => 'bool?', result => 'str', by => 'str', reason => 'str', exitCode => 'int?',
     output => 'str?', files => 'list:CheckedFile?');
 define 'CheckedFile', (path => 'str', expected => 'str', found => 'str');
 define 'Evidence', (
@@ -203,10 +208,10 @@ define 'DeploymentProposal', (
     proposalDigest => 'str');
 define 'Artifact', (name => 'str', sha256 => 'str', uri => 'str?');
 define 'ExternalAction', ( proposalRef => 'str', approvalRef => 'str', action => 'str', target => 'str?',
-    params => 'any', performedAt => 'str', result => 'str?');
+    params => 'any', performedAt => 'str', result => 'str?', outcome => 'str?', rolledBack => 'bool?');
 define 'ApprovalCheck', (paramsHashMatched => 'bool', operationMatched => 'bool', detail => 'str?');
 define 'Cost', (usd => 'num', turns => 'int', tokens => 'int', basis => 'str?');
-define 'StopInfo', (issuer => 'obj:Issuer', at => 'str', reason => 'str?', directiveId => 'str?');
+define 'StopInfo', (issuer => 'obj:Issuer', at => 'str', reason => 'str?', directiveId => 'str?', limit => 'num?', reached => 'num?');
 define 'DenialInfo', (reason => 'str', details => 'strs?');
 define 'Signature', (keyId => 'str', algorithm => 'str', value => 'str');
 

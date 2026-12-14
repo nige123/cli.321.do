@@ -1,0 +1,70 @@
+# When a limit ends a run, the receipt says which, how far the run got,
+# and who stopped it: a harness that stopped at its own limit, or the
+# runtime between attempts.  No model is involved.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Adapter;
+use Do321::Run;
+use Do321RunTest;
+
+my $bg = Cancel.new;
+my $agent = helper();
+
+subtest 'the words a harness uses for its limits' => {
+    is limit-hit('error_max_turns '), FEAT-TURN-LIMIT, 'error_max_turns is the turn limit';
+    is limit-hit('error_max_budget_usd '), FEAT-SPEND-LIMIT, 'error_max_budget_usd is the spend limit';
+    nok limit-hit('error_during_execution ').defined, 'any other error names no limit';
+    my $s = parse-envelope(Q[{"type":"result","subtype":"error_max_turns","is_error":true,"session_id":"s","num_turns":3}]);
+    is $s.subtype, 'error_max_turns', 'the subtype is read from the result';
+}
+
+subtest 'Claude Code stopped at its turn limit' => {
+    my %env = %*ENV, DO_321_CLAUDE_SANDBOX => 'off', FAKE_CLAUDE_MODE => 'max-turns', FAKE_CLAUDE_TURNS => '3';
+    my $reg = Registry.new.register-hidden(new-procedure()).register(ClaudeCode.new(:binary(fake-claude().Str), :kill-wait(3), :%env));
+    my %wp = pkg-for($agent, 'build it', 'built');
+    %wp<capabilities><limits><maxTurns> = 2;
+    my %r = runner($reg).run($bg, %wp, $agent, Options.new);
+    is %r<status>, STATUS-FAILED, 'the run failed';
+    is %r<attempts>[*-1]<endReason>, 'turn_limit', 'and its attempt ended at the turn limit, not a harness error';
+    is %r<attempts>[*-1]<model>, 'claude-fake-1', 'the attempt names the model Claude Code said it ran';
+    is %r<stop><reason>, FEAT-TURN-LIMIT, 'the receipt says a turn limit ended it' or diag %r<stop>.raku;
+    ok %r<stop><limit> == 2 && %r<stop><reached> == 3, 'with the limit and the turns as Claude Code counted them' or diag %r<stop>.raku;
+    is %r<stop><issuer><kind>, 'harness', 'stopped by the harness';
+    my $g = @(%r<authority><guarantees> // []).first(*<name> eq FEAT-TURN-LIMIT);
+    is $g<evidence>, 'observed', 'and the turn limit is seen held by this run' or diag $g.raku;
+}
+
+subtest 'the runtime ends a run whose budget is spent' => {
+    my $stub = new-stub(True, :release(Promise.new), :cost({ usd => 0.6, basis => COST-HARNESS }));
+    my %wp = pkg-for($agent, 'build it', 'built');
+    %wp<capabilities><limits> = load('Limits', { maxUsd => 0.5, network => NETWORK-OPEN });
+    my $ch = Mailbox.new;
+    my $col = Collector.new;
+    my $done = run-in-background(runner(stub-registry($stub)), %wp, $agent, Options.new(:directives($ch), :sink($col)));
+    $col.wait(EVENT-PROGRESS);
+    $ch.send(directive(%wp<packageId>, 1, DIRECTIVE-STEER, 'more'));
+    my %r = await $done;
+    is %r<stop><reason>, FEAT-SPEND-LIMIT, 'the receipt says the spend limit ended it' or diag %r<stop>.raku;
+    ok %r<stop><limit> == 0.5 && %r<stop><reached> == 0.6 && %r<stop><issuer><kind> eq 'runtime', 'the limit, the spend, and the runtime that stopped it' or diag %r<stop>.raku;
+}
+
+subtest 'a run that ran out of time' => {
+    my $stub = new-stub(False, :release(Promise.new));
+    my %wp = pkg-for($agent, 'hang', 'done');
+    %wp<capabilities><limits> = load('Limits', { timeout => '40ms', network => NETWORK-OPEN });
+    my %r = runner(stub-registry($stub)).run($bg, %wp, $agent, Options.new);
+    ok %r<stop><reason> eq FEAT-TIMEOUT && %r<stop><limit> == 0.04, 'the receipt says the time limit ended it' or diag %r<stop>.raku;
+}
+
+subtest 'a run no limit ended has no stop' => {
+    my $stub = new-stub(True, :cost({ usd => 0.1, basis => COST-HARNESS }));
+    my %wp = pkg-for($agent, 'build it', 'built');
+    my %r = runner(stub-registry($stub)).run($bg, %wp, $agent, Options.new);
+    nok %r<stop>.defined, 'nothing is said' or diag %r<stop>.raku;
+}
+
+done-testing;

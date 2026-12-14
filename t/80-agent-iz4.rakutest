@@ -1,0 +1,81 @@
+# An agent's own IZ4 on its receipt, as facts read by iz4: the file's
+# sha256, its namespace and the ids of its promises.  Never under
+# guarantees unless a controller holds it.  A package whose IZ4 iz4
+# reads as invalid is refused before any harness starts.  Needs iz4.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Digest;
+use Do321::Trust;
+use Do321::Adapter;
+use Do321::Controller;
+use Do321::Run;
+use Data::Native;
+use Do321RunTest;
+
+plan :skip-all('iz4 is not installed here') unless iz4-binary() ne '';
+
+my $bg = Cancel.new;
+# A valid IZ4, foundation word for word: this repository's own.
+my $GOOD = repo-root().add('IZ4').slurp;
+my @OWN = $GOOD.lines.grep(/^ 'PROMISE ' /).map(*.substr(8).trim);
+
+sub with-iz4(Str $text --> Loaded) {
+    my $dir = temp-dir().add('promised');
+    run 'cp', '-r', fixture('example.test/helper').Str, $dir.Str;
+    $dir.add('IZ4').spurt($text);
+    write-digest-file($dir, compute($dir)[0]);
+    my %m = parse-json($dir.add('agent.json').slurp);
+    my $c = trust-config({ schema => SCHEMA-TRUST-CONFIG, publishers => { 'example.test' => {
+        packages => { helper => { path => $dir.Str, version => %m<version>, digest => compute($dir)[0], trust => LEVEL-DEVELOPMENT } } } } });
+    load-resolved($c.resolve('example.test/helper'));
+}
+
+sub go(Loaded $a, :@controllers = (IZ4.new,)) {
+    my $stub = new-stub(True);
+    my %r = runner(stub-registry($stub)).run($bg, pkg-for($a, 'x', 'y'), $a, Options.new(:@controllers));
+    ($%r, $stub);
+}
+
+subtest 'a valid IZ4 is named on the receipt' => sub {
+    my $a = with-iz4($GOOD);
+    my %d = IZ4.new.discover($a.root);
+    plan :skip-all("this iz4 does not read the test IZ4 as valid: {%d<reason>}") unless %d<available>;
+    my %r = go($a)[0];
+    my %i = %r<agent><iz4> // {};
+    ok %i<read>, 'iz4 read it' or diag %r<uncertain>.raku;
+    is %i<sha256>, sha256-hex($a.root.IO.add('IZ4').slurp(:bin)), 'the sha256 of the file';
+    is %i<namespace>, %d<namespace>, 'its namespace';
+    ok @OWN && @(%i<promises>).sort eqv @OWN.sort, 'its own promises, foundations left out' or diag %i<promises>.raku;
+    nok @(%i<promises>).first(*.ends-with('.iz4.you')), 'no foundation among them';
+    nok @((%r<authority> // {})<guarantees> // []).first({ .<name> eq any(@OWN) }), 'and none is listed as a guarantee';
+}
+
+subtest 'an IZ4 iz4 rejects is refused before any harness starts' => sub {
+    my $a = with-iz4("IZ4 helper.example.test\n\nPROMISE\n  ALWAYS\n");
+    my %d = IZ4.new.discover($a.root);
+    plan :skip-all('this iz4 reads the broken IZ4 as valid') if %d<available>;
+    my ($r, $stub) = go($a); my %r = %$r;
+    is %r<status>, STATUS-DENIED, 'denied';
+    ok %r<denied><reason>.contains("own IZ4"), 'saying why' or diag %r<denied>.raku;
+    is $stub.attempts.elems, 0, 'and no harness ran';
+}
+
+subtest 'where iz4 is not asked, only the sha256 is said' => sub {
+    my $a = with-iz4($GOOD);
+    my %r = go($a, controllers => ())[0];
+    my %i = %r<agent><iz4> // {};
+    ok !%i<read> && %i<sha256>.chars == 64 && !@(%i<promises>), 'the file is named, its promises are not' or diag %i.raku;
+    ok @(%r<uncertain> // []).first(*.contains("own IZ4 was not read")), 'and the receipt says so';
+}
+
+subtest 'a package with no IZ4 says nothing of one' => sub {
+    my %r = go(helper())[0];
+    nok %r<agent><iz4>.defined, 'nothing';
+}
+
+done-testing;

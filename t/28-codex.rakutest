@@ -11,6 +11,7 @@ use Do321::Async;
 use Do321::Adapter;
 use Do321::Codex;
 use Do321::Harnesses;
+use Do321::Run;
 
 my $fake = repo-root().add('testdata/fakecodex/codex').Str;
 my $dir = temp-dir();
@@ -110,6 +111,22 @@ subtest 'a run, read from its stream' => {
     nok @ev.first({ (.<text> // '') eq 'thinking' }), 'its reasoning is not shown as speech';
     is $out.cost<tokens>, 1500, 'tokens as Codex counted them';
     is $out.cost<basis>, COST-UNREPORTED, 'and no money claimed: Codex does not report it';
+}
+
+subtest 'the model, as Codex recorded it' => {
+    my $home = $dir.add('codex-home');
+    my $d = Date.today;
+    my $day = $home.add(sprintf('sessions/%04d/%02d/%02d', $d.year, $d.month, $d.day));
+    $day.mkdir;
+    $day.add('rollout-2026-12-12T09-00-00-0199a7f2-0000-7000-8000-00000000c0de.jsonl').spurt(
+        qq[\{"type":"session_meta","payload":\{"id":"x"\}\}\n\{"type":"turn_context","payload":\{"model":"gpt-test-1","effort":"low"\}\}\n]);
+    my ($out, $) = drive(spec(:grants([CAP-REPO-READ])), CODEX_HOME => $home.Str);
+    is $out.model, 'gpt-test-1', 'the model is read from the session file of its thread';
+    is codex-thread-model('0199a7f2-0000-7000-8000-00000000c0de', home => $dir.add('nowhere').Str), '', 'and nothing is said when there is none';
+    is codex-thread-model('../x', home => $home.Str), '', 'a thread id is never a path';
+    my %c = priced(%( usd => 0, turns => 2, tokens => 10, basis => COST-UNREPORTED ));
+    nok %c<usd>.defined, 'money nobody reported is null on the receipt, not a zero';
+    is priced(%( usd => 0.5, basis => COST-HARNESS ))<usd>, 0.5, 'and a reported figure stands';
 }
 
 subtest 'a structured result' => {

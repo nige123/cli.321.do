@@ -131,6 +131,30 @@ sub codex-strict-schema($s) is export {
     %o;
 }
 
+#| The model a Codex thread ran on, as Codex recorded it in the thread's
+#| own session file; '' when that file cannot be found or does not say.
+#| Codex's --json stream never names the model, so this is the only
+#| place it is told.  Only the model is read from the file.
+sub codex-thread-model(Str $thread, Str :$home = (%*ENV<CODEX_HOME> // "{%*ENV<HOME> // ''}/.codex") --> Str) is export {
+    return '' if $thread eq '' || $thread.contains('/');
+    my $sessions = $home.IO.add('sessions');
+    return '' unless $sessions.d;
+    # A thread is written under the local day it began: look at the last few.
+    for (0..2).map({ Date.today - $_ }) -> $d {
+        my $dir = $sessions.add(sprintf('%04d/%02d/%02d', $d.year, $d.month, $d.day));
+        next unless $dir.d;
+        my $file = $dir.dir(test => *.ends-with("-$thread.jsonl")).head or next;
+        for $file.lines -> $l {
+            next unless $l.contains('"turn_context"');
+            my $o = try parse-json($l);
+            my $m = $o ~~ Associative && $o<payload> ~~ Associative ?? $o<payload><model> !! Any;
+            return $m if $m ~~ Str && $m ne '';
+        }
+        return '';
+    }
+    '';
+}
+
 sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
 
 sub first-line(Str $s, Int $max --> Str) {
@@ -357,6 +381,9 @@ class Codex does Adapter is export {
         my ($thread, $said, $failure, $completed, $tokens, $turns) =
             $lock.protect({ ($stream.thread, $stream.said.List, $stream.failure, $stream.completed, $stream.tokens, $stream.turns) });
         my $out = Outcome.new(:session-ref($thread));
+        # Codex writes its sessions under the home it was given.
+        my %e = %!env || %*ENV;
+        $out.model = codex-thread-model($thread, home => (%e<CODEX_HOME> // "{%e<HOME> // ''}/.codex"));
         $out.final-words = cap-tail($said.join("\n\n"), 32 * 1024);
         # Codex reports tokens, not money: the cost says so.
         $out.cost = doc('Cost', usd => 0, turns => $turns, tokens => $tokens, basis => COST-UNREPORTED);

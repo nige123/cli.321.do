@@ -95,13 +95,13 @@ sub topics(--> List) is export {
       '321 alone at a terminal opens it too; in a pipe it prints this help. Mission Control: a line an agent, the 3 2 1 (what to do about the run under the cursor; Enter does the first) and a prompt to speak to it. Runs keep going when you close it. The first time it opens a welcome plays; any key ends it, and welcome plays it again. In a pipe, 321 start, 321 stop and --brief do the same work.',
       '321 tui'),
     t('start', RUNS-MORE, 'start a run that keeps going when you leave',
-      ['321 start <agent> <request...>', '321 start --package FILE [--signature FILE] [--continue RECEIPT]'],
-      'The run gets an id, a host process of its own and a budget, and goes on after this terminal closes. --harness asks for one harness; the run is refused if it cannot enforce what the agent needs. --isolate gives the run a git worktree of its own, so two runs can work in one repository. --package FILE hosts a work package something else issued, as it stands, under its packageId; --continue RECEIPT goes on from that receipt as a new run.',
+      ['321 start <agent> <request...>', '321 start --package FILE [--signature FILE] [--continue|--follows RECEIPT]'],
+      'The run has its own id, host and budget, and goes on after this terminal closes. --harness asks for one harness; the run is refused if it cannot enforce what the agent needs. --isolate gives it a git worktree of its own. --package FILE hosts a work package something else issued, as it stands; --continue RECEIPT goes on from that receipt as a new run; --follows RECEIPT comes after the run of another package, on its harness session.',
       '321 start <agent> tidy the README', :shown('start <agent> <request...>')),
     t('orchestration', RUNS-MORE, 'an agent that delegates plans; 321 checks it and runs it',
       ['321 <agent that delegates> <objective...>', '321 orchestration [list|show|follow|stop|resume] [<id>]'],
-      'An agent whose package delegates (d1on) answers with a plan: units, each for one agent, in order or at once, with an independent review where it asks. The plan is refused whole if a unit is for an agent off its team or needs more than you could grant that agent yourself. Each unit is a run of its own, spending from what is left of the budget; stop stops every run under it.',
-      '321 d1on fix the failing test and have the fix checked', :shown('orchestration')),
+      'An agent whose package delegates (n1on) answers with a plan: units, each for one agent, in order or at once, with an independent review where it asks. The plan is refused whole if a unit is for an agent off its team or needs more than you could grant that agent yourself. Each unit is a run of its own, spending from what is left of the budget; stop stops every run under it.',
+      '321 n1on fix the failing test and have the fix checked', :shown('orchestration')),
     t('stop', RUNS-MORE, 'ask a run to stop, and wait for its own word',
       ['321 stop <run>', '321 stop <run> --force'],
       'Asks through the run\'s inbox and waits for the run to say it stopped. --force stops a run whose host is not answering, by process identity. A run is named by its id or the last three characters of it.',
@@ -261,10 +261,10 @@ sub topics(--> List) is export {
     t('options', 'The tool', 'the options that go before the agent name',
       ['321 [options] <agent> <request...>',
        '  --workspace DIR        --package-dir DIR      --attach FILE',
-       '  --done TEXT            --grant CAP            --adapter NAME',
+       '  --done TEXT            --grant CAP            --harness NAME',
        '  --placement client|server|either   --network none|provider_only|open',
        '  --non-interactive  --trust FILE  --verbose  --json  --brief  --plain'],
-      'workspace: where the work happens. done: a completion condition, in order. grant: a capability in policy. network: the agent\'s own; shell never implies it. verbose: the whole run. json, brief, plain: for pipes.',
+      'workspace: where the work happens. done: a completion condition. grant: a capability. harness: which one runs it. network: the agent\'s own; shell never implies it. verbose: everything. json, brief, plain: for pipes.',
       "321 --done 'a note exists' <agent> note: remember the milk", :shown('help options')),
     t('version', 'The tool', 'which 321 this is', ['321 version'], '', '321 version'),
     t('help', 'The tool', 'this help',
@@ -448,7 +448,7 @@ sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Boo
     my %p = (%r<evidence><proposal> // {}).Hash;
     my ($service, $target) = ((%p<service> // ''), (%p<target> // ''));
     my @allowed = $dp-execute.split(',').map(*.trim).grep(* ne '');
-    my $deployed = %r<evidence><externalAction>.defined;
+    my $deployed = %r<evidence><externalAction>.defined && (%r<evidence><externalAction><outcome> // '') ne 'failed';
     my $not-performed = so @calls.grep({ (.<unavailable> // '') ne '' });
 
     if $status eq 'completed' || $status eq 'no_change' {

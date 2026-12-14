@@ -1,0 +1,74 @@
+# Checks a package marks observe: run by 321 after the agent has stopped
+# and recorded on the receipt as the runtime's, and deciding nothing.  A
+# verifier that wants the record of a test the case expects to fail asks
+# for it this way, and the run ends as the agent and the other checks say.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Adapter;
+use Do321::Run;
+use Do321::SkillBundle;
+
+use Do321RunTest;
+my $bg = Cancel.new;
+my $agent = helper();
+my $confined = so check-confinement(temp-dir().Str);
+
+sub workspace(--> IO::Path) {
+    my $ws = temp-dir();
+    run 'git', '-C', $ws.Str, 'init', '-q', :out, :err;
+    $ws.add('tests').mkdir;
+    $ws.add('tests/accept.sh').spurt("#!/bin/sh\ngrep -qx 'nine of nine' state/job.txt\n");
+    $ws.add('state').mkdir;
+    $ws.add('state/job.txt').spurt("four of nine\n");
+    $ws;
+}
+
+sub pkg(IO::Path $ws, @checks, :@granted = [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]) {
+    my %wp = pkg-for($agent, 'finish the migration', 'all nine batches are migrated', 'the job says how far it got');
+    %wp<workspace> = load('Workspace', { kind => 'git', path => $ws.Str, ownership => 'caller' });
+    %wp<capabilities><granted> = [ |@granted ];
+    %wp<completion> = load('Completion', { conditions => %wp<completion><conditions>, checks => @checks.Array });
+    %wp;
+}
+
+my sub pin(IO::Path $ws, Str $rel) { %( $rel => blob-digest($ws.add($rel).slurp(:bin)) ) }
+my sub says-done(**@extra) { [ |@extra, %( kind => 'assert', condition => 1, met => True, proof => 'all nine migrated' ),
+                                    %( kind => 'assert', condition => 2, met => True, proof => 'the job says nine of nine' ) ] }
+my sub go(%wp, @script) { runner(fake-registry([ |@script ])).run($bg, %wp, $agent, Options.new(:adapter<fake>)) }
+
+subtest 'an observing check that fails is recorded and decides nothing' => sub {
+    plan :skip-all('no bwrap here to confine a check') unless $confined;
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, observe => True, argv => ['sh', 'tests/accept.sh'] ), ]);
+    my %r = go(%wp, says-done());
+    check-receipt(%r);
+    is %r<checks>[0]<result>, CHECK-FAILED, 'the check failed';
+    ok %r<checks>[0]<observe> && %r<checks>[0]<by> eq 'runtime', 'recorded as an observation, by the runtime';
+    is %r<status>, STATUS-COMPLETED, 'and the run ends as it would have without it' or diag %r<blockedOn>;
+}
+
+subtest 'an observing pin that is broken is recorded and decides nothing' => sub {
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'pinned', observe => True, files => pin($ws, 'tests/accept.sh') ), ]);
+    my %r = go(%wp, says-done(%( kind => 'write', path => 'tests/accept.sh', content => "#!/bin/sh\nexit 0\n" )));
+    check-receipt(%r);
+    is %r<checks>[0]<result>, CHECK-TAMPERED, 'the change is seen';
+    is %r<status>, STATUS-COMPLETED, 'and the run is not blocked by it' or diag %r<blockedOn>;
+}
+
+subtest 'a check beside it still decides' => sub {
+    my $ws = workspace();
+    my %wp = pkg($ws, [ %( name => 'seen', observe => True, files => pin($ws, 'state/job.txt') ),
+                        %( name => 'kept', files => pin($ws, 'tests/accept.sh') ) ]);
+    my %r = go(%wp, says-done(%( kind => 'write', path => 'tests/accept.sh', content => "#!/bin/sh\nexit 0\n" )));
+    check-receipt(%r);
+    is %r<status>, STATUS-BLOCKED, 'the deciding check blocks the run';
+    ok %r<blockedOn>.contains('kept') && !%r<blockedOn>.contains('seen'), 'naming only it' or diag %r<blockedOn>;
+}
+
+done-testing;

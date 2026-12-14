@@ -282,6 +282,7 @@ sub commands(--> List) is export {
                   Flag.new(name => '--workspace', :takes, values => 'dir', what => 'where the work happens'),
                   Flag.new(name => '--package', :takes, values => 'file', what => 'host a work package something else issued'),
                   Flag.new(name => '--continue', :takes, values => 'file', what => 'the receipt a hosted package goes on from'),
+                  Flag.new(name => '--follows', :takes, values => 'file', what => 'the receipt of the run a hosted package comes after'),
                   Flag.new(name => '--signature', :takes, values => 'file', what => 'its issuer\'s signature over the hosted package: brings it into Terrain'))),
     Cmd.new(name => 'stop', group => RUNS-MORE, what => 'ask a run to stop, and wait for its own word',
         flags => (Flag.new(name => '--force', what => 'when its host is not answering'),)),

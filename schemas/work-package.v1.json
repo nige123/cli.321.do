@@ -56,7 +56,8 @@
               "condition": { "type": "integer", "minimum": 1 },
               "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
               "files": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" } },
-              "timeout": { "type": "string" }
+              "timeout": { "type": "string" },
+              "observe": { "type": "boolean", "description": "Recorded on the receipt and decides nothing, the condition it names included: the run ends as it would without it." }
             }
           }
         }

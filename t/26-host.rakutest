@@ -278,6 +278,30 @@ subtest 'a package something else issued is hosted as it stands' => {
     $receipt.spurt(encode-json(%( schema => SCHEMA-RUN-RECEIPT, packageId => new-ulid(), runId => $id )) ~ "\n");
     ($rc, $out, $err) = mc('--json', 'start', '--package', $f.Str, '--continue', $receipt.Str);
     isnt $rc, 0, 'a receipt of another package is refused before anything is made';
+    # a follow-up: a new package after the run of another, the next turn of a talk
+    my $nid = new-ulid();
+    my $nf = $home.add("$nid.json");
+    $nf.spurt($f.slurp.subst($id, $nid, :g));
+    $receipt.spurt(encode-json(%( schema => SCHEMA-RUN-RECEIPT, packageId => $id, runId => $id, receiptId => new-ulid(), status => 'completed' )) ~ "\n");
+    ($rc, $out, $err) = mc('--json', 'start', '--package', $nf.Str, '--follows', $receipt.Str);
+    is $rc, 0, 'a follow-up starts' or diag $err;
+    my $fu = run-dir(parse-json($out)<runId>);
+    @runs.push($fu);
+    is $fu.id, $nid, 'as its own package: the run id is the new packageId';
+    is $fu.run<follows><runId>, $id, 'naming the run it comes after';
+    ok $fu.dir.add('follows-receipt.json').e, 'with that receipt kept beside it for the runtime';
+    ok wait-for({ !$fu.live-file.e && ($fu.receipt-file.e || $fu.ended-file.e) }), 'the runtime judged the receipt and the run ended' or diag ($fu.log-file.e ?? $fu.log-file.slurp !! '');
+    my $sid = new-ulid();
+    my $sf = $home.add("$sid.json");
+    $sf.spurt($f.slurp.subst($id, $sid, :g));
+    ($rc, $out, $err) = mc('--json', 'start', '--package', $sf.Str, '--continue', $receipt.Str, '--follows', $receipt.Str);
+    ok $rc != 0 && $err.contains('give one'), '--continue and --follows are not both given' or diag $err;
+    $receipt.spurt(encode-json(%( schema => SCHEMA-RUN-RECEIPT, packageId => $sid, runId => $sid )) ~ "\n");
+    ($rc, $out, $err) = mc('--json', 'start', '--package', $sf.Str, '--follows', $receipt.Str);
+    ok $rc != 0 && $err.contains('--continue'), 'a receipt of the same package is a continuation, not a follow-up' or diag $err;
+    ok !run-dir($sid).dir.e, 'and nothing is made';
+    ($rc, $out, $err) = mc('start', '--follows', $receipt.Str, 'helper', 'words');
+    ok $rc != 0 && $err.contains('--follows goes with --package'), '--follows is for a hosted package' or diag $err;
     # the words
     ($rc, $out, $err) = mc('start', '--package');
     ok $rc != 0 && $err.contains('--package needs'), 'the flag needs its file' or diag $err;
@@ -285,6 +309,7 @@ subtest 'a package something else issued is hosted as it stands' => {
     ok $rc != 0 && $err.contains('alone'), 'a package and an agent are not both given' or diag $err;
     ($rc, $out, $err) = mc('help', 'start');
     ok $out.contains('--package FILE'), 'help start names the flag, so a caller can probe for it' or diag $out;
+    ok $out.contains('--follows'), 'and --follows, likewise' or diag $out;
 }
 
 subtest 'a package that leaves its git workspace path to the caller' => {

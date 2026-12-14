@@ -730,8 +730,8 @@ class Session is export {
 
     method !init() {
         my $run-id = $!opts.run-id ne '' ?? $!opts.run-id !! new-ulid();
-        my %agent-ref = %!wp<agent>;
-        with $!agent { %agent-ref = doc('AgentRef', id => .id, version => .manifest<version>, digest => .digest) }
+        my %agent-ref = load('RunAgentRef', %!wp<agent>);
+        with $!agent { %agent-ref = doc('RunAgentRef', id => .id, version => .manifest<version>, digest => .digest) }
         %!receipt = doc('RunReceipt', schema => SCHEMA-RUN-RECEIPT, receiptId => new-ulid(), packageId => %!wp<packageId>,
             supersedesPackageId => %!wp<supersedesPackageId>, runId => $run-id, issuer => %!wp<issuer>,
             correlation => %!wp<correlation>, agent => %agent-ref, attempts => [],
@@ -751,6 +751,7 @@ class Session is export {
             $!attempt-base = @(%prev<attempts> // []).elems;
             $!attempt-base += %prev<continues><attempts> with %prev<continues>;
             %!spent = load('Cost', %prev<cost>);
+            %!spent<usd> //= 0;
             %!receipt<continues> = doc('Continuation', runId => %prev<runId>, receiptId => %prev<receiptId>,
                 receiptDigest => %prev<receiptDigest>, attempts => $!attempt-base);
             my @att = @(%prev<attempts> // []);
@@ -809,6 +810,33 @@ class Session is export {
 
     #| Refuse packages the runtime must not execute at all.  Returns
     #| (reason, details) with reason '' when the package may run.
+    #| The agent's own IZ4, read by iz4 as the project's is, and put on
+    #| the receipt as facts: the file's sha256, its namespace and the ids
+    #| of its promises.  Never a claim that any was kept: a promise is a
+    #| guarantee only where a controller holds it.  The reason, when iz4
+    #| reads the file as invalid, so the run is refused before any
+    #| harness starts; Str otherwise.  Where iz4 cannot be asked, the
+    #| file's sha256 alone is said, with read false, and why.
+    method own-iz4(--> Str) {
+        without $!agent { return Str }
+        my $file = $!agent.root.IO.add('IZ4');
+        return Str unless $file.f;
+        my $sha = (try sha256-hex($file.slurp(:bin))) // '';
+        my @given = $!opts.controllers.defined ?? @($!opts.controllers) !! default-controllers();
+        my $iz4 = @given.first(IZ4);
+        my %d = $iz4.defined ?? $iz4.discover($!agent.root) !! %( reason => 'no iz4 controller drives this run' );
+        my $mine = (%d<subject> // '') ne '' && %d<subject>.IO.resolve.Str eq $file.resolve.Str;
+        if $mine && %d<available> {
+            %!receipt<agent><iz4> = doc('AgentIZ4', namespace => (%d<namespace> // '').Str, sha256 => $sha,
+                promises => [ @(%d<promises> // []).map(*.Str) ], read => True);
+            return Str;
+        }
+        return %d<reason>.Str if $mine && (%d<reason> // '').starts-with('the IZ4 is invalid');
+        %!receipt<agent><iz4> = doc('AgentIZ4', sha256 => $sha, promises => [], read => False);
+        self!uncertain("the agent's own IZ4 was not read, so its promises are not named: " ~ ((%d<reason> // '') || 'iz4 read another file'));
+        Str;
+    }
+
     method check(--> List) {
         my $ps = validate-work-package(%!wp);
         return ('the work package is invalid', [ |$ps.list.map(*.Str) ]) if $ps;
@@ -976,6 +1004,7 @@ class Session is export {
             if $reason ne '' {
                 %!receipt<status> = STATUS-FAILED;
                 %!receipt<summary> = 'budget exhausted: ' ~ $reason;
+                %!receipt<stop> //= doc('StopInfo', issuer => %( kind => 'runtime', id => 'budget' ), at => &!now(), |self.budget-stop);
                 %!receipt<evidence><errors> = [ |@(%!receipt<evidence><errors> // []), $reason ];
                 last;
             }
@@ -1003,9 +1032,11 @@ class Session is export {
             }
             %!spent = add-cost(%!spent, $out.cost);
             %!receipt<attempts>.push(doc('Attempt', n => $n, adapter => $!adapter.name, startedAt => $started, endedAt => &!now(),
-                endReason => end-reason($out, $boundary, $run-ctx), sessionRef => $out.session-ref, cost => $out.cost,
-                model => $spec.model, effort => $spec.effort, profile => (%!plan<profile> // ''),
+                endReason => end-reason($out, $boundary, $run-ctx), sessionRef => $out.session-ref, cost => priced($out.cost),
+                model => ($out.model ne '' ?? $out.model !! $spec.model), effort => $spec.effort, profile => (%!plan<profile> // ''),
                 input => %input));
+            # a limit the harness stopped at is said as the reason the run ended
+            %!receipt<stop> = doc('StopInfo', issuer => %( kind => 'harness', id => $!adapter.name ), at => &!now(), |$out.stop) if $out.stop;
             if $out.session-ref ne '' {
                 %!receipt<harness><sessionRefs> = [ |@(%!receipt<harness><sessionRefs> // []), $out.session-ref ];
             }
@@ -1019,6 +1050,9 @@ class Session is export {
             if $run-ctx.deadline-exceeded {
                 %!receipt<status> = STATUS-FAILED;
                 %!receipt<summary> = 'no result within the time allowed';
+                my $secs = try parse-duration(%!wp<capabilities><limits><timeout>.Str);
+                %!receipt<stop> //= doc('StopInfo', issuer => %( kind => 'runtime', id => 'timeout' ), at => &!now(),
+                    reason => FEAT-TIMEOUT, |($secs ?? (limit => $secs) !! ()));
                 %!receipt<evidence><errors> = [ |@(%!receipt<evidence><errors> // []), 'timeout: ' ~ %!wp<capabilities><limits><timeout> ];
                 last;
             }
@@ -1359,10 +1393,12 @@ class Session is export {
     #| by that check, whatever the agent answered: it is met only when
     #| every check on it passed.  A check bound to no condition that did
     #| not pass blocks the run too.  The agent's answers are kept as given.
+    #| A check the package marked observe is recorded and decides nothing,
+    #| the condition it names included: the run ends as it would without it.
     method check-conditions() {
         my @want = @(%!wp<completion><conditions> // []);
         my %r := %!receipt;
-        my @checks = @(%r<checks> // []);
+        my @checks = @(%r<checks> // []).grep({ !.<observe> });
         return unless @want || @checks;
         my %on;     # condition index -> its checks' results
         for @checks -> %c { %on{%c<condition> - 1}.push(%c<result>) if 1 <= (%c<condition> // 0) <= @want }
@@ -1413,6 +1449,7 @@ class Session is export {
         for @checks -> %c {
             my %res = name => (%c<name> // '').Str, by => 'runtime';
             %res<condition> = %c<condition>.Int if (%c<condition> // 0) > 0;
+            %res<observe> = True if %c<observe>;
             my sub done(Str $result, Str $reason, *%more) { @out.push(doc('CheckResult', |%res, :$result, :$reason, |%more)) }
             if $ws eq '' { done(CHECK-NOT-RUN, 'the run had no workspace to check'); next }
             my @files;
@@ -1645,6 +1682,15 @@ class Session is export {
         %l;
     }
 
+    #| Which budget is spent, as a stop says it: reason, limit, reached;
+    #| empty while both still hold.
+    method budget-stop(--> Hash) {
+        my %l = %!wp<capabilities><limits>;
+        return %( reason => FEAT-SPEND-LIMIT, limit => %l<maxUsd>, reached => %!spent<usd> ) if %l<maxUsd> > 0 && %!spent<usd> >= %l<maxUsd>;
+        return %( reason => FEAT-TURN-LIMIT, limit => %l<maxTurns>, reached => %!spent<turns> ) if %l<maxTurns> > 0 && %!spent<turns> >= %l<maxTurns>;
+        %();
+    }
+
     method budget-exhausted(--> Str) {
         my %l = %!wp<capabilities><limits>;
         return sprintf('spend %.2f USD reached the limit of %.2f', %!spent<usd>, %l<maxUsd>) if %l<maxUsd> > 0 && %!spent<usd> >= %l<maxUsd>;
@@ -1733,10 +1779,19 @@ class Session is export {
                         ~ promises-words(@(%c<promises> // []))) ];
             }
         }
+        # A limit that ended this run was seen to hold, here: its guarantee says so.
+        with %r<stop> -> %s {
+            if (%s<reason> // '') eq any(FEAT-TURN-LIMIT, FEAT-SPEND-LIMIT, FEAT-TIMEOUT) {
+                for @((%r<authority> // {})<guarantees> // []) -> %g {
+                    %g<evidence> = 'observed' if %g<name> eq %s<reason> && %g<status> eq GUARANTEE-ENFORCED;
+                }
+            }
+        }
         %r<cost> = %!spent;
         # a run that ended before any attempt used no model, and says so:
         # a zero without a basis would be unknown, not free
         %r<cost><basis> = COST-NONE if (%r<cost><basis> // '') eq '' && !@(%r<attempts> // []);
+        %r<cost> = priced(%r<cost>);
         %r<endedAt> = &!now();
         %r<conditions> //= [];
         $!mu.protect({ %r<events><emitted> = $!event-seq });
@@ -1755,6 +1810,16 @@ sub end-reason(Outcome $out, Str $boundary, Cancel $ctx --> Str) {
     return 'ended_for_instructions' if $boundary eq BOUNDARY-STEER;
     return 'timeout' if $ctx.deadline-exceeded;
     $out.end-reason eq '' ?? $out.status !! $out.end-reason;
+}
+
+#| A cost as a receipt shows it: money nobody reported is null, never
+#| a zero that reads as free.  A figure that was given stands.  Turns
+#| and tokens stay as counted.
+sub priced(%c --> Hash) is export {
+    return %c unless (%c<basis> // '') eq COST-UNREPORTED && !(%c<usd> // 0);
+    my %p = %c;
+    %p<usd> = Nil;
+    %p;
 }
 
 sub add-cost(%a, %b --> Hash) is export {
@@ -1788,6 +1853,7 @@ class Runner is export {
         $s.emit(EVENT-STARTED, %( agent => $agent.id, trust => $agent.label ));
         my ($reason, $details) = $s.check;
         return $s.deny($reason, @$details) if $reason ne '';
+        with $s.own-iz4 -> $why { return $s.deny("the agent's own IZ4 is not valid", [$why]) }
         my ($grants, $reason2, $details2) = $s.effective-grants;
         # What was asked for and what was granted are both kept, so the
         # receipt shows the difference: a harness able to do more gave

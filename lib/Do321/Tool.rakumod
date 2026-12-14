@@ -24,6 +24,15 @@ class X::Do321::Tool is Exception is export {
 
 sub tool-error(Str $m) { X::Do321::Tool.new(message => $m).throw }
 
+#| The engine ran, and what it did did not succeed: not a refusal.  The
+#| approval held and the action was attempted; rolled-back says whether
+#| the engine said it put the earlier release back.
+class X::Do321::EngineFailed is X::Do321::Tool is export {
+    has Bool $.rolled-back = False;
+}
+
+sub engine-failed(Str $m, Bool :$rolled-back = False) { X::Do321::EngineFailed.new(message => $m, :$rolled-back).throw }
+
 #| One operation a tool offers.
 class Op is export {
     has Str $.name;
@@ -436,13 +445,14 @@ class EngineExecutor does Executor is export {
             run-bounded($!bin, @argv, :%!env, :$timeout, :max-out(64 * 1024), :max-err(64 * 1024));
         my $text = redact(($stdout ~ $stderr).trim);
         my $tail = $text.chars > 2000 ?? '…' ~ $text.substr(*-2000) !! $text;
-        tool-error("engine go did not finish within {go-duration($timeout)}: $tail") if $timed-out;
-        tool-error("engine go failed: exit $code: $tail") unless $started && $code == 0;
+        tool-error("engine go did not start: $tail") unless $started;
+        engine-failed("engine go did not finish within {go-duration($timeout)}: $tail") if $timed-out;
+        engine-failed("engine go failed: exit $code: $tail") unless $code == 0;
         # The engine's go reports a failed gate, an aborted deploy or a
         # rollback in words and exits 0; read them rather than the exit code.
         my $lower = $text.lc;
         for 'deploy aborted', 'rolled back', '[fail]', 'did not recover', "can't reach" -> $bad {
-            tool-error("engine go did not succeed: $tail") if $lower.contains($bad);
+            engine-failed("engine go did not succeed: $tail", rolled-back => $lower.contains('rolled back')) if $lower.contains($bad);
         }
         # What it reports is what it printed.  Its timestamped log lines are
         # its own deploy log's, which it keeps; they are not said again here.

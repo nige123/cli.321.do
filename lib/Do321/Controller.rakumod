@@ -210,7 +210,9 @@ class IZ4 does Controller is export {
         return %( subject => $doc<file>.Str, digest => 'sha256:' ~ $doc<sha256>.Str, available => False,
                   reason => 'the IZ4 is invalid: ' ~ @($doc<errors> // []).join('; ') ) unless $doc<valid>;
         %( subject => $doc<file>.Str, digest => 'sha256:' ~ $doc<sha256>.Str, available => True, reason => '',
-           invariants => [ |@($doc<invariants> // []).map({ identity-of($_) }) ] );
+           invariants => [ |@($doc<invariants> // []).map({ identity-of($_) }) ],
+           namespace => ($doc<namespace> // '').Str,
+           promises => [ |@($doc<invariants> // []).grep({ $_ ~~ Associative && !.<foundation> }).map({ identity-of($_) }) ] );
     }
 
     #| Can this iz4 be driven at all, wherever it is asked?  (drivable,

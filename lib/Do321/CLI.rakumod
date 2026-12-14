@@ -61,7 +61,7 @@ use Do321::RunDir;
 use Do321::Evidence;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.22.0';
+constant VERSION is export = '0.22.1';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {
@@ -224,7 +224,7 @@ sub parse-global(@args --> List) {
             when '--workspace'       { $g.workspace = need() }
             when '--package-dir'     { $g.package-dir = need() }
             when '--placement'       { $g.placement = need() }
-            when '--adapter'         { $g.adapter = need() }
+            when '--adapter' | '--harness' { $g.adapter = need() }
             when '--network'         { $g.network = need() }
             when '--task'            { $g.task = need() }
             when '--profile'         { $g.profile = need() }
@@ -4010,7 +4010,9 @@ sub render-receipt($w, %r, IO::Path $run-dir, Str :$invocation = '', Str :$prefi
             detail("{%p<service>} -> {%p<target>} at $sha; not run: {@(%p<unperformed> // []).join(', ')}");
         }
         my $note = %r<evidence><externalAction>.defined
-            ?? "the plan that was approved and executed (see the receipt's externalAction)"
+            ?? ((%r<evidence><externalAction><outcome> // '') eq 'failed'
+                ?? "the plan that was approved, executed, and failed (see the receipt's externalAction)"
+                !! "the plan that was approved and executed (see the receipt's externalAction)")
             !! 'it is a plan, not an approval, and nothing was deployed';
         detail("written to {$run-dir.add('proposal.json')}; $note");
     }

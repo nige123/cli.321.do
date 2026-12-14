@@ -39,7 +39,7 @@ no change. Its done conditions remain the agent's word unless a check of
 
 ## Why this way
 
-- **Intelligence and authority stay apart.** D1ON chooses the actor; the
+- **Intelligence and authority stay apart.** The planner (n1on) chooses the actor; the
   runtime decides what that actor may do. The planner is granted only
   `model.text`. What it may hand on travels separately, as `delegable`.
   It is never the planner's own, so a harness gives the planner no tool

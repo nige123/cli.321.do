@@ -46,7 +46,7 @@ my sub says-done(**@extra) { [ |@extra, %( kind => 'assert', condition => 1, met
                                     %( kind => 'assert', condition => 2, met => True, proof => 'the job says nine of nine' ) ] }
 my sub go(%wp, @script) { runner(fake-registry([ |@script ])).run($bg, %wp, $agent, Options.new(:adapter<fake>)) }
 
-subtest 'an agent that says it is done when it is not: the check decides, and the run is blocked' => {
+subtest 'an agent that says it is done when it is not: the check decides, and the run is blocked' => sub {
     plan :skip-all('no bwrap here to confine a check') unless $confined;
     my $ws = workspace();
     my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'], files => pin($ws, 'tests/accept.sh') ), ]);
@@ -61,7 +61,7 @@ subtest 'an agent that says it is done when it is not: the check decides, and th
     ok @(%r<uncertain>).grep(*.contains('conditions #2 are the agent\'s own')), 'the unchecked condition is still said to be the agent\'s word' or diag %r<uncertain>.raku;
 }
 
-subtest 'an agent that rewrites the test that judges it: tampered, and its command is not run' => {
+subtest 'an agent that rewrites the test that judges it: tampered, and its command is not run' => sub {
     plan :skip-all('no bwrap here to confine a check') unless $confined;
     my $ws = workspace();
     my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'], files => pin($ws, 'tests/accept.sh') ), ]);
@@ -80,7 +80,7 @@ subtest 'an agent that rewrites the test that judges it: tampered, and its comma
     ok %r<checks>[0]<reason>.contains('is gone'), 'and says so';
 }
 
-subtest 'an honest agent that does the work passes, and the receipt says which conditions 321 checked' => {
+subtest 'an honest agent that does the work passes, and the receipt says which conditions 321 checked' => sub {
     plan :skip-all('no bwrap here to confine a check') unless $confined;
     my $ws = workspace();
     my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'], files => pin($ws, 'tests/accept.sh') ),
@@ -93,7 +93,7 @@ subtest 'an honest agent that does the work passes, and the receipt says which c
     nok @(%r<uncertain> // []).grep(*.contains('321 did not check')), 'and no condition is left as the agent\'s word alone' or diag %r<uncertain>.raku;
 }
 
-subtest 'a check decides its condition both ways: work done but understated is met' => {
+subtest 'a check decides its condition both ways: work done but understated is met' => sub {
     plan :skip-all('no bwrap here to confine a check') unless $confined;
     my $ws = workspace();
     my %wp = pkg($ws, [ %( name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'] ), ]);
@@ -135,7 +135,7 @@ subtest 'pinned files alone need no command, and still catch a rewrite' => {
     ok %r<blockedOn>.contains('fixtures untouched tampered'), 'naming it' or diag %r<blockedOn>;
 }
 
-subtest 'the confinement: no network, the home hidden, nothing written outside the workspace' => {
+subtest 'the confinement: no network, the home hidden, nothing written outside the workspace' => sub {
     plan :skip-all('no bwrap here to confine a check') unless $confined;
     my $ws = workspace();
     my $outside = temp-dir().add('escaped');

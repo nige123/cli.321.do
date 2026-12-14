@@ -33,7 +33,7 @@ use Do321::Resources;
 use Do321::Dossier;
 use Do321::Issuers;
 
-constant HOST-VERSION is export = '0.22.0';
+constant HOST-VERSION is export = '0.22.1';
 #| How long a delivered stop may take before the host signals the runtime.
 constant STOP-GRACE = 30;
 #| How long a stopped process gets between SIGTERM and SIGKILL.
@@ -208,7 +208,7 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
 #| knows it before the host answers.  A continuation runs the same
 #| package again from its receipt, so that run needs an id of its own,
 #| and the issuer reads it from the answer.  Returns (RunDir, error).
-sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO::Path :$home = home-dir(),
+sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', Str :$follows = '', IO::Path :$home = home-dir(),
                    Str :$via = '321 start --package', Str :$harness = '', Str :$signature = '' --> List) is export {
     return (RunDir, "no such file: $file") unless $file.f;
     my $raw = try $file.slurp;
@@ -257,6 +257,19 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
         return (RunDir, "$continue is the receipt of package {$p<packageId> // ''}, not $id") if ($p<packageId> // '') ne $id;
         %prev = %$p;
     }
+    return (RunDir, '--continue goes on with the same package, --follows comes after another: give one') if $continue ne '' && $follows ne '';
+    # a follow-up: a new package after an earlier run, often the next turn
+    # of one talk.  The receipt is kept with the run; the runtime checks it
+    # and, on the same harness, takes its session on.  Its budget is its own.
+    my $after-bytes;
+    if $follows ne '' {
+        return (RunDir, "no such receipt: $follows") unless $follows.IO.f;
+        $after-bytes = try $follows.IO.slurp(:bin);
+        return (RunDir, "cannot read $follows: {$!.message}") if $!;
+        my $p = try parse-json($after-bytes.decode);
+        return (RunDir, "$follows is not a run receipt") unless $p ~~ Associative && ($p<schema> // '') eq SCHEMA-RUN-RECEIPT;
+        return (RunDir, "$follows is the receipt of this same package: a run that goes on from it takes --continue") if ($p<packageId> // '') eq $id;
+    }
     # a package that comes signed is what its signature says, or nothing: one
     # that does not hold is refused, never run as if it had come unsigned.  An
     # issuer trusted with signatures required refuses one that comes without.
@@ -296,8 +309,10 @@ sub launch-package(IO::Path $file, Str :$workspace = '', Str :$continue = '', IO
     my %told = $ws ne '' ?? join-linked(%wp, $ws, :$home, :%issuer, :unsigned($unsigned // '')) !! %();
     write-atomic(dossier-file($rd), encode-json-pretty(%( schema => 'dossier.v1', |%told )) ~ "\n", :durable) if %told<step> && %told<lines>;
     write-atomic(continued-file($rd), $prev-bytes.decode, :durable) if %prev;
+    write-atomic(follows-file($rd), $after-bytes.decode, :durable) with $after-bytes;
     my %run = schema => SCHEMA-RUN, runId => $rd.id, attempt => 1,
         continues => (%prev ?? %( runId => (%prev<runId> // '').Str, receiptDigest => digest-bytes($prev-bytes) ) !! Nil),
+        follows => ($after-bytes.defined ?? %( runId => ((try parse-json($after-bytes.decode))<runId> // '').Str, receiptDigest => digest-bytes($after-bytes) ) !! Nil),
         agent => agent-words(%wp<agent><id>.Str), request => %wp<objective>.Str, workspace => $ws,
         grants => [ |@((%wp<capabilities> // {})<granted> // []) ],
         harness => { requested => $adapter }, isolation => Nil,
