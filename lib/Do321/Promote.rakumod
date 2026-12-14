@@ -170,31 +170,15 @@ sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$descri
     fail-with("'$name' is not a skill name: 2 to 48 lowercase letters, numbers and single hyphens, not starting or ending with one") unless skill-name-ok($name);
     fail-with('name the lessons that make it: 321 lessons lists them') unless @ids;
     fail-with('this directory is in no repository, so there are no lessons here to make a skill of') if $place eq '';
-    my @ls;
-    for @ids.unique -> $id {
-        my $l = lessons-in-reach($place, %policy).first({ (.<id> // '') eq $id });
-        fail-with("no lesson here is called '$id'") without $l;
-        my $state = ($l<state> // '').Str;
-        fail-with("lesson $id is on trial: it goes into a skill once the runs or a person have kept it (321 lessons keep $id)") if $state eq 'trial';
-        fail-with("lesson $id was reverted: it is not advice anyone should be given") unless $state eq 'kept';
-        @ls.push($l.Hash);
-    }
+    my @ls = kept-lessons-called(@ids, $place, %policy);
     my @owners = @ls.map({ (.<owner> // '').Str }).unique;
     my $private = $sharing eq 'private' || ($sharing eq '' && @owners.first(* ne '').defined);
     if $private {
         fail-with('a private skill is confidential to one scope, and these lessons belong to more than one: ' ~ @owners.map({ $_ eq '' ?? place-name($place) !! $_ }).join(', ')) if @owners > 1;
     }
-    else {
-        for @ls -> $l {
-            my @why = private-in($l<text>.Str);
-            fail-with("lesson {$l<id>} cannot go into a skill that may be shared: {@why.join('; ')}. --private keeps the skill to where the lesson belongs") if @why;
-        }
-    }
+    else { refuse-what-shows-somebody(@ls) }
     my @agents = @ls.map({ ((.<scope> // {})<agent> // '').Str }).grep(* ne '').unique;
-    # what it is and when to use it, as the format asks of a description
-    my $who = @agents ?? @agents.map(*.uc).join(' and ') !! 'an agent';
-    my $desc = ($description ne '' ?? $description
-        !! "How $who works, from {@ls.elems} {@ls.elems == 1 ?? 'lesson' !! 'lessons'} kept by its runs. Use when giving $who work of this kind.").subst(/\s+/, ' ', :g).trim;
+    my $desc = description-of(@ls, @agents, $description);
     fail-with('the description is longer than the 300 characters the registry takes') if $desc.chars > 300;
     my $text = skill-text-from($name, $desc, @ls);
     with skill-problems($text, folder => $name) -> @p { fail-with("the skill made would not meet the open format: {@p.join('; ')}") if @p }
@@ -205,6 +189,38 @@ sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$descri
                       !! (sharedFrom => @owners.map({ $_ eq '' ?? place-name($place) !! $_ }).Array)) ), 'lessons');
     mark-in-skill($_, $meta<id>.Str) for @ls;
     ($meta, $what);
+}
+
+#| The lessons named, each one in reach of this place and kept: a lesson
+#| on trial or reverted is not advice to make a skill of.
+my sub kept-lessons-called(@ids, Str $place, %policy --> List) {
+    my @ls;
+    for @ids.unique -> $id {
+        my $l = lessons-in-reach($place, %policy).first({ (.<id> // '') eq $id });
+        fail-with("no lesson here is called '$id'") without $l;
+        my $state = ($l<state> // '').Str;
+        fail-with("lesson $id is on trial: it goes into a skill once the runs or a person have kept it (321 lessons keep $id)") if $state eq 'trial';
+        fail-with("lesson $id was reverted: it is not advice anyone should be given") unless $state eq 'kept';
+        @ls.push($l.Hash);
+    }
+    @ls.List;
+}
+
+#| A skill that may be shared holds nothing that shows somebody's machine
+#| or account: a lesson that does is refused, with what was found.
+my sub refuse-what-shows-somebody(@ls) {
+    for @ls -> $l {
+        my @why = private-in($l<text>.Str);
+        fail-with("lesson {$l<id>} cannot go into a skill that may be shared: {@why.join('; ')}. --private keeps the skill to where the lesson belongs") if @why;
+    }
+}
+
+#| What it is and when to use it, as the format asks of a description:
+#| the person's own words where they gave some.
+my sub description-of(@ls, @agents, Str $description --> Str) {
+    my $who = @agents ?? @agents.map(*.uc).join(' and ') !! 'an agent';
+    ($description ne '' ?? $description
+        !! "How $who works, from {@ls.elems} {@ls.elems == 1 ?? 'lesson' !! 'lessons'} kept by its runs. Use when giving $who work of this kind.").subst(/\s+/, ' ', :g).trim;
 }
 
 #| Make (or make the next version of) skill `mine/NAME` from a SKILL.md a
