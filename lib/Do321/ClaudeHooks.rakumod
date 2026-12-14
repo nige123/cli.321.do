@@ -328,49 +328,69 @@ sub claude-system-message(Str $text --> Str) is export { encode-json(%( systemMe
 #| advises); :controller names who was asked, for the message.
 sub claude-answer(Str $control, Verdict $v, Bool :$headless = False, Str :$strength = STRENGTH-ENFORCES,
                   Str :$controller = 'the controller' --> List) is export {
-    my ($event) = claude-event($control);
-    my $why = $v.proposal ne '' ?? $v.proposal !! $v.reason;
+    my $event = claude-event($control)[0] // '';
     my $who = $controller.uc;
-    unless $v.ran {
-        my $can-stop = $strength eq STRENGTH-ENFORCES && (($event // '') eq 'PreToolUse' || ($event // '') eq 'Stop');
-        if $can-stop {
-            my $what = ($event // '') eq 'Stop'
-                ?? "The finished work was not checked, so this turn was not allowed to end as if it had been. Say plainly to the person that $who could not check the work, and why."
-                !! "This action was stopped because the check that guards it did not run; that is not a finding about the action. Do not work around it: tell the person.";
-            return (2, '', "321: $who enforcement could not be performed: {$v.reason}\n$what\n"
-                         ~ "A person can put it right (restore {$controller}) or take the wiring out: 321 {$controller} remove\n");
-        }
-        my $note = "321: $who did NOT check this: {$v.reason}. The work was let through unchecked.";
-        return (0, claude-system-message($note), "$note\n");
-    }
-    if ($event // '') eq 'PreToolUse' {
-        given $v.result {
-            when RESULT-BLOCK { return (2, '', "$why\n") }
-            when RESULT-NEEDS-HUMAN {
-                return (2, '', "$why\nNobody can be asked from here. Stop this part of the work and put the proposal to a person.\n") if $headless;
-                return (0, encode-json(%( hookSpecificOutput => %( hookEventName => 'PreToolUse', permissionDecision => 'ask',
-                    permissionDecisionReason => $why ) )) ~ "\n", '');
-            }
-            when RESULT-WARN {
-                return (0, encode-json(%( hookSpecificOutput => %( hookEventName => 'PreToolUse', additionalContext => $why ),
-                                          systemMessage => "321: $who warns: {$v.reason}" )) ~ "\n", '');
-            }
-            default { return (0, '', '') }
-        }
-    }
-    if ($event // '') eq 'Stop' {
-        # A refusal is the controller's one line, named as its own, and
-        # nothing appended: the harness shows it to the agent as it stands.
-        # (A proposal already opens with the controller's name.)
-        return (2, '', ($v.proposal ne '' ?? $why !! "$who: $why") ~ "\n") if $v.stops;
-        return (0, claude-system-message("321: $who warns: {$v.reason}"), '') if $v.result eq RESULT-WARN;
-        # A clean end is quiet: Claude Code shows any line here as a warning
-        # ("Stop says:"), and nothing waits on the person.  What held is
-        # shown where nothing labels it: the status line and Mission
-        # Control, both read from iz4's last result.
-        return (0, '', '');
+    return answer-unchecked($v, $event, :$strength, :$controller) unless $v.ran;
+    given $event {
+        when 'PreToolUse' { return answer-before-a-tool($v, $who, :$headless) }
+        when 'Stop'       { return answer-at-the-end($v, $who) }
     }
     # After the fact nothing can be stopped; what was found is still shown.
     return (0, claude-system-message("321: $who: {$v.reason}"), '') if $v.result ne RESULT-PASS;
-    return (0, '', '');
+    (0, '', '');
+}
+
+#| What a verdict asks or says: its proposal where it has one, its reason otherwise.
+my sub why(Verdict $v --> Str) { $v.proposal ne '' ?? $v.proposal !! $v.reason }
+
+#| The check did not run.  Where the harness can stop the work here it
+#| does, and says this is not a finding; where it can only tell, the work
+#| goes through with a warning that nobody checked it.
+my sub answer-unchecked(Verdict $v, Str $event, Str :$strength, Str :$controller --> List) {
+    my $who = $controller.uc;
+    my $can-stop = $strength eq STRENGTH-ENFORCES && ($event eq 'PreToolUse' || $event eq 'Stop');
+    unless $can-stop {
+        my $note = "321: $who did NOT check this: {$v.reason}. The work was let through unchecked.";
+        return (0, claude-system-message($note), "$note\n");
+    }
+    my $what = $event eq 'Stop'
+        ?? "The finished work was not checked, so this turn was not allowed to end as if it had been. Say plainly to the person that $who could not check the work, and why."
+        !! "This action was stopped because the check that guards it did not run; that is not a finding about the action. Do not work around it: tell the person.";
+    (2, '', "321: $who enforcement could not be performed: {$v.reason}\n$what\n"
+          ~ "A person can put it right (restore {$controller}) or take the wiring out: 321 {$controller} remove\n");
+}
+
+#| Before a tool is used: refuse, ask the person, warn, or say nothing.
+my sub answer-before-a-tool(Verdict $v, Str $who, Bool :$headless --> List) {
+    my $why = why($v);
+    given $v.result {
+        when RESULT-BLOCK       { return (2, '', "$why\n") }
+        when RESULT-NEEDS-HUMAN { return ask-the-person($why, :$headless) }
+        when RESULT-WARN {
+            return (0, encode-json(%( hookSpecificOutput => %( hookEventName => 'PreToolUse', additionalContext => $why ),
+                                      systemMessage => "321: $who warns: {$v.reason}" )) ~ "\n", '');
+        }
+    }
+    (0, '', '');
+}
+
+#| The harness asks the person, where there is one to ask.
+my sub ask-the-person(Str $why, Bool :$headless --> List) {
+    return (2, '', "$why\nNobody can be asked from here. Stop this part of the work and put the proposal to a person.\n") if $headless;
+    (0, encode-json(%( hookSpecificOutput => %( hookEventName => 'PreToolUse', permissionDecision => 'ask',
+        permissionDecisionReason => $why ) )) ~ "\n", '');
+}
+
+#| When the turn ends.
+my sub answer-at-the-end(Verdict $v, Str $who --> List) {
+    # A refusal is the controller's one line, named as its own, and
+    # nothing appended: the harness shows it to the agent as it stands.
+    # (A proposal already opens with the controller's name.)
+    return (2, '', ($v.proposal ne '' ?? why($v) !! "$who: {why($v)}") ~ "\n") if $v.stops;
+    return (0, claude-system-message("321: $who warns: {$v.reason}"), '') if $v.result eq RESULT-WARN;
+    # A clean end is quiet: Claude Code shows any line here as a warning
+    # ("Stop says:"), and nothing waits on the person.  What held is
+    # shown where nothing labels it: the status line and Mission
+    # Control, both read from iz4's last result.
+    (0, '', '');
 }
