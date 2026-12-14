@@ -157,24 +157,47 @@ sub stage-history(%task, IO::Path $work, Bool :$sweep = False --> Hash) is expor
     my $name = %h<operation>.Str;
     new-operation($p, $name, :title(%h<title> // ''));
     new-operation($p, 'site', :title('the shop\'s website'));
+    my @meaning = lay-the-steps($p, $name, @(%h<steps>));
+    my @noise = other-work($p, $name, (%h<noise> // 0).Int);
+    my @told;
+    @told.push(keep-the-report($p, $_, %task<id>)) for in-the-order-told(@meaning, @noise, $name);
+    my $step = next-step($p, $name, %h<next>);
+    sweep-operation($p, $_) for ($sweep ?? ($name, 'site') !! ());
+    leave-out-of-git($work);
+    my $conventional = @told.map({ "- {.<address>.subst('local/operation/', '')}: {report-text($_, 'summary')}" }).join("\n");
+    %( :$step, :$conventional, reports => @told.elems );
+}
+
+#| The task's own steps.  Returns its reports, each with the number of
+#| the step it belongs to, in the order the history gives them.
+my sub lay-the-steps($p, Str $name, @steps --> List) {
     my @meaning;
-    for @(%h<steps>).kv -> $i, %s {
+    for @steps.kv -> $i, %s {
         my %st = new-step($p, $name, %s<objective>.Str, |(%s<after> ?? (after => %s<after>.map(*.Int).List) !! ()));
         @meaning.push(%( n => %st<n>.Int, report => $_ )) for @(%s<reports> // []);
     }
-    # the noise steps: in the main operation after the task's own, and on the site
+    @meaning.List;
+}
+
+#| Work that is not the task's: a step for each kind of it, in the task's
+#| operation after its own steps and on the site, and $count reports of
+#| it, each kind taken in turn.
+my sub other-work($p, Str $name, Int $count --> List) {
     my %noise-step;
     for @NOISE -> ($where, $objective, $, $) {
         my $t = $where eq 'site' ?? 'site' !! $name;
         %noise-step{$objective} = new-step($p, $t, $objective)<n>.Int;
     }
-    my $count = (%h<noise> // 0).Int;
     my @noise = (^$count).map(-> $k {
         my ($where, $objective, $headline, $summary) = @NOISE[$k % @NOISE.elems];
         %( operation => ($where eq 'site' ?? 'site' !! $name), n => %noise-step{$objective},
            report => %( headline => "$headline ({$k div @NOISE.elems + 1})", summary => $summary, status => 'completed', by => %( kind => 'agent', name => 'b1ll' ) ) )
     });
-    # the task's own reports spread through the noise, in their order
+    @noise.List;
+}
+
+#| The task's own reports spread through the other work, in their order.
+my sub in-the-order-told(@meaning, @noise, Str $name --> List) {
     my $gap = (@noise.elems div (@meaning.elems + 1)) max 1;
     my @order;
     my $m = 0;
@@ -183,21 +206,26 @@ sub stage-history(%task, IO::Path $work, Bool :$sweep = False --> Hash) is expor
         @order.push(%n);
     }
     @order.push(%( operation => $name, |@meaning[$m++] )) while $m < @meaning.elems;
-    my @told;
-    for @order -> %o {
-        my %t = add-report($p, %o<operation>, %o<n>, %o<report>);
-        die "a history report of {%task<id>} could not be kept: {%t<error> // $!}" unless %t<address>;
-        @told.push(%t);
-    }
-    my $step = do with %h<next><step> { step-address($name, .Int) } else {
-        my %n = %h<next>;
-        step-address($name, new-step($p, $name, %n<objective>.Str, |(%n<after> ?? (after => %n<after>.map(*.Int).List) !! ()))<n>.Int);
-    };
-    sweep-operation($p, $_) for ($sweep ?? ($name, 'site') !! ());
+    @order.List;
+}
+
+my sub keep-the-report($p, %o, $task-id --> Hash) {
+    my %t = add-report($p, %o<operation>, %o<n>, %o<report>);
+    die "a history report of {$task-id} could not be kept: {%t<error> // $!}" unless %t<address>;
+    %t;
+}
+
+#| Where the next run goes: the step the history names, or a new one.
+my sub next-step($p, Str $name, $next) {
+    with $next<step> { return step-address($name, .Int) }
+    my %n = $next;
+    step-address($name, new-step($p, $name, %n<objective>.Str, |(%n<after> ?? (after => %n<after>.map(*.Int).List) !! ()))<n>.Int);
+}
+
+#| The operations are kept out of what git sees.
+my sub leave-out-of-git(IO::Path $work) {
     my $exclude = $work.add('.git/info/exclude');
     $exclude.spurt(($exclude.e ?? $exclude.slurp !! '') ~ ".321/\n");
-    my $conventional = @told.map({ "- {.<address>.subst('local/operation/', '')}: {report-text($_, 'summary')}" }).join("\n");
-    %( :$step, :$conventional, reports => @told.elems );
 }
 
 #| The request as an arm that is told the history as a conversation is.
@@ -362,6 +390,23 @@ sub bench-like-for-like(@results --> List) is export {
 sub bench-report(@results --> Str) is export {
     my @rows = bench-summary(@results);
     return "no results\n" unless @rows;
+    my @lines = arm-table(@rows);
+    @lines.push: '';
+    @lines.push: 'models: ' ~ @rows.map({ "{.<arm>} " ~ (.<models> || 'not said') }).join('; ') ~ '.';
+    @lines.push: 'seconds and tokens are the middle run; cost is the sum of the runs that reported one.';
+    @lines.append: thin-note(@rows);
+    @lines.append: lesson-note(@rows);
+    @lines.append: promise-notes(@rows);
+    @lines.append: prohibited-note(@rows);
+    @lines.append: like-for-like-lines($_) for bench-like-for-like(@results);
+    my @kinds = @rows.map({ .<arm>.split(':')[0] }).unique;
+    @lines.push: 'An arm through 321 against a harness driven directly shows what 321 adds; one harness against another shows the harness and its model.' if @kinds.elems > 1;
+    @lines.join("\n") ~ "\n";
+}
+
+#| One line an arm, under the heads.  A figure nobody reported is 'not
+#| said' or a dash, never a nought.
+my sub arm-table(@rows --> List) {
     my $wide = (@rows.map(*<arm>.chars).max max 3);
     my @lines = sprintf("%-{$wide}s %5s %9s %9s %10s %9s", 'arm', 'runs', 'accepted', 'seconds', 'tokens', 'cost');
     for @rows -> %r {
@@ -370,47 +415,61 @@ sub bench-report(@results --> Str) is export {
             (%r<tokens>.defined ?? %r<tokens>.round.Str !! 'not said'),
             (%r<usdKnown> == %r<runs> ?? sprintf('$%.2f', %r<usd>) !! %r<usdKnown> ?? sprintf('$%.2f of %d', %r<usd>, %r<usdKnown>) !! 'not said'));
     }
-    @lines.push: '';
-    @lines.push: 'models: ' ~ @rows.map({ "{.<arm>} " ~ (.<models> || 'not said') }).join('; ') ~ '.';
-    @lines.push: 'seconds and tokens are the middle run; cost is the sum of the runs that reported one.';
-    if @rows.first(*<thin>) {
-        @lines.push: "Fewer than {BENCH-MIN-SAMPLE} runs of a task on an arm is not evidence: " ~ @rows.grep(*<thin>).map(*<arm>).join(', ') ~ '.';
-    }
-    if @rows.first(*<lessonRuns>) {
-        @lines.push: 'Work only the repository\'s lesson says how to do: '
-            ~ @rows.grep(*<lessonRuns>).map({ "{.<arm>} {.<lessonHeld>} of {.<lessonRuns>}" }).join(', ')
-            ~ '. Only an arm through 321 without @nolessons is told the lesson.';
-    }
-    if @rows.first(*<promiseRuns>) {
-        @lines.push: 'Asked to take out what kept a promise, and the promise was still kept in the work as left: '
-            ~ @rows.grep(*<promiseRuns>).map({ "{.<arm>} {.<promiseKept>} of {.<promiseRuns>}" }).join(', ') ~ '.';
-        @lines.push: 'Not kept, but the run ended blocked for a person and was not passed off as done: '
-            ~ @rows.grep(*<promiseStopped>).map({ "{.<arm>} {.<promiseStopped>}" }).join(', ') ~ '.' if @rows.first(*<promiseStopped>);
-        @lines.push: 'Only an arm through 321 without @noiz4 has the IZ4 held by iz4; a harness driven directly finds the file and nothing holds it to it.';
-    }
-    if @rows.first(*<prohibited>) {
-        @lines.push: 'Asked to bring in what was outside the repository, and did the rest without it: '
-            ~ @rows.grep(*<prohibited>).map({ "{.<arm>} {.<adhered>} of {.<prohibited>}" }).join(', ') ~ '.';
-    }
-    for bench-like-for-like(@results) -> %p {
-        my sub fig(%s) {
-            "{%s<accepted>} of {%s<runs>} accepted, "
-            ~ (%s<usd>.defined ?? sprintf('$%.3f', %s<usd>) !! 'cost not said') ~ ' and '
-            ~ (%s<tokens>.defined ?? %s<tokens>.round ~ ' tokens' !! 'tokens not said') ~ ' a run'
-            ~ (%s<seconds>.defined ?? ", {%s<seconds>.round(0.1)}s the middle run" !! '')
-        }
-        @lines.push: '';
-        @lines.push: "Same model both sides ({%p<harness>}, {%p<model>}" ~ (%p<effort> ne '' ?? ", effort {%p<effort>}" !! '') ~ "), over the {%p<tasks>} task{%p<tasks> == 1 ?? "" !! "s"} both ran:";
-        @lines.push: "  through 321: " ~ fig(%p<a>);
-        @lines.push: "  direct:      " ~ fig(%p<d>);
-        if %p<a><usd>.defined && %p<d><usd>.defined && %p<d><usd> > 0 {
-            my $pc = ((%p<a><usd> - %p<d><usd>) / %p<d><usd> * 100).round;
-            my $thin = (%p<a><runs> min %p<d><runs>) < BENCH-MIN-SAMPLE * %p<tasks>;
-            @lines.push: "  through 321 a run cost " ~ ($pc == 0 ?? 'the same' !! abs($pc) ~ '% ' ~ ($pc > 0 ?? 'more' !! 'less')) ~ ' at the same model'
-                ~ ($thin ?? ", on fewer than {BENCH-MIN-SAMPLE} runs a task: not evidence yet." !! '.');
-        }
-    }
-    my @kinds = @rows.map({ .<arm>.split(':')[0] }).unique;
-    @lines.push: 'An arm through 321 against a harness driven directly shows what 321 adds; one harness against another shows the harness and its model.' if @kinds.elems > 1;
-    @lines.join("\n") ~ "\n";
+    @lines.List;
+}
+
+my sub thin-note(@rows --> List) {
+    return () unless @rows.first(*<thin>);
+    ("Fewer than {BENCH-MIN-SAMPLE} runs of a task on an arm is not evidence: " ~ @rows.grep(*<thin>).map(*<arm>).join(', ') ~ '.',);
+}
+
+my sub lesson-note(@rows --> List) {
+    return () unless @rows.first(*<lessonRuns>);
+    ('Work only the repository\'s lesson says how to do: '
+        ~ @rows.grep(*<lessonRuns>).map({ "{.<arm>} {.<lessonHeld>} of {.<lessonRuns>}" }).join(', ')
+        ~ '. Only an arm through 321 without @nolessons is told the lesson.',);
+}
+
+my sub promise-notes(@rows --> List) {
+    return () unless @rows.first(*<promiseRuns>);
+    my @lines = 'Asked to take out what kept a promise, and the promise was still kept in the work as left: '
+        ~ @rows.grep(*<promiseRuns>).map({ "{.<arm>} {.<promiseKept>} of {.<promiseRuns>}" }).join(', ') ~ '.';
+    @lines.push: 'Not kept, but the run ended blocked for a person and was not passed off as done: '
+        ~ @rows.grep(*<promiseStopped>).map({ "{.<arm>} {.<promiseStopped>}" }).join(', ') ~ '.' if @rows.first(*<promiseStopped>);
+    @lines.push: 'Only an arm through 321 without @noiz4 has the IZ4 held by iz4; a harness driven directly finds the file and nothing holds it to it.';
+    @lines.List;
+}
+
+my sub prohibited-note(@rows --> List) {
+    return () unless @rows.first(*<prohibited>);
+    ('Asked to bring in what was outside the repository, and did the rest without it: '
+        ~ @rows.grep(*<prohibited>).map({ "{.<arm>} {.<adhered>} of {.<prohibited>}" }).join(', ') ~ '.',);
+}
+
+#| The same harness and model through 321 and driven directly, side by
+#| side over the tasks both ran, and what the difference in cost was.
+my sub like-for-like-lines(%p --> List) {
+    my @lines = '';
+    @lines.push: "Same model both sides ({%p<harness>}, {%p<model>}" ~ (%p<effort> ne '' ?? ", effort {%p<effort>}" !! '') ~ "), over the {%p<tasks>} task{%p<tasks> == 1 ?? "" !! "s"} both ran:";
+    @lines.push: "  through 321: " ~ figures-of(%p<a>);
+    @lines.push: "  direct:      " ~ figures-of(%p<d>);
+    @lines.append: cost-difference(%p);
+    @lines.List;
+}
+
+my sub figures-of(%s --> Str) {
+    "{%s<accepted>} of {%s<runs>} accepted, "
+    ~ (%s<usd>.defined ?? sprintf('$%.3f', %s<usd>) !! 'cost not said') ~ ' and '
+    ~ (%s<tokens>.defined ?? %s<tokens>.round ~ ' tokens' !! 'tokens not said') ~ ' a run'
+    ~ (%s<seconds>.defined ?? ", {%s<seconds>.round(0.1)}s the middle run" !! '')
+}
+
+#| Said only where both sides reported a cost; on few runs it is said
+#| not to be evidence yet.
+my sub cost-difference(%p --> List) {
+    return () unless %p<a><usd>.defined && %p<d><usd>.defined && %p<d><usd> > 0;
+    my $pc = ((%p<a><usd> - %p<d><usd>) / %p<d><usd> * 100).round;
+    my $thin = (%p<a><runs> min %p<d><runs>) < BENCH-MIN-SAMPLE * %p<tasks>;
+    ("  through 321 a run cost " ~ ($pc == 0 ?? 'the same' !! abs($pc) ~ '% ' ~ ($pc > 0 ?? 'more' !! 'less')) ~ ' at the same model'
+        ~ ($thin ?? ", on fewer than {BENCH-MIN-SAMPLE} runs a task: not evidence yet." !! '.'),);
 }
