@@ -19,6 +19,9 @@ class Line is export {
     has Str $.directive = '';    # the directive id a "you" line belongs to
 }
 
+#| How many conversation lines a state keeps in memory.
+constant KEEP-LINES is export = 2000;
+
 class RunState is export {
     has Str $.phase is rw = 'starting';
     has Str $.outcome is rw = '';
@@ -48,6 +51,220 @@ class RunState is export {
     #| directive id -> { kind, text, state, at, reason }
     has %.controls;
     has @.swept;
+
+    has Str $!at = '';           # when the event now being folded happened
+
+    #| Fold one event into the state.
+    method fold(%e) {
+        my %p = (%e<payload> // {}).Hash;
+        my $kind = %e<kind> // '';
+        $!at = %e<at> // '';
+        $!seq = %e<seq> if (%e<seq> // 0) > $!seq;
+        $!started-at = $!at if $!started-at eq '';
+        $!last-at = $!at unless $kind eq 'heartbeat';
+        self!fold-by-kind($kind, %p);
+        # a steer the runtime applied is taken: the agent has the words
+        return unless $kind eq 'directive_delivered' | 'directive_received' | 'directive_applied' | 'directive_rejected'
+            | 'directive_refused' | 'directive_duplicate' | 'progress';
+        self!mark-what-you-sent;
+    }
+
+    method !fold-by-kind(Str $kind, %p) {
+        given $kind {
+            # --- what the host records
+            when 'host_started'        { self!on-host-started(%p) }
+            when 'queued'              { self!on-queued(%p) }
+            when 'dequeued'            { self!on-dequeued(%p) }
+            when 'directive_delivered' { self!on-directive-delivered(%p) }
+            when 'directive_refused'   { self!on-directive-refused(%p) }
+            when 'swept'               { self!on-swept(%p) }
+            when 'log_truncated'       { self!on-log-truncated(%p) }
+            when 'runtime_exited'      { self!on-runtime-exited(%p) }
+            when 'receipt'             { self!on-receipt(%p) }
+            # --- what the runtime records
+            when 'started'             { $!activity = 'starting' }
+            when 'adapter_selected'    { self!on-adapter-selected(%p) }
+            when 'attempt_started'     { self!on-attempt-started(%p) }
+            when 'attempt_ended'       { $!activity = 'between steps' }
+            when 'tool_call'           { self!on-tool-call(%p) }
+            when 'tool_result'         { self!on-tool-result(%p) }
+            when 'progress'            { self!on-progress(%p) }
+            when 'cost'                { self!on-cost(%p) }
+            when 'directive_received'  { self!control(%p<directiveId> // '', :kind(%p<kind> // ''), :state<received>) }
+            when 'directive_applied'   { self!control(%p<directiveId> // '', :state<applied>) }
+            when 'directive_rejected'  { self!on-directive-rejected(%p) }
+            when 'directive_duplicate' { self!control(%p<directiveId> // '', :state<duplicate>) }
+            when 'paused'              { self!on-paused }
+            when 'resumed'             { self!on-resumed }
+            when 'stopping'            { self!on-stopping(%p) }
+            # why, kept for the receipt: the verdict is said once, then why, then the fix
+            when 'denied'              { @!why = (%p<details> // []).map(*.Str).List }
+        }
+    }
+
+    #| Add a line to the conversation, at the moment of the event.
+    method !add-line(*%line) {
+        @!lines.push(Line.new(:at($!at), |%line));
+        if @!lines.elems > KEEP-LINES { @!lines.shift; $!dropped++ }
+    }
+
+    #| Note what is now known of a control, by its directive id.
+    method !control(Str $id, *%known) {
+        return if $id eq '';
+        my %c = (%!controls{$id} // { kind => %known<kind> // '', text => '', state => 'requested', at => $!at }).Hash;
+        %c{.key} = .value for %known.pairs;
+        %c<at> = $!at;
+        %!controls{$id} = %c;
+    }
+
+    #| Every control of one kind that is not yet confirmed is, now: the run
+    #| itself has shown it took effect.
+    method !confirm-controls(Str $kind) {
+        for %!controls.kv -> $id, %c { self!control($id, :state<confirmed>) if %c<kind> eq $kind && %c<state> ne 'confirmed' }
+    }
+
+    method !on-host-started(%p) {
+        $!phase = 'running';
+        $!activity = 'starting';
+        self!add-line(:who<note>, :text("a new run of the request {%p<continues>} ran; that run's receipt is unchanged"), :tone<dim>)
+            if (%p<continues> // '') ne '';
+        self!add-line(:who<note>, :text("goes on from {%p<follows>.substr(*-3)}'s conversation (←→ to read it)"), :tone<dim>)
+            if (%p<follows> // '') ne '';
+        self!add-line(:who<you>, :text(%p<request> // '')) if (%p<request> // '') ne '';
+    }
+
+    method !on-queued(%p) {
+        $!phase = 'queued';
+        my @b = @(%p<behind> // []).map({ .Str.substr(*-3) });
+        $!activity = 'queued' ~ (@b ?? " behind {@b.join(', ')}" !! '');
+        self!add-line(:who<note>, :text("waits its turn: {%p<why> // ''}"), :tone<dim>);
+    }
+
+    method !on-dequeued(%p) {
+        $!phase = 'running';
+        $!activity = 'starting';
+        self!add-line(:who<note>, :text("starts now: {%p<why> // 'its turn'}"), :tone<dim>);
+    }
+
+    method !on-directive-delivered(%p) {
+        self!control(%p<directiveId> // '', :kind(%p<kind> // ''), :text(%p<text> // ''), :state<acknowledged>);
+        return unless %p<kind> eq 'steer' | 'clarify';
+        self!add-line(:who<you>, :text(%p<text> // ''), :mark('· delivered'), :tone<dim>, :directive(%p<directiveId> // ''));
+    }
+
+    method !on-directive-refused(%p) {
+        self!control(%p<directiveId> // '', :state<refused>, :reason(%p<reason> // ''));
+        self!add-line(:who<note>, :text("not delivered: {%p<reason> // ''}"), :tone<bad>);
+    }
+
+    method !on-directive-rejected(%p) {
+        self!control(%p<directiveId> // '', :state<rejected>, :reason(%p<reason> // ''));
+        self!add-line(:who<note>, :text("could not apply: {%p<reason> // ''}"), :tone<bad>);
+    }
+
+    method !on-swept(%p) {
+        @!swept.append(@(%p<processes> // []));
+        my $n = @(%p<processes> // []).elems;
+        self!add-line(:who<note>, :text("stopped {$n} process{$n == 1 ?? '' !! 'es'} the agent left running"), :tone<wait>) if $n;
+    }
+
+    method !on-log-truncated(%p) {
+        self!add-line(:who<note>, :text("the log reached {(%p<bytes> // 0) div 1_048_576} MB: the agent's words from here are not kept, everything else is"), :tone<wait>);
+    }
+
+    method !on-runtime-exited(%p) {
+        self!add-line(:who<note>, :text("the runtime exited {%p<exitCode> // '?'} without a receipt"), :tone<bad>) unless %p<receipt>;
+    }
+
+    method !on-receipt(%p) {
+        $!phase = 'ended';
+        $!outcome = outcome-word(%p<status> // '');
+        $!summary = %p<summary> // '';
+        $!ended-at = $!at;
+        $!activity = $!outcome;
+        my $tone = $!outcome eq 'done' | 'no_change' ?? 'ok' !! $!outcome eq 'blocked' ?? 'wait' !! 'bad';
+        # a summary that begins with the outcome's own word is not said twice
+        my $said = $!summary.starts-with($!outcome ~ ':') ?? $!summary.substr($!outcome.chars + 1).trim !! $!summary;
+        self!add-line(:who<end>, :text("{$!outcome}: $said"), :$tone);
+        # a refusal says why, a harness a line, and last the step that
+        # puts it right, in the colour of a thing to do
+        for @!why.grep({ !.starts-with('to run it here') }) { self!add-line(:who<note>, :text($_), :tone<dim>) }
+        for @!why.grep(*.starts-with('to run it here')) { self!add-line(:who<note>, :text($_), :tone<now>) }
+        @!why = ();
+        for %!controls.kv -> $id, %c { self!control($id, :state<confirmed>) if %c<kind> eq 'stop' }
+    }
+
+    method !on-adapter-selected(%p) {
+        $!harness = %p<adapter> // '';
+        $!model = (%p<model> // '').Str; $!effort = (%p<effort> // '').Str; $!profile = (%p<profile> // '').Str;
+        self!add-line(:who<note>, :text("running in {%p<adapter> // '?'}" ~ (self.ran-on ne '' ?? " on {self.ran-on}" !! '')), :tone<dim>);
+    }
+
+    method !on-attempt-started(%p) {
+        $!attempts = (%p<attempt> // ($!attempts + 1)).Int;
+        # a later attempt may be on a larger model: the event says which
+        $!model = %p<model>.Str if (%p<model> // '') ne '';
+        $!effort = %p<effort>.Str if (%p<effort> // '') ne '';
+        $!activity = 'thinking';
+        self!add-line(:who<note>, :text("attempt {$!attempts}"), :tone<dim>) if $!attempts > 1;
+    }
+
+    method !on-tool-call(%p) {
+        $!tools++;
+        my $t = %p<target> // (%p<op> // '');
+        $!activity = "running a tool · {(%p<tool> // '').lc}";
+        self!add-line(:who<tool>, :text("{(%p<tool> // '?').lc}  $t".trim), :tone<dim>);
+    }
+
+    method !on-tool-result(%p) {
+        return unless %p<ok>.defined && !%p<ok>;
+        self!add-line(:who<tool>, :text("{(%p<tool> // '?').lc} {%p<op> // ''}".trim), :mark("✗ exit {%p<exitCode> // '?'}"), :tone<bad>);
+    }
+
+    method !on-progress(%p) {
+        if (%p<text> // '') ne '' { $!activity = 'writing'; self!add-line(:who<agent>, :text(%p<text>)) }
+        elsif (%p<notice> // '') ne '' { self!add-line(:who<note>, :text(%p<notice>), :tone<wait>) }
+        elsif (%p<instruction> // '') ne '' { self!control(%p<directiveId> // '', :state<applied>) }
+    }
+
+    method !on-cost(%p) {
+        if %p<usd>.defined { $!usd += %p<usd>.Rat; $!cost-reported = True }
+        if %p<tokens> ~~ Associative { %!usage{.key} = (%!usage{.key} // 0) + .value.Int for %p<tokens>.pairs.grep({ .value ~~ Numeric }) }
+        elsif %p<tokens> ~~ Numeric && %p<tokens> > 0 { %!usage<total> = (%!usage<total> // 0) + %p<tokens>.Int }
+    }
+
+    method !on-paused() {
+        $!phase = 'held';
+        $!activity = 'held';
+        self!confirm-controls('hold');
+        self!add-line(:who<note>, :text('held: the current step ended; nothing runs until you resume'), :tone<wait>);
+    }
+
+    method !on-resumed() {
+        $!phase = 'running';
+        self!confirm-controls('resume');
+        self!add-line(:who<note>, :text('resumed: the conversation continues'), :tone<dim>);
+    }
+
+    method !on-stopping(%p) {
+        $!phase = 'stopping';
+        $!activity = 'stopping';
+        self!control(%p<directiveId> // '', :state('in progress'));
+        self!add-line(:who<note>, :text("stopping{(%p<reason> // '') ne '' ?? ': ' ~ %p<reason> !! ''}"), :tone<wait>);
+    }
+
+    #| What a person sent is marked with what became of it.
+    method !mark-what-you-sent() {
+        for @!lines.grep({ .who eq 'you' && .directive ne '' }) -> $l {
+            my %c = %!controls{$l.directive} // next;
+            given %c<state> {
+                when 'applied'   { $l.mark = "✓ taken {hhmm(%c<at>)}"; $l.tone = 'ok' }
+                when 'received'  { $l.mark = '· received'; $l.tone = 'dim' }
+                when 'rejected' | 'refused' { $l.mark = '✗ not delivered'; $l.tone = 'bad' }
+                when 'duplicate' { $l.mark = '· already sent'; $l.tone = 'dim' }
+            }
+        }
+    }
 
     #| The tokens in words, or '' when the harness reported none: never a zero.
     method tokens-text(--> Str) {
@@ -92,165 +309,8 @@ sub hhmm(Str $iso --> Str) is export {
     sprintf('%02d:%02d', $t.hour, $t.minute);
 }
 
-#| How many conversation lines a state keeps in memory.
-constant KEEP-LINES is export = 2000;
-
 #| Fold one event into the state.
-sub fold-event(RunState $s, %e) is export {
-    my %p = (%e<payload> // {}).Hash;
-    my $at = %e<at> // '';
-    my $kind = %e<kind> // '';
-    $s.seq = %e<seq> if (%e<seq> // 0) > $s.seq;
-    $s.started-at = $at if $s.started-at eq '';
-    $s.last-at = $at unless $kind eq 'heartbeat';
-    my sub say-line(*%f) {
-        $s.lines.push(Line.new(:$at, |%f));
-        if $s.lines.elems > KEEP-LINES { $s.lines.shift; $s.dropped++ }
-    }
-    my sub control(Str $id, *%f) {
-        return if $id eq '';
-        my %c = ($s.controls{$id} // { kind => %f<kind> // '', text => '', state => 'requested', at => $at }).Hash;
-        %c{.key} = .value for %f.pairs;
-        %c<at> = $at;
-        $s.controls{$id} = %c;
-    }
-    given $kind {
-        # --- what the host records
-        when 'host_started' {
-            $s.phase = 'running';
-            $s.activity = 'starting';
-            say-line(:who<note>, :text("a new run of the request {%p<continues>} ran; that run's receipt is unchanged"), :tone<dim>)
-                if (%p<continues> // '') ne '';
-            say-line(:who<note>, :text("goes on from {%p<follows>.substr(*-3)}'s conversation (←→ to read it)"), :tone<dim>)
-                if (%p<follows> // '') ne '';
-            say-line(:who<you>, :text(%p<request> // '')) if (%p<request> // '') ne '';
-        }
-        when 'queued' {
-            $s.phase = 'queued';
-            my @b = @(%p<behind> // []).map({ .Str.substr(*-3) });
-            $s.activity = 'queued' ~ (@b ?? " behind {@b.join(', ')}" !! '');
-            say-line(:who<note>, :text("waits its turn: {%p<why> // ''}"), :tone<dim>);
-        }
-        when 'dequeued' {
-            $s.phase = 'running';
-            $s.activity = 'starting';
-            say-line(:who<note>, :text("starts now: {%p<why> // 'its turn'}"), :tone<dim>);
-        }
-        when 'directive_delivered' {
-            control(%p<directiveId> // '', :kind(%p<kind> // ''), :text(%p<text> // ''), :state<acknowledged>);
-            if %p<kind> eq 'steer' | 'clarify' {
-                say-line(:who<you>, :text(%p<text> // ''), :mark('· delivered'), :tone<dim>, :directive(%p<directiveId> // ''));
-            }
-        }
-        when 'directive_refused' {
-            control(%p<directiveId> // '', :state<refused>, :reason(%p<reason> // ''));
-            say-line(:who<note>, :text("not delivered: {%p<reason> // ''}"), :tone<bad>);
-        }
-        when 'swept' {
-            $s.swept.append(@(%p<processes> // []));
-            my $n = @(%p<processes> // []).elems;
-            say-line(:who<note>, :text("stopped {$n} process{$n == 1 ?? '' !! 'es'} the agent left running"), :tone<wait>) if $n;
-        }
-        when 'log_truncated' {
-            say-line(:who<note>, :text("the log reached {(%p<bytes> // 0) div 1_048_576} MB: the agent's words from here are not kept, everything else is"), :tone<wait>);
-        }
-        when 'runtime_exited' {
-            say-line(:who<note>, :text("the runtime exited {%p<exitCode> // '?'} without a receipt"), :tone<bad>) unless %p<receipt>;
-        }
-        when 'receipt' {
-            $s.phase = 'ended';
-            $s.outcome = outcome-word(%p<status> // '');
-            $s.summary = %p<summary> // '';
-            $s.ended-at = $at;
-            $s.activity = $s.outcome;
-            my $tone = $s.outcome eq 'done' | 'no_change' ?? 'ok' !! $s.outcome eq 'blocked' ?? 'wait' !! 'bad';
-            # a summary that begins with the outcome's own word is not said twice
-            my $said = $s.summary.starts-with($s.outcome ~ ':') ?? $s.summary.substr($s.outcome.chars + 1).trim !! $s.summary;
-            say-line(:who<end>, :text("{$s.outcome}: $said"), :$tone);
-            # a refusal says why, a harness a line, and last the step that
-            # puts it right, in the colour of a thing to do
-            for $s.why.grep({ !.starts-with('to run it here') }) { say-line(:who<note>, :text($_), :tone<dim>) }
-            for $s.why.grep(*.starts-with('to run it here')) { say-line(:who<note>, :text($_), :tone<now>) }
-            $s.why = ();
-            for $s.controls.kv -> $id, %c { control($id, :state<confirmed>) if %c<kind> eq 'stop' }
-        }
-        # --- what the runtime records
-        when 'started'          { $s.activity = 'starting' }
-        when 'adapter_selected' {
-            $s.harness = %p<adapter> // '';
-            $s.model = (%p<model> // '').Str; $s.effort = (%p<effort> // '').Str; $s.profile = (%p<profile> // '').Str;
-            say-line(:who<note>, :text("running in {%p<adapter> // '?'}" ~ ($s.ran-on ne '' ?? " on {$s.ran-on}" !! '')), :tone<dim>)
-        }
-        when 'attempt_started'  {
-            $s.attempts = (%p<attempt> // ($s.attempts + 1)).Int;
-            # a later attempt may be on a larger model: the event says which
-            $s.model = %p<model>.Str if (%p<model> // '') ne '';
-            $s.effort = %p<effort>.Str if (%p<effort> // '') ne '';
-            $s.activity = 'thinking';
-            say-line(:who<note>, :text("attempt {$s.attempts}"), :tone<dim>) if $s.attempts > 1;
-        }
-        when 'attempt_ended'    { $s.activity = 'between steps' }
-        when 'tool_call' {
-            $s.tools++;
-            my $t = %p<target> // (%p<op> // '');
-            $s.activity = "running a tool · {(%p<tool> // '').lc}";
-            say-line(:who<tool>, :text("{(%p<tool> // '?').lc}  $t".trim), :tone<dim>);
-        }
-        when 'tool_result' {
-            if %p<ok>.defined && !%p<ok> {
-                say-line(:who<tool>, :text("{(%p<tool> // '?').lc} {%p<op> // ''}".trim), :mark("✗ exit {%p<exitCode> // '?'}"), :tone<bad>);
-            }
-        }
-        when 'progress' {
-            if (%p<text> // '') ne '' { $s.activity = 'writing'; say-line(:who<agent>, :text(%p<text>)) }
-            elsif (%p<notice> // '') ne '' { say-line(:who<note>, :text(%p<notice>), :tone<wait>) }
-            elsif (%p<instruction> // '') ne '' { control(%p<directiveId> // '', :state<applied>) }
-        }
-        when 'cost' {
-            if %p<usd>.defined { $s.usd += %p<usd>.Rat; $s.cost-reported = True }
-            if %p<tokens> ~~ Associative { $s.usage{.key} = ($s.usage{.key} // 0) + .value.Int for %p<tokens>.pairs.grep({ .value ~~ Numeric }) }
-            elsif %p<tokens> ~~ Numeric && %p<tokens> > 0 { $s.usage<total> = ($s.usage<total> // 0) + %p<tokens>.Int }
-        }
-        when 'directive_received' { control(%p<directiveId> // '', :kind(%p<kind> // ''), :state<received>) }
-        when 'directive_applied'  { control(%p<directiveId> // '', :state<applied>) }
-        when 'directive_rejected' {
-            control(%p<directiveId> // '', :state<rejected>, :reason(%p<reason> // ''));
-            say-line(:who<note>, :text("could not apply: {%p<reason> // ''}"), :tone<bad>);
-        }
-        when 'directive_duplicate' { control(%p<directiveId> // '', :state<duplicate>) }
-        when 'paused' {
-            $s.phase = 'held';
-            $s.activity = 'held';
-            for $s.controls.kv -> $id, %c { control($id, :state<confirmed>) if %c<kind> eq 'hold' && %c<state> ne 'confirmed' }
-            say-line(:who<note>, :text('held: the current step ended; nothing runs until you resume'), :tone<wait>);
-        }
-        when 'resumed' {
-            $s.phase = 'running';
-            for $s.controls.kv -> $id, %c { control($id, :state<confirmed>) if %c<kind> eq 'resume' && %c<state> ne 'confirmed' }
-            say-line(:who<note>, :text('resumed: the conversation continues'), :tone<dim>);
-        }
-        when 'stopping' {
-            $s.phase = 'stopping';
-            $s.activity = 'stopping';
-            control(%p<directiveId> // '', :state('in progress'));
-            say-line(:who<note>, :text("stopping{(%p<reason> // '') ne '' ?? ': ' ~ %p<reason> !! ''}"), :tone<wait>);
-        }
-        # why, kept for the receipt: the verdict is said once, then why, then the fix
-        when 'denied' { $s.why = (%p<details> // []).map(*.Str).List }
-    }
-    # a steer the runtime applied is taken: the agent has the words
-    return unless $kind eq 'directive_delivered' | 'directive_received' | 'directive_applied' | 'directive_rejected'
-        | 'directive_refused' | 'directive_duplicate' | 'progress';
-    for $s.lines.grep({ .who eq 'you' && .directive ne '' }) -> $l {
-        my %c = $s.controls{$l.directive} // next;
-        given %c<state> {
-            when 'applied'   { $l.mark = "✓ taken {hhmm(%c<at>)}"; $l.tone = 'ok' }
-            when 'received'  { $l.mark = '· received'; $l.tone = 'dim' }
-            when 'rejected' | 'refused' { $l.mark = '✗ not delivered'; $l.tone = 'bad' }
-            when 'duplicate' { $l.mark = '· already sent'; $l.tone = 'dim' }
-        }
-    }
-}
+sub fold-event(RunState $s, %e) is export { $s.fold(%e) }
 
 #| The whole fold of a list of events.
 sub fold(@events, RunState $s = RunState.new --> RunState) is export {
