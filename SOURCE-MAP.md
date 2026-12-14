@@ -73,6 +73,7 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/Controller.rakumod` | controllers: things outside a harness that say what must hold |
 | `lib/Do321/Curate.rakumod` | how an agent decides what a piece of work needs |
 | `lib/Do321/Deck.rakumod` | Mission Control's screen and its keys |
+| `lib/Do321/Deck/Crew.rakumod` | a run as Mission Control holds it: its state, what it needs, its zone |
 | `lib/Do321/Digest.rakumod` | a package directory's digest, and checking its signature |
 | `lib/Do321/Dossier.rakumod` | a step's dossier, worded, kept by digest and told beside the package |
 | `lib/Do321/Ed25519.rakumod` | Ed25519 signatures in plain Raku |

@@ -41,6 +41,7 @@
     "Do321::Controller": "lib/Do321/Controller.rakumod",
     "Do321::Curate": "lib/Do321/Curate.rakumod",
     "Do321::Deck": "lib/Do321/Deck.rakumod",
+    "Do321::Deck::Crew": "lib/Do321/Deck/Crew.rakumod",
     "Do321::Digest": "lib/Do321/Digest.rakumod",
     "Do321::Ed25519": "lib/Do321/Ed25519.rakumod",
     "Do321::Enforcement": "lib/Do321/Enforcement.rakumod",

@@ -7,6 +7,7 @@ use Do321::Sys;
 use Do321::RunDir;
 use Do321::Term;
 use Do321::Deck;
+use Do321::Deck::Crew;
 use Do321::RunWords;
 
 if $*KERNEL.name eq 'darwin' {
