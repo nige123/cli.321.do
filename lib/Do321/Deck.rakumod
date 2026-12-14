@@ -2008,13 +2008,7 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
     }
     # the harnesses here, found off the screen's thread: asking each for
     # its version takes seconds, and the screen does not wait for it
-    my $found = start {
-        my $k = known-registry();
-        $k.all.grep({ !$k.hidden{.name} }).map(-> $a {
-            my $d = $a.detect;
-            %( adapter => $a.name, display => harness-name($a.name), version => $d.version.Str, available => so $d.available )
-        }).List
-    };
+    my $found = start { harnesses-here() };
     until $m.quit {
         if !$m.harnesses && $found.status ~~ Kept { $m.harnesses = $found.result.List; $dirty = True }
         # keys first: input never waits for a draw

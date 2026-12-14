@@ -11,6 +11,8 @@ use Do321::Deck::Crew;
 use Do321::Deck::Marks;
 use Do321::Deck::Flow;
 use Do321::RunWords;
+use Do321::Adapter;
+use Do321::Harnesses;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('Mission Control runs on Linux for now');
@@ -1034,6 +1036,28 @@ subtest 'what is said of a run that has ended, and the field keeps its arrows' =
     handle-key($me, Key.new(:name<up>));
     handle-key($me, Key.new(:name<left>));
     is ($me.mode, $me.selected.id), ('choice', $was), 'and on the 3 2 1 they move nothing either';
+}
+
+subtest 'the harnesses here are asked on the thread given the asking, never the screen\'s' => {
+    # an adapter that notes when it is asked, and on which thread
+    my class Asked does Adapter {
+        has Str $.name;
+        has @.threads;
+        method detect(--> Detection) { @!threads.push($*THREAD.id); Detection.new(:available, :version<1.2.3>) }
+        method enforcement(--> Hash) { %() }
+        method run(Cancel $, Spec $, Control $ --> Outcome) { Outcome }
+    }
+    my @two = Asked.new(:name<asked-one>), Asked.new(:name<asked-two>);
+    my $here = harnesses-here(registry => Registry.new.register-all(@two));
+    is @two.map(*.threads.elems).join(' '), '1 1', 'each harness has been asked by the time the list comes back';
+    is $here.map({ "{.<adapter>} {.<version>} {.<available>}" }).join(', '), 'asked-one 1.2.3 True, asked-two 1.2.3 True', 'the list says what each answered';
+    is @two.map(*.threads.elems).join(' '), '1 1', 'and reading the list asks nobody again';
+    # as the screen does it: asked on another thread, read on its own
+    my $one = Asked.new(:name<asked-three>);
+    my $found = start { harnesses-here(registry => Registry.new.register($one)) };
+    my @list = (await $found).List;
+    is @list.elems, 1, 'the answer read on the screen\'s thread is whole';
+    ok $one.threads.elems == 1 && $one.threads[0] != $*THREAD.id, 'and the asking was done off it, so the screen never stands still for it';
 }
 
 done-testing;

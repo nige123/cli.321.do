@@ -32,6 +32,18 @@ sub known-registry(--> Registry) is export {
     $known = runtime-registry();
 }
 
+#| The harnesses here, as the screen lists them: each asked whether it is
+#| installed, and at what version.  Asking takes seconds, so the screen
+#| asks on a thread of its own.  The list is finished before it is handed
+#| back: a lazy one would leave the asking to whoever read it first, and
+#| that is the screen's own thread, which would then stand still.
+sub harnesses-here(Registry :$registry = known-registry() --> List) is export {
+    $registry.all.grep({ !$registry.hidden{.name} }).map(-> $a {
+        my $d = $a.detect;
+        %( adapter => $a.name, display => harness-name($a.name), version => $d.version.Str, available => so $d.available )
+    }).eager.List;
+}
+
 #| What a harness enforces and what it cannot, as feature names: the same
 #| words `321`'s harness screens and its refusals use.  Straight from the
 #| adapter's own enforcement map, in the protocol's order.
