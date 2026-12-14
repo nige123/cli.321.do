@@ -90,57 +90,79 @@ sub candidates(
 ) is export {
     my $current = @words ?? @words.tail !! '';
     my @before  = @words ?? @words[0 ..^ @words.end] !! ();
+    my $typing = Typing.new(:@before, :$current, :$trust, :@adapters);
 
-    # a value for the flag just typed, where that flag takes one
-    if @before && @before.tail.starts-with('--') {
-        my $flag = (|global-flags(), |(@before[0].defined ?? (command(@before[0]) ?? command(@before[0]).flags !! ()) !! ()))
-                   .first({ .name eq @before.tail });
-        with $flag {
-            return ('--paths--',) if .takes && paths-wanted(.values);
-            return values-for(.values, $trust, @adapters).grep({ .starts-with($current) }).List if .takes;
-        }
-    }
-
-    # a flag is being typed
-    if $current.starts-with('-') {
-        my $cmd = @before.first({ !.starts-with('-') });
-        my @flags = global-flags().map(*.name);
-        @flags.append(command($cmd).flags.map(*.name)) if $cmd.defined && command($cmd);
-        return @flags.unique.grep({ .starts-with($current) }).sort.List;
-    }
+    with $typing.values-of-the-flag-just-typed { return $_ }
+    return $typing.flags if $current.starts-with('-');
 
     # the first word that is not an option: a command, or an agent
     my $head = @before.grep({ !.starts-with('-') }).first;
+    return $typing.first-words unless $head.defined;
+    with command($head) -> $cmd { return $typing.words-of($cmd) }
+    $typing.words-after-agent($head);
+}
 
-    without $head {
-        return (|offered-names(), |agent-words($trust)).unique.grep({ .starts-with($current) }).sort.List;
+#| A line being completed: the words before the one under the cursor,
+#| that word, and where agents and harnesses are known from.
+my class Typing {
+    has @.before;
+    has Str $.current;
+    has IO::Path $.trust;
+    has @.adapters;
+
+    #| The words typed so far that are not options.
+    method typed(--> List) { @!before.grep({ !.starts-with('-') }).List }
+
+    #| The values of one kind that begin with what is typed; for a file
+    #| or a directory, the word that tells the shell to offer paths.
+    method values-of(Str $kind --> List) {
+        return ('--paths--',) if paths-wanted($kind);
+        values-for($kind, $!trust, @!adapters).grep({ .starts-with($!current) }).List;
     }
 
-    # a command's own words
-    with command($head) -> $cmd {
-        my @typed = @before.grep({ !.starts-with('-') });
-        if @typed.elems == 1 {
-            # a command whose one argument is a thing, not a word of its own
-            if !$cmd.subs && $cmd.values ne '' {
-                return ('--paths--',) if paths-wanted($cmd.values);
-                return values-for($cmd.values, $trust, @adapters).grep({ .starts-with($current) }).List;
-            }
-            return $cmd.subs.map(*.name).grep({ .starts-with($current) }).sort.List;
-        }
-        with $cmd.subs.first({ .name eq @typed[1] }) -> $word {
-            return ('--paths--',) if paths-wanted($word.values);
-            return values-for($word.values, $trust, @adapters).grep({ .starts-with($current) }).List;
-        }
-        return ();
+    #| A value for the flag just typed, where that flag takes one.
+    method values-of-the-flag-just-typed {
+        return Nil unless @!before && @!before.tail.starts-with('--');
+        my $flag = (|global-flags(), |(@!before[0].defined ?? (command(@!before[0]) ?? command(@!before[0]).flags !! ()) !! ()))
+                   .first({ .name eq @!before.tail });
+        return Nil unless $flag.defined && $flag.takes;
+        self.values-of($flag.values);
     }
 
-    # an agent: the words its package names, and then plain words, which
-    # are the person's own and nobody else's business
-    if $head eq any(agent-words($trust)) {
-        my @typed = @before.grep({ !.starts-with('-') });
-        return procedure-words($trust, $head).grep({ .starts-with($current) }).List if @typed.elems == 1;
+    #| A flag is being typed: the global ones, and the command's own.
+    method flags(--> List) {
+        my $cmd = @!before.first({ !.starts-with('-') });
+        my @flags = global-flags().map(*.name);
+        @flags.append(command($cmd).flags.map(*.name)) if $cmd.defined && command($cmd);
+        @flags.unique.grep({ .starts-with($!current) }).sort.List;
     }
-    ();
+
+    #| The first word: a command, or an agent.
+    method first-words(--> List) {
+        (|offered-names(), |agent-words($!trust)).unique.grep({ .starts-with($!current) }).sort.List;
+    }
+
+    #| A command's own words, then the values of the word chosen.
+    method words-of($cmd --> List) {
+        my @typed = self.typed;
+        return self.first-word-of($cmd) if @typed.elems == 1;
+        with $cmd.subs.first({ .name eq @typed[1] }) -> $word { return self.values-of($word.values) }
+        ();
+    }
+
+    method first-word-of($cmd --> List) {
+        # a command whose one argument is a thing, not a word of its own
+        return self.values-of($cmd.values) if !$cmd.subs && $cmd.values ne '';
+        $cmd.subs.map(*.name).grep({ .starts-with($!current) }).sort.List;
+    }
+
+    #| An agent: the words its package names, and then plain words, which
+    #| are the person's own and nobody else's business.
+    method words-after-agent(Str $head --> List) {
+        return () unless $head eq any(agent-words($!trust));
+        return () unless self.typed.elems == 1;
+        procedure-words($!trust, $head).grep({ .starts-with($!current) }).List;
+    }
 }
 
 #| The scripts.  Each is a few lines that call '321 completion words' and
