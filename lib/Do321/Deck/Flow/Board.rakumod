@@ -1,0 +1,100 @@
+unit module Do321::Deck::Flow::Board;
+
+#| Where everything sits on the flow's board.  Worked out once, for both
+#| the drawing and the arrows, so the two never disagree.
+
+use Do321::Harnesses;
+
+#| The flow is an hourglass, as the welcome draws it: what is coming in,
+#| by where it came from; the agents across the top, many; the harnesses
+#| in the neck, every one that is here, with what is at work on each; and
+#| what is done piling up at the bottom, by the field where the person
+#| is.  Every mark is a run, and every agent and harness a place, and the
+#| lens walks them all: the arrows within a part, Tab from part to part.
+#| Places are worked out once, for both the drawing and the arrows, so
+#| the two never disagree: rows from the top of the board, columns from
+#| its left; the pile has as many rows as it needs, and the drawing shows
+#| a window of it.
+my constant LABEL-W = 10;    # INCOMING, AGENTS, AT WORK, DONE: the margin they are said in
+
+my constant STEP = 3;        # a mark and two spaces: the lens fits about one and touches no other
+
+sub flow-layout($m, @runs, Int $w --> Hash) is export {    # $m is the deck's Model, which is built on this
+    my %zone = $m.zones;
+    my %at;                  # place name -> (row, col): a run's id, 'agent:NAME' or 'harness:NAME'
+    my %part;                # place name -> the part it is in
+    my @items;               # what is drawn: %( r, c, kind, ... )
+    my $x0 = LABEL-W;
+    my $right = ($w - 1) max ($x0 + 12);
+    my sub place(Str $name, Int $r, Int $c, Str $part) { %at{$name} = ($r, $c); %part{$name} = $part }
+    my $r = 0;
+    # what is coming in: work waiting its turn, by where it came from
+    @items.push(%( r => 0, c => 0, kind => 'label', text => 'INCOMING', style => 'wait' ));
+    my @next = @runs.grep({ %zone{.id} eq 'next' }).sort(*.id);
+    if @next {
+        my %from;
+        %from{.origin || 'here'}.push($_) for @next;
+        my $c = $x0 + 1;
+        for %from.keys.sort -> $src {
+            my $sw = $src.chars + 1 + STEP * %from{$src}.elems + 2;
+            if $c + $sw > $right && $c > $x0 + 1 { $r++; $c = $x0 + 1 }
+            @items.push(%( :$r, :$c, kind => 'text', text => $src, style => 'dim' ));
+            my $k = $c + $src.chars + 2;
+            for %from{$src}.list -> $q { place($q.id, $r, $k, 'incoming'); @items.push(%( :$r, c => $k, kind => 'run', run => $q )); $k += STEP }
+            $c += $sw + 2;
+        }
+    }
+    else { @items.push(%( :$r, c => $x0 + 1, kind => 'text', text => 'nothing waiting', style => 'dim' )) }
+    $r += 2;
+    # the agents: every one the person has runs of, whatever is shown,
+    # so another is always a step away; each with its count at work
+    my @names = $m.crew.map(*.name).unique.sort;
+    my $c = $x0 + 1;
+    @items.push(%( :$r, c => 0, kind => 'label', text => 'AGENTS', style => 'dim' ));
+    for @names -> $n {
+        my $held = @runs.grep({ .name eq $n && %zone{.id} eq 'now' }).elems;
+        my $count = $held > 1 ?? "×$held" !! '';
+        my $wide = 2 + $n.chars + ($count ?? $count.chars + 2 !! 0) + 4;
+        if $c + $wide > $right && $c > $x0 + 1 { $r++; $c = $x0 + 1 }
+        place("agent:$n", $r, $c, 'agents');
+        @items.push(%( :$r, :$c, kind => 'agent', name => $n, :$count, :$held ));
+        $c += $wide;
+    }
+    $r += 2;
+    # the neck: every harness that is here, and any a run is on, each
+    # with its runs at work; one quiet with nothing on it
+    @items.push(%( :$r, c => 0, kind => 'label', text => 'AT WORK', style => 'now' ));
+    my %on;
+    %on{$_} = [] for $m.harnesses.grep(*.<available>).map(*.<display>);
+    for @runs.grep({ %zone{.id} eq 'now' }) -> $cr { %on{$cr.harness ne '' ?? harness-name($cr.harness) !! 'starting'}.push($cr) }
+    my @groups = %on.keys.sort({ -%on{$_}.elems, $_ }).map({ %( name => $_, runs => %on{$_}.sort(*.id).List ) });
+    if @groups {
+        $c = $x0 + 1;
+        for @groups -> %g {
+            my $gw = %g<name>.chars + 2 + STEP * %g<runs>.elems + 1;
+            if $c + $gw > $right && $c > $x0 + 1 { $r++; $c = $x0 + 1 }
+            place("harness:{%g<name>}", $r, $c, 'harnesses');
+            @items.push(%( :$r, :$c, kind => 'harness', name => %g<name>, runs => %g<runs> ));
+            my $k = $c + %g<name>.chars + 3;
+            for %g<runs>.list -> $cr { place($cr.id, $r, $k, 'harnesses'); @items.push(%( :$r, c => $k, kind => 'run', run => $cr )); $k += STEP }
+            $c += $gw + 3;
+        }
+    }
+    else { @items.push(%( :$r, c => $x0 + 1, kind => 'text', text => 'nothing at work', style => 'dim' )) }
+    $r += 2;
+    # the pile: what is done, newest first, row after row
+    my $pile = $r;
+    @items.push(%( :$r, c => 0, kind => 'label', text => 'DONE', style => 'ok' ));
+    my $per = (($right - $x0 - 1) div STEP) max 4;
+    my @done = @runs.grep({ %zone{.id} eq 'done' }).sort({ $^b.id cmp $^a.id });
+    for @done.kv -> $i, $cr {
+        my ($pr, $pc) = $pile + $i div $per, $x0 + 1 + STEP * ($i % $per);
+        place($cr.id, $pr, $pc, 'done');
+        @items.push(%( r => $pr, c => $pc, kind => 'run', run => $cr ));
+    }
+    @items.push(%( r => $pile, c => $x0 + 1, kind => 'text', text => 'nothing yet', style => 'dim' )) unless @done;
+    %( :%at, :%part, :@items, :$pile, :$per, done => @done.List, rows => $pile + ((@done.elems - 1) div $per max 0) + 1 );
+}
+
+#| The parts of the flow, in the order Tab goes through them.
+constant FLOW-PARTS is export = <incoming agents harnesses done>;
