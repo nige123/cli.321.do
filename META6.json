@@ -44,6 +44,7 @@
     "Do321::Deck::Crew": "lib/Do321/Deck/Crew.rakumod",
     "Do321::Deck::Marks": "lib/Do321/Deck/Marks.rakumod",
     "Do321::Deck::Flow::Board": "lib/Do321/Deck/Flow/Board.rakumod",
+    "Do321::Deck::Model": "lib/Do321/Deck/Model.rakumod",
     "Do321::Digest": "lib/Do321/Digest.rakumod",
     "Do321::Ed25519": "lib/Do321/Ed25519.rakumod",
     "Do321::Enforcement": "lib/Do321/Enforcement.rakumod",
