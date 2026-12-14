@@ -69,42 +69,59 @@ sub read-runs(
     my $floor = $now.earlier(:$days);
     for $dir.dir.grep(*.d).map(*.basename).sort.reverse -> $id {
         last if @out.elems >= $cap;
-        my $r = $dir.add($id).add('receipt.json');
-        next unless $r.e;
-        my $doc = try parse-json($r.slurp);
-        next unless $doc ~~ Associative;
-        my $started = stamp(($doc<startedAt> // '').Str);
+        my $doc = receipt-in($dir.add($id));
+        next without $doc;
         # the names are in order, so the first run older than the window
         # is the last one worth opening
-        last if $started < $floor;
-        my $who = (($doc<agent> // {})<id> // '').Str;
-        next if $agent ne '' && $who ne $agent && !$who.ends-with("/$agent");
-        my $wp = $dir.add($id).add('work-package.json');
-        my $objective = '';
-        if $wp.e {
-            my $w = try parse-json($wp.slurp);
-            $objective = (($w // {})<objective> // '').Str if $w ~~ Associative;
-        }
-        my $ended = stamp(($doc<endedAt> // '').Str);
-        my $plan = $doc<plan> ~~ Associative ?? $doc<plan> !! {};
-        @out.push(Run.new(
-            :$id,
-            agent     => $who,
-            objective => $objective,
-            status    => ($doc<status> // '').Str,
-            summary   => ($doc<summary> // '').Str,
-            :$started,
-            seconds   => $ended > $started ?? ($ended - $started) !! 0,
-            usd       => (($doc<cost> // {})<usd> // 0),
-            basis     => (($doc<cost> // {})<basis> // '').Str,
-            receipt   => $r.Str,
-            waiting   => (($doc<stop> // {})<reason> // '').Str,
-            model     => ($plan<modelName> // '').Str,
-            effort    => ($plan<effort> // '').Str,
-            profile   => ($plan<profile> // '').Str,
-        ));
+        last if stamp(($doc<startedAt> // '').Str) < $floor;
+        next unless is-by($doc, $agent);
+        @out.push(run-read-from($dir.add($id), $id, $doc));
     }
     @out.List;
+}
+
+#| A run's receipt as a document, or nothing when it has none that reads.
+my sub receipt-in(IO::Path $run-dir) {
+    my $r = $run-dir.add('receipt.json');
+    return Nil unless $r.e;
+    my $doc = try parse-json($r.slurp);
+    $doc ~~ Associative ?? $doc !! Nil;
+}
+
+#| Whether a receipt is the named agent's: by its whole id, or its name alone.
+my sub is-by($doc, Str $agent --> Bool) {
+    my $who = (($doc<agent> // {})<id> // '').Str;
+    !($agent ne '' && $who ne $agent && !$who.ends-with("/$agent"));
+}
+
+#| What a run was asked, from the package kept beside its receipt.
+my sub objective-in(IO::Path $run-dir --> Str) {
+    my $wp = $run-dir.add('work-package.json');
+    return '' unless $wp.e;
+    my $w = try parse-json($wp.slurp);
+    $w ~~ Associative ?? (($w // {})<objective> // '').Str !! '';
+}
+
+my sub run-read-from(IO::Path $run-dir, Str $id, $doc --> Run) {
+    my $started = stamp(($doc<startedAt> // '').Str);
+    my $ended = stamp(($doc<endedAt> // '').Str);
+    my $plan = $doc<plan> ~~ Associative ?? $doc<plan> !! {};
+    Run.new(
+        :$id,
+        agent     => (($doc<agent> // {})<id> // '').Str,
+        objective => objective-in($run-dir),
+        status    => ($doc<status> // '').Str,
+        summary   => ($doc<summary> // '').Str,
+        :$started,
+        seconds   => $ended > $started ?? ($ended - $started) !! 0,
+        usd       => (($doc<cost> // {})<usd> // 0),
+        basis     => (($doc<cost> // {})<basis> // '').Str,
+        receipt   => $run-dir.add('receipt.json').Str,
+        waiting   => (($doc<stop> // {})<reason> // '').Str,
+        model     => ($plan<modelName> // '').Str,
+        effort    => ($plan<effort> // '').Str,
+        profile   => ($plan<profile> // '').Str,
+    );
 }
 
 #| What the runs add up to.  Each outcome counted under its own word, and
