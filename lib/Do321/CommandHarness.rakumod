@@ -160,16 +160,7 @@ class CommandHarness does Adapter is export {
         return $out unless self.asks-again && $spec.output-schema ne '' && $out.end-reason eq 'completed' | 'blocked' | 'no_change';
         my $problem = result-problem($last, $spec.output-schema);
         if $problem ne '' && $out.session-ref ne '' && !$spec.no-state && !$cancel.done {
-            $ctl.emit.(EVENT-PROGRESS, %( notice => "the result was not the document asked for ($problem); asking once more" ));
-            my $again = $spec.clone(:session-ref($out.session-ref),
-                :prompt("Your last message was not the result document: $problem. Reply with the JSON document alone, nothing before or after it, in this shape:\n{$spec.output-schema}"));
-            my ($o2, $l2) = self.run-once($cancel, $again, $ctl);
-            my %a = $out.cost;
-            my %b = $o2.cost;
-            my $both = (%a<basis> // '') eq COST-HARNESS && (%b<basis> // '') eq COST-HARNESS;
-            $o2.cost = doc('Cost', usd => ($both ?? (%a<usd> // 0) + (%b<usd> // 0) !! 0), turns => (%a<turns> // 0) + (%b<turns> // 0),
-                tokens => (%a<tokens> // 0) + (%b<tokens> // 0), basis => ($both ?? COST-HARNESS !! COST-UNREPORTED));
-            $o2.final-words = cap-tail($out.final-words ~ "\n\n" ~ $o2.final-words, 32 * 1024);
+            my ($o2, $l2) = self.ask-once-more($cancel, $spec, $ctl, $out, $problem);
             return $o2 unless $o2.end-reason eq 'completed' | 'blocked' | 'no_change';
             ($out, $problem) = ($o2, result-problem($l2, $spec.output-schema));
         }
@@ -178,6 +169,18 @@ class CommandHarness does Adapter is export {
             $out.errors.push("{self.name}: no result document: $problem" ~ ($out.session-ref ne '' && !$spec.no-state ?? ', asked for twice' !! ''));
         }
         $out;
+    }
+
+    #| The result was not the document asked for: the same conversation is
+    #| asked once more, and both turns' cost and words are the run's.
+    method ask-once-more(Cancel $cancel, Spec $spec, Control $ctl, Outcome $out, Str $problem --> List) {
+        $ctl.emit.(EVENT-PROGRESS, %( notice => "the result was not the document asked for ($problem); asking once more" ));
+        my $again = $spec.clone(:session-ref($out.session-ref),
+            :prompt("Your last message was not the result document: $problem. Reply with the JSON document alone, nothing before or after it, in this shape:\n{$spec.output-schema}"));
+        my ($o2, $l2) = self.run-once($cancel, $again, $ctl);
+        $o2.cost = cost-of-both($out.cost, $o2.cost);
+        $o2.final-words = cap-tail($out.final-words ~ "\n\n" ~ $o2.final-words, 32 * 1024);
+        ($o2, $l2);
     }
 
     #| One start of the harness: what came of it, and the last thing said.
@@ -193,14 +196,34 @@ class CommandHarness does Adapter is export {
         $proc.stdout.lines.tap(-> $l { $lock.protect({ try $me.read($l, $reading) }) });
         $proc.stderr.tap(-> $s { $err ~= $s; with $!stderr { .print($s) } });
         my $started = try $proc.start(|($spec.workspace ne '' ?? (:cwd($spec.workspace)) !! ()));
-        if $! {
-            my $out = Outcome.new;
-            $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-            $out.errors.push("{self.name}: process did not start: {$!.message}");
-            return ($out, '');
-        }
+        return (self.did-not-start($!), '') if $!;
         $ctl.delivered.(self.prompt-on-stdin ?? 'stdin' !! 'argv', $spec.prompt);
         try { await $proc.write($spec.prompt.encode) if self.prompt-on-stdin; $proc.close-stdin };
+        my $exit = self.exit-of($proc, $started, $cancel);
+        my ($session, $said, $failure, $finished, $tokens, $turns, $usd) =
+            $lock.protect({ ($reading.session, $reading.said.List, $reading.failure, $reading.finished, $reading.tokens, $reading.turns, $reading.usd) });
+        my $out = Outcome.new(:session-ref($session));
+        $out.final-words = cap-tail($said.join("\n\n"), 32 * 1024);
+        $out.cost = cost-as-reported($usd, $turns, $tokens);
+        my $doc = $said.elems ?? (try parse-json($said.tail)) !! Any;
+        take-result-into($out, $doc, $said);
+        my $ended = $exit == 0 && (!self.needs-finish || $finished);
+        self.give-verdict($out, $doc, stopped => $cancel.done, :$failure, :$ended, :$exit, :$err);
+        $ctl.emit.(EVENT-COST, %( turns => $turns, tokens => $tokens, durationMs => ((now - $start) * 1000).Int,
+                                  |($usd.defined ?? (usd => $usd) !! ()) ));
+        ($out, ($said.tail // '').Str);
+    }
+
+    method did-not-start($why --> Outcome) {
+        my $out = Outcome.new;
+        $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
+        $out.errors.push("{self.name}: process did not start: {$why.message}");
+        $out;
+    }
+
+    #| Wait for the process to end, or for the run to be stopped: then it
+    #| is asked to end, given a moment, and killed.  -1 where it has no exit.
+    method exit-of($proc, $started, Cancel $cancel --> Int) {
         my $done = Promise.new;
         start { my $r = try await $started; $done.keep($r // Any) }
         await Promise.anyof($done, $cancel.promise);
@@ -210,42 +233,62 @@ class CommandHarness does Adapter is export {
             try $proc.kill(SIGKILL) unless $done.status ~~ Kept;
         }
         my $result = await $done;
-        my $exit = $result.defined ?? $result.exitcode !! -1;
-        my ($session, $said, $failure, $finished, $tokens, $turns, $usd) =
-            $lock.protect({ ($reading.session, $reading.said.List, $reading.failure, $reading.finished, $reading.tokens, $reading.turns, $reading.usd) });
-        my $out = Outcome.new(:session-ref($session));
-        $out.final-words = cap-tail($said.join("\n\n"), 32 * 1024);
-        # Money is the harness's own figure or it is unreported: never a guess.
-        $out.cost = $usd.defined
-            ?? doc('Cost', usd => $usd, turns => $turns, tokens => $tokens, basis => COST-HARNESS)
-            !! doc('Cost', usd => 0, turns => $turns, tokens => $tokens, basis => COST-UNREPORTED);
-        # Where the last message is a result document, it is read as one.
-        my $doc = $said.elems ?? (try parse-json($said.tail)) !! Any;
-        if $doc ~~ Associative {
-            $out.summary = str-of($doc<summary>);
-            $out.blocked-on = str-of($doc<blocked_on>);
-            $out.needs = needs-of($doc);
-            $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
-        }
-        else { $out.summary = first-line(($said.tail // ''), 300) }
-        my $ended = $exit == 0 && (!self.needs-finish || $finished);
-        if $cancel.done {
+        $result.defined ?? $result.exitcode !! -1;
+    }
+
+    #| What the run came to.  Being stopped is said first, then a failure
+    #| the harness reported, then a process that did not finish its turn;
+    #| after those, the result document's own status.
+    method give-verdict(Outcome $out, $doc, :$stopped, :$failure, :$ended, :$exit, :$err) {
+        if $stopped {
             $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
             $out.summary = 'stopped before the harness finished' if $out.summary eq '';
+            return;
         }
-        elsif $failure ne '' {
+        if $failure ne '' {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
             $out.errors.push("{self.name}: $failure");
+            return;
         }
-        elsif !$ended {
+        unless $ended {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
             $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048) !! 'the harness exited without finishing its turn');
+            return;
         }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
-        else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
-        $ctl.emit.(EVENT-COST, %( turns => $turns, tokens => $tokens, durationMs => ((now - $start) * 1000).Int,
-                                  |($usd.defined ?? (usd => $usd) !! ()) ));
-        ($out, ($said.tail // '').Str);
+        given $doc ~~ Associative ?? str-of($doc<status>) !! '' {
+            when 'blocked'   { $out.status = STATUS-BLOCKED;   $out.end-reason = 'blocked' }
+            when 'no_change' { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
+            default          { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
+        }
     }
+}
+
+#| Two turns' cost as one.  The money is counted only where the harness
+#| reported it for both; otherwise it is unreported, never a guess.
+my sub cost-of-both($first, $second) {
+    my %a = $first;
+    my %b = $second;
+    my $both = (%a<basis> // '') eq COST-HARNESS && (%b<basis> // '') eq COST-HARNESS;
+    doc('Cost', usd => ($both ?? (%a<usd> // 0) + (%b<usd> // 0) !! 0), turns => (%a<turns> // 0) + (%b<turns> // 0),
+        tokens => (%a<tokens> // 0) + (%b<tokens> // 0), basis => ($both ?? COST-HARNESS !! COST-UNREPORTED));
+}
+
+#| Money is the harness's own figure or it is unreported: never a guess.
+my sub cost-as-reported($usd, $turns, $tokens) {
+    $usd.defined
+        ?? doc('Cost', usd => $usd, turns => $turns, tokens => $tokens, basis => COST-HARNESS)
+        !! doc('Cost', usd => 0, turns => $turns, tokens => $tokens, basis => COST-UNREPORTED);
+}
+
+#| Where the last message is a result document, it is read as one;
+#| otherwise its first line is the summary.
+my sub take-result-into(Outcome $out, $doc, $said) {
+    unless $doc ~~ Associative {
+        $out.summary = first-line(($said.tail // ''), 300);
+        return;
+    }
+    $out.summary = str-of($doc<summary>);
+    $out.blocked-on = str-of($doc<blocked_on>);
+    $out.needs = needs-of($doc);
+    $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
 }
