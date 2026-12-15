@@ -1665,16 +1665,93 @@ class ClaudeCode does Adapter is export {
         @args.List;
     }
 
-    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
-        my $start = now;
-        # a temporary directory of the run's own when its shell is held:
-        # the one Claude Code would use is shared by every session of the
-        # person, in every repository
+    #| A temporary directory of the run's own when its shell is held:
+    #| the one Claude Code would use is shared by every session of the
+    #| person, in every repository
+    method !tmp-of-its-own(Spec $spec --> IO::Path) {
         my $tmp = IO::Path;
         if self.sandbox-settings($spec) {
             $tmp = $*TMPDIR.add("321-claude-tmp-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
             $tmp = (try { $tmp.mkdir(0o700); $tmp }) // IO::Path;
         }
+        $tmp;
+    }
+
+    #| Wait for the harness to end, and end it where the run is stopped first; its exit code.
+    method !wait-for-its-end($proc, $started, Cancel $cancel --> Int) {
+        my $done = Promise.new;
+        start { my $r = try await $started; $done.keep($r // Any) }
+        await Promise.anyof($done, $cancel.promise);
+        unless $done.status ~~ Kept {
+            try $proc.kill(SIGTERM);
+            await Promise.anyof($done, Promise.in($!kill-wait));
+            try $proc.kill(SIGKILL) unless $done.status ~~ Kept;
+            # the wait for the end is the await below: a bare await here would
+            # sink the Proc, and a Proc that ended badly throws when sunk
+        }
+        my $result = await $done;
+        my $exit = $result.defined ?? $result.exitcode !! -1;
+        $exit;
+    }
+
+    #| What the harness said in its result, copied onto the outcome.  Gives the tokens it used, by kind.
+    method !take-what-it-said(Outcome $out, $env --> Hash) {
+        my %usage;
+        with $env {
+            $out.summary = redact(.summary);
+            $out.session-ref = .session-ref if .session-ref ne '';
+            $out.cost = doc('Cost', usd => .cost-usd, turns => .turns, tokens => (([+] .usage.values) // 0), basis => COST-HARNESS);
+            %usage = .usage;
+            $out.denials = [ |.denials ];
+            $out.errors = [ |.errors ];
+            $out.conditions = [ |.conditions ];
+            $out.delegation = [ |.units ];
+            $out.needs = .needs;
+            $out.blocked-on = .blocked-on;
+        }
+        %usage;
+    }
+
+    #| Claude Code names a limit it stopped at in the result's
+    #| subtype (error_max_turns, error_max_budget_usd): the run ended
+    #| there, and the receipt says which limit, and how far it got.
+    method !note-the-limit-it-stopped-at(Outcome $out, $env, Spec $spec) {
+        with limit-hit($env.subtype ~ ' ' ~ $env.terminal-reason) -> $hit {
+            $out.end-reason = $hit;
+            $out.stop = $hit eq FEAT-TURN-LIMIT
+                ?? %( reason => $hit, limit => ($spec.limits<maxTurns> // 0), reached => $env.turns )
+                !! %( reason => $hit, limit => ($spec.limits<maxUsd> // 0), reached => $env.cost-usd );
+        }
+    }
+
+    #| How the attempt ended, by the first of these that is so: it was stopped; it left no result and a bad
+    #| exit; it stopped to ask; the harness called it an error; nothing to change; no result; done.
+    method !say-how-it-ended(Outcome $out, $env, Int $exit, Str $err, Cancel $cancel, Spec $spec) {
+        if $cancel.done {
+            $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
+            $out.summary = 'stopped before the harness finished' if $out.summary eq '';
+        }
+        elsif !$env.defined && $exit != 0 {
+            $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
+            $out.errors.push("exit $exit: " ~ cap-tail($err, 2048));
+        }
+        elsif $env.defined && $env.blocked { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
+        elsif $env.defined && $env.is-error {
+            $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
+            self!note-the-limit-it-stopped-at($out, $env, $spec);
+            $out.errors.push('the harness stopped: ' ~ $env.terminal-reason) if !$out.errors && $env.terminal-reason ne '';
+        }
+        elsif $env.defined && $env.no-change { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
+        elsif !$env.defined {
+            $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
+            $out.errors.push('the harness exited without a result object');
+        }
+        else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
+    }
+
+    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
+        my $start = now;
+        my $tmp = self!tmp-of-its-own($spec);
         LEAVE { with $tmp { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm } }
         my %more = |$spec.hook-env, |($tmp.defined ?? (CLAUDE_CODE_TMPDIR => $tmp.Str) !! ());
         my $proc = Proc::Async.new(:w, |launch-argv(self!binary, self.args($spec, :tmp($tmp.defined ?? $tmp.Str !! '')), %!env, %more,
@@ -1693,64 +1770,14 @@ class ClaudeCode does Adapter is export {
         }
         $ctl.delivered.('stdin', $spec.prompt);
         try { await $proc.print($spec.prompt); $proc.close-stdin };
-        my $done = Promise.new;
-        start { my $r = try await $started; $done.keep($r // Any) }
-        await Promise.anyof($done, $cancel.promise);
-        unless $done.status ~~ Kept {
-            try $proc.kill(SIGTERM);
-            await Promise.anyof($done, Promise.in($!kill-wait));
-            try $proc.kill(SIGKILL) unless $done.status ~~ Kept;
-            # the wait for the end is the await below: a bare await here would
-            # sink the Proc, and a Proc that ended badly throws when sunk
-        }
-        my $result = await $done;
-        my $exit = $result.defined ?? $result.exitcode !! -1;
+        my $exit = self!wait-for-its-end($proc, $started, $cancel);
         my ($env, $session, $said, $model) = $lock.protect({ ($consumer.envelope, $consumer.session, $consumer.said.join("\n\n"), $consumer.model) });
-        my %usage;
         my $out = Outcome.new(:cost(doc('Cost', basis => COST-UNREPORTED)), :session-ref($session), :$model);
         # What the model said in its messages, not only the short summary
         # field: a controller looks there for what it asked the agent to say.
         $out.final-words = cap-tail($said, 32 * 1024);
-        with $env {
-            $out.summary = redact(.summary);
-            $out.session-ref = .session-ref if .session-ref ne '';
-            $out.cost = doc('Cost', usd => .cost-usd, turns => .turns, tokens => (([+] .usage.values) // 0), basis => COST-HARNESS);
-            %usage = .usage;
-            $out.denials = [ |.denials ];
-            $out.errors = [ |.errors ];
-            $out.conditions = [ |.conditions ];
-            $out.delegation = [ |.units ];
-            $out.needs = .needs;
-            $out.blocked-on = .blocked-on;
-        }
-        if $cancel.done {
-            $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
-            $out.summary = 'stopped before the harness finished' if $out.summary eq '';
-        }
-        elsif !$env.defined && $exit != 0 {
-            $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-            $out.errors.push("exit $exit: " ~ cap-tail($err, 2048));
-        }
-        elsif $env.defined && $env.blocked { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
-        elsif $env.defined && $env.is-error {
-            $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
-            # Claude Code names a limit it stopped at in the result's
-            # subtype (error_max_turns, error_max_budget_usd): the run ended
-            # there, and the receipt says which limit, and how far it got.
-            with limit-hit($env.subtype ~ ' ' ~ $env.terminal-reason) -> $hit {
-                $out.end-reason = $hit;
-                $out.stop = $hit eq FEAT-TURN-LIMIT
-                    ?? %( reason => $hit, limit => ($spec.limits<maxTurns> // 0), reached => $env.turns )
-                    !! %( reason => $hit, limit => ($spec.limits<maxUsd> // 0), reached => $env.cost-usd );
-            }
-            $out.errors.push('the harness stopped: ' ~ $env.terminal-reason) if !$out.errors && $env.terminal-reason ne '';
-        }
-        elsif $env.defined && $env.no-change { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
-        elsif !$env.defined {
-            $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
-            $out.errors.push('the harness exited without a result object');
-        }
-        else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
+        my %usage = self!take-what-it-said($out, $env);
+        self!say-how-it-ended($out, $env, $exit, $err, $cancel, $spec);
         $ctl.emit.(EVENT-COST, %( usd => $out.cost<usd>, turns => $out.cost<turns>, durationMs => ((now - $start) * 1000).Int,
             |(%usage ?? (tokens => %usage) !! ()) ));
         $out;
