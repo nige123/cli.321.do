@@ -203,6 +203,38 @@ sub take-pipe-flags(Global $g, @args --> List) {
     @rest;
 }
 
+#| One option before the agent's name, set on what the command will read.
+#| need() gives the option's value, taken from the next word where the
+#| option did not carry it.
+my sub set-option(Global $g, Str $name, &need) {
+    given $name {
+        when '--trust'           { $g.trust-path = need() }
+        when '--workspace'       { $g.workspace = need() }
+        when '--package-dir'     { $g.package-dir = need() }
+        when '--placement'       { $g.placement = need() }
+        when '--adapter' | '--harness' { $g.adapter = need() }
+        when '--network'         { $g.network = need() }
+        when '--task'            { $g.task = need() }
+        when '--profile'         { $g.profile = need() }
+        when '--model'           { $g.model = need() }
+        when '--effort'          { $g.effort = need() }
+        when '--skill'           { $g.skill.push(need()) }
+        when '--attach'          { $g.attach.push(need()) }
+        when '--with'            { $g.with.push(need()) }
+        when '--step'            { $g.step = need() }
+        when '--recall'          { $g.recall.push(need()) }
+        when '--schema'          { $g.schema = need() }
+        when '--done'            { $g.done.push(need()) }
+        when '--grant'           { $g.grant.push(need()) }
+        when '--non-interactive' { $g.non-interactive = True }
+        when '--json'            { $g.json-out = True }
+        when '--brief'           { $g.brief = True }
+        when '--verbose'         { $g.verbose = True }
+        when '--plain'           { %*ENV<DO_321_COLOR> = '0' }
+        default { X::Do321::Usage.new(message => "unknown option $name").throw }
+    }
+}
+
 sub parse-global(@args --> List) {
     my $g = Global.new;
     my $i = 0;
@@ -219,32 +251,7 @@ sub parse-global(@args --> List) {
             $i++;
             @args[$i];
         }
-        given $name {
-            when '--trust'           { $g.trust-path = need() }
-            when '--workspace'       { $g.workspace = need() }
-            when '--package-dir'     { $g.package-dir = need() }
-            when '--placement'       { $g.placement = need() }
-            when '--adapter' | '--harness' { $g.adapter = need() }
-            when '--network'         { $g.network = need() }
-            when '--task'            { $g.task = need() }
-            when '--profile'         { $g.profile = need() }
-            when '--model'           { $g.model = need() }
-            when '--effort'          { $g.effort = need() }
-            when '--skill'           { $g.skill.push(need()) }
-            when '--attach'          { $g.attach.push(need()) }
-            when '--with'            { $g.with.push(need()) }
-            when '--step'            { $g.step = need() }
-            when '--recall'          { $g.recall.push(need()) }
-            when '--schema'          { $g.schema = need() }
-            when '--done'            { $g.done.push(need()) }
-            when '--grant'           { $g.grant.push(need()) }
-            when '--non-interactive' { $g.non-interactive = True }
-            when '--json'            { $g.json-out = True }
-            when '--brief'           { $g.brief = True }
-            when '--verbose'         { $g.verbose = True }
-            when '--plain'           { %*ENV<DO_321_COLOR> = '0' }
-            default { X::Do321::Usage.new(message => "unknown option $name").throw }
-        }
+        set-option($g, $name, &need);
         $i++;
     }
     ($g, [ |@args[$i .. *] ]);
@@ -347,47 +354,50 @@ sub interaction-of(Env $env, Int $code, Duration $took --> Hash) {
     %rec;
 }
 
-sub cli-run(Env $env is copy --> Int) {
-    adopt-old-names();
-    $env = Env.new(:stdin($env.stdin), :stdout($env.stdout), :stderr($env.stderr), :args($env.args), :trust-path($env.trust-path),
-        :home($env.home), :adapters(default-registry($env.stderr)), :interactive($env.interactive), :signals($env.signals))
-        without $env.adapters;
-    # Names a person cites are shown in bold on a terminal; a document
-    # for a machine is never dressed.
-    emphasise-harnesses($env.adapters.all.grep({ .controls.elems > 0 }).map(*.name).List);
-    dress(False) if is-in('--json', $env.args);
-    my ($g, $rest) = try parse-global($env.args);
-    if $! {
-        $env.stderr.say("321: {$!.message}");
-        $env.stderr.say(next-text('see the options that go before the agent name', '321 help options'));
-        return EXIT-USAGE;
-    }
-    my @rest = @$rest;
-    $env = Env.new(:stdin($env.stdin), :stdout($env.stdout), :stderr($env.stderr), :args($env.args), :trust-path($g.trust-path),
-        :home($env.home), :adapters($env.adapters), :interactive($env.interactive), :signals($env.signals)) if $g.trust-path ne '';
-    # 321 alone at a terminal is Mission Control; anywhere else, the help it always was
-    return cmd-mission($env, $g, ['tui']) if !@rest && screen-wanted($env, $g);
-    unless @rest { $env.stdout.print(help-index(help-ctx($env))); return EXIT-USAGE }
+#| The same call, with the harnesses of this machine where the caller
+#| named none.
+my sub with-its-harnesses(Env $env --> Env) {
+    return $env with $env.adapters;
+    Env.new(:stdin($env.stdin), :stdout($env.stdout), :stderr($env.stderr), :args($env.args), :trust-path($env.trust-path),
+        :home($env.home), :adapters(default-registry($env.stderr)), :interactive($env.interactive), :signals($env.signals));
+}
+
+#| The same call, reading the trust file an option named.
+my sub trusting(Env $env, Str $trust-path --> Env) {
+    Env.new(:stdin($env.stdin), :stdout($env.stdout), :stderr($env.stderr), :args($env.args), :trust-path($trust-path),
+        :home($env.home), :adapters($env.adapters), :interactive($env.interactive), :signals($env.signals));
+}
+
+#| The options before the agent's name could not be read: why, and where they are listed.
+my sub options-are-wrong(Env $env, Str $why --> Int) {
+    $env.stderr.say("321: $why");
+    $env.stderr.say(next-text('see the options that go before the agent name', '321 help options'));
+    return EXIT-USAGE;
+}
+
+#| The form asked for, wherever in the line it was said: the words that
+#| are left are the command's own.
+my sub take-the-form-asked-for(Global $g, @words --> List) {
+    my @rest = @words;
     $g.brief = True if brief-on();
     # a request after 'start', or a steer, is the person's own, word for word
     @rest = (@rest[0], |take-pipe-flags($g, @rest[1 .. *])) if is-in(@rest[0], RESERVED) && @rest[0] ne 'start' | 'steer';
     # these read no --json of their own: after the command it means what it means before
     if is-in(@rest[0], <agents key trust version>) && is-in('--json', @rest[1 .. *]) { $g.json-out = True; @rest = @rest.grep({ $_ ne '--json' }).List }
     dress(False) if $g.brief;
-    # the two machine forms are exclusive: a document, or a record per line
-    if $g.brief && ($g.json-out || is-in('--json', @rest)) {
-        $env.stderr.say('321: --json and --brief are two forms; ask for one');
-        $env.stderr.say(next-text('one record per line, or the document', '321 help brief'));
-        return EXIT-USAGE;
-    }
-    # '321 status --help' is '321 help status'
-    return cmd-help($env, [@rest[0]]) if is-in(@rest[0], RESERVED) && @rest.grep('--help' | '-h');
-    # '321 /review src/': a slash command, as Mission Control takes it
-    if @rest[0].starts-with('/') && @rest[0].chars > 1 {
-        my ($code, @to) = slash-to-words($env, $g, @rest[0].substr(1), @rest[1 .. *].join(' '));
-        return $code if $code.defined;
-        @rest = @to;
-    }
+    @rest.List;
+}
+
+#| the two machine forms are exclusive: a document, or a record per line
+my sub two-forms-were-asked-for(Env $env --> Int) {
+    $env.stderr.say('321: --json and --brief are two forms; ask for one');
+    $env.stderr.say(next-text('one record per line, or the document', '321 help brief'));
+    return EXIT-USAGE;
+}
+
+#| The command a reserved word names, answered; nothing where the first
+#| word is no command, and so an agent's name.
+my sub answer-a-command(Env $env, Global $g, @rest --> Int) {
     given @rest[0] {
         when 'help' | '-h' | '--help' { return cmd-help($env, @rest[1 .. *]) }
         when 'version' | '--version' { return cmd-version($env, $g) }
@@ -433,7 +443,34 @@ sub cli-run(Env $env is copy --> Int) {
         # A controller by name.  Another controller is one more line here.
         when 'iz4'      { return cmd-controller($env, $g, 'iz4', @rest[1 .. *]) }
     }
-    cmd-agent($env, $g, @rest[0], @rest[1 .. *]);
+    Int;
+}
+
+sub cli-run(Env $env is copy --> Int) {
+    adopt-old-names();
+    $env = with-its-harnesses($env);
+    # Names a person cites are shown in bold on a terminal; a document
+    # for a machine is never dressed.
+    emphasise-harnesses($env.adapters.all.grep({ .controls.elems > 0 }).map(*.name).List);
+    dress(False) if is-in('--json', $env.args);
+    my ($g, $rest) = try parse-global($env.args);
+    return options-are-wrong($env, $!.message) if $!;
+    my @rest = @$rest;
+    $env = trusting($env, $g.trust-path) if $g.trust-path ne '';
+    # 321 alone at a terminal is Mission Control; anywhere else, the help it always was
+    return cmd-mission($env, $g, ['tui']) if !@rest && screen-wanted($env, $g);
+    unless @rest { $env.stdout.print(help-index(help-ctx($env))); return EXIT-USAGE }
+    @rest = take-the-form-asked-for($g, @rest);
+    return two-forms-were-asked-for($env) if $g.brief && ($g.json-out || is-in('--json', @rest));
+    # '321 status --help' is '321 help status'
+    return cmd-help($env, [@rest[0]]) if is-in(@rest[0], RESERVED) && @rest.grep('--help' | '-h');
+    # '321 /review src/': a slash command, as Mission Control takes it
+    if @rest[0].starts-with('/') && @rest[0].chars > 1 {
+        my ($code, @to) = slash-to-words($env, $g, @rest[0].substr(1), @rest[1 .. *].join(' '));
+        return $code if $code.defined;
+        @rest = @to;
+    }
+    answer-a-command($env, $g, @rest) // cmd-agent($env, $g, @rest[0], @rest[1 .. *]);
 }
 
 # ------------------------------------------------------------- commands
