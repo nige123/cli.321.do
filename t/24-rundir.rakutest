@@ -143,4 +143,15 @@ subtest 'a person names a run by the end of its id' => {
     ok $err.defined, 'a path is not a run name';
 }
 
+subtest 'a directory for control files, on Windows, is checked for what Windows can say' => {
+    my $d = temp-dir();
+    nok unsafe-dir($d.Str, :windows).defined, 'a real directory is safe to use, with no owner or mode bits asked of it';
+    is unsafe-dir($d.add('not-here').Str, :windows), 'it does not exist', 'one that is not there is said so';
+    $d.add('a-file').spurt('');
+    is unsafe-dir($d.add('a-file').Str, :windows), 'it is a symlink or not a directory', 'a file is not a directory';
+    $d.add('elsewhere').mkdir;
+    $d.add('elsewhere').symlink($d.add('a-link'));
+    is unsafe-dir($d.add('a-link').Str, :windows), 'it is a symlink or not a directory', 'nor is a link to one';
+}
+
 done-testing;

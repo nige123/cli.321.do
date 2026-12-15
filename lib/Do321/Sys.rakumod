@@ -249,13 +249,25 @@ sub read-owned(Str $path, Int :$max = 1_048_576, Bool :$private = True, Bool :$g
 #| Whether a directory is safe to hold control files: a real directory,
 #| not a symlink, ours, and writable by no one else.  Returns the reason
 #| when it is not, else Str.
-sub unsafe-dir(Str $path --> Str) is export {
+sub unsafe-dir(Str $path, Bool :$windows = $*DISTRO.is-win --> Str) is export {
+    return unsafe-dir-on-windows($path) if $windows;
     my $st = Buf.allocate(144);
     return 'it does not exist' if c-lstat($path, $st) != 0;
     my ($mode, $owner) = stat-fields($st);
     return 'it is a symlink or not a directory' if ($mode +& S-IFMT) != S-IFDIR;
     return 'it is owned by another user' if $owner != getuid();
     return 'others may write to it' if $mode +& 0o022;
+    Str;
+}
+
+#| Windows has no lstat, and no owner or mode bits of the POSIX kind: what
+#| can be asked there is that the directory is there, is one, and is not a
+#| link.  Who else may write to it is Windows' to say, and is not checked.
+my sub unsafe-dir-on-windows(Str $path --> Str) {
+    my $d = $path.IO;
+    return 'it is a symlink or not a directory' if $d.l;
+    return 'it does not exist' unless $d.e;
+    return 'it is a symlink or not a directory' unless $d.d;
     Str;
 }
 

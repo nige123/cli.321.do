@@ -166,6 +166,10 @@ calling program will notice. Why a choice was made is in
 
 ### Fixed
 
+- On Windows every run ended "Cannot locate symbol 'lstat'": the check
+  that a run's folder is private asked for owner and mode bits Windows
+  has no call for. There it checks what Windows can say, that the folder
+  is there, is a folder and is not a link.
 - `tools/bench.raku run --ceiling-gbp` let a `direct:claude_code` arm run
   with no spend limit in flight: the arm passed the check that every run
   have a limit its harness holds, but Claude Code was never told the
