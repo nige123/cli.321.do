@@ -102,51 +102,81 @@ my sub to-segment(Num $px, Num $py, Num $ax, Num $ay, Num $bx, Num $by --> Num) 
 
 my constant QUARTERS = (' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█');
 
-my %ART;      # drawn once a height: the welcome asks for the same few many times a second
-my sub hero-art(Int $h --> List) {
-    return %ART{$h} if %ART{$h}:exists;
-    my %g = hero-geometry($h);
-    my ($R, $sc, $b, $a, $tip, $cx, $cy, $ring, $core, $w) = %g<R sc b a tip cx cy ring core w>;
-    my $mid = $R - $ring / 2;
+#| The mark at one height, worked out from its geometry: which part of it
+#| a point is in, and each cell of it drawn in quarter blocks.
+my class MarkAtAHeight {
+    has $.R;
+    has $.sc;
+    has $.b;
+    has $.a;
+    has $.tip;
+    has $.cx;
+    has $.cy;
+    has $.ring;
+    has $.core;
+    has $.w;
+    has $!mid;
+
+    submethod TWEAK { $!mid = $!R - $!ring / 2 }
+
     #| Which part of the mark a point is in: B a bracket, S the square's
     #| ring, C its core, G the space just about the core, where the
     #| heartbeat's glow is; '' none.
-    my sub shape(Num $x, Num $y --> Str) {
-        my $lx = $x <= $cx ?? $x !! 2 * $cx - $x;      # the brackets are each other's mirror
-        if $lx < $tip + $a + $sc {
-            my $d = to-segment($lx, $y, $tip, $cy, $tip + $a, $cy - $b) min to-segment($lx, $y, $tip, $cy, $tip + $a, $cy + $b);
-            return $d <= $sc / 2 ?? 'B' !! '';
+    method shape(Num $x, Num $y --> Str) {
+        my $lx = $x <= $!cx ?? $x !! 2 * $!cx - $x;      # the brackets are each other's mirror
+        if $lx < $!tip + $!a + $!sc {
+            my $d = to-segment($lx, $y, $!tip, $!cy, $!tip + $!a, $!cy - $!b) min to-segment($lx, $y, $!tip, $!cy, $!tip + $!a, $!cy + $!b);
+            return $d <= $!sc / 2 ?? 'B' !! '';
         }
         # the square focus: how far from the middle, the larger of across and down
-        my $d = abs($x - $cx) max abs($y - $cy);
-        return 'S' if abs($d - $mid) <= $ring / 2;
-        return 'C' if $d <= $core;
-        $d <= $core + ($mid - $ring / 2 - $core) * 0.4e0 ?? 'G' !! '';
+        my $d = abs($x - $!cx) max abs($y - $!cy);
+        return 'S' if abs($d - $!mid) <= $!ring / 2;
+        return 'C' if $d <= $!core;
+        $d <= $!core + ($!mid - $!ring / 2 - $!core) * 0.4e0 ?? 'G' !! '';
     }
+
+    #| One cell: a quarter block lit where the mark covers six of a
+    #| quarter's sixteen points, and what it is a part of.
+    method cell(Int $i, Int $j --> List) {
+        my ($mask, $lit, $on, $what, $glow) = 0, 0e0, 0, '', 0;
+        for ^4 -> $q {
+            my ($hits, $first, $glows) = self!quarter($i, $j, $q);
+            $glow += $glows;
+            $what ||= $first;
+            next unless $hits >= 6;
+            $mask +|= 1 +< $q; $lit += $hits / 16; $on++;
+        }
+        # a cell the shape leaves empty but the glow fills is drawn only as the heart beats
+        $what = 'G' if !$mask && $glow >= 32;
+        (QUARTERS[$mask], $on ?? ($lit / $on).Num !! 0e0, $what);
+    }
+
+    #| One quarter of a cell, sampled four by four: how many points the
+    #| mark covers, the first part of it met, and how many are its glow.
+    method !quarter(Int $i, Int $j, Int $q --> List) {
+        my ($qx, $qy) = $q % 2, $q div 2;
+        my ($hits, $what, $glow) = 0, '', 0;
+        for ^16 -> $n {
+            my ($sy, $sx) = $n div 4, $n % 4;
+            my $p = self.shape($i + ($qx + ($sx + 0.5e0) / 4) / 2, 2 * $j + $qy + ($sy + 0.5e0) / 4);
+            if $p eq 'G' { $glow++ }
+            elsif $p ne '' { $hits++; $what ||= $p }
+        }
+        ($hits, $what, $glow);
+    }
+}
+
+my %ART;      # drawn once a height: the welcome asks for the same few many times a second
+my sub hero-art(Int $h --> List) {
+    return %ART{$h} if %ART{$h}:exists;
+    my $mark = MarkAtAHeight.new(|hero-geometry($h));
     my @rows;
     for ^$h -> $j {
         my @cells;
-        for ^$w -> $i {
-            my ($mask, $lit, $on, $what, $glow) = 0, 0e0, 0, '', 0;
-            for ^4 -> $q {
-                my ($qx, $qy) = $q % 2, $q div 2;
-                my $hits = 0;
-                for ^4 -> $sy {
-                    for ^4 -> $sx {
-                        my $p = shape($i + ($qx + ($sx + 0.5e0) / 4) / 2, 2 * $j + $qy + ($sy + 0.5e0) / 4);
-                        if $p eq 'G' { $glow++ }
-                        elsif $p ne '' { $hits++; $what ||= $p }
-                    }
-                }
-                if $hits >= 6 { $mask +|= 1 +< $q; $lit += $hits / 16; $on++ }
-            }
-            # a cell the shape leaves empty but the glow fills is drawn only as the heart beats
-            $what = 'G' if !$mask && $glow >= 32;
-            @cells.push((QUARTERS[$mask], $on ?? ($lit / $on).Num !! 0e0, $what));
-        }
+        @cells.push($mark.cell($_, $j)) for ^$mark.w;
         @rows.push(@cells.List);
     }
-    %ART{$h} = (@rows.List, $w);
+    %ART{$h} = (@rows.List, $mark.w);
 }
 
 #| The mark's blue, as lit as a cell is covered (a soft edge), and lit
