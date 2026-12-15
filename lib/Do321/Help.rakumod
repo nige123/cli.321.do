@@ -443,81 +443,101 @@ sub help-for(@words, %ctx = %() --> List) is export {
 #| It never claims more than the receipt shows: a plan stays a plan, and
 #| execution that is not enabled here is said to be not enabled here.
 sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Bool :$dp-bound = False, Str :$dp-execute = '' --> Str) is export {
-    my $status = %r<status> // '';
+    given %r<status> // '' {
+        when 'completed' | 'no_change' { return next-after-it-is-done(%r, $_, :$prefix, :$workspace, :$dp-execute) }
+        when 'blocked' { return next-after-it-is-blocked(%r, :$invocation) }
+        when 'failed'  { return next-after-it-failed(%r, :$invocation) }
+        when 'denied'  { return next-after-it-is-denied(%r, :$invocation) }
+        when 'stopped' { return next-text('ask again when ready', $invocation) }
+    }
+    next-text('read the receipt', '321 help receipt');
+}
+
+#| After a run that is done, or found nothing to change: review what it changed, see a deployment for
+#| yourself, type the go a plan waits for, ask for an exact plan, or ask the next thing.
+sub next-after-it-is-done(%r, Str $status, Str :$prefix, Str :$workspace, Str :$dp-execute --> Str) {
+    my @files = @(%r<evidence><filesChanged> // []);
+    if @files && $workspace ne '' {
+        return next-text('review the changes, then commit them yourself; 321 never commits', "git -C $workspace diff");
+    }
+    with next-for-a-deployment(%r, $status, :$prefix, :$dp-execute) { return $_ }
     my @calls = @(%r<evidence><toolCalls> // []);
+    with @calls.first({ .<tool> eq 'dp' && .<op> eq 'status' && .<ok> }) -> %st {
+        # both already named: the plan for that very service is one word away
+        my ($svc, $tgt) = ((%st<params> // {})<service> // '', (%st<params> // {})<target> // '');
+        return next-text("an exact plan for $svc on $tgt, when you want one", "$prefix plan $svc $tgt") if $svc ne '' && $tgt ne '';
+        return next-text('name a service and a target to get an exact plan', "$prefix plan <service> <target>");
+    }
+    return next-text('ask the next thing the same way', "$prefix <request...>");
+}
+
+#| What a deployment asks next: to see it serving, that it is there already, or the go a plan waits for.
+#| Nothing, where the run proposed none.
+sub next-for-a-deployment(%r, Str $status, Str :$prefix, Str :$dp-execute --> Str) {
     my %p = (%r<evidence><proposal> // {}).Hash;
     my ($service, $target) = ((%p<service> // ''), (%p<target> // ''));
     my @allowed = $dp-execute.split(',').map(*.trim).grep(* ne '');
     my $deployed = %r<evidence><externalAction>.defined && (%r<evidence><externalAction><outcome> // '') ne 'failed';
-    my $not-performed = so @calls.grep({ (.<unavailable> // '') ne '' });
+    if $deployed && $service ne '' {
+        return next-text('check it is serving as you expect', "$prefix status $service $target");
+    }
+    my $at = (%p<observed> // {})<deployedRevision> // '';
+    my $want = (%p<revision> // {})<sha> // '';
+    if $status eq 'no_change' && $service ne '' && $want ne '' && $at eq $want {
+        return next-text("$service is serving $target at that revision already; see it for yourself", "$prefix status $service $target");
+    }
+    if %p && %p<status> eq 'planned' && $service ne '' {
+        return $target ∈ @allowed
+            ?? next-text('if this plan is what you want deployed, type the go; typing it is your approval', "$prefix go $service $target")
+            !! next-text("nothing will deploy from here: $target is not in DP_EXECUTE on this machine", "DP_EXECUTE=$target $prefix go $service $target");
+    }
+    Str;
+}
 
-    if $status eq 'completed' || $status eq 'no_change' {
-        my @files = @(%r<evidence><filesChanged> // []);
-        if @files && $workspace ne '' {
-            return next-text('review the changes, then commit them yourself; 321 never commits', "git -C $workspace diff");
-        }
-        if $deployed && $service ne '' {
-            return next-text('check it is serving as you expect', "$prefix status $service $target");
-        }
-        my $at = (%p<observed> // {})<deployedRevision> // '';
-        my $want = (%p<revision> // {})<sha> // '';
-        if $status eq 'no_change' && $service ne '' && $want ne '' && $at eq $want {
-            return next-text("$service is serving $target at that revision already; see it for yourself", "$prefix status $service $target");
-        }
-        if %p && %p<status> eq 'planned' && $service ne '' {
-            return $target ∈ @allowed
-                ?? next-text('if this plan is what you want deployed, type the go; typing it is your approval', "$prefix go $service $target")
-                !! next-text("nothing will deploy from here: $target is not in DP_EXECUTE on this machine", "DP_EXECUTE=$target $prefix go $service $target");
-        }
-        with @calls.first({ .<tool> eq 'dp' && .<op> eq 'status' && .<ok> }) -> %st {
-            # both already named: the plan for that very service is one word away
-            my ($svc, $tgt) = ((%st<params> // {})<service> // '', (%st<params> // {})<target> // '');
-            return next-text("an exact plan for $svc on $tgt, when you want one", "$prefix plan $svc $tgt") if $svc ne '' && $tgt ne '';
-            return next-text('name a service and a target to get an exact plan', "$prefix plan <service> <target>");
-        }
-        return next-text('ask the next thing the same way', "$prefix <request...>");
+#| After a run that is blocked: what is not enabled here, what it needs and a person may grant, or its question.
+sub next-after-it-is-blocked(%r, Str :$invocation --> Str) {
+    my @calls = @(%r<evidence><toolCalls> // []);
+    my %p = (%r<evidence><proposal> // {}).Hash;
+    my ($service, $target) = ((%p<service> // ''), (%p<target> // ''));
+    my $not-performed = so @calls.grep({ (.<unavailable> // '') ne '' });
+    if $not-performed {
+        return $target ne ''
+            ?? next-text("nothing was deployed: executing on $target is not enabled on this machine (DP_EXECUTE)", "DP_EXECUTE=$target $invocation")
+            !! next-text('nothing was performed: that step is not enabled on this machine', '321 help deploy');
     }
-    if $status eq 'blocked' {
-        if $not-performed {
-            return $target ne ''
-                ?? next-text("nothing was deployed: executing on $target is not enabled on this machine (DP_EXECUTE)", "DP_EXECUTE=$target $invocation")
-                !! next-text('nothing was performed: that step is not enabled on this machine', '321 help deploy');
-        }
-        # it said what it needs: a person may run it again with that
-        my $n = (%r<evidence> // {})<needs> // {};
-        my @g = @($n<capabilities> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
-        my @s = @($n<skills> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
-        if (@g || @s) && $invocation.starts-with('321 ') {
-            my $flags = (|@g.map({ "--grant $_" }), |@s.map({ "--skill $_" })).join(' ');
-            return next-text("run it again with what it needs, if you grant it: {(|@g, |@s).join(', ')}", "321 $flags {$invocation.substr(4)}");
-        }
-        my $q = (%r<blockedOn> // '').Str;
-        return next-text("answer it in a new request: $q", "$invocation <answer>") if $q ne '';
-        return next-text('it needs something it may not take itself; the lines above say what', '321 help receipt');
+    # it said what it needs: a person may run it again with that
+    my $n = (%r<evidence> // {})<needs> // {};
+    my @g = @($n<capabilities> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
+    my @s = @($n<skills> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
+    if (@g || @s) && $invocation.starts-with('321 ') {
+        my $flags = (|@g.map({ "--grant $_" }), |@s.map({ "--skill $_" })).join(' ');
+        return next-text("run it again with what it needs, if you grant it: {(|@g, |@s).join(', ')}", "321 $flags {$invocation.substr(4)}");
     }
-    if $status eq 'failed' {
-        my @errs = @(%r<evidence><errors> // []);
-        return next-text('bind the deployment engine, then ask again', "DP_BIN=/path/to/dp $invocation")
-            if @errs.grep(*.contains('DP_BIN'));
-        return next-text('fix what the ! lines name, then ask again', $invocation);
+    my $q = (%r<blockedOn> // '').Str;
+    return next-text("answer it in a new request: $q", "$invocation <answer>") if $q ne '';
+    return next-text('it needs something it may not take itself; the lines above say what', '321 help receipt');
+}
+
+sub next-after-it-failed(%r, Str :$invocation --> Str) {
+    my @errs = @(%r<evidence><errors> // []);
+    return next-text('bind the deployment engine, then ask again', "DP_BIN=/path/to/dp $invocation")
+        if @errs.grep(*.contains('DP_BIN'));
+    return next-text('fix what the ! lines name, then ask again', $invocation);
+}
+
+#| After a run that was denied: what each harness here lacks, from its own line, and where to look.
+sub next-after-it-is-denied(%r, Str :$invocation --> Str) {
+    my @why = @((%r<denied> // {})<details> // []);
+    # what each harness lacks, from its own line: never from the list of what is required
+    my @lack = @why.map({ / ^ \s* (\S+?) ':' \s+ 'cannot enforce' \s+ (<-[(]>+) / ?? $1.Str.split(/',' \s*/).map(*.trim).grep(*.chars).Slip !! Empty }).unique;
+    if @lack && @lack.all eq 'spend_limit' {
+        return next-text('a spend limit is set and no harness here can hold it: run it where one can (321 doctor says which enforce spend_limit), or set no limit for this run in a trust file of its own',
+            '321 doctor');
     }
-    if $status eq 'denied' {
-        my @why = @((%r<denied> // {})<details> // []);
-        # what each harness lacks, from its own line: never from the list of what is required
-        my @lack = @why.map({ / ^ \s* (\S+?) ':' \s+ 'cannot enforce' \s+ (<-[(]>+) / ?? $1.Str.split(/',' \s*/).map(*.trim).grep(*.chars).Slip !! Empty }).unique;
-        if @lack && @lack.all eq 'spend_limit' {
-            return next-text('a spend limit is set and no harness here can hold it: run it where one can (321 doctor says which enforce spend_limit), or set no limit for this run in a trust file of its own',
-                '321 doctor');
-        }
-        if @lack && @lack.all eq 'network_deny' && $invocation.starts-with('321 ') {
-            return next-text('grant the run its own network; shell.run never implies it (321 trust network open makes it standing)',
-                $invocation.subst(/ ^ '321 ' /, '321 --network open '));
-        }
-        return next-text("no harness here can enforce {@lack.join(', ')}: see what each enforces against what the package needs", '321 doctor') if @lack;
-        return next-text('see what this machine enforces against what the package needs', '321 doctor');
+    if @lack && @lack.all eq 'network_deny' && $invocation.starts-with('321 ') {
+        return next-text('grant the run its own network; shell.run never implies it (321 trust network open makes it standing)',
+            $invocation.subst(/ ^ '321 ' /, '321 --network open '));
     }
-    if $status eq 'stopped' {
-        return next-text('ask again when ready', $invocation);
-    }
-    next-text('read the receipt', '321 help receipt');
+    return next-text("no harness here can enforce {@lack.join(', ')}: see what each enforces against what the package needs", '321 doctor') if @lack;
+    return next-text('see what this machine enforces against what the package needs', '321 doctor');
 }
