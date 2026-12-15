@@ -66,7 +66,10 @@ subtest 'every day: one occurrence a day, a missed day not made up, the zone res
     my %t = operation($place, 'ops');
     my %s = new-step($place, 'ops', 'sweep', run => %( agent => 'helper', request => 'sweep' ), schedule => %( every => 'day', time => '02:00', tz => 'Europe/London' ));
     my $created = DateTime.new(%s<created>).posix;
-    my $d1 = epoch-at(date-in($created + $DAY, 'Europe/London'), '02:00', 'Europe/London');
+    # the first 02:00 after the step was made: today's when it was made in
+    # the small hours, tomorrow's otherwise
+    my $today = epoch-at(date-in($created, 'Europe/London'), '02:00', 'Europe/London');
+    my $d1 = $today > $created ?? $today !! epoch-at(date-in($created + $DAY, 'Europe/London'), '02:00', 'Europe/London');
     nok standing($place, %t, %s, $created)<slot>, 'nothing falls due before the step was made';
     my %at1 = standing($place, %t, %s, $d1 + 60);
     is %at1<state>, 'due', 'due a minute after 02:00 London time';
