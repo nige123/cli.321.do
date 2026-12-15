@@ -218,44 +218,80 @@ my sub str-list($v --> Array) {
     [ ($v ~~ Positional ?? @$v !! ($v,)).map({ clean(~$_).trim }).grep(* ne '') ];
 }
 
+#| A report being shaped: each part of it checked in turn, made safe,
+#| and every reason it is not yet a report gathered as it goes.
+my class ReportBeingShaped {
+    has %.in;
+    has Str $.place;
+    has @.why;
+
+    #| One line, cleaned, and no longer than a headline may be.
+    method headline(--> Str) {
+        my $headline = clean(~(%!in<headline> // '')).lines.head // '';
+        $headline = $headline.trim;
+        @!why.push('a report has a headline') if $headline eq '';
+        $headline = $headline.substr(0, HEADLINE-MAX - 1) ~ '…' if $headline.chars > HEADLINE-MAX;
+        $headline;
+    }
+
+    method findings(--> Array) {
+        my @findings;
+        for list-of(%!in<findings>) -> $f {
+            my %f = $f ~~ Associative ?? %$f !! %( text => ~$f );
+            my $basis = %f<basis> // 'claim';
+            @!why.push("a finding's basis is $(BASES.join(', ')), not '$basis'") unless $basis eq any(BASES);
+            my $text = clean(~(%f<text> // '')).trim;
+            @findings.push(%( :$text, :$basis, |(%f<evidence> ?? (evidence => str-list(%f<evidence>)) !! ()) )) if $text ne '';
+        }
+        @findings;
+    }
+
+    #| Each link resolved: it must name a report here.
+    method links(--> Array) {
+        my @links;
+        for list-of(%!in<links>) -> $l {
+            next unless $l ~~ Associative;
+            my $rel = ~($l<rel> // '');
+            @!why.push("a link is $(RELATIONS.join(', ')), not '$rel'") unless $rel eq any(RELATIONS);
+            my %to = resolve($!place, ~($l<to> // ''));
+            if %to<error> { @!why.push("a $rel link: %to<error>"); next }
+            if %to<kind> ne 'report' { @!why.push("a $rel link points at a report, not a %to<kind> (%to<address>)"); next }
+            @links.push(%( :$rel, to => %to<report><id>, address => %to<address> ));
+        }
+        @links;
+    }
+
+    #| the digests it names (Sweep's), by address: what a run on a step it
+    #| is waited on by is told whole
+    method digests(--> Array) {
+        my @digests;
+        for str-list(%!in<digests>) -> $a {
+            my %d = resolve($!place, $a);
+            if %d<error> || %d<kind> ne 'digest' { @!why.push("a digest it names: {%d<error> // "$a is a %d<kind>, not a digest"}"); next }
+            @digests.push(%d<address>);
+        }
+        @digests;
+    }
+
+    #| Whose word it is: an agent, a person, the runtime, or unstated.
+    method by(--> Hash) {
+        my %by = %!in<by> ~~ Associative ?? %( kind => ~(%!in<by><kind> // 'unstated'), name => clean(~(%!in<by><name> // '')) ) !! %( kind => 'unstated' );
+        @!why.push("a report is written by an agent, a person or the runtime, not '%by<kind>'") unless %by<kind> eq any(<agent person runtime unstated>);
+        %by;
+    }
+}
+
 #| A report as written, checked and made safe.  What it says stays the
 #| writer's word: the runtime adds only where it is, when, and the links
 #| it could resolve.  Fails with every reason at once.
 sub shape-report(%in, Str $place --> Hash) is export {
-    my @why;
-    my $headline = clean(~(%in<headline> // '')).lines.head // '';
-    $headline = $headline.trim;
-    @why.push('a report has a headline') if $headline eq '';
-    $headline = $headline.substr(0, HEADLINE-MAX - 1) ~ '…' if $headline.chars > HEADLINE-MAX;
-    my @findings;
-    for list-of(%in<findings>) -> $f {
-        my %f = $f ~~ Associative ?? %$f !! %( text => ~$f );
-        my $basis = %f<basis> // 'claim';
-        @why.push("a finding's basis is $(BASES.join(', ')), not '$basis'") unless $basis eq any(BASES);
-        my $text = clean(~(%f<text> // '')).trim;
-        @findings.push(%( :$text, :$basis, |(%f<evidence> ?? (evidence => str-list(%f<evidence>)) !! ()) )) if $text ne '';
-    }
-    my @links;
-    for list-of(%in<links>) -> $l {
-        next unless $l ~~ Associative;
-        my $rel = ~($l<rel> // '');
-        @why.push("a link is $(RELATIONS.join(', ')), not '$rel'") unless $rel eq any(RELATIONS);
-        my %to = resolve($place, ~($l<to> // ''));
-        if %to<error> { @why.push("a $rel link: %to<error>"); next }
-        if %to<kind> ne 'report' { @why.push("a $rel link points at a report, not a %to<kind> (%to<address>)"); next }
-        @links.push(%( :$rel, to => %to<report><id>, address => %to<address> ));
-    }
-    # the digests it names (Sweep's), by address: what a run on a step it
-    # is waited on by is told whole
-    my @digests;
-    for str-list(%in<digests>) -> $a {
-        my %d = resolve($place, $a);
-        if %d<error> || %d<kind> ne 'digest' { @why.push("a digest it names: {%d<error> // "$a is a %d<kind>, not a digest"}"); next }
-        @digests.push(%d<address>);
-    }
-    my %by = %in<by> ~~ Associative ?? %( kind => ~(%in<by><kind> // 'unstated'), name => clean(~(%in<by><name> // '')) ) !! %( kind => 'unstated' );
-    @why.push("a report is written by an agent, a person or the runtime, not '%by<kind>'") unless %by<kind> eq any(<agent person runtime unstated>);
-    return %( error => @why.join('; ') ) if @why;
+    my $shaping = ReportBeingShaped.new(:%in, :$place);
+    my $headline = $shaping.headline;
+    my @findings = $shaping.findings;
+    my @links = $shaping.links;
+    my @digests = $shaping.digests;
+    my %by = $shaping.by;
+    return %( error => $shaping.why.join('; ') ) if $shaping.why;
     %( :$headline, summary => clean(~(%in<summary> // '')).trim, status => clean(~(%in<status> // 'recorded')),
        findings => @findings, decisions => str-list(%in<decisions>), unresolved => str-list(%in<unresolved>),
        affects => str-list(%in<affects>), next => str-list(%in<next>),
