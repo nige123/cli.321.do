@@ -1644,46 +1644,61 @@ sub do-action(Model $m, Str $key) is export {
         when 'hold'   { send-control($m, 'hold') if $c.defined && $c.phase eq 'running' }
         when 'go'     { send-control($m, 'resume') if $c.defined && $c.phase eq 'queued' }
         when 'resume' { send-control($m, 'resume') if $c.defined && $c.phase eq 'held' }
-        when 'stop' {
-            return unless $c.defined && $c.active;
-            my @others = $m.crew.grep({ .active && .id ne $c.id }).map({ "{.name} {.short}" });
-            my $rest = @others ?? " {@others.head(3).join(', ')}{@others > 3 ?? ' and others' !! ''} keep{@others == 1 ?? 's' !! ''} running." !! '';
-            $m.confirm = ["Stop {$c.name} {$c.short}?$rest", 'stop-now'];
-            $m.mode = 'confirm';
-        }
-        when 'force' {
-            return unless $c.defined;
-            $m.confirm = ["Force stop {$c.name} {$c.short}? Its processes are killed, checked by identity.", 'force-now'];
-            $m.mode = 'confirm';
-        }
-        when 'stop-now'  { send-control($m, 'stop') }
-        when 'force-now' {
-            my $rd = $c.rd;
-            $m.tell("force stop of {$c.name} {$c.short} in progress");
-            start { my %f = force-stop($rd); $m.tell(%f<done> ?? "force stopped {$c.short}: {+@(%f<signalled> // [])} processes signalled" !! "not needed: {%f<why>}") }
-        }
-        when 'restart' {
-            return unless $c.defined;
-            with restart-refusal($c.rd) { $m.tell("not now: $_"); return }
-            $m.pick-harness = '';
-            $m.pick-more = %();
-            $m.confirm = [restart-question($c.rd), 'restart-now'];
-            $m.mode = 'confirm';
-        }
-        when 'restart-now' {
-            my ($rd, $err) = restart-run($c.rd, :harness($m.pick-harness), grant => @($m.pick-more<grant> // []), skill => @($m.pick-more<skill> // []));
-            $m.pick-more = %();
-            with $err { $m.tell("not started: $_"); return }
-            $m.filter = 'all';
-            $m.scan;
-            $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
-            $m.tell("started {$rd.short}, again of {$c.short}{$m.pick-harness ne '' ?? ' on ' ~ harness-name($m.pick-harness) !! ''}; it has its own budget");
-        }
+        when 'stop'        { ask-before-stopping($m, $c) }
+        when 'force'       { ask-before-forcing($m, $c) }
+        when 'stop-now'    { send-control($m, 'stop') }
+        when 'force-now'   { force-it-now($m, $c) }
+        when 'restart'     { ask-before-running-again($m, $c) }
+        when 'restart-now' { run-it-again-now($m, $c) }
         when 'view' { cycle-filter($m) }
         when 'new'    { $m.mode = 'input'; $m.input = '/start '; $m.cursor = $m.input.chars }
         when 'follow' { .scroll = 0 with $c }
         when 'quit'   { $m.quit = True }
     }
+}
+
+#| A stop is asked about first, and the question says who keeps running.
+my sub ask-before-stopping(Model $m, $c) {
+    return unless $c.defined && $c.active;
+    my @others = $m.crew.grep({ .active && .id ne $c.id }).map({ "{.name} {.short}" });
+    my $rest = @others ?? " {@others.head(3).join(', ')}{@others > 3 ?? ' and others' !! ''} keep{@others == 1 ?? 's' !! ''} running." !! '';
+    $m.confirm = ["Stop {$c.name} {$c.short}?$rest", 'stop-now'];
+    $m.mode = 'confirm';
+}
+
+my sub ask-before-forcing(Model $m, $c) {
+    return unless $c.defined;
+    $m.confirm = ["Force stop {$c.name} {$c.short}? Its processes are killed, checked by identity.", 'force-now'];
+    $m.mode = 'confirm';
+}
+
+#| The killing is done off the screen's thread; what came of it is said
+#| when it is known.
+my sub force-it-now(Model $m, $c) {
+    my $rd = $c.rd;
+    $m.tell("force stop of {$c.name} {$c.short} in progress");
+    start { my %f = force-stop($rd); $m.tell(%f<done> ?? "force stopped {$c.short}: {+@(%f<signalled> // [])} processes signalled" !! "not needed: {%f<why>}") }
+}
+
+my sub ask-before-running-again(Model $m, $c) {
+    return unless $c.defined;
+    with restart-refusal($c.rd) { $m.tell("not now: $_"); return }
+    $m.pick-harness = '';
+    $m.pick-more = %();
+    $m.confirm = [restart-question($c.rd), 'restart-now'];
+    $m.mode = 'confirm';
+}
+
+#| The run again, with the harness and whatever more the question named;
+#| the lens goes to the new run.
+my sub run-it-again-now(Model $m, $c) {
+    my ($rd, $err) = restart-run($c.rd, :harness($m.pick-harness), grant => @($m.pick-more<grant> // []), skill => @($m.pick-more<skill> // []));
+    $m.pick-more = %();
+    with $err { $m.tell("not started: $_"); return }
+    $m.filter = 'all';
+    $m.scan;
+    $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
+    $m.tell("started {$rd.short}, again of {$c.short}{$m.pick-harness ne '' ?? ' on ' ~ harness-name($m.pick-harness) !! ''}; it has its own budget");
 }
 
 #| The same runs as a line an agent, or as a table a run; the cursor
