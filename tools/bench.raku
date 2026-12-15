@@ -328,7 +328,19 @@ class BenchRun {
 #| One run of one task on one arm: the result record.
 sub one(%t, Str $arm, Str $bin, Numeric :$max-usd = 0 --> Hash) { BenchRun.new(:%t, :$arm, :$bin, :$max-usd).result }
 
-sub live(@args --> Int) {
+#| What 'bench run' was asked for.
+my class RunAsked {
+    has @.arms;
+    has @.only;
+    has $.max;
+    has $.repeat;
+    has $.out;
+    has $.ceiling;
+    has $.per-run;
+}
+
+#| The arguments of 'bench run', read; Nil, said why, when one is not known.
+sub what-run-was-asked(@args) {
     my (@arms, @only);
     my ($max, $repeat, $out) = (0, 1, '');
     my ($ceiling, $per-run) = (0, 1.5);
@@ -342,48 +354,65 @@ sub live(@args --> Int) {
             when '--out'      { $out = @a.shift }
             when '--ceiling-gbp' { $ceiling = @a.shift.Numeric }
             when '--max-usd-per-run' { $per-run = @a.shift.Numeric }
-            default           { note "bench run: unknown argument $_"; return 2 }
+            default           { note "bench run: unknown argument $_"; return Nil }
         }
     }
+    RunAsked.new(:@arms, :@only, :$max, :$repeat, :$out, :$ceiling, :$per-run);
+}
+
+sub live(@args --> Int) {
+    my $asked = what-run-was-asked(@args) // return 2;
+    my @arms = $asked.arms;
+    my @only = $asked.only;
     unless @arms { note 'bench run: name at least one --arm (321:HARNESS or direct:HARNESS, with @model=NAME and @effort=LEVEL; through 321 also @workspace, @nolessons, @noiz4)'; return 2 }
     parse-arm($_) for @arms;
     my @tasks = bench-tasks($tasks-dir).grep({ !@only || .<id> eq any(@only) });
-    my $runs = @tasks.elems * @arms.elems * $repeat;
-    # every run is a real one, on somebody's account: none is made
-    # without a number said first, and never more than it
-    if $max <= 0 { note "bench run: this would make $runs real runs; say how many it may with --max-runs N"; return 2 }
-    if $runs > $max { note "bench run: this would make $runs real runs, and --max-runs allows $max; nothing was run"; return 2 }
+    return 2 unless so-many-runs-are-allowed(@tasks.elems * @arms.elems * $asked.repeat, $asked.max);
     my $bin = %*ENV<DO_321_BENCH_BIN> // $root.add('dist/321').Str;
-    $out = $root.add('bench/results').add("{stamp().subst(':', '', :g)}.ndjson").Str if $out eq '';
+    my $out = $asked.out ne '' ?? $asked.out !! $root.add('bench/results').add("{stamp().subst(':', '', :g)}.ndjson").Str;
     $out.IO.parent.mkdir unless $out.IO.parent.d;
-    if $ceiling > 0 {
-        my @loose = @arms.grep({ parse-arm($_)[1] ∉ SPEND-HOLDING });
-        if @loose {
-            note "bench run: with a ceiling, every run must have a spend limit its harness holds; {@loose.join(', ')} cannot, so nothing was run";
-            return 2;
-        }
-    }
-    my @results;
-    RUNS: for ^$repeat {
-        for @tasks -> %t {
-            for @arms -> $arm {
-                # the most this run may spend is reserved first, against what is spent and reserved already
-                my $held = '';
-                if $ceiling > 0 {
-                    $held = reserve(%t<id>, $arm, $per-run, $ceiling) // last RUNS;
-                }
-                my %r = one(%t, $arm, $bin, :max-usd($ceiling > 0 ?? $per-run !! 0));
-                charge(%r, $held) if $ceiling > 0;
-                @results.push(%r);
-                my $h = $out.IO.open(:a); $h.say(encode-json(%r)); $h.close;
-                say sprintf('%-9s %-24s %-28s %6ss  %s', (%r<accepted> ?? 'accepted' !! 'refused'), %t<id>, $arm, %r<seconds>, %r<refused> // '');
-            }
-        }
-    }
+    return 2 if a-run-could-go-unbounded(@arms, $asked.ceiling);
+    my @results = make-the-runs(@tasks, @arms, $asked, $bin, $out);
     say '';
     print bench-report(@results);
     say "results: $out";
     0;
+}
+
+#| Every run is a real one, on somebody's account: none is made
+#| without a number said first, and never more than it.
+sub so-many-runs-are-allowed($runs, $max --> Bool) {
+    if $max <= 0 { note "bench run: this would make $runs real runs; say how many it may with --max-runs N"; return False }
+    if $runs > $max { note "bench run: this would make $runs real runs, and --max-runs allows $max; nothing was run"; return False }
+    True;
+}
+
+#| With a ceiling, every run must have a spend limit its harness holds:
+#| a check before a run bounds nothing once it has started.
+sub a-run-could-go-unbounded(@arms, $ceiling --> Bool) {
+    return False unless $ceiling > 0;
+    my @loose = @arms.grep({ parse-arm($_)[1] ∉ SPEND-HOLDING });
+    return False unless @loose;
+    note "bench run: with a ceiling, every run must have a spend limit its harness holds; {@loose.join(', ')} cannot, so nothing was run";
+    True;
+}
+
+#| Each task on each arm, as many times over as asked, each result
+#| written as it comes.  Under a ceiling the most a run may spend is
+#| reserved first, against what is spent and reserved already, and the
+#| runs stop at the first that does not fit.
+sub make-the-runs(@tasks, @arms, $asked, Str $bin, Str $out --> List) {
+    my ($ceiling, $per-run) = $asked.ceiling, $asked.per-run;
+    my @results;
+    RUNS: for ^$asked.repeat X @tasks X @arms -> ($, %t, $arm) {
+        my $held = $ceiling > 0 ?? (reserve(%t<id>, $arm, $per-run, $ceiling) // last RUNS) !! '';
+        my %r = one(%t, $arm, $bin, :max-usd($ceiling > 0 ?? $per-run !! 0));
+        charge(%r, $held) if $ceiling > 0;
+        @results.push(%r);
+        my $h = $out.IO.open(:a); $h.say(encode-json(%r)); $h.close;
+        say sprintf('%-9s %-24s %-28s %6ss  %s', (%r<accepted> ?? 'accepted' !! 'refused'), %t<id>, $arm, %r<seconds>, %r<refused> // '');
+    }
+    @results.List;
 }
 
 sub report(@files --> Int) {
