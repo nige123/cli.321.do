@@ -1654,7 +1654,9 @@ my class OutcomeSaid {
         %!lesson = (try propose-from-outcome($!home, $!place, %!o)) // %();
         @!steered = (try propose-from-steers($!home, $!place, %!o)) // ();
         @!moved = $!place ne '' ?? ((try review-lessons($!place, read-work($!home, :days(365)))) // ()) !! ();
-        @!refused = (%!lesson, |@!steered).grep({ .<refused>:exists });
+        # a copy of the lesson: it is emptied below where it was refused,
+        # and the row that says so must still say why
+        @!refused = (%!lesson.clone, |@!steered).grep({ .<refused>:exists });
         $!skipped = (%!lesson<skipped> // '').Str;
         %!lesson = %() if (%!lesson<refused>:exists) || (%!lesson<skipped>:exists);
         @!taught = @!steered.grep({ !(.<refused>:exists) });

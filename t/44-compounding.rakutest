@@ -232,6 +232,11 @@ subtest 'the command: --steer and --answered' => {
     receipt('01KAAAAAAAAAAAAAAAAASTEER2', '321.do/b1ll', :harness<claude_code>, :$place);
     ($code, $out, $err) = cli('outcome', 'STEER2', 'accepted', '--steer', 'paste the token ghp_abcdefghijklmnop when asked');
     ok $code == 0 && flat($out).contains('not kept:') && !lessons($place).first({ (.<text> // '').contains('ghp_') }), 'a steer that carries a secret is said, and kept in no file' or diag $out ~ $err;
+    receipt('01KAAAAAAAAAAAAAAAAASECRET', '321.do/b1ll', :harness<claude_code>, :$place);
+    ($code, $out, $err) = cli('outcome', 'SECRET', 'rejected', 'it pasted the token ghp_abcdefghijklmnop into the log');
+    ok $code == 0 && flat($out) ~~ / 'not kept: ' <-[:\s]> / && !lessons($place).first({ (.<text> // '').contains('ghp_') }),
+        'what was said of a run, where it carries a secret, is kept in no file, and the row says why' or diag $out ~ $err;
+    nok $err.contains('uninitialized'), 'and nothing is warned of' or diag $err;
     ($code, $out, $err) = cli('outcome', 'STEER1', 'accepted', '--answered', 'some');
     isnt $code, 0, 'an answered that is not a number is a usage error';
     ($code, $out, $err) = cli('value', '--days', '365');
