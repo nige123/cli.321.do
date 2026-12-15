@@ -164,6 +164,14 @@ calling program will notice. Why a choice was made is in
   sweep): docs/terrain-measurement.md has the results, the negatives,
   and a costed plan for paid runs.
 
+### Fixed
+
+- `tools/bench.raku run --ceiling-gbp` let a `direct:claude_code` arm run
+  with no spend limit in flight: the arm passed the check that every run
+  have a limit its harness holds, but Claude Code was never told the
+  limit. It is now given `--max-budget-usd`, as 321 gives it, and the
+  result says `spendCapped`.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

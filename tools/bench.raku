@@ -265,9 +265,13 @@ class BenchRun {
         }
     }
 
+    #| Claude Code driven as a person would, held under a ceiling to the
+    #| most the run may spend, as 321 holds it: a check before the run
+    #| bounds nothing once it has started.
     method !drive-claude-directly {
+        %!r<spendCapped> = $!max-usd > 0;
         my ($rc, $out, $err) = bench-run(['claude', '-p', '--output-format', 'json', '--permission-mode', 'acceptEdits',
-            '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep',
+            '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep', |($!max-usd > 0 ?? ('--max-budget-usd', $!max-usd.fmt('%.2f')) !! ()),
             |(arm-model($!arm) ne '' ?? ('--model', arm-model($!arm)) !! ()), |(arm-effort($!arm) ne '' ?? ('--effort', arm-effort($!arm)) !! ()), |(%!t<second> ?? ('--add-dir', $!second.Str) !! ())], :cwd($!work.Str), :env(%!env), :in($!request));
         my $doc = try parse-json($out);
         %!r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
