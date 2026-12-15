@@ -1502,53 +1502,70 @@ class Session is export {
         my $ws = (%!wp<workspace><path> // '').Str;
         self.read-hook-log;
         if is-in(%r<status>, [STATUS-COMPLETED, STATUS-NO-CHANGE]) {
-            for @!governing.grep(*.aware) -> $g {
-                my $label = $g.controller.name.uc;
-                my $words = (%r<summary> // '').Str ~ ($!final-words ne '' ?? "\n\n$!final-words" !! '');
-                my $v = $g.controller.verify($ws, %( summary => $words ));
-                $v = $g.controller.check-change($ws) unless $v.ran;
-                unless $v.ran {
-                    # The end-of-work check is one the runtime enforces.  When
-                    # it cannot be performed the work is not passed off as
-                    # completed: the run ends blocked, saying enforcement could
-                    # not be performed, for a person to look at.
-                    self!uncertain("$label: the finished work was not checked: {$v.reason}");
-                    $g.gaps.push("the finished work was not checked: {$v.reason}");
-                    $g.checks.push(%( point => POINT-VERIFY, result => RESULT-UNAVAILABLE, reason => $v.reason ));
-                    if %r<status> ne STATUS-BLOCKED {
-                        %r<status> = STATUS-BLOCKED;
-                        %r<blockedOn> = "$label enforcement could not be performed: the finished work was not checked ({$v.reason}). "
-                                      ~ 'Nothing here says the work is wrong; a person should look before it is taken as done.';
-                        self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work could not be checked; the run is blocked, not completed" ));
-                    }
-                    next;
-                }
-                if $v.parts {
-                    for @($v.parts) -> %p {
-                        $g.checks.push(%( point => "{$v.point}/{%p<part>}", result => %p<result>, reason => %p<detail> ));
-                        $g.checked = True if %p<part> eq 'change' && %p<result> ne 'not_checked';
-                    }
-                }
-                elsif $v.point eq POINT-CHANGE { $g.checked = True }
-                $g.checks.push($v.record);
-                $g.verified = $v.point eq POINT-VERIFY && $v.result eq RESULT-PASS;
-                if $v.point eq POINT-VERIFY { with promise-standings($v.evidence) -> @p { $g.promises = @p if @p } }
-                self!uncertain($_) for @($v.uncertain);
-                next unless $v.stops && %r<status> ne STATUS-BLOCKED;
-                %r<status> = STATUS-BLOCKED;
-                if $v.result eq RESULT-NEEDS-HUMAN {
-                    %r<blockedOn> = $v.proposal ne '' ?? $v.proposal !! "$label: {$v.reason}";
-                    $g.human = 'required: a person must agree to this change, and none has; the runtime never agrees for them';
-                    self.emit(EVENT-PROGRESS, %( text => "$label policy: this work changes what the project commits to; the run is blocked until a person decides" ));
-                }
-                else {
-                    %r<blockedOn> = "$label: {$v.reason}";
-                    self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work did not pass; the run is blocked, not completed" ));
-                }
-            }
+            self!put-the-work-to($_, $ws) for @!governing.grep(*.aware);
         }
         %r<evidence><controllers> = [ |@!governing.map({ self!controller-evidence($_) }) ];
         try $!hook-log.IO.unlink if $!hook-log ne '';
+    }
+
+    #| Put the finished work to one controller: its verdict, or that it could not be checked, goes on the
+    #| record, and a verdict that stops the work blocks the run.
+    method !put-the-work-to($g, Str $ws) {
+        my %r := %!receipt;
+        my $label = $g.controller.name.uc;
+        my $words = (%r<summary> // '').Str ~ ($!final-words ne '' ?? "\n\n$!final-words" !! '');
+        my $v = $g.controller.verify($ws, %( summary => $words ));
+        $v = $g.controller.check-change($ws) unless $v.ran;
+        return self!say-it-was-not-checked($g, $label, $v) unless $v.ran;
+        self!record-what-was-checked($g, $v);
+        self!uncertain($_) for @($v.uncertain);
+        return unless $v.stops && %r<status> ne STATUS-BLOCKED;
+        self!block-on-what-it-said($g, $label, $v);
+    }
+
+    method !say-it-was-not-checked($g, Str $label, $v) {
+        my %r := %!receipt;
+        # The end-of-work check is one the runtime enforces.  When
+        # it cannot be performed the work is not passed off as
+        # completed: the run ends blocked, saying enforcement could
+        # not be performed, for a person to look at.
+        self!uncertain("$label: the finished work was not checked: {$v.reason}");
+        $g.gaps.push("the finished work was not checked: {$v.reason}");
+        $g.checks.push(%( point => POINT-VERIFY, result => RESULT-UNAVAILABLE, reason => $v.reason ));
+        if %r<status> ne STATUS-BLOCKED {
+            %r<status> = STATUS-BLOCKED;
+            %r<blockedOn> = "$label enforcement could not be performed: the finished work was not checked ({$v.reason}). "
+                          ~ 'Nothing here says the work is wrong; a person should look before it is taken as done.';
+            self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work could not be checked; the run is blocked, not completed" ));
+        }
+    }
+
+    #| What the controller checked, part by part, and whether the work was verified and which promises it stood by.
+    method !record-what-was-checked($g, $v) {
+        if $v.parts {
+            for @($v.parts) -> %p {
+                $g.checks.push(%( point => "{$v.point}/{%p<part>}", result => %p<result>, reason => %p<detail> ));
+                $g.checked = True if %p<part> eq 'change' && %p<result> ne 'not_checked';
+            }
+        }
+        elsif $v.point eq POINT-CHANGE { $g.checked = True }
+        $g.checks.push($v.record);
+        $g.verified = $v.point eq POINT-VERIFY && $v.result eq RESULT-PASS;
+        if $v.point eq POINT-VERIFY { with promise-standings($v.evidence) -> @p { $g.promises = @p if @p } }
+    }
+
+    method !block-on-what-it-said($g, Str $label, $v) {
+        my %r := %!receipt;
+        %r<status> = STATUS-BLOCKED;
+        if $v.result eq RESULT-NEEDS-HUMAN {
+            %r<blockedOn> = $v.proposal ne '' ?? $v.proposal !! "$label: {$v.reason}";
+            $g.human = 'required: a person must agree to this change, and none has; the runtime never agrees for them';
+            self.emit(EVENT-PROGRESS, %( text => "$label policy: this work changes what the project commits to; the run is blocked until a person decides" ));
+        }
+        else {
+            %r<blockedOn> = "$label: {$v.reason}";
+            self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work did not pass; the run is blocked, not completed" ));
+        }
     }
 
     #| The package's done conditions decide whether the work is done, not
