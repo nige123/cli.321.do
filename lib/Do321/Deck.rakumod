@@ -2217,7 +2217,7 @@ my class KeyPress {
         # in the palette Enter does the one the lens is on; one that
         # needs words is made ready for them instead
         # a word typed whole is done as it is
-        if palette-open($!m) && $!m.input.substr(1) ne (palette($!m)[$!m.pick] // SlashCommand).?name && palette($!m)[$!m.pick] -> $p {
+        if palette-open($!m) && $!m.input.substr(1) ne (palette($!m)[$!m.pick].?name // '') && palette($!m)[$!m.pick] -> $p {
             $!m.pick = 0;
             # on this screen a run left out is the one the lens is on
             my $needs = $p.hint.subst(/^ '<run>' \s*/, '');

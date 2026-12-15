@@ -194,6 +194,9 @@ calling program will notice. Why a choice was made is in
   ended in a backtrace. It is refused in words, with the command that
   installs it.
 
+- In Mission Control, Enter on the list of words with the lens past its
+  end wrote a Raku warning into the screen's log. It writes nothing.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

@@ -850,6 +850,12 @@ subtest 'an agent is named with a mention, and Tab finishes the name' => {
     is $mm.input, "\n", 'a field may hold a new line alone';
     lives-ok { handle-key($mm, Key.new(:name<down>)); render($mm, 36, 120) }, 'and is no mention: the keys and the screen go on';
     nok $mm.flash.contains('went wrong'), 'and nothing is said to have gone wrong';
+    my @warned;
+    $mm.mode = 'input'; $mm.input = ''; $mm.cursor = 0;
+    handle-key($mm, Key.new(:name<char>, :text('/')));
+    $mm.pick = 999;
+    { handle-key($mm, Key.new(:name<enter>)); CONTROL { when CX::Warn { @warned.push(.message); .resume } } }
+    is @warned.elems, 0, 'Enter with the lens past the end of the list of words warns of nothing' or diag @warned.join("\n");
 }
 
 subtest 'the 3 2 1: one easy decision, the first nearest the prompt' => {
