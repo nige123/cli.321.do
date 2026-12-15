@@ -662,7 +662,9 @@ class ProcedureAdapter does Adapter is export {
         @out.List;
     }
 
-    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
+    #| The steps to take (the package's procedure, the script a test gave,
+    #| or the stand-in's own), and a clean slate to take them on.
+    method !steps-in-hand(Cancel $cancel, Spec $spec, Control $ctl --> StepsInHand) {
         my (@steps, $name);
         if $spec.procedure.defined { @steps = @($spec.procedure<steps>); $name = $spec.procedure<name> }
         elsif $!script.defined { @steps = @$!script }
@@ -670,120 +672,175 @@ class ProcedureAdapter does Adapter is export {
         my $out = Outcome.new(:status(STATUS-COMPLETED.Str), :end-reason<completed>, :summary('procedure completed'));   # .Str: a constant bound into an rw attribute is read-only under Raku++
         $out.summary = "procedure $name completed" if $name;
         my @conds = (^(@($spec.package<completion><conditions> // []).elems)).map({ %( met => False, proof => '' ) });
-        my $touched = False;
-        my $turns = 0;
         my %grants = $spec.grants.map({ $_ => True });
-        my $arrived = 0;
+        StepsInHand.new(:$cancel, :$spec, :$ctl, :@steps, :$out, :@conds, :%grants);
+    }
 
-        for @steps -> %step {
-            return self!stopped($out, @conds, $touched, $turns) if $cancel.done;
-            my ($n, $ok) = self!drain-directives($cancel, $ctl, False);
-            return self!stopped($out, @conds, $touched, $turns) unless $ok;
-            $arrived += $n;
-            $turns++;
-            if ($spec.limits<maxTurns> // 0) > 0 && $turns > $spec.limits<maxTurns> {
-                $out.status = STATUS-FAILED; $out.end-reason = 'turn_limit';
-                $out.stop = %( reason => FEAT-TURN-LIMIT, limit => $spec.limits<maxTurns>, reached => $turns - 1 );
-                $out.errors.push("turn limit {$spec.limits<maxTurns>} reached");
-                return finish($out, @conds, $touched, $turns);
-            }
-            given %step<kind> {
-                when 'emit' { $ctl.emit.(EVENT-PROGRESS, %( text => %step<text> )) }
-                when 'read' | 'shell' {
-                    # a stand-in's tool call, reported as a harness reports
-                    # one: a file of a skill it was given (`skill`, `path`),
-                    # or any path or command as it stands
-                    my $sk = $spec.skills.first({ (.<id> // '') eq (%step<skill> // '') });
-                    my $at = $sk ?? $sk<dir>.IO.add(%step<path> // 'SKILL.md').Str !! (%step<path> // '').Str;
-                    my %input = %step<kind> eq 'read' ?? %( file_path => $at ) !! %( command => (%step<command> // "sh $at").Str );
-                    $ctl.emit.(EVENT-TOOL-CALL, %( tool => (%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, target => $at.IO.basename ));
-                    $ctl.saw-tool.((%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, %input);
-                }
-                when 'sleep' {
-                    my $d = (try parse-duration(%step<duration>)) // 0;
-                    return self!stopped($out, @conds, $touched, $turns) unless $cancel.sleep($d);
-                }
-                when 'await_directive' {
-                    if $arrived > 0 { $arrived-- }
-                    else {
-                        my ($, $ok2) = self!drain-directives($cancel, $ctl, True);
-                        return self!stopped($out, @conds, $touched, $turns) unless $ok2;
-                    }
-                }
-                when 'write' {
-                    unless %grants{CAP-REPO-WRITE} || %grants{CAP-FILES-WRITE} {
-                        $out.denials.push('write ' ~ %step<path>);
-                        $out.status = STATUS-FAILED; $out.end-reason = 'denied';
-                        $out.errors.push("write to {%step<path>} is not granted");
-                        return finish($out, @conds, $touched, $turns);
-                    }
-                    if $spec.workspace eq '' {
-                        $out.status = STATUS-FAILED; $out.end-reason = 'no_workspace';
-                        $out.errors.push('write requires a workspace');
-                        return finish($out, @conds, $touched, $turns);
-                    }
-                    my $full = try inside-workspace($spec.workspace, %step<path>);
-                    if $! {
-                        $out.status = STATUS-FAILED; $out.end-reason = 'denied';
-                        $out.errors.push($!.message);
-                        return finish($out, @conds, $touched, $turns);
-                    }
-                    try { mkdir-p($full.parent); $full.spurt(%step<content>) };
-                    return failed($out, @conds, $!.message) if $!;
-                    $touched = True;
-                    $ctl.emit.(EVENT-TOOL-RESULT, %( tool => 'write', path => %step<path> ));
-                }
-                when 'assert' {
-                    my $i = %step<condition>;
-                    @conds[$i - 1] = %( met => so %step<met>, proof => %step<proof> ) if 1 <= $i <= @conds;
-                }
-                when 'blocked' {
-                    $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
-                    $out.blocked-on = %step<question>;
-                    $out.summary = 'stopped to ask: ' ~ %step<question>;
-                    return finish($out, @conds, $touched, $turns);
-                }
-                when 'no_change' {
-                    $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change';
-                    $out.summary = %step<text> if %step<text> ne '';
-                    return finish($out, @conds, $touched, $turns);
-                }
-                when 'fail' {
-                    $out.status = STATUS-FAILED; $out.end-reason = 'failed';
-                    $out.errors.push(%step<text>);
-                    return finish($out, @conds, $touched, $turns);
-                }
-                when 'tool' {
-                    my ($done, $stopped) = self!run-tool($cancel, $spec, $ctl, %step, $out);
-                    if $done {
-                        return self!stopped($out, @conds, $touched, $turns) if $stopped;
-                        return finish($out, @conds, $touched, $turns);
-                    }
-                }
-                when 'external_action' {
-                    without $ctl.approval {
-                        $out.status = STATUS-FAILED; $out.end-reason = 'denied';
-                        $out.errors.push('external action with no approval gate');
-                        return finish($out, @conds, $touched, $turns);
-                    }
-                    my ($check, $err) = $ctl.approval.(%step<action>, %step<target>, %step<params>);
-                    $out.approval-check = $check;
-                    with $err {
-                        $out.status = STATUS-FAILED; $out.end-reason = 'approval_mismatch';
-                        $out.denials.push('external_action ' ~ %step<action>);
-                        $out.errors.push($err);
-                        return finish($out, @conds, $touched, $turns);
-                    }
-                    $out.external-action = doc('ExternalAction',
-                        proposalRef => $spec.package<approval><proposalRef>, approvalRef => $spec.package<approval><approvalRef>,
-                        action => %step<action>, target => %step<target>, params => %step<params>,
-                        performedAt => now-stamp(), result => 'recorded by the procedure executor');
-                    $ctl.emit.(EVENT-TOOL-RESULT, %( tool => 'external_action', action => %step<action>, target => %step<target> ));
-                }
-                default { return failed($out, @conds, "unknown step kind \"{%step<kind>}\"") }
-            }
+    #| Before each step: a stop, what a person has said meanwhile, and the turn limit.
+    #| Gives the outcome where the run ends here.
+    method !before-a-step($hand --> Outcome) {
+        return self!stopped($hand.out, $hand.conds, $hand.touched, $hand.turns) if $hand.cancel.done;
+        my ($n, $ok) = self!drain-directives($hand.cancel, $hand.ctl, False);
+        return self!stopped($hand.out, $hand.conds, $hand.touched, $hand.turns) unless $ok;
+        $hand.arrived += $n;
+        $hand.turns++;
+        if ($hand.spec.limits<maxTurns> // 0) > 0 && $hand.turns > $hand.spec.limits<maxTurns> {
+            $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'turn_limit';
+            $hand.out.stop = %( reason => FEAT-TURN-LIMIT, limit => $hand.spec.limits<maxTurns>, reached => $hand.turns - 1 );
+            $hand.out.errors.push("turn limit {$hand.spec.limits<maxTurns>} reached");
+            return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
         }
-        finish($out, @conds, $touched, $turns);
+        Outcome;
+    }
+
+    #| One step, by its kind.  Gives the outcome where the step ended the run.
+    method !take-a-step($hand, %step --> Outcome) {
+        given %step<kind> {
+            when 'emit'               { return self!say-a-thing($hand, %step) }
+            when 'read' | 'shell'     { return self!report-a-tool-call($hand, %step) }
+            when 'sleep'              { return self!sleep-a-while($hand, %step) }
+            when 'await_directive'    { return self!await-a-directive($hand, %step) }
+            when 'write'              { return self!write-a-file($hand, %step) }
+            when 'assert'             { return self!assert-a-condition($hand, %step) }
+            when 'blocked'            { return self!stop-to-ask($hand, %step) }
+            when 'no_change'          { return self!find-nothing-to-change($hand, %step) }
+            when 'fail'               { return self!fail-here($hand, %step) }
+            when 'tool'               { return self!use-a-tool($hand, %step) }
+            when 'external_action'    { return self!act-outside($hand, %step) }
+            default { return failed($hand.out, $hand.conds, "unknown step kind \"{%step<kind>}\"") }
+        }
+    }
+
+    #| A word of progress.
+    method !say-a-thing($hand, %step --> Outcome) {
+        $hand.ctl.emit.(EVENT-PROGRESS, %( text => %step<text> ));
+        Outcome;
+    }
+
+    #| A stand-in's tool call, reported as a harness reports
+    #| one: a file of a skill it was given (`skill`, `path`),
+    #| or any path or command as it stands
+    method !report-a-tool-call($hand, %step --> Outcome) {
+        my $sk = $hand.spec.skills.first({ (.<id> // '') eq (%step<skill> // '') });
+        my $at = $sk ?? $sk<dir>.IO.add(%step<path> // 'SKILL.md').Str !! (%step<path> // '').Str;
+        my %input = %step<kind> eq 'read' ?? %( file_path => $at ) !! %( command => (%step<command> // "sh $at").Str );
+        $hand.ctl.emit.(EVENT-TOOL-CALL, %( tool => (%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, target => $at.IO.basename ));
+        $hand.ctl.saw-tool.((%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, %input);
+        Outcome;
+    }
+
+    #| Wait, unless the run is stopped first.
+    method !sleep-a-while($hand, %step --> Outcome) {
+        my $d = (try parse-duration(%step<duration>)) // 0;
+        return self!stopped($hand.out, $hand.conds, $hand.touched, $hand.turns) unless $hand.cancel.sleep($d);
+        Outcome;
+    }
+
+    #| Wait for a word from a person: one that came already, or the next.
+    method !await-a-directive($hand, %step --> Outcome) {
+        if $hand.arrived > 0 { $hand.arrived-- }
+        else {
+            my ($, $ok2) = self!drain-directives($hand.cancel, $hand.ctl, True);
+            return self!stopped($hand.out, $hand.conds, $hand.touched, $hand.turns) unless $ok2;
+        }
+        Outcome;
+    }
+
+    #| Write a file in the workspace, where the run is granted that and the path stays inside it.
+    method !write-a-file($hand, %step --> Outcome) {
+        unless $hand.grants{CAP-REPO-WRITE} || $hand.grants{CAP-FILES-WRITE} {
+            $hand.out.denials.push('write ' ~ %step<path>);
+            $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'denied';
+            $hand.out.errors.push("write to {%step<path>} is not granted");
+            return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+        }
+        if $hand.spec.workspace eq '' {
+            $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'no_workspace';
+            $hand.out.errors.push('write requires a workspace');
+            return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+        }
+        my $full = try inside-workspace($hand.spec.workspace, %step<path>);
+        if $! {
+            $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'denied';
+            $hand.out.errors.push($!.message);
+            return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+        }
+        try { mkdir-p($full.parent); $full.spurt(%step<content>) };
+        return failed($hand.out, $hand.conds, $!.message) if $!;
+        $hand.touched = True;
+        $hand.ctl.emit.(EVENT-TOOL-RESULT, %( tool => 'write', path => %step<path> ));
+        Outcome;
+    }
+
+    #| Say whether one done condition is met, and the proof.
+    method !assert-a-condition($hand, %step --> Outcome) {
+        my $i = %step<condition>;
+        $hand.conds[$i - 1] = %( met => so %step<met>, proof => %step<proof> ) if 1 <= $i <= $hand.conds;
+        Outcome;
+    }
+
+    #| Stop here with a question.
+    method !stop-to-ask($hand, %step --> Outcome) {
+        $hand.out.status = STATUS-BLOCKED; $hand.out.end-reason = 'blocked';
+        $hand.out.blocked-on = %step<question>;
+        $hand.out.summary = 'stopped to ask: ' ~ %step<question>;
+        return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+    }
+
+    #| End having found nothing to change.
+    method !find-nothing-to-change($hand, %step --> Outcome) {
+        $hand.out.status = STATUS-NO-CHANGE; $hand.out.end-reason = 'no_change';
+        $hand.out.summary = %step<text> if %step<text> ne '';
+        return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+    }
+
+    #| End as failed, with the reason.
+    method !fail-here($hand, %step --> Outcome) {
+        $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'failed';
+        $hand.out.errors.push(%step<text>);
+        return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+    }
+
+    #| Reach a bound program; it may end the run.
+    method !use-a-tool($hand, %step --> Outcome) {
+        my ($done, $stopped) = self!run-tool($hand.cancel, $hand.spec, $hand.ctl, %step, $hand.out);
+        if $done {
+            return self!stopped($hand.out, $hand.conds, $hand.touched, $hand.turns) if $stopped;
+            return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+        }
+        Outcome;
+    }
+
+    #| An action outside the run: only through the approval gate, and only as approved.
+    method !act-outside($hand, %step --> Outcome) {
+        without $hand.ctl.approval {
+            $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'denied';
+            $hand.out.errors.push('external action with no approval gate');
+            return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+        }
+        my ($check, $err) = $hand.ctl.approval.(%step<action>, %step<target>, %step<params>);
+        $hand.out.approval-check = $check;
+        with $err {
+            $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'approval_mismatch';
+            $hand.out.denials.push('external_action ' ~ %step<action>);
+            $hand.out.errors.push($err);
+            return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
+        }
+        $hand.out.external-action = doc('ExternalAction',
+            proposalRef => $hand.spec.package<approval><proposalRef>, approvalRef => $hand.spec.package<approval><approvalRef>,
+            action => %step<action>, target => %step<target>, params => %step<params>,
+            performedAt => now-stamp(), result => 'recorded by the procedure executor');
+        $hand.ctl.emit.(EVENT-TOOL-RESULT, %( tool => 'external_action', action => %step<action>, target => %step<target> ));
+        Outcome;
+    }
+
+    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
+        my $hand = self!steps-in-hand($cancel, $spec, $ctl);
+        for $hand.steps -> %step {
+            with self!before-a-step($hand) { return $_ }
+            with self!take-a-step($hand, %step) { return $_ }
+        }
+        finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
     }
 
     #| Apply live directives and report how many were handled.  With
@@ -1103,6 +1160,21 @@ sub build-proposal(Spec $spec, %data --> Hash) is export {
     %p<observedAt> = now-stamp() if %p<observedAt> eq '';
     %p<proposalDigest> = proposal-digest(%p);
     %p;
+}
+
+#| The steps of a procedure in hand: what the run was given, and how
+#| far it has come.
+my class StepsInHand {
+    has Cancel $.cancel;
+    has Spec $.spec;
+    has Control $.ctl;
+    has @.steps;
+    has Outcome $.out;
+    has @.conds;                    #= what has been said of each done condition so far
+    has %.grants;
+    has Bool $.touched is rw = False;   #= true once a file has been written
+    has Int $.turns is rw = 0;
+    has Int $.arrived is rw = 0;    #= words from a person that came and have not been waited for
 }
 
 #| The built-in procedure executor.
