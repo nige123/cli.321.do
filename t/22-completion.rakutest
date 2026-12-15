@@ -15,8 +15,12 @@ my $cli = $?FILE.IO.parent.parent.add('lib/Do321/CLI.rakumod').slurp;
 
 # ------------------------------------------------------------- no drift
 subtest 'the registry and the dispatch table agree' => {
-    # every word dispatch answers, as the source gives it
-    my @dispatched = $cli.match(/ 'when ' "'" $<w>=[<[a..z]> <[a..z0..9-]>*] "'" [ \h* '|' \h* "'" <-[']>+ "'" ]* \h* '{' \h* [ 'return' | '$env' ] /, :g)
+    # every word dispatch answers, as the source gives it: the arms of
+    # the front door's own table, and not the verbs of any one command
+    my $from = $cli.index('sub answer-a-command(')
+        // die 'lib/Do321/CLI.rakumod has no answer-a-command: where is the table of commands now?';
+    my $table = $cli.substr($from, $cli.index("\n}\n", $from) - $from);
+    my @dispatched = $table.match(/ 'when ' "'" $<w>=[<[a..z]> <[a..z0..9-]>*] "'" [ \h* '|' \h* "'" <-[']>+ "'" ]* \h* '{' \h* [ 'return' | '$env' ] /, :g)
                          .map({ ~.<w> }).unique.sort;
     ok @dispatched.elems >= 10, "dispatch answers {@dispatched.elems} words";
     for @dispatched -> $w {
