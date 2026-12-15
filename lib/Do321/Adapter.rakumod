@@ -1250,24 +1250,20 @@ sub limit-hit(Str $said --> Str) is export {
     Str;
 }
 
-#| A result object read out of one line; Summary:U for anything that is
-#| not one.
-sub parse-envelope(Str $line --> Summary) is export {
-    my $env = try parse-json($line);
-    return Summary if $! || $env !~~ Associative || $env<type> ne 'result';
+#| The tools the harness says it would not let the agent use, by name where it gives one.
+sub denials-it-names($env --> Array) {
     my @denials;
     for @($env<permission_denials> // []) -> $d {
         if $d ~~ Str { @denials.push($d) }
         elsif $d ~~ Associative && $d<tool_name> ~~ Str && $d<tool_name> ne '' { @denials.push($d<tool_name>) }
         else { @denials.push(encode-json($d)) }
     }
-    my %args = summary => str-of($env<result>), stop-reason => str-of($env<stop_reason>), terminal-reason => str-of($env<terminal_reason>),
-        subtype => str-of($env<subtype>), is-error => so $env<is_error>, session-ref => str-of($env<session_id>),
-        cost-usd => ($env<total_cost_usd> ~~ Numeric ?? $env<total_cost_usd> !! 0),
-        turns => ($env<num_turns> ~~ Numeric ?? $env<num_turns>.Int !! 0),
-        denials => @denials, errors => [ |@($env<errors> // []).grep(Str) ];
-    # The harness's own count of tokens, when its result carries one: what
-    # went in, what came out, and what was read from or written to its cache.
+    @denials;
+}
+
+#| The harness's own count of tokens, when its result carries one: what
+#| went in, what came out, and what was read from or written to its cache.
+sub tokens-it-counted($env --> Hash) {
     my %usage;
     if $env<usage> ~~ Associative {
         for (input => 'input_tokens', output => 'output_tokens', cacheRead => 'cache_read_input_tokens', cacheWrite => 'cache_creation_input_tokens') -> $p {
@@ -1275,21 +1271,39 @@ sub parse-envelope(Str $line --> Summary) is export {
             %usage{$p.key} = $v.Int if $v ~~ Numeric;
         }
     }
-    if $env<structured_output> ~~ Associative {
-        my $o = $env<structured_output>;
-        %args<summary> = $o<summary> if $o<summary> ~~ Str && $o<summary> ne '';
-        %args<blocked> = str-of($o<status>) eq 'blocked';
-        %args<blocked-on> = str-of($o<blocked_on>);
-        %args<no-change> = str-of($o<status>) eq 'no_change';
-        %args<conditions> = [ @($o<conditions> // []).grep(Associative).map({ %( met => so $_<met>, proof => str-of($_<proof>) ) }) ];
-        # a plan of work, from an agent that delegates: kept as it was given,
-        # in the shape the receipt has room for, and nothing more
-        %args<units> = [ @($o<units> // []).grep(Associative).map({ %(
-            id => str-of($_<id>), agent => str-of($_<agent>), request => str-of($_<request>),
-            |(($_<after> // []) ~~ Positional ?? (after => [ @($_<after>).grep(Str) ]) !! ()),
-            |(str-of($_<reviews>) ne '' ?? (reviews => str-of($_<reviews>)) !! ()) ) }) ];
-        %args<needs> = needs-of($o);
-    }
+    %usage;
+}
+
+#| What the agent answered in the shape it was asked for, added to what the result says: its own summary,
+#| whether it stopped to ask or found nothing to change, each condition, a plan of work, and what it needs.
+sub note-its-answer(%args, $o) {
+    %args<summary> = $o<summary> if $o<summary> ~~ Str && $o<summary> ne '';
+    %args<blocked> = str-of($o<status>) eq 'blocked';
+    %args<blocked-on> = str-of($o<blocked_on>);
+    %args<no-change> = str-of($o<status>) eq 'no_change';
+    %args<conditions> = [ @($o<conditions> // []).grep(Associative).map({ %( met => so $_<met>, proof => str-of($_<proof>) ) }) ];
+    # a plan of work, from an agent that delegates: kept as it was given,
+    # in the shape the receipt has room for, and nothing more
+    %args<units> = [ @($o<units> // []).grep(Associative).map({ %(
+        id => str-of($_<id>), agent => str-of($_<agent>), request => str-of($_<request>),
+        |(($_<after> // []) ~~ Positional ?? (after => [ @($_<after>).grep(Str) ]) !! ()),
+        |(str-of($_<reviews>) ne '' ?? (reviews => str-of($_<reviews>)) !! ()) ) }) ];
+    %args<needs> = needs-of($o);
+}
+
+#| A result object read out of one line; Summary:U for anything that is
+#| not one.
+sub parse-envelope(Str $line --> Summary) is export {
+    my $env = try parse-json($line);
+    return Summary if $! || $env !~~ Associative || $env<type> ne 'result';
+    my @denials = denials-it-names($env);
+    my %args = summary => str-of($env<result>), stop-reason => str-of($env<stop_reason>), terminal-reason => str-of($env<terminal_reason>),
+        subtype => str-of($env<subtype>), is-error => so $env<is_error>, session-ref => str-of($env<session_id>),
+        cost-usd => ($env<total_cost_usd> ~~ Numeric ?? $env<total_cost_usd> !! 0),
+        turns => ($env<num_turns> ~~ Numeric ?? $env<num_turns>.Int !! 0),
+        denials => @denials, errors => [ |@($env<errors> // []).grep(Str) ];
+    my %usage = tokens-it-counted($env);
+    note-its-answer(%args, $env<structured_output>) if $env<structured_output> ~~ Associative;
     # The list attributes are passed from @ variables, not through %args: a
     # hash value is an item, and an item bound to an @ attribute is one
     # element (Rakudo and Raku++ 5.1 agree; 4.0.1 flattened it).
