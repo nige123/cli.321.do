@@ -275,78 +275,81 @@ sub load(Str $type, Any $data, Str :$path = $type --> Hash) is export {
         my ($name, $spec) = $field.key, $field.value;
         my ($kind, $sub, $) = parse-spec($spec);
         my $v = %in{$name};
-        my $here = "$path.$name";
-        given $kind {
-            when 'str' {
-                %out{$name} = $v.defined ?? ($v ~~ Str ?? $v !! shape-error("cannot unmarshal {json-type($v)} into $here of type string")) !! '';
-            }
-            when 'int' {
-                if !$v.defined { %out{$name} = 0 }
-                elsif $v ~~ Int { %out{$name} = $v }
-                elsif $v ~~ Numeric && $v == $v.Int { %out{$name} = $v.Int }
-                else { shape-error("cannot unmarshal {json-type($v)} into $here of type int") }
-            }
-            when 'num' {
-                if !$v.defined { %out{$name} = 0 }
-                elsif $v ~~ Numeric && $v !~~ Bool { %out{$name} = $v }
-                else { shape-error("cannot unmarshal {json-type($v)} into $here of type float64") }
-            }
-            when 'bool' {
-                if !$v.defined { %out{$name} = False }
-                elsif $v ~~ Bool { %out{$name} = $v }
-                else { shape-error("cannot unmarshal {json-type($v)} into $here of type bool") }
-            }
-            when 'strs' {
-                next unless $v.defined;
-                shape-error("cannot unmarshal {json-type($v)} into $here of type []string") unless $v ~~ Positional;
-                my @l;
-                for @$v.kv -> $i, $e {
-                    shape-error("cannot unmarshal {json-type($e)} into $here\[$i] of type string") unless $e ~~ Str;
-                    @l.push($e);
-                }
-                %out{$name} = @l;
-            }
-            when 'anys' {
-                next unless $v.defined;
-                shape-error("cannot unmarshal {json-type($v)} into $here of type []interface") unless $v ~~ Positional;
-                %out{$name} = [ |@$v ];   # Raku++: [ @$v ] nests
-            }
-            when 'any' {
-                next unless $v.defined;
-                shape-error("cannot unmarshal {json-type($v)} into $here of type map") unless $v ~~ Associative;
-                %out{$name} = %( $v );
-            }
-            when 'map' {
-                next unless $v.defined;
-                shape-error("cannot unmarshal {json-type($v)} into $here of type map") unless $v ~~ Associative;
-                my %m;
-                for $v.kv -> $k, $e {
-                    if $sub eq 'str' {
-                        shape-error("cannot unmarshal {json-type($e)} into $here.$k of type string") unless $e ~~ Str;
-                        %m{$k} = $e;
-                    }
-                    else {
-                        %m{$k} = load($sub, $e, :path("$here.$k"));
-                    }
-                }
-                %out{$name} = %m;
-            }
-            when 'obj' {
-                %out{$name} = load($sub, $v, :path($here));
-            }
-            when 'ptr' {
-                next unless $v.defined;
-                %out{$name} = load($sub, $v, :path($here));
-            }
-            when 'list' {
-                next unless $v.defined;
-                shape-error("cannot unmarshal {json-type($v)} into $here of type []$sub") unless $v ~~ Positional;
-                %out{$name} = [ @$v.kv.map(-> $i, $e { load($sub, $e, :path("$here\[$i]")) }) ];
-            }
-            default { shape-error("bad spec $spec for $here") }
-        }
+        next if !$v.defined && $kind (elem) THERE-ONLY-WHEN-GIVEN;
+        %out{$name} = a-field-of-its-kind($kind, $sub, $v, "$path.$name", $spec);
     }
     %out;
+}
+
+#| The kinds of field that are left out of a document unless given: lists,
+#| maps and pointers.  A scalar or a nested struct is always there.
+constant THERE-ONLY-WHEN-GIVEN = set <strs anys any map ptr list>;
+
+#| One field's value, as its kind wants it; a value of the wrong kind throws.
+sub a-field-of-its-kind(Str $kind, Str $sub, $v, Str $here, Str $spec) {
+    given $kind {
+        when 'str'  { return $v.defined ?? ($v ~~ Str ?? $v !! shape-error("cannot unmarshal {json-type($v)} into $here of type string")) !! '' }
+        when 'int'  { return an-int($v, $here) }
+        when 'num'  { return a-number($v, $here) }
+        when 'bool' { return a-bool($v, $here) }
+        when 'strs' { return some-strings($v, $here) }
+        when 'anys' {
+            shape-error("cannot unmarshal {json-type($v)} into $here of type []interface") unless $v ~~ Positional;
+            return [ |@$v ];   # Raku++: [ @$v ] nests
+        }
+        when 'any'  {
+            shape-error("cannot unmarshal {json-type($v)} into $here of type map") unless $v ~~ Associative;
+            return %( $v );
+        }
+        when 'map'  { return a-map($sub, $v, $here) }
+        when 'obj' | 'ptr' { return load($sub, $v, :path($here)) }
+        when 'list' {
+            shape-error("cannot unmarshal {json-type($v)} into $here of type []$sub") unless $v ~~ Positional;
+            return [ @$v.kv.map(-> $i, $e { load($sub, $e, :path("$here\[$i]")) }) ];
+        }
+        default { shape-error("bad spec $spec for $here") }
+    }
+}
+
+sub an-int($v, Str $here) {
+    return 0 unless $v.defined;
+    return $v if $v ~~ Int;
+    return $v.Int if $v ~~ Numeric && $v == $v.Int;
+    shape-error("cannot unmarshal {json-type($v)} into $here of type int");
+}
+
+sub a-number($v, Str $here) {
+    return 0 unless $v.defined;
+    return $v if $v ~~ Numeric && $v !~~ Bool;
+    shape-error("cannot unmarshal {json-type($v)} into $here of type float64");
+}
+
+sub a-bool($v, Str $here) {
+    return False unless $v.defined;
+    return $v if $v ~~ Bool;
+    shape-error("cannot unmarshal {json-type($v)} into $here of type bool");
+}
+
+sub some-strings($v, Str $here --> Array) {
+    shape-error("cannot unmarshal {json-type($v)} into $here of type []string") unless $v ~~ Positional;
+    my @l;
+    for @$v.kv -> $i, $e {
+        shape-error("cannot unmarshal {json-type($e)} into $here\[$i] of type string") unless $e ~~ Str;
+        @l.push($e);
+    }
+    @l;
+}
+
+#| A map whose values are strings, or documents of the shape it names.
+sub a-map(Str $sub, $v, Str $here --> Hash) {
+    shape-error("cannot unmarshal {json-type($v)} into $here of type map") unless $v ~~ Associative;
+    my %m;
+    for $v.kv -> $k, $e {
+        if $sub ne 'str' { %m{$k} = load($sub, $e, :path("$here.$k")); next }
+        shape-error("cannot unmarshal {json-type($e)} into $here.$k of type string") unless $e ~~ Str;
+        %m{$k} = $e;
+    }
+    %m;
 }
 
 #| A document of the named shape built from code: the same as load, but
