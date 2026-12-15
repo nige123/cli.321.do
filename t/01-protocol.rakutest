@@ -61,6 +61,15 @@ is directive-digest(%dir), %dir<digest>, 'the digest does not depend on the dige
 ok !validate-work-directive(%dir), 'a valid directive validates';
 %dir<payload><text> = 'go right';
 ok so validate-work-directive(%dir), 'a tampered directive fails its digest';
+{
+    my %bare = %dir;
+    %bare<payload> = {};
+    is ~validate-work-directive(%bare).list.first(*.path eq 'payload.text'), 'payload.text: is required', 'a steer with no words is refused, and says so';
+    %bare<directiveId>:delete;
+    ok validate-work-directive(%bare).list.first(*.path eq 'directiveId').defined, 'as is a directive with no id';
+    %bare<directiveId> = 7;
+    is ~validate-work-directive(%bare).list.first(*.path eq 'directiveId'), 'directiveId: must be a string', 'and one whose id is not words';
+}
 my $wp1 = doc('WorkPackage', schema => SCHEMA-WORK-PACKAGE, packageId => new-ulid(), objective => 'x', completion => { conditions => ['b', 'a'] });
 my $wp2 = doc('WorkPackage', schema => SCHEMA-WORK-PACKAGE, packageId => $wp1<packageId>, objective => 'y', completion => { conditions => ['b', 'a'] });
 isnt package-digest($wp1), package-digest($wp2), 'different packages differ';

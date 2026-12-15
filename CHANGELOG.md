@@ -181,6 +181,11 @@ calling program will notice. Why a choice was made is in
   number of elements") instead of saying why. Nothing was replaced then
   either; now it says why, and that this 321 is as it was.
 
+- A steer or clarify directive with no words in its payload, or any
+  directive or document missing a required field (or holding a number
+  where words belong), stopped whatever was reading it with a type
+  error. It is now refused, and says which field.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

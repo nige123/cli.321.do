@@ -394,9 +394,12 @@ class Problems is export {
     method Bool { so @!list }
     method Str { @!list ?? @!list.map(*.Str).join('; ') !! 'valid' }
     method message { self.Str }
-    method require(Str $path, Str $value --> Bool) {
-        if $value.trim eq '' { self.add($path, 'is required'); return False }
-        True;
+    #| A field that must be there, as words.  Whatever arrived is taken:
+    #| a field missing, empty or not words is a finding, never a crash.
+    method require(Str $path, $value --> Bool) {
+        return True if $value ~~ Str && $value.defined && $value.trim ne '';
+        self.add($path, $value.defined && $value !~~ Str ?? 'must be a string' !! 'is required');
+        False;
     }
     method schema(Str $path, Str $got, Str $want) {
         self.add($path, "must be \"$want\" (got \"$got\")") unless $got eq $want;
