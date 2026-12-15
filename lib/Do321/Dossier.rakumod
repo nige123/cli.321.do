@@ -221,42 +221,57 @@ constant NEVER-STARTED = 600;
 sub reconcile-pending(Str $place, IO::Path :$home = home-dir() --> List) is export {
     my @done;
     for pending($place) -> %p {
-        my $id = %p<packageId>;
-        next unless valid-run-id($id);
-        my $r = run-dir($id, $home);
-        my $age = do { my $t = try DateTime.new(%p<compiled> // ''); $t.defined ?? now - $t.Instant !! 0 };
-        my %wp = (try parse-json($r.package-file.slurp)) // %( packageId => $id );
-        my ($status, $why);
-        if $r.receipt-file.e {
-            my $at = leave-step-report($r.receipt, %wp, :$home);
-            @done.push("%p<step>: its run $id had ended; its report is $at") if $at ne '';
-            next;
-        }
-        elsif !$r.dir.d {
-            next if $age < NEVER-STARTED;
-            ($status, $why) = 'abandoned', "it was compiled {($age / 60).Int} minutes ago and no run started for it";
-        }
-        elsif $r.hosted {
-            my %l = liveness($r);
-            next unless %l<phase> eq 'lost' || (%l<phase> eq 'ended' && %l<outcome> eq 'lost');
-            ($status, $why) = 'interrupted', "its run $id is lost: %l<why>";
-        }
-        else {
-            next if $age < FOREGROUND-GIVE-UP;
-            ($status, $why) = 'interrupted', "its run $id left no receipt a day after it began";
-        }
-        my %rc = runId => $id, packageId => $id, status => $status, summary => "Interrupted: $why. Nothing it did is known from a receipt; look at the work itself before relying on it.";
-        my $at = leave-step-report(%rc, %wp, :$home);
-        # leave-step-report takes the pending entry; a run with no package file has no workspace path
-        if $at eq '' && pending($place).first({ .<packageId> eq $id }) {
-            my %r = resolve($place, %p<step>, current => %());
-            unless %r<error> {
-                my %in = report-from-receipt(%rc, %wp);
-                %in<dossier> = %p<dossier>; %in<manifest> = %p<manifest>;
-                with try add-report($place, %r<operation><name>, %r<step><n>.Int, %in) { $at = .<address>; take-pending($place, $id) }
-            }
-        }
-        @done.push("%p<step>: $why; recorded as $at") if $at ne '';
+        with settle-a-pending-action(%p, $place, $home) { @done.push($_) }
     }
     @done.List;
+}
+
+#| One action in flight: its report from its receipt where its run ended;
+#| where the run is over without one, a report that says it was
+#| interrupted.  The line that says what was done; nothing where nothing was.
+sub settle-a-pending-action(%p, Str $place, IO::Path $home --> Str) {
+    my $id = %p<packageId>;
+    return Str unless valid-run-id($id);
+    my $r = run-dir($id, $home);
+    my %wp = (try parse-json($r.package-file.slurp)) // %( packageId => $id );
+    if $r.receipt-file.e {
+        my $at = leave-step-report($r.receipt, %wp, :$home);
+        return $at ne '' ?? "%p<step>: its run $id had ended; its report is $at" !! Str;
+    }
+    my ($status, $why) = how-its-run-is-over(%p, $r, $id);
+    return Str without $status;
+    my %rc = runId => $id, packageId => $id, status => $status, summary => "Interrupted: $why. Nothing it did is known from a receipt; look at the work itself before relying on it.";
+    my $at = leave-step-report(%rc, %wp, :$home);
+    # leave-step-report takes the pending entry; a run with no package file has no workspace path
+    $at = record-it-on-its-step(%p, %rc, %wp, $place, $id) if $at eq '' && pending($place).first({ .<packageId> eq $id });
+    $at ne '' ?? "%p<step>: $why; recorded as $at" !! Str;
+}
+
+#| A run that left no receipt, as its status and why: abandoned when it
+#| never started, interrupted when it is lost or a foreground run gave up
+#| on.  Nothing while it is alive, or may yet be.
+sub how-its-run-is-over(%p, RunDir $r, Str $id --> List) {
+    my $age = do { my $t = try DateTime.new(%p<compiled> // ''); $t.defined ?? now - $t.Instant !! 0 };
+    if !$r.dir.d {
+        return () if $age < NEVER-STARTED;
+        return ('abandoned', "it was compiled {($age / 60).Int} minutes ago and no run started for it");
+    }
+    if $r.hosted {
+        my %l = liveness($r);
+        return () unless %l<phase> eq 'lost' || (%l<phase> eq 'ended' && %l<outcome> eq 'lost');
+        return ('interrupted', "its run $id is lost: %l<why>");
+    }
+    return () if $age < FOREGROUND-GIVE-UP;
+    ('interrupted', "its run $id left no receipt a day after it began");
+}
+
+#| The report put on the step the action named, where no package said
+#| where its work was: its address, or '' where the step is not there.
+sub record-it-on-its-step(%p, %rc, %wp, Str $place, Str $id --> Str) {
+    my %r = resolve($place, %p<step>, current => %());
+    return '' if %r<error>;
+    my %in = report-from-receipt(%rc, %wp);
+    %in<dossier> = %p<dossier>; %in<manifest> = %p<manifest>;
+    with try add-report($place, %r<operation><name>, %r<step><n>.Int, %in) { take-pending($place, $id); return .<address> }
+    '';
 }
