@@ -47,6 +47,161 @@ sub run-words-starting(Str $prefix, Bool :$screen = True --> List) is export {
     run-words().grep({ ($screen || !.screen-only) && .name.starts-with($prefix) }).List;
 }
 
+#| The words after a run word, as they are read: those still to come, and what has been made of them so far.
+my class WordsBeingRead {
+    has $.verb is required;
+    has Bool $.screen = False;
+    has @.a;        # the words still to come
+    has %!r;        # what was asked, so far
+
+    submethod TWEAK {
+        %!r = verb => $!verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [], skill => [], step => '', recall => [], lease => [], schema => '',
+                force => False, yes => False, view => '', package => '', continue => '', follows => '', signature => '', json => False, brief => False;
+    }
+
+    method !err(Str $e --> Hash) { %( |%!r, error => $e ) }
+
+    method read(--> Hash) {
+        my $w = run-word($!verb);
+        return self!err("'$!verb' is not a run word") without $w;
+        return self!err("'$!verb' is for Mission Control's screen") if $w.screen-only && !$!screen;
+        # the request or the steer is the person's own, word for word: options
+        # come before it, never inside it
+        given $!verb {
+            when 'start'        { return self!read-a-start }
+            when 'steer'        { return self!read-a-steer }
+            when 'find'         { return self!read-what-to-find }
+            when 'edit' | 'pft' { %!r<words> = @!a.join(' '); return %!r }
+            when 'view'         { return self!read-a-view }
+            when 'quit'         { return self!read-a-quit }
+            when 'help'         { return %!r }
+        }
+        self!read-one-run-and-its-options;
+    }
+
+    method !read-a-start(--> Hash) {
+        while @!a && @!a[0].starts-with('--') {
+            with self!take-an-option-of-start(@!a.shift) { return $_ }
+        }
+        return self!read-a-package-start if %!r<package> ne '';
+        return self!err('--continue goes with --package') if %!r<continue> ne '';
+        return self!err('--follows goes with --package') if %!r<follows> ne '';
+        return self!err('say which agent and what it should do') if @!a < 2;
+        %!r<run> = '';
+        # '@b1ll' is the agent b1ll: a mention is a label, and names it as
+        # well as its bare name does.  An id is never a mention: '@' before
+        # one is left as typed, and refused with the rest of it.
+        %!r<agent> = @!a.shift;
+        %!r<agent> .= substr(1) if %!r<agent> ~~ /^ '@' <-[/]>+ $/;
+        %!r<words> = @!a.join(' ');
+        return %!r;
+    }
+
+    #| One option of start.  Gives what is wrong with it, or nothing where the next word follows.
+    method !take-an-option-of-start($option --> Hash) {
+        given $option {
+            when '--harness'   { return self!err('--harness needs a name; 321 harness can lists them') unless @!a; %!r<harness> = @!a.shift }
+            when '--isolate'   { %!r<isolate> = True }
+            when '--grant'     { return self!err('--grant needs a capability the agent lists as optional') unless @!a; %!r<grant>.push(@!a.shift) }
+            when '--with'      { return self!err('--with needs a resource name; 321 resources lists them') unless @!a; %!r<with>.push(@!a.shift) }
+            when '--step'      { return self!err('--step needs a step: OPERATION/STEP') unless @!a; %!r<step> = @!a.shift }
+            when '--recall'    { return self!err('--recall needs a report\'s address') unless @!a; %!r<recall>.push(@!a.shift) }
+            when '--schema'    { return self!err('--schema needs the name of an output schema the agent\'s package lists') unless @!a; %!r<schema> = @!a.shift }
+            when '--lease'     { return self!take-a-lease }
+            when '--workspace' { return self!err('--workspace needs a directory') unless @!a; %!r<workspace> = @!a.shift }
+            when '--package'   { return self!err('--package needs a work package file') unless @!a; %!r<package> = @!a.shift }
+            when '--continue'  { return self!err('--continue needs a receipt file') unless @!a; %!r<continue> = @!a.shift }
+            when '--follows'   { return self!err('--follows needs a receipt file') unless @!a; %!r<follows> = @!a.shift }
+            when '--signature' { return self!err('--signature needs the file of the package\'s signature') unless @!a; %!r<signature> = @!a.shift }
+            # the forms a pipe asks for are accepted anywhere around
+            # the word; after the agent they are the request's own
+            when '--json'      { %!r<json> = True }
+            when '--brief'     { %!r<brief> = True }
+            when '--plain'     { }
+            default            { return self!err("'$_' is not an option of start") }
+        }
+        Hash;
+    }
+
+    method !take-a-lease(--> Hash) {
+        return self!err('--lease needs the name of what it holds, as port:3000 or db:dev') unless @!a;
+        my $l = @!a.shift;
+        return self!err("--lease $l: a name is letters, digits and . _ : / @ -, up to 100") unless $l ~~ /^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ : / @ -]> ** 0..99 $/;
+        %!r<lease>.push($l);
+        Hash;
+    }
+
+    #| A package arrives whole: it says which agent and what.
+    method !read-a-package-start(--> Hash) {
+        return self!err('--package takes the package file alone, not an agent and a request') if @!a;
+        return self!err('--isolate is for a run 321 builds; a package names its own workspace') if %!r<isolate>;
+        return self!err('--continue goes on with the same package, --follows comes after another: give one') if %!r<continue> ne '' && %!r<follows> ne '';
+        %!r;
+    }
+
+    method !read-a-steer(--> Hash) {
+        # on the screen the run is the one you are on
+        unless $!screen {
+            return self!err('say which run, then what to tell it') if @!a < 2;
+            %!r<run> = @!a.shift;
+        }
+        return self!err('say what to tell it') unless @!a;
+        %!r<words> = @!a.join(' ');
+        return %!r;
+    }
+
+    method !read-what-to-find(--> Hash) {
+        return self!err('say what to find') unless @!a;
+        %!r<words> = @!a.join(' ');
+        return %!r;
+    }
+
+    method !read-a-view(--> Hash) {
+        return self!err('view takes one of: ' ~ RUN-VIEWS.join(', ')) if @!a > 1 || (@!a && @!a[0] ne any(RUN-VIEWS));
+        %!r<view> = @!a ?? @!a[0] !! '';
+        return %!r;
+    }
+
+    method !read-a-quit(--> Hash) {
+        return self!err('quit takes nothing after it') if @!a;
+        return %!r;
+    }
+
+    #| Stop, hold, resume, restart, attach: one run, and their own options.
+    method !read-one-run-and-its-options(--> Hash) {
+        my @runs;
+        while @!a {
+            my $x = @!a.shift;
+            unless $x.starts-with('--') { @runs.push($x); next }
+            with self!take-an-option-of-a-run($x) { return $_ }
+        }
+        return self!err("say one run; its last three characters will do") if @runs > 1;
+        return self!err("say which run; its last three characters will do") if !@runs && (!$!screen || $!verb eq 'attach');
+        %!r<run> = @runs ?? @runs[0] !! '';
+        %!r;
+    }
+
+    #| One option of a word that acts on a run.  Gives what is wrong with it, or nothing where the next word follows.
+    method !take-an-option-of-a-run($x --> Hash) {
+        given $x {
+            when '--force'   { return self!err("'--force' is not an option of $!verb") unless $!verb eq 'stop'; %!r<force> = True }
+            when '--yes'     { return self!err("'--yes' is not an option of $!verb") unless $!verb eq 'restart'; %!r<yes> = True }
+            when '--harness' {
+                return self!err("'--harness' is not an option of $!verb") unless $!verb eq 'restart';
+                return self!err('--harness needs a name; 321 harness can lists them') unless @!a;
+                %!r<harness> = @!a.shift;
+            }
+            when '--grant' | '--skill' {
+                return self!err("'$x' is not an option of $!verb") unless $!verb eq 'restart';
+                return self!err("$x needs a name") unless @!a;
+                %!r{$x.substr(2)}.push(@!a.shift);
+            }
+            default { return self!err("'$x' is not an option of $!verb") }
+        }
+        Hash;
+    }
+}
+
 #| What was asked, from the words after the command word.  On the screen
 #| a run may be left out; at the shell it never may.  Returns a hash: verb,
 #| run (a name, or '' for the one you are on), words (the request, the
@@ -54,120 +209,7 @@ sub run-words-starting(Str $prefix, Bool :$screen = True --> List) is export {
 #| force, yes, view; or error, saying what is wrong in one line.
 #| Also under the :parse tag, for a module that wants the parser alone.
 sub parse-run-words(Str $verb, @args, Bool :$screen = False --> Hash) is export(:DEFAULT, :parse) {
-    my %r = verb => $verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [], skill => [], step => '', recall => [], lease => [], schema => '',
-            force => False, yes => False, view => '', package => '', continue => '', follows => '', signature => '', json => False, brief => False;
-    my $w = run-word($verb);
-    return %( |%r, error => "'$verb' is not a run word" ) without $w;
-    return %( |%r, error => "'$verb' is for Mission Control's screen" ) if $w.screen-only && !$screen;
-    my @a = @args;
-    my sub err(Str $e) { %( |%r, error => $e ) }
-
-    # the request or the steer is the person's own, word for word: options
-    # come before it, never inside it
-    given $verb {
-        when 'start' {
-            while @a && @a[0].starts-with('--') {
-                given @a.shift {
-                    when '--harness'   { return err('--harness needs a name; 321 harness can lists them') unless @a; %r<harness> = @a.shift }
-                    when '--isolate'   { %r<isolate> = True }
-                    when '--grant'     { return err('--grant needs a capability the agent lists as optional') unless @a; %r<grant>.push(@a.shift) }
-                    when '--with'      { return err('--with needs a resource name; 321 resources lists them') unless @a; %r<with>.push(@a.shift) }
-                    when '--step'      { return err('--step needs a step: OPERATION/STEP') unless @a; %r<step> = @a.shift }
-                    when '--recall'    { return err('--recall needs a report\'s address') unless @a; %r<recall>.push(@a.shift) }
-                    when '--schema'    { return err('--schema needs the name of an output schema the agent\'s package lists') unless @a; %r<schema> = @a.shift }
-                    when '--lease'     {
-                        return err('--lease needs the name of what it holds, as port:3000 or db:dev') unless @a;
-                        my $l = @a.shift;
-                        return err("--lease $l: a name is letters, digits and . _ : / @ -, up to 100") unless $l ~~ /^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ : / @ -]> ** 0..99 $/;
-                        %r<lease>.push($l);
-                    }
-                    when '--workspace' { return err('--workspace needs a directory') unless @a; %r<workspace> = @a.shift }
-                    when '--package'   { return err('--package needs a work package file') unless @a; %r<package> = @a.shift }
-                    when '--continue'  { return err('--continue needs a receipt file') unless @a; %r<continue> = @a.shift }
-                    when '--follows'   { return err('--follows needs a receipt file') unless @a; %r<follows> = @a.shift }
-                    when '--signature' { return err('--signature needs the file of the package\'s signature') unless @a; %r<signature> = @a.shift }
-                    # the forms a pipe asks for are accepted anywhere around
-                    # the word; after the agent they are the request's own
-                    when '--json'      { %r<json> = True }
-                    when '--brief'     { %r<brief> = True }
-                    when '--plain'     { }
-                    default            { return err("'$_' is not an option of start") }
-                }
-            }
-            # a package arrives whole: it says which agent and what
-            if %r<package> ne '' {
-                return err('--package takes the package file alone, not an agent and a request') if @a;
-                return err('--isolate is for a run 321 builds; a package names its own workspace') if %r<isolate>;
-                return err('--continue goes on with the same package, --follows comes after another: give one') if %r<continue> ne '' && %r<follows> ne '';
-                return %r;
-            }
-            return err('--continue goes with --package') if %r<continue> ne '';
-            return err('--follows goes with --package') if %r<follows> ne '';
-            return err('say which agent and what it should do') if @a < 2;
-            %r<run> = '';
-            # '@b1ll' is the agent b1ll: a mention is a label, and names it as
-            # well as its bare name does.  An id is never a mention: '@' before
-            # one is left as typed, and refused with the rest of it.
-            %r<agent> = @a.shift;
-            %r<agent> .= substr(1) if %r<agent> ~~ /^ '@' <-[/]>+ $/;
-            %r<words> = @a.join(' ');
-            return %r;
-        }
-        when 'steer' {
-            # on the screen the run is the one you are on
-            unless $screen {
-                return err('say which run, then what to tell it') if @a < 2;
-                %r<run> = @a.shift;
-            }
-            return err('say what to tell it') unless @a;
-            %r<words> = @a.join(' ');
-            return %r;
-        }
-        when 'find' {
-            return err('say what to find') unless @a;
-            %r<words> = @a.join(' ');
-            return %r;
-        }
-        when 'edit' | 'pft' { %r<words> = @a.join(' '); return %r }
-        when 'view' {
-            return err('view takes one of: ' ~ RUN-VIEWS.join(', ')) if @a > 1 || (@a && @a[0] ne any(RUN-VIEWS));
-            %r<view> = @a ?? @a[0] !! '';
-            return %r;
-        }
-        when 'quit' {
-            return err('quit takes nothing after it') if @a;
-            return %r;
-        }
-        when 'help' { return %r }
-    }
-
-    # stop, hold, resume, restart, attach: one run, and their own options
-    my @runs;
-    while @a {
-        my $x = @a.shift;
-        given $x {
-            when '--force'   { return err("'--force' is not an option of $verb") unless $verb eq 'stop'; %r<force> = True }
-            when '--yes'     { return err("'--yes' is not an option of $verb") unless $verb eq 'restart'; %r<yes> = True }
-            when '--harness' {
-                return err("'--harness' is not an option of $verb") unless $verb eq 'restart';
-                return err('--harness needs a name; 321 harness can lists them') unless @a;
-                %r<harness> = @a.shift;
-            }
-            when '--grant' | '--skill' {
-                return err("'$x' is not an option of $verb") unless $verb eq 'restart';
-                return err("$x needs a name") unless @a;
-                %r{$x.substr(2)}.push(@a.shift);
-            }
-            when .starts-with('--') { return err("'$x' is not an option of $verb") }
-            default { @runs.push($x) }
-        }
-    }
-    return err("say one run; its last three characters will do") if @runs > 1;
-    if !@runs && (!$screen || $verb eq 'attach') {
-        return err("say which run; its last three characters will do");
-    }
-    %r<run> = @runs ?? @runs[0] !! '';
-    %r;
+    WordsBeingRead.new(:$verb, :$screen, a => [ |@args ]).read;
 }
 
 #| A line typed on the screen: '/stop 3by' is the word stop, '//x' is the
