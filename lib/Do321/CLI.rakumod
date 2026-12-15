@@ -1099,6 +1099,31 @@ sub cmd-status(Env $env, Global $g, @args --> Int) {
 
 # ------------------------------------------------------------------ run
 
+#| One option of `321 run`, set on what the runtime will be started with
+#| (%o) or on what was asked of the plan (%asked).  need() gives the
+#| option's value, taken from the next word where it did not carry it.
+my sub set-run-option(%o, %asked, Str $name, &need) {
+    given $name {
+        when '--package'     { %o<package-source> = need() }
+        when '--workspace'   { %o<workspace> = need() }
+        when '--package-dir' { %o<package-dir> = need() }
+        when '--receipt'     { %o<receipt-path> = need() }
+        when '--events'      { %o<events-path> = need() }
+        when '--run-id'      { %o<run-id> = need() }
+        when '--history-dir' { %o<history-dir> = need() }
+        when '--adapter'     { %o<adapter> = need() }
+        when '--task'        { %asked<task> = need() }
+        when '--profile'     { %asked<profile> = need() }
+        when '--model'       { %asked<model> = need() }
+        when '--effort'      { %asked<effort> = need() }
+        when '--continue'    { %o<continue-from> = need() }
+        when '--follows'     { %o<follows-from> = need() }
+        when '--dossier'        { %o<told-path> = need() }
+        when '--stop-first'  { %o<stop-first> = True }
+        default { X::Do321::Usage.new(message => "unknown option $name for run").throw }
+    }
+}
+
 sub cmd-run(Env $env, Global $g, @args --> Int) {
     my %o = package-source => '-', package-dir => $g.package-dir, workspace => $g.workspace, adapter => $g.adapter;
     my %asked = task => $g.task, profile => $g.profile, model => $g.model, effort => $g.effort;
@@ -1112,28 +1137,7 @@ sub cmd-run(Env $env, Global $g, @args --> Int) {
             $i++;
             @args[$i];
         }
-        my $err = try {
-            given $name {
-                when '--package'     { %o<package-source> = need() }
-                when '--workspace'   { %o<workspace> = need() }
-                when '--package-dir' { %o<package-dir> = need() }
-                when '--receipt'     { %o<receipt-path> = need() }
-                when '--events'      { %o<events-path> = need() }
-                when '--run-id'      { %o<run-id> = need() }
-                when '--history-dir' { %o<history-dir> = need() }
-                when '--adapter'     { %o<adapter> = need() }
-                when '--task'        { %asked<task> = need() }
-                when '--profile'     { %asked<profile> = need() }
-                when '--model'       { %asked<model> = need() }
-                when '--effort'      { %asked<effort> = need() }
-                when '--continue'    { %o<continue-from> = need() }
-                when '--follows'     { %o<follows-from> = need() }
-                when '--dossier'        { %o<told-path> = need() }
-                when '--stop-first'  { %o<stop-first> = True }
-                default { X::Do321::Usage.new(message => "unknown option $name for run").throw }
-            }
-            Str;
-        };
+        try set-run-option(%o, %asked, $name, &need);
         if $! { return usage-error($env, 'run', $!.message) }
         $i++;
     }
