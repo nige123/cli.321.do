@@ -531,53 +531,70 @@ sub cmd-orchestration(%o, @args --> Int) {
     %o<json> ||= so @args.first('--json');
     %o<brief> ||= so @args.first('--brief');
     given @w[0] // 'list' {
-        when 'list' {
-            my @all = all-orchestrations();
-            if %o<json> {
-                say encode-json(%( schema => '321.orchestrations.v1', orchestrations => [ @all.map({ %( id => .id, phase => orchestration-phase($_),
-                    status => (.receipt<status> // Nil), agent => (.record<agent> // ''), objective => (.record<objective> // '') ) }) ] ));
-                return EXIT-OK;
-            }
-            if %o<brief> { say record-line(.id, orchestration-phase($_), (.receipt<status> // ''), (.record<agent> // ''), (.record<objective> // '')) for @all; return EXIT-OK }
-            say title('orchestration', @all ?? "{@all.elems} here" !! 'none yet');
-            say '';
-            for @all.head(20) -> $o {
-                my $p = orchestration-phase($o);
-                say sprintf('  %s  %-10s %-6s %s', $o.short, $p eq 'ended' ?? ($o.receipt<status> // 'ended') !! $p, ($o.record<agent> // ''), ($o.record<objective> // '').substr(0, 60));
-            }
-            say '' if @all;
-            say next-text(@all ?? 'read one' !! 'start one with an agent that delegates', @all ?? "$ME orchestration show {@all[0].short}" !! "$ME n1on <what should be done>");
-            return EXIT-OK;
-        }
+        when 'list' { return list-orchestrations(%o) }
         when 'host' { return @w == 2 ?? orchestration-host(@w[1]) !! usage('orchestration host takes one directory') }
-        when 'show' | 'stop' | 'resume' | 'follow' {
-            my $verb = $_;
-            return usage("$ME orchestration $verb takes one orchestration") unless @w == 2;
-            my ($o, $err) = find-orchestration(@w[1]);
-            with $err { return usage($_) }
-            if $verb eq 'stop' {
-                with request-orchestration-stop($o) { note "$ME: $_"; return EXIT-OK }
-                say title('orchestration stop', "{$o.short} stops, and every agent under it");
-                return %o<json> || %o<brief> ?? EXIT-OK !! follow($o);
-            }
-            if $verb eq 'resume' {
-                with resume-orchestration($o) { note "$ME: $_"; return EXIT-USAGE }
-                say title('orchestration resume', "{$o.short} carries on where it was");
-                return EXIT-OK;
-            }
-            return follow($o) if $verb eq 'follow';
-            if %o<json> { say encode-json($o.receipt-file.e ?? $o.receipt !! %( state => $o.state, record => $o.record )); return EXIT-OK }
-            say title('orchestration', "{$o.short}, {$o.record<objective> // ''}");
-            say '';
-            if $o.receipt-file.e { .say for show-receipt($o, $o.receipt); return EXIT-OK }
-            my %st = $o.state;
-            .say for row-lines('now:', orchestration-phase($o) eq 'lost' ?? "its host is gone; $ME orchestration resume {$o.short}" !! (%st<phase> // 'planning'));
-            for @(%st<plan> // []) -> %u {
-                my %s = (%st<units> // {}){%u<id>} // {};
-                say sprintf('  %s %-12s %-8s %s', mark(%s<status> // 'waiting'), %u<id>, %u<agent>, %s<status> // 'waiting');
-            }
-            return EXIT-OK;
-        }
+        when 'show' | 'stop' | 'resume' | 'follow' { return an-orchestration-word(%o, $_, @w) }
         default { return usage("'{@w[0]}' is not a word of $ME orchestration: list, show, follow, stop, resume") }
     }
+}
+
+#| The orchestrations here, newest first: as records, as JSON, or the newest twenty on a screen.
+sub list-orchestrations(%o --> Int) {
+    my @all = all-orchestrations();
+    if %o<json> {
+        say encode-json(%( schema => '321.orchestrations.v1', orchestrations => [ @all.map({ %( id => .id, phase => orchestration-phase($_),
+            status => (.receipt<status> // Nil), agent => (.record<agent> // ''), objective => (.record<objective> // '') ) }) ] ));
+        return EXIT-OK;
+    }
+    if %o<brief> { say record-line(.id, orchestration-phase($_), (.receipt<status> // ''), (.record<agent> // ''), (.record<objective> // '')) for @all; return EXIT-OK }
+    say title('orchestration', @all ?? "{@all.elems} here" !! 'none yet');
+    say '';
+    for @all.head(20) -> $o {
+        my $p = orchestration-phase($o);
+        say sprintf('  %s  %-10s %-6s %s', $o.short, $p eq 'ended' ?? ($o.receipt<status> // 'ended') !! $p, ($o.record<agent> // ''), ($o.record<objective> // '').substr(0, 60));
+    }
+    say '' if @all;
+    say next-text(@all ?? 'read one' !! 'start one with an agent that delegates', @all ?? "$ME orchestration show {@all[0].short}" !! "$ME n1on <what should be done>");
+    return EXIT-OK;
+}
+
+#| A word that names one orchestration: show it, follow it, stop it or carry it on.
+sub an-orchestration-word(%o, Str $verb, @w --> Int) {
+    return usage("$ME orchestration $verb takes one orchestration") unless @w == 2;
+    my ($o, $err) = find-orchestration(@w[1]);
+    with $err { return usage($_) }
+    given $verb {
+        when 'stop'   { return stop-an-orchestration(%o, $o) }
+        when 'resume' { return resume-an-orchestration($o) }
+        when 'follow' { return follow($o) }
+    }
+    show-an-orchestration(%o, $o);
+}
+
+#| Stop it, and every agent under it; on a screen, follow it to its end.
+sub stop-an-orchestration(%o, $o --> Int) {
+    with request-orchestration-stop($o) { note "$ME: $_"; return EXIT-OK }
+    say title('orchestration stop', "{$o.short} stops, and every agent under it");
+    return %o<json> || %o<brief> ?? EXIT-OK !! follow($o);
+}
+
+sub resume-an-orchestration($o --> Int) {
+    with resume-orchestration($o) { note "$ME: $_"; return EXIT-USAGE }
+    say title('orchestration resume', "{$o.short} carries on where it was");
+    return EXIT-OK;
+}
+
+#| Its receipt, where it has ended; else where it is now, and each unit of its plan.
+sub show-an-orchestration(%o, $o --> Int) {
+    if %o<json> { say encode-json($o.receipt-file.e ?? $o.receipt !! %( state => $o.state, record => $o.record )); return EXIT-OK }
+    say title('orchestration', "{$o.short}, {$o.record<objective> // ''}");
+    say '';
+    if $o.receipt-file.e { .say for show-receipt($o, $o.receipt); return EXIT-OK }
+    my %st = $o.state;
+    .say for row-lines('now:', orchestration-phase($o) eq 'lost' ?? "its host is gone; $ME orchestration resume {$o.short}" !! (%st<phase> // 'planning'));
+    for @(%st<plan> // []) -> %u {
+        my %s = (%st<units> // {}){%u<id>} // {};
+        say sprintf('  %s %-12s %-8s %s', mark(%s<status> // 'waiting'), %u<id>, %u<agent>, %s<status> // 'waiting');
+    }
+    return EXIT-OK;
 }
