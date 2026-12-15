@@ -724,7 +724,9 @@ class ProcedureAdapter does Adapter is export {
         my $sk = $hand.spec.skills.first({ (.<id> // '') eq (%step<skill> // '') });
         my $at = $sk ?? $sk<dir>.IO.add(%step<path> // 'SKILL.md').Str !! (%step<path> // '').Str;
         my %input = %step<kind> eq 'read' ?? %( file_path => $at ) !! %( command => (%step<command> // "sh $at").Str );
-        $hand.ctl.emit.(EVENT-TOOL-CALL, %( tool => (%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, target => $at.IO.basename ));
+        # what it is on: the file where there is one, else the command's first line
+        my $target = $at ne '' ?? $at.IO.basename !! (%input<command> // '').lines.head // '';
+        $hand.ctl.emit.(EVENT-TOOL-CALL, %( tool => (%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, :$target ));
         $hand.ctl.saw-tool.((%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, %input);
         Outcome;
     }

@@ -87,6 +87,8 @@ my $agent = helper();
     %r = runner(fake-registry([ %( kind => 'emit', text => 'done' ), ])).run($bg, %none, $agent, Options.new(:adapter<fake>));
     is %r<status>, STATUS-COMPLETED, 'a run with no conditions is unchanged';
     ok !@(%r<uncertain> // []).grep(*.contains('done conditions')), 'and says nothing about conditions';
+    %r = runner(fake-registry([ %( kind => 'shell', command => 'make check' ), %( kind => 'emit', text => 'done' ) ])).run($bg, %none, $agent, Options.new(:adapter<fake>));
+    is %r<status>, STATUS-COMPLETED, 'a shell step that names a command and no file runs' or diag %r.raku.substr(0, 400);
 }
 
 # a failing tool result on the events (as Codex reports a failing command)

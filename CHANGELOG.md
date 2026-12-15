@@ -197,6 +197,9 @@ calling program will notice. Why a choice was made is in
 - In Mission Control, Enter on the list of words with the lens past its
   end wrote a Raku warning into the screen's log. It writes nothing.
 
+- A procedure's `shell` step that names a command and no file failed
+  the run ("adapter_error"). It runs, said by its command.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed
