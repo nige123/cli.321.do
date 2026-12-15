@@ -68,6 +68,8 @@ subtest 'the project pins an agent and a skill; both people run the same' => {
     my %r = parse-json(%bob<home>.add('runs').dir.grep(*.d).sort(*.basename).tail.add('receipt.json').slurp);
     is (%r<plan><skills>[0]<name version digest>).join(' '), "acme/review 1.0.0 {text-digest("Read the diff before the description.\n")}", 'the receipt pins the skill it ran with';
     is %r<agent><digest>, compute($dir)[0], 'and the agent';
+    ($rc, $out, $err) = as(%bob, '--plain', '--network', 'open', '--skill', 'acme/not-here', 'helper', 'explain', 'the', 'build');
+    ok $rc == 64 && $err.contains('acme/not-here') && !$err.contains('in method'), 'a skill named that is not here is said so, never a crash' or diag "$rc\n$err";
 }
 
 subtest 'a different version is refused, and told what differs' => {

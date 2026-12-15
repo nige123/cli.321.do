@@ -190,6 +190,10 @@ calling program will notice. Why a choice was made is in
   said it was "not a receipt". An option it does not take is now a
   usage error that names it.
 
+- `321 --skill NAME agent request`, for a skill not installed here,
+  ended in a backtrace. It is refused in words, with the command that
+  installs it.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

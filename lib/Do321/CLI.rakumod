@@ -4714,7 +4714,7 @@ my class PackageInTheMaking {
             X::Do321::Usage.new(message => $why).throw if $why;
             my $m = installed-skill($!home, $id);
             doc('PackageSkill', :$id, version => $m<version>.Str, bundleDigest => $m<bundleDigest>.Str, why => ($id eq any($!g.skill) ?? 'named' !! 'always'));
-        }).List;
+        }).eager.List;      # now: a skill that cannot be used is refused here, in words, not later in a crash
     }
 
     # What is already known: the lessons of the repository this run works
