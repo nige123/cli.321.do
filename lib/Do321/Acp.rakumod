@@ -502,57 +502,38 @@ class Acp does Adapter is export {
            reports => %( usd => False, tokens => False ), spend-cap => False )
     }
 
-    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
-        my $start = now;
-        my $talk = AcpTalk.new(:$ctl, :cwd($spec.workspace ne '' ?? $spec.workspace !! $*CWD.Str), :prompt($spec.prompt),
-                               :schema($spec.output-schema), :grants($spec.grants), :label(self.label));
-        # the harness's own configuration for this run, in a directory of the run's own
-        my $dir = IO::Path;
-        my %held;
-        if &!hold.defined {
-            $dir = $*TMPDIR.add("321-{$!id}-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
-            %held = (try { $dir.mkdir(0o700); &!hold($spec.grants, $dir, :providers(self.reached), :model(held-model($spec))) }) // %();
-            unless %held {
-                # never run unheld what was placed here because it would be held
-                my $out = Outcome.new;
-                $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-                $out.errors.push("{self.name}: its configuration for this run could not be written" ~ ($! ?? ": {$!.message}" !! ''));
-                with $dir { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm }
-                return $out;
-            }
-        }
-        LEAVE { with $dir { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm } }
-        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, [ |@!prefix, |@!argv[1 .. *], |@(%held<argv> // []), |($!model-flag ne '' && $spec.model ne '' ?? ($!model-flag, $spec.model) !! ()) ], %!env, %( |$spec.hook-env, |%(%held<env> // {}) ),
-            # one that does not say whose models it reaches is left the keys it may need
-            unset => (self.reached ?? foreign-keys(self.reached) !! ())));
-        my $err = '';
-        my $lock = Lock.new;
-        my $over = Promise.new;
-        my sub send(@lines) { for @lines -> $l { $ctl.delivered.('acp', $l ~ "\n"); try $proc.print($l ~ "\n") } }
-        $proc.stdout.lines.tap(-> $l {
-            $lock.protect({
-                send($talk.line($l));
-                $over.keep(True) if $talk.finished && $over.status ~~ Planned;
-            });
-        });
-        # An ACP agent's standard output is the protocol, so its standard
-        # error is its log: kept for the run's errors when it fails, never
-        # printed under the screen while it works.
-        $proc.stderr.tap(-> $s { $err ~= $s });
-        my $started = try $proc.start(|($spec.workspace ne '' ?? (:cwd($spec.workspace)) !! ()));
-        if $! {
-            my $out = Outcome.new;
-            $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-            $out.errors.push("{self.name}: process did not start: {$!.message}");
-            return $out;
-        }
-        $lock.protect({ send($talk.open) });
+    #| The harness's own configuration for this run, in a directory of the run's own: the directory and
+    #| what holds the harness there, or, where it could not be written, the outcome of a run never started.
+    method !hold-it-for-this-run(Spec $spec --> List) {
+        return (IO::Path, %()) unless &!hold.defined;
+        my $dir = $*TMPDIR.add("321-{$!id}-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
+        my %held = (try { $dir.mkdir(0o700); &!hold($spec.grants, $dir, :providers(self.reached), :model(held-model($spec))) }) // %();
+        return ($dir, %held) if %held;
+        # never run unheld what was placed here because it would be held
+        my $out = Outcome.new;
+        $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
+        $out.errors.push("{self.name}: its configuration for this run could not be written" ~ ($! ?? ": {$!.message}" !! ''));
+        with $dir { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm }
+        ($dir, $out);
+    }
+
+    #| A harness that did not start.
+    method !did-not-start($e --> Outcome) {
+        my $out = Outcome.new;
+        $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
+        $out.errors.push("{self.name}: process did not start: {$e.message}");
+        $out;
+    }
+
+    #| Wait for the conversation to be over and the harness to leave; ask it to stop, then end it, where the
+    #| run is stopped first.  Gives its exit code.
+    method !wait-for-its-end($proc, $started, Promise $over, Cancel $cancel, &ask-it-to-stop --> Int) {
         my $done = Promise.new;
         start { my $r = try await $started; $done.keep($r // Any) }
         await Promise.anyof($over, $done, $cancel.promise);
         # a stop is asked for in the protocol's own words first, so the agent ends its turn
         if $cancel.done && $done.status !~~ Kept {
-            $lock.protect({ send($talk.cancel) });
+            ask-it-to-stop();
             await Promise.anyof($over, $done, Promise.in($!kill-wait));
         }
         unless $done.status ~~ Kept {
@@ -565,8 +546,11 @@ class Acp does Adapter is export {
         }
         my $result = await $done;
         my $exit = $result.defined ?? $result.exitcode !! -1;
-        my ($session, $said, $failure, $finished, $stop, $outside, $denials, $turns, $usd) =
-            $lock.protect({ ($talk.session, $talk.said.List, $talk.failure, $talk.finished, $talk.stop-reason, $talk.outside, $talk.denials.List, $talk.turns, $talk.usd) });
+        $exit;
+    }
+
+    #| What the agent said, the tools it was refused, and what it cost, on a fresh outcome.
+    method !take-what-it-said($said, $denials, $turns, $usd --> Outcome) {
         # no session is handed on: whether one can be taken up again is the agent's to say, and is not claimed
         my $out = Outcome.new;
         $out.final-words = cap-tail($said.join("\n\n"), 32 * 1024);
@@ -575,6 +559,12 @@ class Acp does Adapter is export {
         $out.cost = $usd.defined
             ?? doc('Cost', usd => $usd, turns => $turns, tokens => 0, basis => COST-HARNESS)
             !! doc('Cost', usd => 0, turns => $turns, tokens => 0, basis => COST-UNREPORTED);
+        $out;
+    }
+
+    #| Its last message, as the answer in the shape asked for where it is one; else that message's first line
+    #| is the summary.  Gives the answer and what is wrong with it.
+    method !take-its-answer(Outcome $out, $said, Spec $spec --> List) {
         my $last = $said.tail // '';
         my $problem = $spec.output-schema ne '' ?? result-problem($last, $spec.output-schema) !! '';
         my $doc = try parse-json($last.trim);
@@ -584,6 +574,13 @@ class Acp does Adapter is export {
             $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
         }
         else { $out.summary = first-line($last, 300) }
+        ($doc, $problem);
+    }
+
+    #| How the attempt ended, by the first of these that is so: it used a tool no grant covers; it was stopped;
+    #| the harness said it failed; it left before its turn finished; the turn ended other than as finished; it
+    #| gave no answer in the shape asked for; it stopped to ask; nothing to change; done.
+    method !say-how-it-ended(Outcome $out, $doc, Str $problem, Str $outside, Cancel $cancel, Str $failure, $finished, Str $stop, Int $exit, Str $err) {
         if $outside ne '' {
             # before a stop of 321's own making is read as the person's
             $out.status = STATUS-FAILED; $out.end-reason = 'outside_grants';
@@ -612,6 +609,41 @@ class Acp does Adapter is export {
         elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
         elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
         else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
+    }
+
+    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
+        my $start = now;
+        my $talk = AcpTalk.new(:$ctl, :cwd($spec.workspace ne '' ?? $spec.workspace !! $*CWD.Str), :prompt($spec.prompt),
+                               :schema($spec.output-schema), :grants($spec.grants), :label(self.label));
+        my ($dir, $held) = self!hold-it-for-this-run($spec);
+        return $held if $held ~~ Outcome;
+        LEAVE { with $dir { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm } }
+        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, [ |@!prefix, |@!argv[1 .. *], |@($held<argv> // []), |($!model-flag ne '' && $spec.model ne '' ?? ($!model-flag, $spec.model) !! ()) ], %!env, %( |$spec.hook-env, |%($held<env> // {}) ),
+            # one that does not say whose models it reaches is left the keys it may need
+            unset => (self.reached ?? foreign-keys(self.reached) !! ())));
+        my $err = '';
+        my $lock = Lock.new;
+        my $over = Promise.new;
+        my sub send(@lines) { for @lines -> $l { $ctl.delivered.('acp', $l ~ "\n"); try $proc.print($l ~ "\n") } }
+        $proc.stdout.lines.tap(-> $l {
+            $lock.protect({
+                send($talk.line($l));
+                $over.keep(True) if $talk.finished && $over.status ~~ Planned;
+            });
+        });
+        # An ACP agent's standard output is the protocol, so its standard
+        # error is its log: kept for the run's errors when it fails, never
+        # printed under the screen while it works.
+        $proc.stderr.tap(-> $s { $err ~= $s });
+        my $started = try $proc.start(|($spec.workspace ne '' ?? (:cwd($spec.workspace)) !! ()));
+        return self!did-not-start($!) if $!;
+        $lock.protect({ send($talk.open) });
+        my $exit = self!wait-for-its-end($proc, $started, $over, $cancel, -> { $lock.protect({ send($talk.cancel) }) });
+        my ($session, $said, $failure, $finished, $stop, $outside, $denials, $turns, $usd) =
+            $lock.protect({ ($talk.session, $talk.said.List, $talk.failure, $talk.finished, $talk.stop-reason, $talk.outside, $talk.denials.List, $talk.turns, $talk.usd) });
+        my $out = self!take-what-it-said($said, $denials, $turns, $usd);
+        my ($doc, $problem) = self!take-its-answer($out, $said, $spec);
+        self!say-how-it-ended($out, $doc, $problem, $outside, $cancel, $failure, $finished, $stop, $exit, $err);
         $ctl.emit.(EVENT-COST, %( turns => $turns, tokens => 0, durationMs => ((now - $start) * 1000).Int, |($usd.defined ?? (:$usd) !! ()) ));
         $out;
     }
