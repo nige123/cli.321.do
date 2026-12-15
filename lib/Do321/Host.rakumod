@@ -456,233 +456,306 @@ sub spawn-host(RunDir $r --> Str) {
 
 # ---------------------------------------------------------------- the host
 
-#| `321 host DIR`: be the host of one run.  Returns the exit code.
-sub host-main(Str $dir --> Int) is export {
-    my $r = RunDir.new(:dir($dir.IO.absolute.IO));
-    with unsafe-dir($r.dir.Str) { note "321 host: {$r.dir} is not safe to use: $_" ~ remedy($r.dir, $_); return 70 }
-    return 64 unless valid-run-id($r.id) && $r.run-file.e && $r.package-file.e;
-    # one host per run: the live marker is taken exclusively
-    unless create-exclusive($r.live-file.Str, '') {
-        note "321 host: run {$r.id} already has a host";
-        return 70;
-    }
-    private-umask();
-    my $reaper = become-subreaper();
-    my %run = $r.run;
-    my %self = proc-stat(my-pid()) // {};
-    my %host = schema => SCHEMA-HOST, runId => $r.id, pid => my-pid(), startTicks => %self<start> // 0, bootId => boot-id(),
-        pgid => %self<pgid> // 0, sid => %self<sid> // 0, subreaper => $reaper, version => HOST-VERSION, startedAt => now-iso();
-    write-atomic($r.host-file, encode-json-pretty(%host) ~ "\n", :durable);
+#| The host of one run: the process that starts the runtime as its own
+#| child, hands it what is said to the run, keeps the run's log and
+#| status while it goes, and stops whatever it left behind.
+my class HostOfARun {
+    has RunDir $.r;
+    has %!run;                  #= what the run was started with
+    has %!host;                 #= who hosts it, as written in the run's directory
+    has $!reaper;
+    has $!log;
+    has $!state;
+    has $!mu;
+    has $!cap;
+    has $!capped = 0;
+    has @!early;                #= what was said while it waited its turn
+    has $!stop-first = False;
+    has $!proc;
+    has $!receipt-seen = False;
+    has $!done;
+    has $!child;
+    has $!package-id;
+    has $!seq = 0;
+    has %!seen;
+    has $!stop-at;
+    has $!escalated = False;
+    has $!ended = False;
+    has $!send-mu = Lock.new;
 
-    my $log = EventLog.new(:path($r.events-file));
-    my $state = RunState.new;
-    my $mu = Lock.new;
-    # Past the cap the agent's own words are dropped, once said; every
-    # other event (tools, controls, the end) is still recorded.
-    my $cap = (%*ENV<DO_321_MC_LOG_CAP> // LOG-CAP).Int;
-    my $capped = 0;
-    my sub record(Str $src, Str $kind, %payload, Str :$at = now-iso()) {
-        $mu.protect({
-            if $kind eq 'progress' && (%payload<text> // '') ne '' && $r.events-file.s > $cap {
-                fold-event($state, $log.append('host', 'log_truncated', %( bytes => $cap, dropping => 'progress text' ))) unless $capped++;
+    method host(--> Int) {
+        with self!cannot-host-it -> $code { return $code }
+        self!say-who-hosts-it;
+        self!wait-its-turn;
+        self!start-the-runtime(self!the-runtime-command);
+        # what was said while it waited its turn, in the order it was said
+        self.deliver($_) for @!early;
+        self!hear-a-signal-as-a-stop;
+        my $inbox-loop = self!watch-the-inbox;
+        my $beat = self!keep-the-heartbeat;
+        self!say-how-it-ended(self!wait-for-the-runtime($inbox-loop, $beat));
+        0;
+    }
+
+    #| Why this directory cannot be hosted, as the exit code; nothing where it can.
+    method !cannot-host-it(--> Int) {
+        with unsafe-dir($!r.dir.Str) { note "321 host: {$!r.dir} is not safe to use: $_" ~ remedy($!r.dir, $_); return 70 }
+        return 64 unless valid-run-id($!r.id) && $!r.run-file.e && $!r.package-file.e;
+        # one host per run: the live marker is taken exclusively
+        unless create-exclusive($!r.live-file.Str, '') {
+            note "321 host: run {$!r.id} already has a host";
+            return 70;
+        }
+        Int;
+    }
+
+    #| Say who hosts the run: this process, by identity, in the run's own
+    #| directory, and as the first line of its log.
+    method !say-who-hosts-it() {
+        private-umask();
+        $!reaper = become-subreaper();
+        %!run = $!r.run;
+        my %self = proc-stat(my-pid()) // {};
+        %!host = schema => SCHEMA-HOST, runId => $!r.id, pid => my-pid(), startTicks => %self<start> // 0, bootId => boot-id(),
+            pgid => %self<pgid> // 0, sid => %self<sid> // 0, subreaper => $!reaper, version => HOST-VERSION, startedAt => now-iso();
+        write-atomic($!r.host-file, encode-json-pretty(%!host) ~ "\n", :durable);
+        $!log = EventLog.new(:path($!r.events-file));
+        $!state = RunState.new;
+        $!mu = Lock.new;
+        # Past the cap the agent's own words are dropped, once said; every
+        # other event (tools, controls, the end) is still recorded.
+        $!cap = (%*ENV<DO_321_MC_LOG_CAP> // LOG-CAP).Int;
+        $!capped = 0;
+        self.record('host', 'host_started', %( pid => my-pid(), request => %!run<request> // '', agent => %!run<agent><id> // '', subreaper => $!reaper,
+            continues => (%!run<continues> ~~ Associative ?? %!run<continues><runId> // '' !! ''),
+            follows => (%!run<follows> ~~ Associative ?? %!run<follows><runId> // '' !! '') ));
+    }
+
+    #| One line of the run's log, folded into what is known of the run.
+    method record(Str $src, Str $kind, %payload, Str :$at = now-iso()) {
+        $!mu.protect({
+            if $kind eq 'progress' && (%payload<text> // '') ne '' && $!r.events-file.s > $!cap {
+                fold-event($!state, $!log.append('host', 'log_truncated', %( bytes => $!cap, dropping => 'progress text' ))) unless $!capped++;
             }
-            else { fold-event($state, $log.append($src, $kind, %payload, :$at)) }
+            else { fold-event($!state, $!log.append($src, $kind, %payload, :$at)) }
         });
     }
-    my sub write-status() {
-        my %d = $mu.protect({ status-doc($state, $r.id) });
+
+    #| Where the run stands, written for whoever looks, with what its processes use.
+    method write-status() {
+        my %d = $!mu.protect({ status-doc($!state, $!r.id) });
         my @below = descendants(my-pid());
         my ($ticks, $rss) = usage-of(@below);
         %d<usage> = %( cpuSeconds => ($ticks / 100).round(0.1), rssBytes => $rss, processes => +@below, basis => '/proc, every process below the host' );
-        try write-atomic($r.status-file, encode-json-pretty(%d) ~ "\n");
+        try write-atomic($!r.status-file, encode-json-pretty(%d) ~ "\n");
     }
-    record('host', 'host_started', %( pid => my-pid(), request => %run<request> // '', agent => %run<agent><id> // '', subreaper => $reaper,
-        continues => (%run<continues> ~~ Associative ?? %run<continues><runId> // '' !! ''),
-        follows => (%run<follows> ~~ Associative ?? %run<follows><runId> // '' !! '') ));
 
-    # Its turn: a run that must wait does so here, before anything runs.
-    # The marker is made before the first look, so two runs launched at
-    # once each see the other waiting and the older goes first.  While it
-    # waits, a stop ends it having done nothing, a resume lets it go now,
-    # and anything else said to it is kept, in order, for when it starts.
-    my @early;
-    my $stop-first = False;
-    if (%run<queue> // {})<workspace> || ((%run<queue> // {})<limit> // 0) > 0 || (%run<queue> // {})<leases> {
-        try $r.queued-file.spurt('');
-        my %pkg = (read-json-file($r.package-file) // {}).Hash;
+    #| Its turn: a run that must wait does so here, before anything runs.
+    #| The marker is made before the first look, so two runs launched at
+    #| once each see the other waiting and the older goes first.  While it
+    #| waits, a stop ends it having done nothing, a resume lets it go now,
+    #| and anything else said to it is kept, in order, for when it starts.
+    method !wait-its-turn() {
+        return unless (%!run<queue> // {})<workspace> || ((%!run<queue> // {})<limit> // 0) > 0 || (%!run<queue> // {})<leases>;
+        try $!r.queued-file.spurt('');
+        my %pkg = (read-json-file($!r.package-file) // {}).Hash;
         my $expires = (%pkg<expiresAt> // '') ne '' ?? (try DateTime.new(%pkg<expiresAt>.Str).Instant) !! Nil;
         my $said = '';
         my $why = 'its turn';
         loop {
-            my @behind = ahead-of($r, $r.dir.parent.parent);
+            my @behind = ahead-of($!r, $!r.dir.parent.parent);
             last unless @behind;
             my $key = @behind.map(*.id).join(',');
             if $key ne $said {
                 $said = $key;
-                record('host', 'queued', %( behind => @behind.map(*.id).Array, why => queue-reason($r, @behind) ));
+                self.record('host', 'queued', %( behind => @behind.map(*.id).Array, why => queue-reason($!r, @behind) ));
             }
-            write-status();
+            self.write-status();
             my $go = False;
-            for take-inbox($r) -> %t {
-                with %t<refused> { record('host', 'directive_refused', %( directiveId => %t<directiveId>, reason => "the request was not read: $_" )); next }
+            for take-inbox($!r) -> %t {
+                with %t<refused> { self.record('host', 'directive_refused', %( directiveId => %t<directiveId>, reason => "the request was not read: $_" )); next }
                 my %d = %t<directive>;
-                if %d<kind> eq 'stop' { $stop-first = True; $why = 'stopped while it waited'; @early.push(%d); $go = True }
+                if %d<kind> eq 'stop' { $!stop-first = True; $why = 'stopped while it waited'; @!early.push(%d); $go = True }
                 elsif %d<kind> eq 'resume' {
-                    record('host', 'directive_delivered', %( directiveId => %d<directiveId>, kind => 'resume', text => '', seq => 0 ));
-                    record('host', 'directive_applied', %( directiveId => %d<directiveId> ));
+                    self.record('host', 'directive_delivered', %( directiveId => %d<directiveId>, kind => 'resume', text => '', seq => 0 ));
+                    self.record('host', 'directive_applied', %( directiveId => %d<directiveId> ));
                     $why = 'asked to go now'; $go = True;
                 }
-                else { @early.push(%d) }
+                else { @!early.push(%d) }
             }
             # a package that expires while it waits is put to the runtime, which says so on the receipt
             if $expires.defined && now > $expires { $why = 'its package expired while it waited'; $go = True }
             last if $go;
             sleep 0.5;
         }
-        record('host', 'dequeued', %( :$why )) if $said ne '';
-        try $r.queued-file.unlink;
+        self.record('host', 'dequeued', %( :$why )) if $said ne '';
+        try $!r.queued-file.unlink;
     }
 
-    # The runtime, as its own child, told to go when the host goes.
-    my @pre = </usr/bin/setpriv /bin/setpriv>.first(*.IO.x) ?? (</usr/bin/setpriv /bin/setpriv>.first(*.IO.x), '--pdeathsig', 'TERM', '--') !! ();
-    # the receipt names the run as this directory does, so the two agree
-    my @argv = |@pre, |runtime-argv(), 'run', '--package', $r.package-file.Str, '--receipt', $r.receipt-file.Str, '--history-dir', $r.dir.Str,
-               '--run-id', $r.id;
-    my $asked = (%run<harness> // {})<requested> // '';
-    @argv.append('--adapter', $asked) if $asked ne '';
-    @argv.append('--dossier', dossier-file($r).Str) if dossier-file($r).e;
-    # a hosted package: the caller's workspace where it is not the
-    # package's own, and the receipt a continuation goes on from
-    my %wp = (read-json-file($r.package-file) // {}).Hash;
-    my $ws = (%run<workspace> // '').Str;
-    @argv.append('--workspace', $ws) if $ws ne '' && $ws ne ((%wp<workspace> // {})<path> // '').Str;
-    @argv.append('--continue', continued-file($r).Str) if continued-file($r).e;
-    @argv.append('--follows', follows-file($r).Str) if follows-file($r).e;
-    @argv.append('--stop-first') if $stop-first;
-    my $proc = Proc::Async.new(:w, |@argv);
-    my $receipt-seen = False;
-    $proc.stdout.lines.tap(-> $line {
+    #| The runtime, as its own child, told to go when the host goes.
+    method !the-runtime-command(--> List) {
+        my @pre = </usr/bin/setpriv /bin/setpriv>.first(*.IO.x) ?? (</usr/bin/setpriv /bin/setpriv>.first(*.IO.x), '--pdeathsig', 'TERM', '--') !! ();
+        # the receipt names the run as this directory does, so the two agree
+        my @argv = |@pre, |runtime-argv(), 'run', '--package', $!r.package-file.Str, '--receipt', $!r.receipt-file.Str, '--history-dir', $!r.dir.Str,
+                   '--run-id', $!r.id;
+        my $asked = (%!run<harness> // {})<requested> // '';
+        @argv.append('--adapter', $asked) if $asked ne '';
+        @argv.append('--dossier', dossier-file($!r).Str) if dossier-file($!r).e;
+        # a hosted package: the caller's workspace where it is not the
+        # package's own, and the receipt a continuation goes on from
+        my %wp = (read-json-file($!r.package-file) // {}).Hash;
+        my $ws = (%!run<workspace> // '').Str;
+        @argv.append('--workspace', $ws) if $ws ne '' && $ws ne ((%wp<workspace> // {})<path> // '').Str;
+        @argv.append('--continue', continued-file($!r).Str) if continued-file($!r).e;
+        @argv.append('--follows', follows-file($!r).Str) if follows-file($!r).e;
+        @argv.append('--stop-first') if $!stop-first;
+        @argv.List;
+    }
+
+    #| One line the runtime said: an event, the receipt, or an error of the protocol.
+    method !hear-the-runtime(Str $line) {
         my $f = try parse-json($line);
-        if $f ~~ Associative {
-            given $f<schema> // '' {
-                when SCHEMA-RUN-EVENT { record('run', $f<kind> // '', ($f<payload> // {}).Hash, :at($f<at> // now-iso())) }
-                when SCHEMA-RUN-RECEIPT {
-                    $receipt-seen = True;
-                    record('host', 'receipt', %( status => $f<status> // '', summary => $f<summary> // '', file => $r.receipt-file.Str ));
-                }
-                when SCHEMA-PROTOCOL-ERROR { record('host', 'protocol_error', %( code => $f<code> // '', message => $f<message> // '' )) }
+        return unless $f ~~ Associative;
+        given $f<schema> // '' {
+            when SCHEMA-RUN-EVENT { self.record('run', $f<kind> // '', ($f<payload> // {}).Hash, :at($f<at> // now-iso())) }
+            when SCHEMA-RUN-RECEIPT {
+                $!receipt-seen = True;
+                self.record('host', 'receipt', %( status => $f<status> // '', summary => $f<summary> // '', file => $!r.receipt-file.Str ));
             }
+            when SCHEMA-PROTOCOL-ERROR { self.record('host', 'protocol_error', %( code => $f<code> // '', message => $f<message> // '' )) }
         }
-    });
-    $proc.stderr.tap(-> $s { $*ERR.print($s) });
-    my $done = $proc.start;
-    my $child = try await $proc.ready;
-    with $child {
-        %host<runtimePid> = $child;
-        %host<runtimeStartTicks> = (proc-stat($child) // {})<start> // 0;
-        write-atomic($r.host-file, encode-json-pretty(%host) ~ "\n", :durable);
     }
-    my $pkg = (try parse-json($r.package-file.slurp)) // {};
-    my $package-id = $pkg<packageId> // $r.id;
 
-    my $seq = 0;
-    my %seen;
-    my $stop-at;
-    my $escalated = False;
-    my $ended = False;
-    my $send-mu = Lock.new;
-    my sub deliver(%d) {
-        $send-mu.protect({
+    #| Start the runtime as this host's own child, and note which process it is.
+    method !start-the-runtime(@argv) {
+        $!proc = Proc::Async.new(:w, |@argv);
+        $!receipt-seen = False;
+        $!proc.stdout.lines.tap(-> $line { self!hear-the-runtime($line) });
+        $!proc.stderr.tap(-> $s { $*ERR.print($s) });
+        $!done = $!proc.start;
+        $!child = try await $!proc.ready;
+        with $!child {
+            %!host<runtimePid> = $!child;
+            %!host<runtimeStartTicks> = (proc-stat($!child) // {})<start> // 0;
+            write-atomic($!r.host-file, encode-json-pretty(%!host) ~ "\n", :durable);
+        }
+        my $pkg = (try parse-json($!r.package-file.slurp)) // {};
+        $!package-id = $pkg<packageId> // $!r.id;
+    }
+
+    #| Hand one directive to the runtime, once, in order; or say why it was not.
+    method deliver(%d) {
+        $!send-mu.protect({
             my $id = %d<directiveId>;
-            if %seen{$id}++ { record('host', 'directive_duplicate', %( directiveId => $id )); return }
-            if $ended { record('host', 'directive_refused', %( directiveId => $id, reason => 'the run has ended' )); return }
+            if %!seen{$id}++ { self.record('host', 'directive_duplicate', %( directiveId => $id )); return }
+            if $!ended { self.record('host', 'directive_refused', %( directiveId => $id, reason => 'the run has ended' )); return }
             my $kind = %d<kind> eq 'hold' ?? DIRECTIVE-PAUSE !! %d<kind>;
-            my %w = doc('WorkDirective', schema => SCHEMA-WORK-DIRECTIVE, directiveId => $id, packageId => $package-id, seq => ++$seq,
+            my %w = doc('WorkDirective', schema => SCHEMA-WORK-DIRECTIVE, directiveId => $id, packageId => $!package-id, seq => ++$!seq,
                 issuer => { kind => 'local', id => "{%*ENV<USER> // ''}/{%d<from><client> // 'client'}" }, issuedAt => %d<sentAt> // now-stamp(),
                 kind => $kind, payload => { text => %d<text> // '', reason => %d<reason> // '' });
             %w<digest> = directive-digest(%w);
-            my $ok = try { await $proc.say(to-wire('WorkDirective', %w)); True };
+            my $ok = try { await $!proc.say(to-wire('WorkDirective', %w)); True };
             if $ok {
-                record('host', 'directive_delivered', %( directiveId => $id, kind => %d<kind>, text => %d<text> // '', seq => $seq ));
-                $stop-at //= now if %d<kind> eq 'stop';
+                self.record('host', 'directive_delivered', %( directiveId => $id, kind => %d<kind>, text => %d<text> // '', seq => $!seq ));
+                $!stop-at //= now if %d<kind> eq 'stop';
             }
-            else { $seq--; record('host', 'directive_refused', %( directiveId => $id, reason => 'the runtime is no longer listening' )) }
+            else { $!seq--; self.record('host', 'directive_refused', %( directiveId => $id, reason => 'the runtime is no longer listening' )) }
         });
     }
-    # what was said while it waited its turn, in the order it was said
-    deliver($_) for @early;
-    # a signal to the host is a stop, from the one who sent it
-    signal(SIGHUP).tap({ });
-    signal(SIGTERM, SIGINT).tap(-> $s {
-        deliver(%( directiveId => new-ulid(), kind => 'stop', reason => "signal {$s.Str} to the host", from => { client => 'signal' } ));
-    });
 
-    my $inbox-loop = start {
-        # inotify wakes the loop when a request lands; without it, a poll
-        my $watch = Watch.new;
-        $watch.add($r.inbox.Str);
-        until $ended {
-            for take-inbox($r) -> %t {
-                with %t<refused> { record('host', 'directive_refused', %( directiveId => %t<directiveId>, reason => "the request was not read: $_" )) }
-                else { deliver(%t<directive>) }
-            }
-            # a stop that the runtime has not honoured in time: signal it
-            if $stop-at.defined && !$escalated && !$ended && now - $stop-at > STOP-GRACE {
-                $escalated = True;
-                with $child {
-                    record('host', 'escalated', %( signal => 'TERM', pid => $_, after => STOP-GRACE ));
-                    send-signal($_, SIGTERM);
-                    my $c = $_;
-                    start { sleep KILL-GRACE * 3; send-signal($c, SIGKILL) unless $ended }
+    #| A signal to the host is a stop, from the one who sent it
+    method !hear-a-signal-as-a-stop() {
+        signal(SIGHUP).tap({ });
+        signal(SIGTERM, SIGINT).tap(-> $s {
+            self.deliver(%( directiveId => new-ulid(), kind => 'stop', reason => "signal {$s.Str} to the host", from => { client => 'signal' } ));
+        });
+    }
+
+    #| A stop that the runtime has not honoured in time: signal it, and then harder.
+    method !press-a-stop-not-honoured() {
+        return unless $!stop-at.defined && !$!escalated && !$!ended && now - $!stop-at > STOP-GRACE;
+        $!escalated = True;
+        with $!child {
+            self.record('host', 'escalated', %( signal => 'TERM', pid => $_, after => STOP-GRACE ));
+            send-signal($_, SIGTERM);
+            my $c = $_;
+            start { sleep KILL-GRACE * 3; send-signal($c, SIGKILL) unless $!ended }
+        }
+    }
+
+    #| Take what is said to the run while it goes, until it ends.
+    method !watch-the-inbox(--> Promise) {
+        start {
+            # inotify wakes the loop when a request lands; without it, a poll
+            my $watch = Watch.new;
+            $watch.add($!r.inbox.Str);
+            until $!ended {
+                for take-inbox($!r) -> %t {
+                    with %t<refused> { self.record('host', 'directive_refused', %( directiveId => %t<directiveId>, reason => "the request was not read: $_" )) }
+                    else { self.deliver(%t<directive>) }
                 }
+                self!press-a-stop-not-honoured;
+                $watch.wait(200);
             }
-            $watch.wait(200);
+            $watch.close;
         }
-        $watch.close;
-    };
-    # The heartbeat also notes every process below the host, so that if
-    # the host itself is killed, what it was running can still be found
-    # and stopped by identity (pid and start time), not by guesswork.
-    my $beat = start {
-        until $ended {
-            write-status();
-            snapshot-tree($r);
-            for ^10 { last if $ended; sleep 0.2 }
+    }
+
+    #| The heartbeat also notes every process below the host, so that if
+    #| the host itself is killed, what it was running can still be found
+    #| and stopped by identity (pid and start time), not by guesswork.
+    method !keep-the-heartbeat(--> Promise) {
+        start {
+            until $!ended {
+                self.write-status();
+                snapshot-tree($!r);
+                for ^10 { last if $!ended; sleep 0.2 }
+            }
         }
-    };
+    }
 
-    my $res = try await $done;
-    my $exit = $res.defined ?? $res.exitcode !! -1;
-    $send-mu.protect({ $ended = True });
-    try $proc.close-stdin;
-    # The heartbeat and the inbox stop before the sweep: from here on one
-    # thread works, so nothing below races the end of the run.
-    try await $inbox-loop;
-    try await $beat;
+    #| Wait for the runtime to end, then for the two threads beside it; its exit code.
+    method !wait-for-the-runtime(Promise $inbox-loop, Promise $beat --> Int) {
+        my $res = try await $!done;
+        my $exit = $res.defined ?? $res.exitcode !! -1;
+        $!send-mu.protect({ $!ended = True });
+        try $!proc.close-stdin;
+        # The heartbeat and the inbox stop before the sweep: from here on one
+        # thread works, so nothing below races the end of the run.
+        try await $inbox-loop;
+        try await $beat;
+        $exit;
+    }
 
-    # Whatever the agent left running below the host is stopped now, and
-    # each process is named: the model's word that it was killed is not
-    # evidence, the kernel's is.
-    my @swept = sweep(my-pid());
-    record('host', 'swept', %( processes => @swept ));
-    if !$r.receipt-file.e {
-        record('host', 'runtime_exited', %( exitCode => $exit, receipt => False ));
-        record-ended($r, %( summary => "the runtime exited $exit without writing a receipt", exitCode => $exit,
-                            lastSeq => $log.seq, observedBy => 'host' ));
+    #| Whatever the agent left running below the host is stopped now, and
+    #| each process is named: the model's word that it was killed is not
+    #| evidence, the kernel's is.
+    method !say-how-it-ended(Int $exit) {
+        my @swept = sweep(my-pid());
+        self.record('host', 'swept', %( processes => @swept ));
+        if !$!r.receipt-file.e {
+            self.record('host', 'runtime_exited', %( exitCode => $exit, receipt => False ));
+            record-ended($!r, %( summary => "the runtime exited $exit without writing a receipt", exitCode => $exit,
+                                lastSeq => $!log.seq, observedBy => 'host' ));
+        }
+        elsif !$!receipt-seen {
+            my %rc = $!r.receipt;
+            self.record('host', 'receipt', %( status => %rc<status> // '', summary => %rc<summary> // '', file => $!r.receipt-file.Str ));
+        }
+        self.record('host', 'host_ended', %( runtimeExit => $exit ));
+        self.write-status();
+        # Anything still in the inbox now cannot be delivered: say so.
+        for take-inbox($!r) -> %t {
+            self.record('host', 'directive_refused', %( directiveId => %t<directiveId> // %t<directive><directiveId>, reason => 'the run has ended' ));
+        }
+        $!log.close;
+        try $!r.live-file.unlink;
     }
-    elsif !$receipt-seen {
-        my %rc = $r.receipt;
-        record('host', 'receipt', %( status => %rc<status> // '', summary => %rc<summary> // '', file => $r.receipt-file.Str ));
-    }
-    record('host', 'host_ended', %( runtimeExit => $exit ));
-    write-status();
-    # Anything still in the inbox now cannot be delivered: say so.
-    for take-inbox($r) -> %t {
-        record('host', 'directive_refused', %( directiveId => %t<directiveId> // %t<directive><directiveId>, reason => 'the run has ended' ));
-    }
-    $log.close;
-    try $r.live-file.unlink;
-    0;
+}
+
+#| `321 host DIR`: be the host of one run.  Returns the exit code.
+sub host-main(Str $dir --> Int) is export {
+    HostOfARun.new(r => RunDir.new(:dir($dir.IO.absolute.IO))).host;
 }
 
 #| Note the processes below this host, by identity, for a force stop
