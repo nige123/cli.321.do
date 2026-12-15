@@ -19,7 +19,9 @@ two places where the record could say more than it knew.
 
 1. **Ruled: the strapline is "Ready. Set. Do."**, with "Drive agents
    that learn while they work." under it. "Set" is also what agents
-   learn, which sets in over time.
+   learn, which sets in over time. Ruled again on 2026-12-15: under it
+   in the welcome is "Launch Agent Missions"; the first help screen
+   still says "Drive agents that learn while they work.".
 2. **Built: the flow is the lens's map.** Incoming work by source, the
    agents, every harness here (busy or not), and what is done; the
    arrows within a part, Tab between parts, and the window below says in

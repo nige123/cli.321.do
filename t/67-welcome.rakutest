@@ -23,7 +23,8 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
     for ('Claude Code', 3), ('Codex', 2), ('Gemini', 1) -> ($name, $n) {
         ok (^120).first({ down($before, $_) ~~ / $name \s+ $n / }).defined, "$name is written down the side of rocket $n, over its number" or diag $before.text;
     }
-    is $before.text.comb('■').elems, 18, 'and at the windows of each, the same six agents';
+    is $before.text.comb('■').elems, 18, 'and in the window of each, the same six agents';
+    ok $before.text.lines.grep(*.contains('■')).map({ .comb('■').elems }).all >= 2, 'together, side by side, not apart down its sides' or diag $before.text;
     is $before.text.comb('❮▣❯').elems, 3, 'and 321\'s mark on each';
     ok $before.text.contains('─'), 'they stand on the sea, under the stars';
     nok $before.text ~~ / <[▓▒]> /, 'nothing is lit before the count';
@@ -73,13 +74,12 @@ subtest 'the brand, and the person by name' => {
     my $cv = welcome-frame(NAMED + 100, 24, 80, name => 'sam');
     ok $cv.text ~~ / <[▀▄█▌▐]> /, 'the mark drawn large';
     ok $cv.text.contains('321.do') && $cv.text.contains('Ready. Set. Do.'), 'its name and strapline';
-    ok $cv.text.contains('Drive agents that learn while they work.'), 'and what it is: drive agents that learn while they work';
+    ok $cv.text.contains('Launch Agent Missions'), 'and what it is for: launch agent missions';
     ok $cv.text.contains('Welcome, sam.'), 'the person by name';
     nok welcome-frame(NAMED + 100, 24, 80).text.contains('Welcome'), 'nobody is named who is not known';
     is welcome-frame(NAMED + 100, 24, 80, name => 'sam').text, $cv.text, 'the same moment is the same frame';
     my $wide = welcome-frame(NAMED + 100, 40, 120);
-    ok $wide.text.lines.first(*.contains('321.do')).index('321.do') > 60, 'the brand grows where the rockets stood, not in the middle' or diag $wide.text;
-    ok $wide.text.lines.first(*.contains('Drive agents')).chars <= 120, 'and its words fit on the screen';
+    is $wide.text.lines.first(*.contains('321.do')).index('321.do'), (120 - 6) div 2, 'the brand grows in the middle of the screen' or diag $wide.text;
 }
 
 subtest 'small screens, plain terminals, no motion' => {
@@ -100,7 +100,7 @@ subtest 'arrival: the mark goes to the lens on Mission Control' => {
         $cv.put(5, 10, '■■', 'ok'); $cv.put(5, 12, '❮', 'now'); $cv.put(5, 13, '▣', 'now'); $cv.put(5, 14, '❯', 'now');
         $cv;
     };
-    ok welcome-arrive(screen(), ARRIVE).line(12).index('❮') > 40, 'it leaves from where the brand went small, where the rockets stood';
+    is welcome-arrive(screen(), ARRIVE).line(12).index('❮'), 39, 'it leaves from the middle, where the brand went small';
     my $mid = welcome-arrive(screen(), (ARRIVE + WELCOME-END) div 2);
     is $mid.text.comb('❮').elems, 2, 'one lens on its way, and the header\'s mark';
     nok $mid.line(5).contains('❮'), 'the lens has left its run while it travels';

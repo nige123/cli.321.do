@@ -4,6 +4,17 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Changed
+
+- In the welcome the six agents sit together in one window at the top
+  of each rocket, on dark glass, each glowing in its own colour as it
+  pulses; the name, number and ❮▣❯ are under it. The mark grows in the
+  middle of the screen again, as it did before 0.23.0, and goes onto
+  Mission Control from there. Under it, `Launch Agent Missions` takes
+  the place of `Drive agents that learn while they work.`.
+
 ## 0.23.0, 2026-12-15
 
 ### Changed

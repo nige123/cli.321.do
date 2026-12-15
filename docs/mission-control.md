@@ -148,9 +148,9 @@ The first time Mission Control opens on a machine, a welcome plays
 before it: the launch the site opens on. Three rockets stand on the sea
 at night, each a harness with its name down its side (Claude Code,
 Codex, Gemini), its number under the name and 321's mark ❮▣❯ under
-that, and at its windows the same six agents, three down each side,
-each in its own colour and pulsing in its own time: your agents,
-whichever harness carries them. It is a countdown: rocket 3, nearest
+that, and in the window at the top of each the same six agents
+together, each in its own colour, pulsing in its own time and glowing
+on the glass: your agents, whichever harness carries them. It is a countdown: rocket 3, nearest
 the shore, lights first, then 2, then 1, and each climbs faster and
 faster until it and its plume have left the top of the screen; each
 plume lights the water under it. At the left the count is said as it goes (`3 · 2 · 1 ·
@@ -159,9 +159,9 @@ name where you have them (the names in your trust file, then the
 registry you synced; none is written into 321). On a screen too short
 to write a name down its rocket, the name is written on the water under
 its pad; on one too small for the scene, the count is said alone. Then
-the scene fades and the mark grows large where the rockets stood, `321.do`
+the scene fades and the mark grows large in the middle, `321.do`
 and `Ready. Set. Do.` under it (Set is also what agents learn, set in
-over time), then `Drive agents that learn while they work.`, and the person by their login name; its
+over time), then `Launch Agent Missions`, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
 least in the brackets, the shape never moving; then the mark goes small
 onto the screen, where it is the lens. About ten seconds. Any key ends

@@ -3,13 +3,13 @@ unit module Do321::Welcome;
 #| The welcome: shown the first time Mission Control opens on a machine,
 #| and again with '321 tui welcome'.  It is the launch the site opens
 #| on: three rockets on the sea at night, each a harness with its name
-#| down its side, ❮▣❯ on its body and the same crew of agents at its
-#| windows, pulsing out of step; a countdown, rocket 3 away first, then 2,
-#| then 1, each flying clean off the top of the screen.  Your agents, your
-#| harness.  Then, where the rockets stood, the brand grows (the mark
-#| large, 321.do, its strapline, the person by name), beats twice and goes
-#| small again onto Mission Control, where it is the lens on the run the
-#| keys are on.
+#| down its side, ❮▣❯ on its body and the same crew of agents together in
+#| its window, pulsing out of step; a countdown, rocket 3 away first, then
+#| 2, then 1, each flying clean off the top of the screen.  Your agents,
+#| your harness.  Then the brand grows in the middle (the mark large,
+#| 321.do, its strapline, the person by name), beats twice and goes small
+#| again onto Mission Control, where it is the lens on the run the keys
+#| are on.
 #|
 #| It keeps the rules 123's welcome keeps.  A frame is a pure function of
 #| the time since it began, so a slow terminal drops frames and never
@@ -41,7 +41,7 @@ constant STILL-END is export = 2500;  # with motion turned down: the brand alone
 #| The strapline under the name: the one the site and the help have.
 my constant TAGLINE = 'Ready. Set. Do.';
 #| What 321 is, under the strapline: Set is also what agents learn, set in over time.
-constant LEARNS is export = 'Drive agents that learn while they work.';
+constant MISSIONS is export = 'Launch Agent Missions';
 
 #| The agents' colours: distinct hues, none of them the lens's blue, so
 #| the blue is the human's alone.
@@ -200,18 +200,18 @@ my sub gain(Str $part, Num $beat --> Num) { my ($rest, $swell) = @(%GAIN{$part} 
 #| How large the brand can be drawn here (cells high), 0 where the screen is too small for it.
 my constant TALLEST = 9;    # heroic, not overbearing: 123's welcome holds its lens to the same
 my constant LEAST = 5;      # under five cells high the square breaks up: the mark is drawn as it is held
-my sub hero-height(Int $rows, Int $room --> Int) {
+my sub hero-height(Int $rows, Int $cols --> Int) {
     my $h = (($rows * 0.3).Int min TALLEST);
-    $h-- while $h >= LEAST && hero-width($h) > $room;
+    $h-- while $h >= LEAST && hero-width($h) > $cols - 4;
     $h >= LEAST ?? $h !! 0;
 }
 
-#| Where the brand stands, about column $bx: its top row, its height (0
-#| where it cannot be large: the mark as it is held, one row) and the
-#| first row under it, where its words are; three rows of them are always
-#| kept, so it stands in the same place whatever is said under it.
-sub hero-place(Int $rows, Int $cols, Int $bx = $cols div 2 --> List) is export {
-    my $h = hero-height($rows, 2 * ($bx min ($cols - $bx)) - 4);
+#| Where the brand stands: its top row, its height (0 where it cannot be
+#| large: the mark as it is held, one row) and the first row under it,
+#| where its words are; three rows of them are always kept, so it stands
+#| in the same place whatever is said under it.
+sub hero-place(Int $rows, Int $cols --> List) is export {
+    my $h = hero-height($rows, $cols);
     my $tall = ($h || 1) + 1 + 4;
     my $top = (($rows - $tall) div 2) max 1;
     ($top, $h, $top + ($h || 1) + 1);
@@ -230,23 +230,14 @@ my constant @ROCKETS =
 constant RISE is export = 2600;            # how long a rocket takes to leave the screen
 constant AWAY is export = 2100 + RISE;     # the last of them is away
 my constant SAID-DO = AWAY - 1100;         # when the count says do
-my constant CREW = 6;                      # the agents at the windows: the same six in every rocket
+my constant CREW = 6;                      # the agents in the window: the same six in every rocket
 my constant PULSE = 2600;                  # one slow pulse of an agent's light
 my constant HORIZON = 0.56e0;              # where the sea meets the sky, as a part of the screen
 my constant TRAIL = 0.25e0;                # how long a plume grows, as a part of the screen
+my constant GLASS = '#0d1626';             # the window the crew look out of: night blue glass
 
 #| Whether the screen has the room for the scene; where it has not, the count alone.
 my sub scene-fits(Int $rows, Int $cols --> Bool) { $cols >= 60 && $rows >= 20 }
-
-#| The column the brand stands on: where the rockets stood, so the mark
-#| grows where they left, and the middle where there was no room for
-#| them.  It keeps far enough in from the edge for the widest of its
-#| words to fit.
-my sub brand-column(Int $rows, Int $cols --> Int) {
-    return $cols div 2 unless scene-fits($rows, $cols);
-    my $half = (LEARNS.chars max hero-width(TALLEST)) div 2 + 2;
-    (($cols * @ROCKETS[1]<across>).round.Int min ($cols - $half)) max $half;
-}
 
 #| A colour as light as $f of itself, toward the black of the screen;
 #| plain dim where the terminal has not the colours.
@@ -347,10 +338,12 @@ my class LaunchScene {
         my $x = ($!cols * %r<across>).round.Int;
         my $pad = ($!rows * %r<pad>).round.Int;
         my $nose = (%r<wide> - 1) div 2;
-        # the body holds the name (or three rows), a row, the number, a row, and ❮▣❯
-        my $named-height = $nose + %r<harness>.chars + 3 + 1 + 2;
+        # the body: the window, a row, the name and a row (where it is named),
+        # the number, a row, ❮▣❯, and a row by the fins
+        my $window = self!window-rows((%r<wide> - 1) div 2);
+        my $named-height = $nose + $window + 1 + %r<harness>.chars + 1 + 5;
         my $named = $pad - $named-height >= 1;      # down its side where, so tall, it stands on the screen
-        my $h = $named ?? $named-height !! $nose + 3 + 3 + 1 + 2;
+        my $h = $named ?? $named-height !! $nose + $window + 1 + 5;
         # it climbs, faster as it goes, until it and its plume have left the top of the screen
         my $gone = $pad + self!trail;
         my $up = ($gone * part($!t, %r<lights>, %r<lights> + RISE) ** 2).round.Int;
@@ -399,7 +392,7 @@ my class LaunchScene {
         $dx > 0 ?? between($hex, '#000000', 0.22e0) !! $hex;
     }
 
-    #| A rocket: its nose, its body, the crew at its windows, its harness
+    #| A rocket: its nose, its body, the crew in its window, its harness
     #| down its side, its number and ❮▣❯, its fins and its engine.
     method !draw-the-rocket(%r) {
         my %w = self!where(%r);
@@ -410,10 +403,11 @@ my class LaunchScene {
         &!put($top, $x, '▲', $!deep ?? self!tone('#e6e3da') !! '');
         for 1 ..^ $nose -> $j { self!draw-a-row-of-the-body($top + $j, $x, $j, :sloped) }
         self!draw-a-row-of-the-body($_, $x, $half) for $body .. $b - 1;
-        self!draw-the-crew($body, $x, $half - 1);
+        self!draw-the-window($body, $x, $half);
         my @letters = %w<named> ?? %r<harness>.comb !! ();
-        my $under = $body + (@letters.elems max 3) + 1;
-        self!write-down-its-side(@letters, $body, $x, $half, $under);
+        my $named-from = $body + self!window-rows($half) + 1;
+        my $under = $named-from + (@letters ?? @letters.elems + 1 !! 0);
+        self!write-down-its-side(@letters, $named-from, $x, $half, $under);
         &!put($under, $x, ~%r<number>, self!on('#0c0c0d', self!body-at(0, $half), 'bold'));
         self!draw-the-mark-on-it($under + 2, $x, $half);
         for ($b - 2, '◢', '◣'), ($b - 1, '█', '█') -> ($y, $l, $r) {
@@ -423,7 +417,7 @@ my class LaunchScene {
         &!put($b, $x - 1, '▀▀▀', $!deep ?? self!tone('#6a7080') !! 'dim');
     }
 
-    #| The harness's name down the middle of the body, over its number.
+    #| The harness's name down the middle of the body from $body, over its number.
     #| Without the colours for a ground the body is solid, so the gaps in
     #| the name, and under it, are cut out of it, and it reads as words.
     method !write-down-its-side(@letters, Int $body, Int $x, Int $half, Int $under) {
@@ -454,15 +448,28 @@ my class LaunchScene {
         }
     }
 
-    #| The crew: three at the window down each side, each lit in its own
-    #| time, so they never pulse in step.
-    method !draw-the-crew(Int $top, Int $x, Int $out) {
-        for ^CREW -> $i {
-            my ($side, $row) = $i div 3 ?? (1, $i - 3) !! (-1, $i);
-            my $k = self!pulse($i);
-            my $style = $!deep ?? self!tone(@!crew[$i], $k) ~ '+on' ~ self!tone('#0c0c0d') !! $k > 0.6e0 ?? 'bold' !! 'dim';
-            &!put($top + $row, $x + $side * $out, '■', $style);
+    #| How many rows the window takes: the six as many abreast as the body
+    #| has room for, a cell apart; three on a wide rocket, two on a narrow.
+    method !window-rows(Int $half --> Int) { (CREW / $half).ceiling }
+
+    #| The window at the top of the body, with the whole crew in it
+    #| together on the dark glass, a cell apart.
+    method !draw-the-window(Int $top, Int $x, Int $half) {
+        for ^self!window-rows($half) -> $row {
+            &!put($top + $row, $x - $half + 1, ' ' x (2 * $half - 1), $!deep ?? 'on' ~ self!tone(GLASS) !! '');
         }
+        for ^CREW -> $i {
+            my ($row, $col) = $i div $half, $i % $half;
+            &!put($top + $row, $x - $half + 1 + 2 * $col, '■', self!lit-in-the-window($i));
+        }
+    }
+
+    #| Agent $i as lit now, in its own time so they never pulse in step,
+    #| and glowing on the glass about it as it brightens.
+    method !lit-in-the-window(Int $i --> Str) {
+        my $k = self!pulse($i);
+        return $k > 0.6e0 ?? 'bold' !! 'dim' unless $!deep;
+        self!tone(@!crew[$i], $k) ~ '+on' ~ self!tone(between(GLASS, @!crew[$i], 0.3e0 * $k));
     }
 
     #| How lit agent $i is now: full, down to a third, and back, slowly.
@@ -497,10 +504,7 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (),
     my sub put(Int $r, Int $c, Str $s, Str $style = '') { $cv.put($r, $c, glyphs($s, $ascii), $style) if $c >= 0 }
     my sub centre(Int $r, Str $s, Str $style = '') { put($r, (($cols - $s.chars) div 2) max 0, $s, $style) }
     my $t = $still ?? ARRIVE - 1 !! $ms;
-    # the brand grows where the rockets stood; with motion turned down there were none
-    my $bx = $still ?? $x0 !! brand-column($rows, $cols);
-    my sub held(Int $y) { put($y, $bx - 1, '❮', 'now+bold'); put($y, $bx, '▣', 'now'); put($y, $bx + 1, '❯', 'now+bold') }
-    my sub beneath(Int $r, Str $s, Str $style = '') { put($r, (($bx - $s.chars div 2) min ($cols - $s.chars)) max 0, $s, $style) }
+    my sub held(Int $y) { put($y, $x0 - 1, '❮', 'now+bold'); put($y, $x0, '▣', 'now'); put($y, $x0 + 1, '❯', 'now+bold') }
 
     if $t < HERO {
         launch($t, $rows, $cols, &put, &centre, @agents);
@@ -508,27 +512,27 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (),
     }
 
     # the brand: the mark grown large, then its name and its promise under it
-    my ($place, $full, $under) = hero-place($rows, $cols, $bx);
+    my ($place, $full, $under) = hero-place($rows, $cols);
     my $grow = $still ?? 1e0 !! ease(part($t, HERO, GROWN)) - ease(part($t, SHRINK, ARRIVE));
     my $h = $full ?? lerp(1, $full, $grow) !! 0;
     my $words = $still || ($t >= WORDS && $t < SHRINK);
     # the heart beats while the mark stands grown, and never with motion turned down
     my $beat = $still || $t < GROWN || $t >= SHRINK ?? 0e0 !! heartbeat($t - GROWN);
     my $top = $place + ((($full || 1) - ($h >= LEAST ?? $h !! 1)) div 2);     # growing about its middle
-    if $h >= LEAST { draw-the-mark-large($h, $full, $top, $beat, $bx, &put) }
+    if $h >= LEAST { draw-the-mark-large($h, $full, $top, $beat, $cols, &put) }
     else {
         # too small to be drawn large, or going small: the mark as the person will hold it
         held($words ?? $top !! $y0);
     }
-    say-the-brand-words($under, $name, $t, $still, &beneath) if $words;
+    say-the-brand-words($under, $name, $t, $still, &centre) if $words;
     $cv;
 }
 
-#| The mark drawn $h rows high from $top about column $bx, its rows lit
-#| by how high they stand and, at its full height, by the beat of its heart.
-sub draw-the-mark-large($h, $full, $top, $beat, $bx, &put) {
+#| The mark drawn $h rows high from $top, its rows lit by how high they
+#| stand and, at its full height, by the beat of its heart.
+sub draw-the-mark-large($h, $full, $top, $beat, $cols, &put) {
     my ($art, $w) = hero-art($h);
-    my $left = $bx - $w div 2;
+    my $left = ($cols - $w) div 2;
     for $art.kv -> $j, @cells {
         draw-a-row-of-the-mark($top + $j, $left, $j / ($h - 1), @cells, $h == $full, $beat, &put);
     }
@@ -550,7 +554,7 @@ sub draw-a-row-of-the-mark($y, $left, $up, @cells, Bool $at-full, $beat, &put) {
 sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
     centre($r, '321.do', 'brand');
     centre($r + 1, TAGLINE, 'dim') if $still || $t >= PROMISE;
-    centre($r + 2, LEARNS, 'dim') if $still || $t >= PROMISE + 150;
+    centre($r + 2, MISSIONS, 'dim') if $still || $t >= PROMISE + 150;
     centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= NAMED);
 }
 
@@ -571,8 +575,7 @@ sub welcome-arrive(Canvas $cv, Int $ms --> Canvas) is export {
     my $mid = $cv.grid[$ty][$tx + 1];
     my ($mark, $tone) = $ty == 0 ?? ('▣', 'brand') !! ($mid[0], $mid[1]);
     my $p = ease(part($ms, ARRIVE, WELCOME-END));
-    # from where the brand went small: where the rockets stood
-    my ($y, $x) = (lerp($cv.rows div 2, $ty, $p), lerp(brand-column($cv.rows, $cv.cols) - 1, $tx, $p));
+    my ($y, $x) = (lerp($cv.rows div 2, $ty, $p), lerp($cv.cols div 2 - 1, $tx, $p));
     $cv.put($ty, $tx, '   ') unless $y == $ty && $x == $tx;     # one mark on the screen, the one on its way
     $cv.put($y, $x, '❮', 'now+bold');
     $cv.put($y, $x + 1, $mark, $tone);
