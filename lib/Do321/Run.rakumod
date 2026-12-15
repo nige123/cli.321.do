@@ -485,56 +485,75 @@ class DirectiveState {
     method receive(%dir) {
         $!mu.protect({
             return if $!run-done;
-            my $ps = validate-work-directive(%dir);
-            if $ps { self!reject-locked(%dir<directiveId>, 'invalid directive: ' ~ $ps.Str); return }
-            if %dir<packageId> ne $!session.wp<packageId> {
-                self!reject-locked(%dir<directiveId>, "directive names package {%dir<packageId>} but this run is {$!session.wp<packageId>}"); return;
-            }
-            if %dir<runRef> ne '' && %dir<runRef> ne $!session.receipt<runId> {
-                self!reject-locked(%dir<directiveId>, "directive names run {%dir<runRef>} but this run is {$!session.receipt<runId>}"); return;
-            }
-            if %!seen-id{%dir<directiveId>} {
-                @!duplicates.push(%dir<directiveId>);
-                $!session.emit(EVENT-DIRECTIVE-DUPLICATE, %( directiveId => %dir<directiveId>, seq => %dir<seq> ));
-                return;
-            }
-            if %!seen-seq{%dir<seq>}:exists {
-                @!duplicates.push(%dir<directiveId>);
-                $!session.emit(EVENT-DIRECTIVE-DUPLICATE, %( directiveId => %dir<directiveId>, seq => %dir<seq>, sameSeqAs => %!seen-seq{%dir<seq>} ));
-                return;
-            }
-            %!seen-id{%dir<directiveId>} = True;
-            %!seen-seq{%dir<seq>} = %dir<directiveId>;
-            %!all{%dir<directiveId>} = %dir;
-            @!received.push(%dir<directiveId>);
-            $!session.emit(EVENT-DIRECTIVE-RECEIVED, %( directiveId => %dir<directiveId>, seq => %dir<seq>, kind => %dir<kind> ));
-
-            if %dir<kind> eq DIRECTIVE-STOP {
-                if %dir<seq> != $!next-seq {
-                    @!gaps.push(doc('SequenceGap', directiveId => %dir<directiveId>, expectedSeq => $!next-seq, receivedSeq => %dir<seq>));
-                }
-                # with/else, not without/else: Raku++ 5.1 refuses an else on without.
-                with $!stop { self!reject-locked(%dir<directiveId>, 'already stopping on ' ~ $!stop<directiveId>) }
-                else {
-                    $!stop = %dir;
-                    $!stop-at = $!session.now.();
-                    # Cancel first, then tell anyone listening: a full event
-                    # buffer must never delay the stop itself.
-                    $!cancel-run.cancel;
-                    if $!paused && $!resume-p.defined { $!resume-p.keep(True); $!resume-p = Promise }
-                    $!session.emit(EVENT-STOPPING, %( directiveId => %dir<directiveId>, reason => %dir<payload><reason> ));
-                }
-                return;
-            }
-            %!waiting{%dir<seq>} = %dir;
-            loop {
-                last unless %!waiting{$!next-seq}:exists;
-                my %next = %!waiting{$!next-seq};
-                %!waiting{$!next-seq}:delete;
-                $!next-seq++;
-                self!dispatch-locked(%next);
-            }
+            with self!what-is-wrong-with-it(%dir) { self!reject-locked(%dir<directiveId>, $_); return }
+            return if self!heard-already(%dir);
+            self!take-it-in(%dir);
+            if %dir<kind> eq DIRECTIVE-STOP { self!stop-on(%dir); return }
+            self!dispatch-what-is-in-order(%dir);
         });
+    }
+
+    #| Why a directive is not for this run, or is no directive at all; nothing where it is good.
+    method !what-is-wrong-with-it(%dir --> Str) {
+        my $ps = validate-work-directive(%dir);
+        return 'invalid directive: ' ~ $ps.Str if $ps;
+        return "directive names package {%dir<packageId>} but this run is {$!session.wp<packageId>}" if %dir<packageId> ne $!session.wp<packageId>;
+        return "directive names run {%dir<runRef>} but this run is {$!session.receipt<runId>}"
+            if %dir<runRef> ne '' && %dir<runRef> ne $!session.receipt<runId>;
+        Str;
+    }
+
+    #| A directive heard already, by its id or by its place in the order: noted as a duplicate, and not acted on.
+    method !heard-already(%dir --> Bool) {
+        if %!seen-id{%dir<directiveId>} {
+            @!duplicates.push(%dir<directiveId>);
+            $!session.emit(EVENT-DIRECTIVE-DUPLICATE, %( directiveId => %dir<directiveId>, seq => %dir<seq> ));
+            return True;
+        }
+        if %!seen-seq{%dir<seq>}:exists {
+            @!duplicates.push(%dir<directiveId>);
+            $!session.emit(EVENT-DIRECTIVE-DUPLICATE, %( directiveId => %dir<directiveId>, seq => %dir<seq>, sameSeqAs => %!seen-seq{%dir<seq>} ));
+            return True;
+        }
+        False;
+    }
+
+    method !take-it-in(%dir) {
+        %!seen-id{%dir<directiveId>} = True;
+        %!seen-seq{%dir<seq>} = %dir<directiveId>;
+        %!all{%dir<directiveId>} = %dir;
+        @!received.push(%dir<directiveId>);
+        $!session.emit(EVENT-DIRECTIVE-RECEIVED, %( directiveId => %dir<directiveId>, seq => %dir<seq>, kind => %dir<kind> ));
+    }
+
+    #| A stop is acted on the moment it is heard, whatever its place in the order: the run is cancelled first.
+    method !stop-on(%dir) {
+        if %dir<seq> != $!next-seq {
+            @!gaps.push(doc('SequenceGap', directiveId => %dir<directiveId>, expectedSeq => $!next-seq, receivedSeq => %dir<seq>));
+        }
+        # with/else, not without/else: Raku++ 5.1 refuses an else on without.
+        with $!stop { self!reject-locked(%dir<directiveId>, 'already stopping on ' ~ $!stop<directiveId>) }
+        else {
+            $!stop = %dir;
+            $!stop-at = $!session.now.();
+            # Cancel first, then tell anyone listening: a full event
+            # buffer must never delay the stop itself.
+            $!cancel-run.cancel;
+            if $!paused && $!resume-p.defined { $!resume-p.keep(True); $!resume-p = Promise }
+            $!session.emit(EVENT-STOPPING, %( directiveId => %dir<directiveId>, reason => %dir<payload><reason> ));
+        }
+    }
+
+    #| Every other directive waits for the ones before it, and those in order are dispatched.
+    method !dispatch-what-is-in-order(%dir) {
+        %!waiting{%dir<seq>} = %dir;
+        loop {
+            last unless %!waiting{$!next-seq}:exists;
+            my %next = %!waiting{$!next-seq};
+            %!waiting{$!next-seq}:delete;
+            $!next-seq++;
+            self!dispatch-locked(%next);
+        }
     }
 
     #| Route one in-order directive: live to the adapter when it can act
