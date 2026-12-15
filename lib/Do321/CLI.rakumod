@@ -1815,6 +1815,11 @@ my sub outcome-options(Env $env, @a) {
         usage-error($env, 'outcome', "$flag takes $what, as one value") if $i + 1 >= @a;
         $i + 1 < @a ?? @a[$i + 1] !! Str;
     }
+    my sub count(Str $flag, Str $what) {
+        return @a[$i + 1].Int if $i + 1 < @a && @a[$i + 1] ~~ /^ \d+ $/;
+        usage-error($env, 'outcome', "$flag takes $what, a whole number");
+        Int;
+    }
     while $i < @a {
         given @a[$i] {
             when '--cause'  { $cause = value('--cause', CAUSES.join('|')) // return EXIT-USAGE; $i += 2 }
@@ -1822,20 +1827,9 @@ my sub outcome-options(Env $env, @a) {
             when '--met'    { %judge<met>.push(value('--met', 'a condition that held') // return EXIT-USAGE); $i += 2 }
             when '--unmet'  { %judge<unmet>.push(value('--unmet', 'a condition that did not') // return EXIT-USAGE); $i += 2 }
             when '--rework' { %judge<rework> = value('--rework', 'what is still to do') // return EXIT-USAGE; $i += 2 }
-            when '--steer' {
-                return usage-error($env, 'outcome', '--steer takes what the person told the run, as one value') if $i + 1 >= @a;
-                @steers.push(@a[$i + 1]); $i += 2;
-            }
-            when '--steered' {
-                return usage-error($env, 'outcome', '--steered takes how many times a person steered it, a whole number')
-                    unless $i + 1 < @a && @a[$i + 1] ~~ /^ \d+ $/;
-                $steered = @a[$i + 1].Int; $i += 2;
-            }
-            when '--answered' {
-                return usage-error($env, 'outcome', '--answered takes how many questions a person answered, a whole number')
-                    unless $i + 1 < @a && @a[$i + 1] ~~ /^ \d+ $/;
-                $answered = @a[$i + 1].Int; $i += 2;
-            }
+            when '--steer'    { @steers.push(value('--steer', 'what the person told the run') // return EXIT-USAGE); $i += 2 }
+            when '--steered'  { $steered = count('--steered', 'how many times a person steered it') // return EXIT-USAGE; $i += 2 }
+            when '--answered' { $answered = count('--answered', 'how many questions a person answered') // return EXIT-USAGE; $i += 2 }
             default { @pos.push($_); $i++ }
         }
     }
