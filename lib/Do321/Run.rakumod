@@ -1575,6 +1575,43 @@ class Session is export {
         self.emit(EVENT-PROGRESS, %( text => "{@why.join('; ')}; the run is blocked, not completed" ));
     }
 
+    #| One check, come to its one result: not run, tampered, passed or failed.
+    method !run-a-check(%c, Str $ws, @grants --> Hash) {
+        my %res = name => (%c<name> // '').Str, by => 'runtime';
+        %res<condition> = %c<condition>.Int if (%c<condition> // 0) > 0;
+        %res<observe> = True if %c<observe>;
+        my sub done(Str $result, Str $reason, *%more) { doc('CheckResult', |%res, :$result, :$reason, |%more) }
+        if $ws eq '' { return done(CHECK-NOT-RUN, 'the run had no workspace to check') }
+        my @files;
+        for (%c<files> // {}).sort(*.key) -> $p {
+            my $full = try inside-workspace($ws, $p.key.Str);
+            my $found = $full.defined && $full.f ?? blob-digest($full.slurp(:bin)) !! '';
+            @files.push(doc('CheckedFile', path => $p.key.Str, expected => $p.value.Str, found => $found));
+        }
+        my @bad = @files.grep({ .<found> ne .<expected> });
+        if @bad {
+            return done(CHECK-TAMPERED, 'pinned files are not as the package pinned them: ' ~ @bad.map({ .<found> eq '' ?? "{.<path>} is gone" !! "{.<path>} changed" }).join(', '), :@files);
+        }
+        my @argv = @(%c<argv> // []).map(*.Str);
+        unless @argv {
+            return done(@files ?? CHECK-PASSED !! CHECK-NOT-RUN, @files ?? 'every pinned file is as the package pinned it' !! 'the check names no files and no command', |(@files ?? (:@files) !! ()));
+        }
+        unless is-in(CAP-SHELL-RUN, @grants) { return done(CHECK-NOT-RUN, 'the run was not granted shell.run, and a check does nothing the run could not', |(@files ?? (:@files) !! ())) }
+        my @jail = check-confinement($ws);
+        unless @jail { return done(CHECK-NOT-RUN, 'no confinement for a check on this machine (bwrap is needed)', |(@files ?? (:@files) !! ())) }
+        my $timeout = (try parse-duration((%c<timeout> // '5m').Str)) || 300;
+        self.emit(EVENT-PROGRESS, %( text => "checking: {%res<name>}" ));
+        my ($started, $code, $sout, $serr, $timed-out, $cancelled) = run-bounded(@jail[0], [ |@jail[1 .. *], |@argv ], :$timeout, :max-out(64 * 1024));
+        my $tail = ($sout ~ ($serr ne '' ?? "\n$serr" !! '')).trim;
+        $tail = $tail.substr(*-2000) if $tail.chars > 2000;
+        if !$started { return done(CHECK-NOT-RUN, "the check could not be started: {$serr.lines.head // ''}", |(@files ?? (:@files) !! ())) }
+        elsif $timed-out { return done(CHECK-FAILED, "the check ran past its time ({%c<timeout> // '5m'})", output => $tail, |(@files ?? (:@files) !! ())) }
+        else {
+            return done($code == 0 ?? CHECK-PASSED !! CHECK-FAILED, $code == 0 ?? 'the command exited 0' !! "the command exited $code",
+                 exitCode => $code, output => $tail, |(@files ?? (:@files) !! ()));
+        }
+    }
+
     #| Run the checks the package bound to its work, once the agent has
     #| stopped.  Each is 321's own observation, recorded on the receipt as
     #| by runtime.  Pinned files are compared first: a file the work was
@@ -1593,45 +1630,7 @@ class Session is export {
         return if %r<status> eq STATUS-DENIED;
         my $ws = (%!wp<workspace><path> // '').Str;
         my @grants = @((%r<authority> // {})<granted> // []);
-        my @out;
-        for @checks -> %c {
-            my %res = name => (%c<name> // '').Str, by => 'runtime';
-            %res<condition> = %c<condition>.Int if (%c<condition> // 0) > 0;
-            %res<observe> = True if %c<observe>;
-            my sub done(Str $result, Str $reason, *%more) { @out.push(doc('CheckResult', |%res, :$result, :$reason, |%more)) }
-            if $ws eq '' { done(CHECK-NOT-RUN, 'the run had no workspace to check'); next }
-            my @files;
-            for (%c<files> // {}).sort(*.key) -> $p {
-                my $full = try inside-workspace($ws, $p.key.Str);
-                my $found = $full.defined && $full.f ?? blob-digest($full.slurp(:bin)) !! '';
-                @files.push(doc('CheckedFile', path => $p.key.Str, expected => $p.value.Str, found => $found));
-            }
-            my @bad = @files.grep({ .<found> ne .<expected> });
-            if @bad {
-                done(CHECK-TAMPERED, 'pinned files are not as the package pinned them: ' ~ @bad.map({ .<found> eq '' ?? "{.<path>} is gone" !! "{.<path>} changed" }).join(', '), :@files);
-                next;
-            }
-            my @argv = @(%c<argv> // []).map(*.Str);
-            unless @argv {
-                done(@files ?? CHECK-PASSED !! CHECK-NOT-RUN, @files ?? 'every pinned file is as the package pinned it' !! 'the check names no files and no command', |(@files ?? (:@files) !! ()));
-                next;
-            }
-            unless is-in(CAP-SHELL-RUN, @grants) { done(CHECK-NOT-RUN, 'the run was not granted shell.run, and a check does nothing the run could not', |(@files ?? (:@files) !! ())); next }
-            my @jail = check-confinement($ws);
-            unless @jail { done(CHECK-NOT-RUN, 'no confinement for a check on this machine (bwrap is needed)', |(@files ?? (:@files) !! ())); next }
-            my $timeout = (try parse-duration((%c<timeout> // '5m').Str)) || 300;
-            self.emit(EVENT-PROGRESS, %( text => "checking: {%res<name>}" ));
-            my ($started, $code, $sout, $serr, $timed-out, $cancelled) = run-bounded(@jail[0], [ |@jail[1 .. *], |@argv ], :$timeout, :max-out(64 * 1024));
-            my $tail = ($sout ~ ($serr ne '' ?? "\n$serr" !! '')).trim;
-            $tail = $tail.substr(*-2000) if $tail.chars > 2000;
-            if !$started { done(CHECK-NOT-RUN, "the check could not be started: {$serr.lines.head // ''}", |(@files ?? (:@files) !! ())) }
-            elsif $timed-out { done(CHECK-FAILED, "the check ran past its time ({%c<timeout> // '5m'})", output => $tail, |(@files ?? (:@files) !! ())) }
-            else {
-                done($code == 0 ?? CHECK-PASSED !! CHECK-FAILED, $code == 0 ?? 'the command exited 0' !! "the command exited $code",
-                     exitCode => $code, output => $tail, |(@files ?? (:@files) !! ()));
-            }
-        }
-        %r<checks> = @out;
+        %r<checks> = @checks.map({ self!run-a-check($_, $ws, @grants) }).eager.Array;
     }
 
     #| Whether a blocked run's blocker was seen by 321 or is only the
