@@ -72,6 +72,99 @@ sub flow-go(Model $m, Str $to) is export {
     $m.sel = $m.visible.first({ .id eq $to }, :k) // $m.sel;
 }
 
+#| The flow being drawn into a board: where the board is, how the flow
+#| is laid out, where the lens is, and which rows of the pile show.
+my class FlowDrawing {
+    has Canvas $.cv;
+    has Model $.m;
+    has @.crew;
+    has Int $.top;
+    has Int $.bottom;
+    has Int $.left;
+    has Int $.w;
+    has %!l;            # the layout: what goes where
+    has $!sc;           # the run the lens is on
+    has %!zone;
+    has $!br;           # the style of the lens's brackets
+    has $!here;         # what the lens is on: a run's id, agent:NAME or harness:NAME
+    has $!room;         # rows the pile can have
+    has $!skip;         # rows of the pile scrolled past, so the lens is in sight
+    has $!last;         # the last row of the layout that shows
+
+    submethod TWEAK {
+        %!l = flow-layout($!m, @!crew, $!w);
+        $!sc = $!m.selected;
+        %!zone = $!m.zones;
+        $!br = $!m.mode eq 'nav' ?? 'bold+now' !! 'dim';
+        $!here = flow-here($!m);
+        $!room = (($!bottom - $!top) - %!l<pile>) max 1;
+        my $lens-row = (%!l<at>{$!here} // (-1, 0))[0];
+        $!skip = $lens-row >= %!l<pile> ?? (($lens-row - %!l<pile>) - $!room + 1) max 0 !! 0;
+        $!last = %!l<pile> + $!skip + $!room - 1;
+    }
+
+    method draw {
+        for %!l<items>.list -> %i {
+            my $y = self.on-screen(%i<r>);
+            next if $y < 0 || $y >= $!bottom;
+            my $x = $!left + %i<c>;
+            given %i<kind> {
+                when 'label'   { $!cv.put($y, $x, %i<text>, %i<style>) }
+                when 'text'    { $!cv.put($y, $x, %i<text>, %i<style>, :max($!left + $!w - $x)) }
+                when 'agent'   { self.draw-an-agent(%i, $y, $x) }
+                when 'harness' { self.draw-a-harness(%i, $y, $x) }
+                when 'run'     { self.draw-a-run(%i<run>, $y, $x) }
+            }
+        }
+        self.count-where-the-pile-is-cut;
+    }
+
+    #| The screen row of a row of the layout, or -1 where the pile's
+    #| window does not reach it.
+    method on-screen(Int $r --> Int) { $r < %!l<pile> ?? $!top + $r !! $r > $!last || $r < %!l<pile> + $!skip ?? -1 !! $!top + $r - $!skip }
+
+    method lens(Int $y, Int $x, Int $wide = 1) { $!cv.put($y, $x - 1, '❮', $!br); $!cv.put($y, $x + $wide, '❯', $!br) }
+
+    method draw-an-agent(%i, Int $y, Int $x) {
+        my $who = $!m.crew.first({ .name eq %i<name> });
+        my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
+        my $on = $!here eq "agent:{%i<name>}";
+        my $quiet = $!m.only ne '' && $!m.only ne %i<name>;
+        $!cv.put($y, $x, '■', $quiet ?? 'dim' !! $on ?? "bold+$hue" !! $hue);
+        # the lens closes about the agent, its mark and its name
+        self.lens($y, $x, 2 + %i<name>.chars) if $on;
+        my $k = $!cv.put($y, $x + 2, %i<name>, $quiet ?? 'dim' !! ($on || ($!sc.defined && $!sc.name eq %i<name> && $!here eq $!sc.id) ?? 'bold+' !! '') ~ $hue);
+        $!cv.put($y, $k + 2, %i<count>, 'dim') if %i<count>;
+    }
+
+    #| A harness's name stays on the screen, busy or not; the lens closes about it.
+    method draw-a-harness(%i, Int $y, Int $x) {
+        my $on = $!here eq "harness:{%i<name>}";
+        my $mine = $!sc.defined && $!here eq $!sc.id && %i<runs>.first({ .id eq $!sc.id }).defined;
+        $!cv.put($y, $x, %i<name>, $on || $mine ?? 'bold' !! %i<runs> ?? '' !! 'dim');
+        self.lens($y, $x, %i<name>.chars) if $on;
+    }
+
+    #| A run wears its agent's colour, at work and done; the shape says
+    #| its state, and what waits on the person, what waits its turn and
+    #| what did not happen keep their own tones.
+    method draw-a-run($c, Int $y, Int $x) {
+        my ($mark, $tone, $zone) = track-mark($c, $!m.tick, :answered(%!zone{$c.id} eq 'done'));
+        my $hue = $tone eq 'bad' || $mark eq '◧' || $zone eq 'next' ?? $tone !! ($c.accent eq 'wait' ?? 'now' !! $c.accent);
+        my $on = $!here eq $c.id;
+        $!cv.put($y, $x, $mark, $on ?? 'bold+' ~ (lens-light($c, $!m.clock) || $hue) !! $hue);
+        self.lens($y, $x) if $on;
+    }
+
+    #| The pile's window, counted where it is cut.
+    method count-where-the-pile-is-cut {
+        $!cv.put($!top + %!l<pile> + 1, $!left, "↑ {$!skip * %!l<per>}", 'dim') if $!skip && $!room > 1;
+        my $below = (%!l<done>.elems - ($!skip + $!room) * %!l<per>) max 0;
+        $!cv.put($!top + %!l<pile> + $!room - 1, $!left, "↓ $below", 'dim') if $below && $!room > 1;
+        $!cv.put($!top + %!l<pile>, $!left + 5, " · {$!m.only}", 'dim') if $!m.only ne '';
+    }
+}
+
 #| Draw the flow into a board: rows $top to $bottom, columns $left to
 #| $left + $w.  Everything above the pile is always shown; the pile shows
 #| as many rows as are left, scrolled so the lens is always in sight,
@@ -79,59 +172,5 @@ sub flow-go(Model $m, Str $to) is export {
 #| mark the lens is on.
 sub draw-flow(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $left, Int $w) is export {
     $m.board-w = $w;
-    my %l = flow-layout($m, @crew, $w);
-    my $sc = $m.selected;
-    my %zone = $m.zones;
-    my $nav = $m.mode eq 'nav';
-    my $br = $nav ?? 'bold+now' !! 'dim';
-    my $here = flow-here($m);
-    my $room = (($bottom - $top) - %l<pile>) max 1;          # rows the pile can have
-    my $lens-row = (%l<at>{$here} // (-1, 0))[0];
-    my $skip = $lens-row >= %l<pile> ?? (($lens-row - %l<pile>) - $room + 1) max 0 !! 0;
-    my $last = %l<pile> + $skip + $room - 1;
-    my sub on-screen(Int $r --> Int) { $r < %l<pile> ?? $top + $r !! $r > $last || $r < %l<pile> + $skip ?? -1 !! $top + $r - $skip }
-    my sub lens(Int $y, Int $x, Int $wide = 1) { $cv.put($y, $x - 1, '❮', $br); $cv.put($y, $x + $wide, '❯', $br) }
-    for %l<items>.list -> %i {
-        my $y = on-screen(%i<r>);
-        next if $y < 0 || $y >= $bottom;
-        my $x = $left + %i<c>;
-        given %i<kind> {
-            when 'label' { $cv.put($y, $x, %i<text>, %i<style>) }
-            when 'text'  { $cv.put($y, $x, %i<text>, %i<style>, :max($left + $w - $x)) }
-            when 'agent' {
-                my $who = $m.crew.first({ .name eq %i<name> });
-                my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
-                my $on = $here eq "agent:{%i<name>}";
-                my $quiet = $m.only ne '' && $m.only ne %i<name>;
-                $cv.put($y, $x, '■', $quiet ?? 'dim' !! $on ?? "bold+$hue" !! $hue);
-                # the lens closes about the agent, its mark and its name
-                lens($y, $x, 2 + %i<name>.chars) if $on;
-                my $k = $cv.put($y, $x + 2, %i<name>, $quiet ?? 'dim' !! ($on || ($sc.defined && $sc.name eq %i<name> && $here eq $sc.id) ?? 'bold+' !! '') ~ $hue);
-                $cv.put($y, $k + 2, %i<count>, 'dim') if %i<count>;
-            }
-            when 'harness' {
-                # a harness's name stays on the screen, busy or not; the lens closes about it
-                my $on = $here eq "harness:{%i<name>}";
-                my $mine = $sc.defined && $here eq $sc.id && %i<runs>.first({ .id eq $sc.id }).defined;
-                $cv.put($y, $x, %i<name>, $on || $mine ?? 'bold' !! %i<runs> ?? '' !! 'dim');
-                lens($y, $x, %i<name>.chars) if $on;
-            }
-            when 'run' {
-                my $c = %i<run>;
-                my ($mark, $tone, $zone) = track-mark($c, $m.tick, :answered(%zone{$c.id} eq 'done'));
-                # a run wears its agent's colour, at work and done; the
-                # shape says its state, and what waits on the person, what
-                # waits its turn and what did not happen keep their own tones
-                my $hue = $tone eq 'bad' || $mark eq '◧' || $zone eq 'next' ?? $tone !! ($c.accent eq 'wait' ?? 'now' !! $c.accent);
-                my $on = $here eq $c.id;
-                $cv.put($y, $x, $mark, $on ?? 'bold+' ~ (lens-light($c, $m.clock) || $hue) !! $hue);
-                lens($y, $x) if $on;
-            }
-        }
-    }
-    # the pile's window, counted where it is cut
-    $cv.put($top + %l<pile> + 1, $left, "↑ {$skip * %l<per>}", 'dim') if $skip && $room > 1;
-    my $below = (%l<done>.elems - ($skip + $room) * %l<per>) max 0;
-    $cv.put($top + %l<pile> + $room - 1, $left, "↓ $below", 'dim') if $below && $room > 1;
-    $cv.put($top + %l<pile>, $left + 5, " · {$m.only}", 'dim') if $m.only ne '';
+    FlowDrawing.new(:$cv, :$m, :@crew, :$top, :$bottom, :$left, :$w).draw;
 }
