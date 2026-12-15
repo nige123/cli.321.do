@@ -1043,12 +1043,7 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
     my $row = $top;
     my $deck-max = (($rows div 3) - 1) max 3;
     my $wide = $cols >= 110;
-    # run, crew, harness, mission, state, met, last, tools, cost
-    my @w = $wide ?? (6, 8, 13, 0, 30, 9, 6, 6, 9) !! (5, 7, 0, 0, 18, 6, 5, 0, 0);
-    my $spare = $cols - 2 - @w.sum - 1;
-    # the mission gets up to 44 columns; anything more goes to the state
-    @w[3] = $spare min 44;
-    @w[4] += $spare - @w[3];
+    my @w = deck-widths($cols, $wide);
     if $wide {
         $cv.put($row, 2, pad('RUN', @w[0]) ~ pad('CREW', @w[1]) ~ pad('HARNESS', @w[2]) ~ pad('MISSION', @w[3]) ~ pad('STATE', @w[4]) ~
             pad('MET', @w[5]) ~ pad('LAST', @w[6]) ~ pad('TOOLS', @w[7]) ~ 'COST', 'dim');
@@ -1067,32 +1062,7 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
             $row++;
             last;
         }
-        my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow(!$wide));
-        my $sel = $i == $m.sel;
-        $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
-        my $c = $cv.put($row, 2, pad($cr.short, @w[0]), $sel ?? 'bold' !! '');
-        # the agent first; the harness it runs on beside it, quieter
-        $c = $cv.put($row, $c, pad($cr.name, @w[1] - 1) ~ ' ', ($sel ?? 'bold+' !! '') ~ $cr.accent);
-        if $wide {
-            $cv.put($row, $c, fit($cr.tag, @w[2] - 1), 'dim');
-            $c += @w[2];
-        }
-        # a unit of an orchestration hangs under its plan
-        my $branch = do with $cr.orchestration { .<unit> eq 'plan' ?? '' !! (@crew[$i + 1].defined && @crew[$i + 1].group eq $cr.group ?? '├ ' !! '└ ') } // '';
-        $c = $cv.put($row, $c, $branch, 'dim') if $branch ne '';
-        $c = $cv.put($row, $c, pad($cr.request, @w[3] - 1 - text-width($branch)) ~ ' ', $sel ?? 'bold' !! '');
-        # the lens: 321's brackets about the run's own mark, in the cells
-        # either side of it, kept whether it is there or not
-        my $sc = $cv.put($row, $c, $mark ~ ' ', $sel ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
-        if $sel { $cv.put($row, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'dim'); $cv.put($row, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'dim') }
-        $cv.put($row, $sc, fit($word, @w[4] - 3), $tone eq 'ok' | 'now' ?? '' !! $tone);
-        $c += @w[4];
-        $c = $cv.put($row, $c, pad(met($cr), @w[5]), 'dim');
-        $c = $cv.put($row, $c, pad(ago($cr.state.last-at), @w[6]), 'dim');
-        if $wide {
-            $c = $cv.put($row, $c, pad($cr.state.tools.Str, @w[7]), 'dim');
-            $cv.put($row, $c, $cr.state.cost-text, 'dim');
-        }
+        draw-deck-row($cv, $m, @crew, $i, $row, @w, :$wide);
         $row++;
         $shown++;
     }
@@ -1102,14 +1072,59 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
     }
     $cv.put($row, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
     $row++;
-    my $sc = $m.selected;
-    if $sc.defined {
-        my $c = $cv.put($row, 1, $sc.display, 'bold+' ~ $sc.accent);
-        $c = $cv.put($row, $c, ", {$sc.byline}") if $sc.byline ne '';
-        my $right = "{$sc.short}{$sc.harness ne '' ?? ' · on ' ~ harness-name($sc.harness) !! ''} · {$sc.state.attempts > 1 ?? "attempt {$sc.state.attempts} · " !! ''}{$sc.origin ne '' ?? "from {$sc.origin} · " !! ''}{($sc.run<workspace> // '') || 'no workspace'}";
-        $cv.put($row, ($c + 4) max ($cols - text-width($right) - 1), $right, 'dim', :max($cols - $c - 5));
-    }
+    draw-whose-run-it-is($cv, $m.selected, $row, $cols);
     $row + 1;
+}
+
+#| How wide each column of the deck is: run, crew, harness, mission,
+#| state, met, last, tools, cost.  The mission gets up to 44 columns;
+#| anything more goes to the state.
+my sub deck-widths(Int $cols, Bool $wide --> List) {
+    my @w = $wide ?? (6, 8, 13, 0, 30, 9, 6, 6, 9) !! (5, 7, 0, 0, 18, 6, 5, 0, 0);
+    my $spare = $cols - 2 - @w.sum - 1;
+    @w[3] = $spare min 44;
+    @w[4] += $spare - @w[3];
+    @w.List;
+}
+
+#| One run's row of the deck.
+my sub draw-deck-row(Canvas $cv, Model $m, @crew, Int $i, Int $row, @w, Bool :$wide) {
+    my $cr = @crew[$i];
+    my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow(!$wide));
+    my $sel = $i == $m.sel;
+    $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
+    my $c = $cv.put($row, 2, pad($cr.short, @w[0]), $sel ?? 'bold' !! '');
+    # the agent first; the harness it runs on beside it, quieter
+    $c = $cv.put($row, $c, pad($cr.name, @w[1] - 1) ~ ' ', ($sel ?? 'bold+' !! '') ~ $cr.accent);
+    if $wide {
+        $cv.put($row, $c, fit($cr.tag, @w[2] - 1), 'dim');
+        $c += @w[2];
+    }
+    # a unit of an orchestration hangs under its plan
+    my $branch = do with $cr.orchestration { .<unit> eq 'plan' ?? '' !! (@crew[$i + 1].defined && @crew[$i + 1].group eq $cr.group ?? '├ ' !! '└ ') } // '';
+    $c = $cv.put($row, $c, $branch, 'dim') if $branch ne '';
+    $c = $cv.put($row, $c, pad($cr.request, @w[3] - 1 - text-width($branch)) ~ ' ', $sel ?? 'bold' !! '');
+    # the lens: 321's brackets about the run's own mark, in the cells
+    # either side of it, kept whether it is there or not
+    my $sc = $cv.put($row, $c, $mark ~ ' ', $sel ?? 'bold+' ~ (lens-light($cr, $m.clock) || $tone) !! $tone);
+    if $sel { $cv.put($row, $c - 1, '❮', $m.mode eq 'nav' ?? 'bold+now' !! 'dim'); $cv.put($row, $c + 1, '❯', $m.mode eq 'nav' ?? 'bold+now' !! 'dim') }
+    $cv.put($row, $sc, fit($word, @w[4] - 3), $tone eq 'ok' | 'now' ?? '' !! $tone);
+    $c += @w[4];
+    $c = $cv.put($row, $c, pad(met($cr), @w[5]), 'dim');
+    $c = $cv.put($row, $c, pad(ago($cr.state.last-at), @w[6]), 'dim');
+    return unless $wide;
+    $c = $cv.put($row, $c, pad($cr.state.tools.Str, @w[7]), 'dim');
+    $cv.put($row, $c, $cr.state.cost-text, 'dim');
+}
+
+#| Under the deck: who the selected run is, and at the right its id, its
+#| harness and where it came from.
+my sub draw-whose-run-it-is(Canvas $cv, $sc, Int $row, Int $cols) {
+    return unless $sc.defined;
+    my $c = $cv.put($row, 1, $sc.display, 'bold+' ~ $sc.accent);
+    $c = $cv.put($row, $c, ", {$sc.byline}") if $sc.byline ne '';
+    my $right = "{$sc.short}{$sc.harness ne '' ?? ' · on ' ~ harness-name($sc.harness) !! ''} · {$sc.state.attempts > 1 ?? "attempt {$sc.state.attempts} · " !! ''}{$sc.origin ne '' ?? "from {$sc.origin} · " !! ''}{($sc.run<workspace> // '') || 'no workspace'}";
+    $cv.put($row, ($c + 4) max ($cols - text-width($right) - 1), $right, 'dim', :max($cols - $c - 5));
 }
 
 #| The crew as a rail: two rows a run, its state then its request.
