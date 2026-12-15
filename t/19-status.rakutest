@@ -126,6 +126,10 @@ constant SCREEN-LINES = 24;
     ($rc, $out) = cli($home, $tp, 'status', '--runs', '1', :env(%bound));
     is $out.lines.grep({ $_ ~~ /^ \s+ ['just now' | \d+ \s \w+ \s 'ago'] \s/ }).elems, 1, '--runs 1 lists one run';
     ok $out.contains('1 of 4'), 'and says how many there are' or diag $out;
+    # a number of runs that is no number is a usage error, said in words
+    (my $bad-rc, my $bad-out, my $bad-err) = cli($home, $tp, 'status', '--runs', 'many', :env(%bound));
+    is $bad-rc, 64, '--runs with a word that is no number is a usage error';
+    ok $bad-err.contains("--runs takes a number of runs, not 'many'") && !$bad-err.contains('Cannot convert'), 'and it says what it takes, with no backtrace' or diag $bad-err;
     ($rc, $out) = cli($home, $tp, '--json', 'status', :env(%bound));
     my %d = parse-json($out);
     is %d<schema>, 'status.v1', 'json schema';

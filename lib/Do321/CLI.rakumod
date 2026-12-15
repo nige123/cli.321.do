@@ -976,7 +976,11 @@ my class StatusSaid {
 #| services, a different thing.
 sub cmd-status(Env $env, Global $g, @args --> Int) {
     my $want = 5;
-    if @args && @args[0] eq '--runs' { $want = (@args[1] // '5').Int max 1 }
+    if @args && @args[0] eq '--runs' {
+        my $said = (@args[1] // '5').Str;
+        return usage-error($env, 'status', "--runs takes a number of runs, not '$said'") unless $said ~~ / ^ \d+ $ /;
+        $want = $said.Int max 1;
+    }
     elsif @args && @args[0] ne '--json' { return usage-error($env, 'status', "it takes --runs N, --json and --brief, not '{@args[0]}'") }
     StatusSaid.new(:$env, :$g, :@args, :$want).answer;
 }
