@@ -75,6 +75,9 @@ ok validate-run-receipt(%bad).list.grep(*.path eq "signature.algorithm"), 'anoth
     ($rc, $out, $err) = x321('receipt', 'verify', $f.Str, :%env);
     is $rc, 4, 'an unsigned receipt does not verify';
     like $err, /'no signature'/, 'and is called unsigned, not forged';
+    ($rc, $out, $err) = x321('receipt', 'verify', $f.Str, '--json', :%env);
+    is $rc, 64, 'a form it does not take, after the file, is a usage error';
+    ok $err.contains("'--json'") && !$err.contains('is not a receipt'), 'that names it, and never reads it as the file' or diag $err;
 }
 
 # ---- a real run writes a signed receipt when the home has a key -----------------

@@ -186,6 +186,10 @@ calling program will notice. Why a choice was made is in
   where words belong), stopped whatever was reading it with a type
   error. It is now refused, and says which field.
 
+- `321 receipt verify FILE --json` read `--json` as the receipt file and
+  said it was "not a receipt". An option it does not take is now a
+  usage error that names it.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

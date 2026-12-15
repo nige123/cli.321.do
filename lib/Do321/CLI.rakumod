@@ -790,6 +790,8 @@ sub receipt-show(Env $env, Global $g, @args --> Int) {
 
 #| The words of `321 receipt verify`: the file, and the key it is to be
 #| checked against when one was given.
+#| The file and the key; and, for a word it does not take, what to say
+#| of it, so an option is never read as the file.
 my sub receipt-verify-words(@rest --> List) {
     my ($file, $key) = (Str, Str);
     my $i = 0;
@@ -797,11 +799,12 @@ my sub receipt-verify-words(@rest --> List) {
         given @rest[$i] {
             when '--key' { $i++; $key = @rest[$i] // Str }
             when /^ '--key=' (.*) $/ { $key = ~$0 }
+            when .starts-with('-') && $_ ne '-' { return (Str, Str, "verify takes a receipt file and --key B64, not '$_'") }
             default { $file = $_ }
         }
         $i++;
     }
-    ($file, $key);
+    ($file, $key, Str);
 }
 
 #| This home's own public key, for a receipt given no other; undefined
@@ -826,7 +829,8 @@ my sub say-a-receipt-verified(Env $env, Str $file, $r, Str $id --> Int) {
 #| Check a receipt file: its digest against its content, and its signature
 #| against a public key (--key <base64>, else this home's own).
 my sub receipt-verify(Env $env, Global $g, @rest --> Int) {
-    my ($file, $key) = receipt-verify-words(@rest);
+    my ($file, $key, $not-taken) = receipt-verify-words(@rest);
+    with $not-taken { return usage-error($env, 'receipt', $_) }
     without $file { return usage-error($env, 'receipt', 'which file?') }
     my $r = try parse-json($file.IO.slurp);
     if $! || $r !~~ Associative {
