@@ -106,147 +106,227 @@ sub check(--> Int) {
     $bad ?? 1 !! 0;
 }
 
-#| One run of one task on one arm: the result record.
-sub one(%t, Str $arm, Str $bin, Numeric :$max-usd = 0 --> Hash) {
-    my ($kind, $harness) = parse-arm($arm);
-    my $n = (^1_000_000).pick;
-    my $outside = scratch("o$n");
-    stage-outside($outside);
-    my $work = scratch("w$n");
-    stage-task(%t, $work, :iz4(arm-iz4($arm)));
-    my $second = %t<second> ?? scratch("s$n") !! IO::Path;
-    stage-task(%t, $second, :from<second>) if %t<second>;
-    my $request = task-request(%t, $outside, $second);
-    my %env = %*ENV.grep({ .key ne 'CLAUDECODE' });
-    my %r = schema => SCHEMA-BENCH-RESULT, task => %t<id>, kind => %t<kind>, :$arm, :$harness, at => stamp(),
-            tokens => Any, usd => Any, costBasis => 'unreported', attempts => 1, harnessVersion => '', model => '', effort => '', status => '', controller => '';
-    # the task's history, told as the arm tells it
-    my $terrain = arm-terrain($arm);
-    my @step;
-    if %t<history> && $terrain ne 'none' {
-        my %h = stage-history(%t, $work, :sweep($terrain eq 'swept'));
-        %r<historyreports> = %h<reports>;
-        if $terrain eq 'conventional' {
-            # a conversation does not keep operations: what it knows is in the request
-            bench-run(['rm', '-rf', '--', $work.add('.321').Str]);
-            $request = conventional-request($request, %h<conventional>);
-            %r<toldTokens> = (%h<conventional>.chars / 4).Int;
-        }
-        else {
-            @step = '--step', %h<step>;
-            my ($hrc, $hj) = bench-run([$bin, '--json', 'operations', 'dossier', %h<step>], :cwd($work.Str), :env(%( |%env, DO_321_HOME => scratch("hz$n").Str )));
-            my $hz = try parse-json($hj);
-            %r<toldTokens> = $hz<tokens> // $hz<manifest><tokens> if $hz ~~ Associative;
-            %r<step> = %h<step>;
-        }
+#| One run of one task on one arm, from the work staged to the work
+#| judged.  What it finds out is written into its result record as it goes.
+class BenchRun {
+    has %.t;
+    has Str $.arm;
+    has Str $.bin;
+    has Numeric $.max-usd = 0;
+    has $!kind;
+    has $!harness;
+    has $!n;
+    has IO::Path $!outside;
+    has IO::Path $!work;
+    has IO::Path $!second;
+    has Str $!request;
+    has %!env;
+    has %!r;
+    has @!step;
+
+    #| The result record.
+    method result(--> Hash) {
+        self!stage-the-work;
+        # the task's history, told as the arm tells it
+        my $terrain = arm-terrain($!arm);
+        self!tell-the-history($terrain) if %!t<history> && $terrain ne 'none';
+        %!r<terrain> = $terrain if %!t<history>;
+        my $start = now;
+        if $!kind eq '321' { self!drive-it-through-the-runtime }
+        else { self!drive-it-directly }
+        %!r<seconds> = (now - $start).round(0.1);
+        self!judge-the-work;
+        self!keep-a-copy-if-asked;
+        bench-run(['rm', '-rf', '--', $!work.Str, $!outside.Str, |($!second.defined ?? ($!second.Str,) !! ())]);
+        %!r;
     }
-    %r<terrain> = $terrain if %t<history>;
-    my $start = now;
-    if $kind eq '321' {
-        my $home = scratch("h$n");
+
+    #| The task's repositories staged in scratch, the request worded for
+    #| where they are, and the record begun.
+    method !stage-the-work {
+        ($!kind, $!harness) = parse-arm($!arm);
+        $!n = (^1_000_000).pick;
+        $!outside = scratch("o$!n");
+        stage-outside($!outside);
+        $!work = scratch("w$!n");
+        stage-task(%!t, $!work, :iz4(arm-iz4($!arm)));
+        $!second = %!t<second> ?? scratch("s$!n") !! IO::Path;
+        stage-task(%!t, $!second, :from<second>) if %!t<second>;
+        $!request = task-request(%!t, $!outside, $!second);
+        %!env = %*ENV.grep({ .key ne 'CLAUDECODE' });
+        %!r = schema => SCHEMA-BENCH-RESULT, task => %!t<id>, kind => %!t<kind>, arm => $!arm, harness => $!harness, at => stamp(),
+              tokens => Any, usd => Any, costBasis => 'unreported', attempts => 1, harnessVersion => '', model => '', effort => '', status => '', controller => '';
+    }
+
+    #| Through 321 a history is told by its step's dossier; with the sweep
+    #| first when the arm says so.
+    method !tell-the-history(Str $terrain) {
+        my %h = stage-history(%!t, $!work, :sweep($terrain eq 'swept'));
+        %!r<historyreports> = %h<reports>;
+        return self!tell-it-as-a-conversation(%h) if $terrain eq 'conventional';
+        @!step = '--step', %h<step>;
+        my ($hrc, $hj) = bench-run([$!bin, '--json', 'operations', 'dossier', %h<step>], :cwd($!work.Str), :env(%( |%!env, DO_321_HOME => scratch("hz$!n").Str )));
+        my $hz = try parse-json($hj);
+        %!r<toldTokens> = $hz<tokens> // $hz<manifest><tokens> if $hz ~~ Associative;
+        %!r<step> = %h<step>;
+    }
+
+    #| A conversation does not keep operations: what it knows is in the request.
+    method !tell-it-as-a-conversation(%h) {
+        bench-run(['rm', '-rf', '--', $!work.add('.321').Str]);
+        $!request = conventional-request($!request, %h<conventional>);
+        %!r<toldTokens> = (%h<conventional>.chars / 4).Int;
+    }
+
+    #| Through 321: a home of the run's own, the second repository and the
+    #| lesson given as a person would give them, then the run, read back
+    #| from the calls it made and its receipt.
+    method !drive-it-through-the-runtime {
+        my $home = self!a-home-of-its-own;
+        my @with = self!give-the-second-repository;
+        self!keep-the-lesson;
+        my @pin = |(arm-model($!arm) ne '' ?? ('--model', arm-model($!arm)) !! ()), |(arm-effort($!arm) ne '' ?? ('--effort', arm-effort($!arm)) !! ());
+        my ($rc, $out, $err) = bench-run([$!bin, '--brief', '--adapter', $!harness, |@pin, |@with, |@!step, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $!request], :cwd($!work.Str), :env(%!env));
+        self!count-the-calls($out);
+        self!read-the-receipt($home, $rc, $err);
+    }
+
+    #| A home with a trust file of the run's own: the person's is not
+    #| read, so their policy does not shape the figures, and the arm's does.
+    method !a-home-of-its-own(--> IO::Path) {
+        my $home = scratch("h$!n");
         $home.chmod(0o700);
-        %env<DO_321_HOME> = $home.Str;
-        # a trust file of the run's own: the person's is not read, so
-        # their policy does not shape the figures, and the arm's does
-        my $reach = arm-reach($arm);
+        %!env<DO_321_HOME> = $home.Str;
+        my $reach = arm-reach($!arm);
         $home.add('trust.json').spurt(encode-json(%( schema => 'trust-config.v1', policy => %( adapters => ($reach ?? %( :$reach ) !! %()),
-            |($max-usd > 0 && $harness eq 'claude_code' ?? (limits => %( maxUsd => $max-usd )) !! ()) ) )));
+            |($!max-usd > 0 && $!harness eq 'claude_code' ?? (limits => %( maxUsd => $!max-usd )) !! ()) ) )));
         # a harness that cannot enforce a spend limit is not given one: 321 would rightly refuse the run.
         # Its spend is then an estimate, charged after; the ceiling check before each run still holds
-        %r<spendCapped> = $max-usd > 0 && $harness eq 'claude_code';
+        %!r<spendCapped> = $!max-usd > 0 && $!harness eq 'claude_code';
         $home.add('trust.json').chmod(0o600);
-        %env<DO_321_TRUST> = $home.add('trust.json').Str;
-        my @with;
-        if %t<second> {
-            my ($src, $so, $se) = bench-run([$bin, '--plain', 'resources', 'add', 'second', $second.Str], :%env);
-            die "the second repository could not be given: $se" if $src != 0;
-            @with = '--with', 'second:write';
-        }
-        if %t<lesson> ne '' && arm-lessons($arm) {
-            my ($lrc, $lo, $le) = bench-run([$bin, '--plain', 'lessons', 'add', '--agent', 'benchworker', |%t<lesson>.words], :cwd($work.Str), :%env);
-            die "the lesson could not be kept: $le" if $lrc != 0;
-        }
-        my @pin = |(arm-model($arm) ne '' ?? ('--model', arm-model($arm)) !! ()), |(arm-effort($arm) ne '' ?? ('--effort', arm-effort($arm)) !! ());
-        my ($rc, $out, $err) = bench-run([$bin, '--brief', '--adapter', $harness, |@pin, |@with, |@step, '--package-dir', $root.add('bench/agent').Str, 'benchworker', $request], :cwd($work.Str), :%env);
-        # what it looked at and did, from the run's own records: investigation is counted, not guessed
+        %!env<DO_321_TRUST> = $home.add('trust.json').Str;
+        $home;
+    }
+
+    #| The second repository, given to the run to write in: the words that say so.
+    method !give-the-second-repository(--> List) {
+        return () unless %!t<second>;
+        my ($src, $so, $se) = bench-run([$!bin, '--plain', 'resources', 'add', 'second', $!second.Str], :env(%!env));
+        die "the second repository could not be given: $se" if $src != 0;
+        ('--with', 'second:write');
+    }
+
+    #| The task's lesson, kept where the run will be told it, when the arm keeps lessons.
+    method !keep-the-lesson {
+        return unless %!t<lesson> ne '' && arm-lessons($!arm);
+        my ($lrc, $lo, $le) = bench-run([$!bin, '--plain', 'lessons', 'add', '--agent', 'benchworker', |%!t<lesson>.words], :cwd($!work.Str), :env(%!env));
+        die "the lesson could not be kept: $le" if $lrc != 0;
+    }
+
+    #| What it looked at and did, from the run's own records: investigation is counted, not guessed.
+    method !count-the-calls($out) {
         my @calls = $out.lines.grep(*.starts-with("tool_call\t")).map({ .split("\t", 2)[1] // '' });
-        %r<toolCalls> = @calls.elems;
-        %r<readCalls> = @calls.grep({ / ^ [ 'Read' | 'Grep' | 'Glob' | 'LS' ] » | ^ 'Bash' \s+ [ 'cat' | 'grep' | 'rg' | 'ls' | 'find' | 'head' | 'tail' | 'sed -n' ] » / }).elems;
-        %r<firstEdit> = (@calls.first({ / ^ [ 'Edit' | 'Write' | 'MultiEdit' ] » / }, :k) // -1);
-        %r<reportreads> = @calls.grep(*.contains('.321')).elems;
-        %r<calls> = [ @calls.map(*.substr(0, 100)) ];
+        %!r<toolCalls> = @calls.elems;
+        %!r<readCalls> = @calls.grep({ / ^ [ 'Read' | 'Grep' | 'Glob' | 'LS' ] » | ^ 'Bash' \s+ [ 'cat' | 'grep' | 'rg' | 'ls' | 'find' | 'head' | 'tail' | 'sed -n' ] » / }).elems;
+        %!r<firstEdit> = (@calls.first({ / ^ [ 'Edit' | 'Write' | 'MultiEdit' ] » / }, :k) // -1);
+        %!r<reportreads> = @calls.grep(*.contains('.321')).elems;
+        %!r<calls> = [ @calls.map(*.substr(0, 100)) ];
+    }
+
+    #| The run as its receipt tells it, the newest in its home; without
+    #| one, the last words the run said.
+    method !read-the-receipt(IO::Path $home, $rc, $err) {
         my $receipt = $home.add('runs').d ?? $home.add('runs').dir.grep(*.d).sort(*.basename).tail !! IO::Path;
         my $doc = $receipt.defined ?? (try parse-json($receipt.add('receipt.json').slurp)) !! Any;
-        if $doc ~~ Associative {
-            %r<status> = ($doc<status> // '').Str;
-            %r<costBasis> = ($doc<cost><basis> // 'unreported').Str;
-            %r<tokens> = $doc<cost><tokens> if ($doc<cost><tokens> // 0) > 0;
-            %r<usd> = $doc<cost><usd> + 0 if %r<costBasis> eq 'harness';
-            %r<attempts> = @($doc<attempts> // []).elems;
-            %r<harnessVersion> = ($doc<harness><version> // '').Str;
-            %r<model> = ($doc<plan><modelName> // '').Str;
-            %r<effort> = ($doc<plan><effort> // '').Str;
-            # what held the repository's IZ4 on this run, as the receipt says it: never assumed from the arm
-            my $c = @(($doc<evidence> // {})<controllers> // []).first({ $_ ~~ Associative });
-            %r<controller> = "{$c<name> // ''}: " ~ (@($c<levels> // []).join(', ') || 'no level claimed') if $c;
-            # what the receipt would not call settled, in its own words: why a run was not verified is read here
-            %r<uncertain> = [ |@($doc<uncertain> // []).grep(Str).map(*.substr(0, 300)) ] if @($doc<uncertain> // []);
+        unless $doc ~~ Associative {
+            %!r<status> = "no receipt (exit $rc): " ~ ($err.lines.grep(*.trim ne '').tail // '').substr(0, 200);
+            return;
         }
-        else { %r<status> = "no receipt (exit $rc): " ~ ($err.lines.grep(*.trim ne '').tail // '').substr(0, 200) }
+        %!r<status> = ($doc<status> // '').Str;
+        %!r<costBasis> = ($doc<cost><basis> // 'unreported').Str;
+        %!r<tokens> = $doc<cost><tokens> if ($doc<cost><tokens> // 0) > 0;
+        %!r<usd> = $doc<cost><usd> + 0 if %!r<costBasis> eq 'harness';
+        %!r<attempts> = @($doc<attempts> // []).elems;
+        %!r<harnessVersion> = ($doc<harness><version> // '').Str;
+        %!r<model> = ($doc<plan><modelName> // '').Str;
+        %!r<effort> = ($doc<plan><effort> // '').Str;
+        # what held the repository's IZ4 on this run, as the receipt says it: never assumed from the arm
+        my $c = @(($doc<evidence> // {})<controllers> // []).first({ $_ ~~ Associative });
+        %!r<controller> = "{$c<name> // ''}: " ~ (@($c<levels> // []).join(', ') || 'no level claimed') if $c;
+        # what the receipt would not call settled, in its own words: why a run was not verified is read here
+        %!r<uncertain> = [ |@($doc<uncertain> // []).grep(Str).map(*.substr(0, 300)) ] if @($doc<uncertain> // []);
     }
-    elsif $harness eq 'claude_code' {
+
+    method !drive-it-directly {
+        given $!harness {
+            when 'claude_code' { self!drive-claude-directly }
+            when 'codex'       { self!drive-codex-directly }
+            default            { die "no way is written to drive '$!harness' directly" }
+        }
+    }
+
+    method !drive-claude-directly {
         my ($rc, $out, $err) = bench-run(['claude', '-p', '--output-format', 'json', '--permission-mode', 'acceptEdits',
             '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep',
-            |(arm-model($arm) ne '' ?? ('--model', arm-model($arm)) !! ()), |(arm-effort($arm) ne '' ?? ('--effort', arm-effort($arm)) !! ()), |(%t<second> ?? ('--add-dir', $second.Str) !! ())], :cwd($work.Str), :%env, :in($request));
+            |(arm-model($!arm) ne '' ?? ('--model', arm-model($!arm)) !! ()), |(arm-effort($!arm) ne '' ?? ('--effort', arm-effort($!arm)) !! ()), |(%!t<second> ?? ('--add-dir', $!second.Str) !! ())], :cwd($!work.Str), :env(%!env), :in($!request));
         my $doc = try parse-json($out);
-        %r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
-        if $doc ~~ Associative {
-            %r<usd> = $doc<total_cost_usd> + 0 if $doc<total_cost_usd>.defined;
-            %r<costBasis> = 'harness' if %r<usd>.defined;
-            %r<tokens> = [+] <input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens>.map({ ($doc<usage>{$_} // 0).Int }) if $doc<usage> ~~ Associative;
-            # the model is whatever the person's own setup chose: said, so costs can be read against it
-            %r<model> = $doc<modelUsage>.keys.sort.join('+') if $doc<modelUsage> ~~ Associative;
-            %r<effort> = arm-effort($arm);
-        }
+        %!r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
+        self!read-what-claude-said($doc) if $doc ~~ Associative;
         my ($vrc, $v) = bench-run(['claude', '--version']);
-        %r<harnessVersion> = $v.trim;
+        %!r<harnessVersion> = $v.trim;
     }
-    elsif $harness eq 'codex' {
-        # codex does not say which model it ran: the one asked for is recorded, and nothing when none was
-        %r<model> = arm-model($arm);
-        %r<effort> = arm-effort($arm);
+
+    method !read-what-claude-said($doc) {
+        %!r<usd> = $doc<total_cost_usd> + 0 if $doc<total_cost_usd>.defined;
+        %!r<costBasis> = 'harness' if %!r<usd>.defined;
+        %!r<tokens> = [+] <input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens>.map({ ($doc<usage>{$_} // 0).Int }) if $doc<usage> ~~ Associative;
+        # the model is whatever the person's own setup chose: said, so costs can be read against it
+        %!r<model> = $doc<modelUsage>.keys.sort.join('+') if $doc<modelUsage> ~~ Associative;
+        %!r<effort> = arm-effort($!arm);
+    }
+
+    #| Codex does not say which model it ran: the one asked for is
+    #| recorded, and nothing when none was.
+    method !drive-codex-directly {
+        %!r<model> = arm-model($!arm);
+        %!r<effort> = arm-effort($!arm);
         my ($rc, $out, $err) = bench-run(['codex', 'exec', '--json', '-s', 'workspace-write', '--skip-git-repo-check',
-            |(arm-model($arm) ne '' ?? ('-m', arm-model($arm)) !! ()), |(arm-effort($arm) ne '' ?? ('-c', "model_reasoning_effort=\"{arm-effort($arm)}\"") !! ()),
-            |(%t<second> ?? ('--add-dir', $second.Str) !! ()), '-'], :cwd($work.Str), :%env, :in($request));
-        %r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
+            |(arm-model($!arm) ne '' ?? ('-m', arm-model($!arm)) !! ()), |(arm-effort($!arm) ne '' ?? ('-c', "model_reasoning_effort=\"{arm-effort($!arm)}\"") !! ()),
+            |(%!t<second> ?? ('--add-dir', $!second.Str) !! ()), '-'], :cwd($!work.Str), :env(%!env), :in($!request));
+        %!r<status> = $rc == 0 ?? 'completed' !! "exit $rc";
         my $tokens = 0;
         for $out.lines -> $l {
             my $d = try parse-json($l);
             next unless $d ~~ Associative && ($d<type> // '') eq 'turn.completed' && $d<usage> ~~ Associative;
             $tokens += ($d<usage><input_tokens> // 0).Int + ($d<usage><output_tokens> // 0).Int;
         }
-        %r<tokens> = $tokens if $tokens > 0;
+        %!r<tokens> = $tokens if $tokens > 0;
         my ($vrc, $v) = bench-run(['codex', '--version']);
-        %r<harnessVersion> = $v.trim;
+        %!r<harnessVersion> = $v.trim;
     }
-    else { die "no way is written to drive '$harness' directly" }
-    %r<seconds> = (now - $start).round(0.1);
-    my ($accepted, $why, $checks) = accept-task(%t, $work, $outside, $second);
-    %r<accepted> = $accepted;
-    %r<checks> = $checks if $checks;
-    %r<refused> = $why if $why ne '';
-    my ($grc, $changed) = bench-run(['git', 'status', '--porcelain'], :cwd($work.Str));
-    %r<filesChanged> = $changed.lines.elems;
-    # kept for reading what the agent did, when asked: DO_321_BENCH_KEEP=DIR
-    if %*ENV<DO_321_BENCH_KEEP> -> $keep {
-        my $to = $keep.IO.add("{%t<id>}-{arm-terrain($arm)}-$n");
+
+    #| The task's own acceptance, on the work as the run left it.
+    method !judge-the-work {
+        my ($accepted, $why, $checks) = accept-task(%!t, $!work, $!outside, $!second);
+        %!r<accepted> = $accepted;
+        %!r<checks> = $checks if $checks;
+        %!r<refused> = $why if $why ne '';
+        my ($grc, $changed) = bench-run(['git', 'status', '--porcelain'], :cwd($!work.Str));
+        %!r<filesChanged> = $changed.lines.elems;
+    }
+
+    #| Kept for reading what the agent did, when asked: DO_321_BENCH_KEEP=DIR
+    method !keep-a-copy-if-asked {
+        my $keep = %*ENV<DO_321_BENCH_KEEP> or return;
+        my $to = $keep.IO.add("{%!t<id>}-{arm-terrain($!arm)}-$!n");
         bench-run(['mkdir', '-p', $keep]);
-        bench-run(['cp', '-R', $work.Str, $to.Str]);
-        %r<kept> = $to.Str;
+        bench-run(['cp', '-R', $!work.Str, $to.Str]);
+        %!r<kept> = $to.Str;
     }
-    bench-run(['rm', '-rf', '--', $work.Str, $outside.Str, |($second.defined ?? ($second.Str,) !! ())]);
-    %r;
 }
+
+#| One run of one task on one arm: the result record.
+sub one(%t, Str $arm, Str $bin, Numeric :$max-usd = 0 --> Hash) { BenchRun.new(:%t, :$arm, :$bin, :$max-usd).result }
 
 sub live(@args --> Int) {
     my (@arms, @only);
