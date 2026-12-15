@@ -1081,19 +1081,20 @@ class Session is export {
 
     # ------------------------------------------------------ the attempt loop
 
-    method drive(Cancel $parent --> Hash) {
+    #| The run's own clock: the package's time limit, where it has one.
+    method !its-clock(Cancel $parent) {
         my $run-ctx = $parent.child;
         my $t = %!wp<capabilities><limits><timeout> // '';
         if $t ne '' {
             my $d = try parse-duration($t);
             $run-ctx = $run-ctx.with-timeout($d) if $d && $d > 0;
         }
-        $!dir.start($run-ctx, $run-ctx);
-        $!dir.drain-now;
-        if $!opts.stop-first { for ^200 { last if $!dir.stop-requested; sleep 0.05; $!dir.drain-now } }
-        my %live = self.live-enforcement;
-        self.apply-controllers;
+        $run-ctx;
+    }
 
+    #| Where the first attempt starts from: afresh, or in the session an
+    #| earlier run left, where this harness can go on in it.
+    method !where-it-starts-from(%live --> Outcome) {
         my $last = Outcome.new;
         # the session is the earlier run's harness's: another harness
         # cannot resume it, and one that cannot continue sessions starts anew
@@ -1101,100 +1102,144 @@ class Session is export {
         if $!seed-session ne '' && $earlier.defined && $earlier<harness><adapter> eq $!adapter.name && enforces(%live, FEAT-SESSION-CONTINUE) {
             $last.session-ref = $!seed-session;
         }
-        loop {
-            if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; last }
-            my $reason = self.budget-exhausted;
-            if $reason ne '' {
-                %!receipt<status> = STATUS-FAILED;
-                %!receipt<summary> = 'budget exhausted: ' ~ $reason;
-                %!receipt<stop> //= doc('StopInfo', issuer => %( kind => 'runtime', id => 'budget' ), at => &!now(), |self.budget-stop);
-                %!receipt<evidence><errors> = [ |@(%!receipt<evidence><errors> // []), $reason ];
-                last;
-            }
-            my $n = $!attempt-base + @(%!receipt<attempts>).elems + 1;
-            my $attempt-ctx = $run-ctx.child;
-            $!dir.attempt-started($attempt-ctx, %live);
-            my ($instructions, $applying) = $!dir.take-instructions;
-            if @!carry { $instructions = [ |@!carry, |@$instructions ]; @!carry = () }
-            self.refresh-controllers($n);
-            my $spec = self.spec($n, @$instructions, $last.session-ref);
-            self.emit(EVENT-ATTEMPT-STARTED, %( attempt => $n, adapter => $!adapter.name, instructions => @$instructions.elems, resumed => $spec.session-ref ne '',
-                |((%!plan<modelName> // '') ne '' ?? (model => %!plan<modelName>) !! ()),
-                |((%!plan<effort> // '') ne '' ?? (effort => %!plan<effort>) !! ()) ));
-            $!dir.applied($_) for @$applying;
-            my $started = &!now();
-            self.input-begin($n);
-            my ($out, $err) = self.run-attempt($attempt-ctx, $spec);
-            $attempt-ctx.cancel;
-            self.read-hook-log;
-            my %input = self.input-end($spec);
-            my $boundary = $!dir.attempt-ended;
-            with $err {
-                $out.status = STATUS-FAILED; $out.end-reason = 'adapter_error';
-                $out.errors.push($err);
-            }
-            %!spent = add-cost(%!spent, $out.cost);
-            %!receipt<attempts>.push(doc('Attempt', n => $n, adapter => $!adapter.name, startedAt => $started, endedAt => &!now(),
-                endReason => end-reason($out, $boundary, $run-ctx), sessionRef => $out.session-ref, cost => priced($out.cost),
-                model => ($out.model ne '' ?? $out.model !! $spec.model), effort => $spec.effort, profile => (%!plan<profile> // ''),
-                input => %input));
-            # a limit the harness stopped at is said as the reason the run ended
-            %!receipt<stop> = doc('StopInfo', issuer => %( kind => 'harness', id => $!adapter.name ), at => &!now(), |$out.stop) if $out.stop;
-            if $out.session-ref ne '' {
-                %!receipt<harness><sessionRefs> = [ |@(%!receipt<harness><sessionRefs> // []), $out.session-ref ];
-            }
-            self.append-history(doc('HistoryLine', kind => 'attempt', attempt => $n, instructions => [ |@$instructions ],
-                sessionRef => $out.session-ref, endReason => $out.end-reason));
-            self.emit(EVENT-ATTEMPT-ENDED, %( attempt => $n, status => $out.status, endReason => $out.end-reason, boundary => $boundary ));
-            $last = $out;
-            $last.session-ref = $spec.session-ref if $out.session-ref eq '' && $spec.session-ref ne '';
+        $last;
+    }
 
-            if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; last }
-            if $run-ctx.deadline-exceeded {
-                %!receipt<status> = STATUS-FAILED;
-                %!receipt<summary> = 'no result within the time allowed';
-                my $secs = try parse-duration(%!wp<capabilities><limits><timeout>.Str);
-                %!receipt<stop> //= doc('StopInfo', issuer => %( kind => 'runtime', id => 'timeout' ), at => &!now(),
-                    reason => FEAT-TIMEOUT, |($secs ?? (limit => $secs) !! ()));
-                %!receipt<evidence><errors> = [ |@(%!receipt<evidence><errors> // []), 'timeout: ' ~ %!wp<capabilities><limits><timeout> ];
-                last;
+    #| True where the run ends before another attempt: it was stopped, or
+    #| the budget is spent.
+    method !ended-before-an-attempt(--> Bool) {
+        if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; return True }
+        my $reason = self.budget-exhausted;
+        if $reason ne '' {
+            %!receipt<status> = STATUS-FAILED;
+            %!receipt<summary> = 'budget exhausted: ' ~ $reason;
+            %!receipt<stop> //= doc('StopInfo', issuer => %( kind => 'runtime', id => 'budget' ), at => &!now(), |self.budget-stop);
+            %!receipt<evidence><errors> = [ |@(%!receipt<evidence><errors> // []), $reason ];
+            return True;
+        }
+        False;
+    }
+
+    #| One attempt, from the instructions taken for it to its line in the
+    #| history: what the harness answered, and the boundary it ended at.
+    method !make-an-attempt(Int $n, $run-ctx, %live, Outcome $last --> List) {
+        my $attempt-ctx = $run-ctx.child;
+        $!dir.attempt-started($attempt-ctx, %live);
+        my ($instructions, $applying) = $!dir.take-instructions;
+        if @!carry { $instructions = [ |@!carry, |@$instructions ]; @!carry = () }
+        self.refresh-controllers($n);
+        my $spec = self.spec($n, @$instructions, $last.session-ref);
+        self.emit(EVENT-ATTEMPT-STARTED, %( attempt => $n, adapter => $!adapter.name, instructions => @$instructions.elems, resumed => $spec.session-ref ne '',
+            |((%!plan<modelName> // '') ne '' ?? (model => %!plan<modelName>) !! ()),
+            |((%!plan<effort> // '') ne '' ?? (effort => %!plan<effort>) !! ()) ));
+        $!dir.applied($_) for @$applying;
+        my $started = &!now();
+        self.input-begin($n);
+        my ($out, $err) = self.run-attempt($attempt-ctx, $spec);
+        $attempt-ctx.cancel;
+        self.read-hook-log;
+        my %input = self.input-end($spec);
+        my $boundary = $!dir.attempt-ended;
+        with $err {
+            $out.status = STATUS-FAILED; $out.end-reason = 'adapter_error';
+            $out.errors.push($err);
+        }
+        %!spent = add-cost(%!spent, $out.cost);
+        %!receipt<attempts>.push(doc('Attempt', n => $n, adapter => $!adapter.name, startedAt => $started, endedAt => &!now(),
+            endReason => end-reason($out, $boundary, $run-ctx), sessionRef => $out.session-ref, cost => priced($out.cost),
+            model => ($out.model ne '' ?? $out.model !! $spec.model), effort => $spec.effort, profile => (%!plan<profile> // ''),
+            input => %input));
+        # a limit the harness stopped at is said as the reason the run ended
+        %!receipt<stop> = doc('StopInfo', issuer => %( kind => 'harness', id => $!adapter.name ), at => &!now(), |$out.stop) if $out.stop;
+        if $out.session-ref ne '' {
+            %!receipt<harness><sessionRefs> = [ |@(%!receipt<harness><sessionRefs> // []), $out.session-ref ];
+        }
+        self.append-history(doc('HistoryLine', kind => 'attempt', attempt => $n, instructions => [ |@$instructions ],
+            sessionRef => $out.session-ref, endReason => $out.end-reason));
+        self.emit(EVENT-ATTEMPT-ENDED, %( attempt => $n, status => $out.status, endReason => $out.end-reason, boundary => $boundary ));
+        $out.session-ref = $spec.session-ref if $out.session-ref eq '' && $spec.session-ref ne '';
+        ($out, $boundary);
+    }
+
+    #| True where the run ended with the attempt: it was stopped, or its time ran out.
+    method !stopped-or-out-of-time($run-ctx --> Bool) {
+        if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; return True }
+        if $run-ctx.deadline-exceeded {
+            %!receipt<status> = STATUS-FAILED;
+            %!receipt<summary> = 'no result within the time allowed';
+            my $secs = try parse-duration(%!wp<capabilities><limits><timeout>.Str);
+            %!receipt<stop> //= doc('StopInfo', issuer => %( kind => 'runtime', id => 'timeout' ), at => &!now(),
+                reason => FEAT-TIMEOUT, |($secs ?? (limit => $secs) !! ()));
+            %!receipt<evidence><errors> = [ |@(%!receipt<evidence><errors> // []), 'timeout: ' ~ %!wp<capabilities><limits><timeout> ];
+            return True;
+        }
+        False;
+    }
+
+    #| After an attempt: True where another follows (a pause that was
+    #| resumed, a steer, an instruction that came too late for this one, a
+    #| step up the plan), False where the run has ended.
+    method !goes-on-after(Outcome $out, Str $boundary, Int $n, $run-ctx, %live --> Bool) {
+        my $last = $out;            # the attempt just made is where the next starts from
+        return False if self!stopped-or-out-of-time($run-ctx);
+        if $boundary eq BOUNDARY-PAUSE {
+            $!dir.pause-applied;
+            self.emit(EVENT-PAUSED, %( attempt => $n ));
+            unless $!dir.wait-resumed($run-ctx) { %!receipt<status> = STATUS-STOPPED; return False }
+            self.emit(EVENT-RESUMED, %( attempt => $n ));
+            $last.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
+            return True;
+        }
+        if $boundary eq BOUNDARY-STEER {
+            $last.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
+            return True;
+        }
+        if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; return False }
+        # A natural end.  Instructions that arrived too late for this
+        # attempt are not dropped: they start a continuation, unless the
+        # run failed, in which case they are rejected below.
+        if $!dir.has-instructions && $out.status ne STATUS-FAILED {
+            $last.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
+            return True;
+        }
+        return True if self!climbs-a-step($out, $n, %live);
+        %!receipt<status> = $out.status;
+        False;
+    }
+
+    #| A check showed the work needs more than this configuration
+    #| gave: climb one step of the plan's own ladder and go on, while
+    #| the budget and the plan's bound allow.  Nothing done is redone:
+    #| the harness session carries over where the harness keeps one.
+    method !climbs-a-step(Outcome $out, Int $n, %live --> Bool) {
+        my $gap = self.capability-gap($out);
+        if $gap ne '' && self.budget-exhausted eq '' {
+            my $moved = escalate-plan(%!plan, $!adapter, $!opts.models, $n, $gap);
+            if $moved ne '' {
+                self.emit(EVENT-PROGRESS, %( text => "$gap; going on with more: $moved" ));
+                @!carry.push("The attempt before this one did not finish the work ($gap). Go on from where it stopped. Do not repeat anything that is already done.");
+                $out.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
+                return True;
             }
-            if $boundary eq BOUNDARY-PAUSE {
-                $!dir.pause-applied;
-                self.emit(EVENT-PAUSED, %( attempt => $n ));
-                unless $!dir.wait-resumed($run-ctx) { %!receipt<status> = STATUS-STOPPED; last }
-                self.emit(EVENT-RESUMED, %( attempt => $n ));
-                $last.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
-                next;
-            }
-            if $boundary eq BOUNDARY-STEER {
-                $last.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
-                next;
-            }
-            if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; last }
-            # A natural end.  Instructions that arrived too late for this
-            # attempt are not dropped: they start a continuation, unless the
-            # run failed, in which case they are rejected below.
-            if $!dir.has-instructions && $out.status ne STATUS-FAILED {
-                $last.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
-                next;
-            }
-            # A check showed the work needs more than this configuration
-            # gave: climb one step of the plan's own ladder and go on, while
-            # the budget and the plan's bound allow.  Nothing done is redone:
-            # the harness session carries over where the harness keeps one.
-            my $gap = self.capability-gap($out);
-            if $gap ne '' && self.budget-exhausted eq '' {
-                my $moved = escalate-plan(%!plan, $!adapter, $!opts.models, $n, $gap);
-                if $moved ne '' {
-                    self.emit(EVENT-PROGRESS, %( text => "$gap; going on with more: $moved" ));
-                    @!carry.push("The attempt before this one did not finish the work ($gap). Go on from where it stopped. Do not repeat anything that is already done.");
-                    $last.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
-                    next;
-                }
-            }
-            %!receipt<status> = $out.status;
-            last;
+        }
+        False;
+    }
+
+    method drive(Cancel $parent --> Hash) {
+        my $run-ctx = self!its-clock($parent);
+        $!dir.start($run-ctx, $run-ctx);
+        $!dir.drain-now;
+        if $!opts.stop-first { for ^200 { last if $!dir.stop-requested; sleep 0.05; $!dir.drain-now } }
+        my %live = self.live-enforcement;
+        self.apply-controllers;
+
+        my $last = self!where-it-starts-from(%live);
+        loop {
+            last if self!ended-before-an-attempt;
+            my $n = $!attempt-base + @(%!receipt<attempts>).elems + 1;
+            my ($out, $boundary) = self!make-an-attempt($n, $run-ctx, %live, $last);
+            $last = $out;
+            last unless self!goes-on-after($out, $boundary, $n, $run-ctx, %live);
         }
         %!receipt<plan> = %!plan if %!plan;
         $!dir.finish-run;
