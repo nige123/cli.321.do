@@ -75,11 +75,9 @@ sub help-text(--> Str) {
     @l.join("\n") ~ "\n";
 }
 
-#| Run Mission Control's command line; returns the exit code.
-sub mc-main(@argv --> Int) is export {
-    my @args = @argv;
-    my %o = brief => records-asked(), json => False, trust => '', workspace => '', force => False, yes => False, harness => '', isolate => False;
-    my @rest;
+#| The options before the word, into %o; the word and what follows it, onto @rest.  Gives what is wrong
+#| with an option, or nothing.
+sub read-the-options(%o, @args, @rest --> Str) {
     my $i = 0;
     while $i < @args {
         my $a = @args[$i];
@@ -89,53 +87,69 @@ sub mc-main(@argv --> Int) is export {
             when '--plain'     { }
             when '--force'     { %o<force> = True }
             when '--yes'       { %o<yes> = True }
-            when '--trust'     { return usage('--trust needs a file') if $i + 1 >= @args; %o<trust> = @args[++$i] }
-            when '--workspace' { return usage('--workspace needs a directory') if $i + 1 >= @args; %o<workspace> = @args[++$i] }
-            when '--harness'   { return usage('--harness needs a name; 321 harness can lists them') if $i + 1 >= @args; %o<harness> = @args[++$i] }
+            when '--trust'     { return '--trust needs a file' if $i + 1 >= @args; %o<trust> = @args[++$i] }
+            when '--workspace' { return '--workspace needs a directory' if $i + 1 >= @args; %o<workspace> = @args[++$i] }
+            when '--harness'   { return '--harness needs a name; 321 harness can lists them' if $i + 1 >= @args; %o<harness> = @args[++$i] }
             when '--isolate'   { %o<isolate> = True }
-            when '--step'      { return usage('--step needs a step: OPERATION/STEP') if $i + 1 >= @args; %o<step> = @args[++$i] }
+            when '--step'      { return '--step needs a step: OPERATION/STEP' if $i + 1 >= @args; %o<step> = @args[++$i] }
             default            { @rest.append(@args[$i .. *]); last }
         }
         $i++;
     }
-    # the forms a pipe asks for may also follow the command word; a run
-    # word's own options are its own (Do321::RunWords), and a request or a
-    # steer is never searched for options at all
-    if @rest && @rest[0] ne 'start' | 'steer' {
-        my @r = @rest[0];
-        for @rest[1 .. *] -> $a {
-            given $a {
-                when '--brief' { %o<brief> = True }
-                when '--json'  { %o<json> = True }
-                when '--plain' { }
-                default        { @r.push($a) }
-            }
+    Str;
+}
+
+#| The forms a pipe asks for may also follow the command word; a run
+#| word's own options are its own (Do321::RunWords), and a request or a
+#| steer is never searched for options at all
+sub take-the-pipe-forms-after-the-word(%o, @rest) {
+    return unless @rest && @rest[0] ne 'start' | 'steer';
+    my @r = @rest[0];
+    for @rest[1 .. *] -> $a {
+        given $a {
+            when '--brief' { %o<brief> = True }
+            when '--json'  { %o<json> = True }
+            when '--plain' { }
+            default        { @r.push($a) }
         }
-        @rest = @r;
     }
+    @rest = @r;
+}
+
+#| No word: the screen on a terminal, the runs for a program that asks for records, else the help.
+sub mc-with-no-word(%o, @argv --> Int) {
+    return run-deck() if screen-allowed(@argv);
+    # a program asking for records gets the runs, not a screen of help
+    return cmd-runs(%o) if %o<json> || %o<brief>;
+    print help-text();
+    return EXIT-USAGE;
+}
+
+#| The screen, or in a pipe the screen's rows as records; '321 tui welcome' plays the welcome first.
+sub cmd-tui(%o, @rest, @argv --> Int) {
+    my $welcome = (@rest[1] // '') eq 'welcome';
+    return usage("'321 tui {@rest[1]}' is not a form of it: 321 tui, or 321 tui welcome") if @rest > 1 && !($welcome && @rest == 2);
+    return cmd-runs(%o) if %o<json> || %o<brief>;
+    return usage('Mission Control runs on Linux for now; 321 tui --brief lists the runs') unless screen-supported();
+    return screen-allowed(@argv) ?? run-deck(:$welcome) !! usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
+}
+
+#| Run Mission Control's command line; returns the exit code.
+sub mc-main(@argv --> Int) is export {
+    my %o = brief => records-asked(), json => False, trust => '', workspace => '', force => False, yes => False, harness => '', isolate => False;
+    my @rest;
+    with read-the-options(%o, @argv, @rest) { return usage($_) }
+    take-the-pipe-forms-after-the-word(%o, @rest);
     return usage('--json and --brief are two forms; ask for one') if %o<json> && %o<brief>;
     dress(False) if %o<json> || %o<brief>;
     %*ENV<DO_321_TRUST> = %o<trust>.IO.absolute if %o<trust> ne '';
 
-    unless @rest {
-        return run-deck() if screen-allowed(@argv);
-        # a program asking for records gets the runs, not a screen of help
-        return cmd-runs(%o) if %o<json> || %o<brief>;
-        print help-text();
-        return EXIT-USAGE;
-    }
+    return mc-with-no-word(%o, @argv) unless @rest;
     return usage('Mission Control runs on Linux for now; a run in this terminal is: 321 <agent> <request>')
         if @rest[0] eq 'start' | 'restart' | 'host' && !screen-supported();
     given @rest[0] {
         when 'help' | '-h' | '--help' { print help-text(); return EXIT-OK }
-        # in a pipe, the screen's rows as records
-        when 'tui'    {
-            my $welcome = (@rest[1] // '') eq 'welcome';
-            return usage("'321 tui {@rest[1]}' is not a form of it: 321 tui, or 321 tui welcome") if @rest > 1 && !($welcome && @rest == 2);
-            return cmd-runs(%o) if %o<json> || %o<brief>;
-            return usage('Mission Control runs on Linux for now; 321 tui --brief lists the runs') unless screen-supported();
-            return screen-allowed(@argv) ?? run-deck(:$welcome) !! usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
-        }
+        when 'tui'    { return cmd-tui(%o, @rest, @argv) }
         when 'host'   { return @rest == 2 ?? host-main(@rest[1]) !! usage('host takes one run directory') }
         when 'start'  { return cmd-start(%o, @rest[1 .. *]) }
         when 'stop'   { return cmd-stop(%o, @rest[1 .. *]) }
