@@ -1807,13 +1807,9 @@ sub run-line(Model $m, Str $line) is export {
     .note($line.starts-with('/') ?? "line: {$line.words.head}" !! "line: {$line.chars} characters") with $m.log;
     return note-for-fixing($m, $line) if is-pft($line);
     my $said = as-work-for-an-agent-named($line);
-    # a slash command that is not a word of this screen
-    if $said.starts-with('/') && !$said.starts-with('//') {
+    with a-command-not-of-this-screen($m, $said) -> $c {
         my $word = $said.substr(1).words.head // '';
-        unless run-word($word) {
-            $m.commands = all-commands(home => $m.home, run-words => run-words())[0].List unless $m.commands;
-            with command-named($m.commands, $word) -> $c { return slash-run($m, $c, $said.trim.substr(1 + $word.chars).trim) }
-        }
+        return slash-run($m, $c, $said.trim.substr(1 + $word.chars).trim);
     }
     my %w = parse-run-line($said);
     with %w<error> { $m.tell($_); return }
@@ -1822,29 +1818,46 @@ sub run-line(Model $m, Str $line) is export {
         when 'start'   { start-as-said($m, %w) }
         when 'stop' | 'hold' | 'resume' { control-as-said($m, %w, $_) }
         when 'restart' { ask-to-restart($m, %w) }
-        when 'attach'  {
-            my $c = pick-run($m, %w<run>) // return;
-            clear-the-field($m);
-            $m.tell("on {$c.name} {$c.short}");
-        }
-        when 'find' {
-            return $m.tell('no run is selected') unless $m.selected.defined;
-            $m.draft = '';
-            $m.mode = 'find'; $m.input = %w<words>; $m.cursor = $m.input.chars;
-            find-next($m);
-        }
-        when 'view' { clear-the-field($m); view-as-said($m, %w<view>) }
-        when 'edit' {
-            # the words after it are the draft the editor opens on
-            $m.input = %w<words>; $m.cursor = $m.input.chars;
-            $m.want-editor = True;
-        }
-        when 'help' { clear-the-field($m); $m.help = True; .note('help shown') with $m.log }
+        when 'attach'  { attach-as-said($m, %w) }
+        when 'find'    { find-as-said($m, %w<words>) }
+        when 'view'    { clear-the-field($m); view-as-said($m, %w<view>) }
+        when 'edit'    { edit-as-said($m, %w<words>) }
+        when 'help'    { clear-the-field($m); $m.help = True; .note('help shown') with $m.log }
         when 'quit' { $m.quit = True }
     }
 }
 
 my sub clear-the-field(Model $m) { $m.input = ''; $m.cursor = 0 }
+
+#| The command a '/word' names when the word is not one of this screen's
+#| run words, or Nil.  The commands are read the first time one is asked for.
+my sub a-command-not-of-this-screen(Model $m, Str $said) {
+    return Nil unless $said.starts-with('/') && !$said.starts-with('//');
+    my $word = $said.substr(1).words.head // '';
+    return Nil if run-word($word);
+    $m.commands = all-commands(home => $m.home, run-words => run-words())[0].List unless $m.commands;
+    command-named($m.commands, $word);
+}
+
+my sub attach-as-said(Model $m, %w) {
+    my $c = pick-run($m, %w<run>) // return;
+    clear-the-field($m);
+    $m.tell("on {$c.name} {$c.short}");
+}
+
+#| /find WORDS: the words looked for in the run under the lens.
+my sub find-as-said(Model $m, Str $words) {
+    return $m.tell('no run is selected') unless $m.selected.defined;
+    $m.draft = '';
+    $m.mode = 'find'; $m.input = $words; $m.cursor = $m.input.chars;
+    find-next($m);
+}
+
+#| /edit WORDS: the words after it are the draft the editor opens on.
+my sub edit-as-said(Model $m, Str $words) {
+    $m.input = $words; $m.cursor = $m.input.chars;
+    $m.want-editor = True;
+}
 
 #| pft: please fix this.  A note for whoever mends 321, kept on this
 #| machine with the screen it was said over.  Nothing is sent: not to
