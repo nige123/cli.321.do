@@ -1357,58 +1357,81 @@ class StreamConsumer is export {
         my $ev = try parse-json($line);
         return if $! || $ev !~~ Associative;
         given str-of($ev<type>) {
-            when 'system' {
-                if str-of($ev<subtype>) eq 'init' {
-                    $!session = $ev<session_id> if str-of($ev<session_id>) ne '';
-                    $!model = str-of($ev<model>);
-                }
-            }
-            when 'rate_limit_event' {
-                self!say("  · rate limited, waiting");
-                # the runtime's own note about the run, not the agent's words
-                $!ctl.emit.(EVENT-PROGRESS, %( notice => 'rate limited, waiting' )) with $!ctl;
-            }
-            when 'user' {
-                # Tool results come back as the user's turn.  Only a failure
-                # is recorded: it is something 321 saw, not the agent's
-                # word.  A success is left out to keep the log small.
-                my $msg = $ev<message>;
-                for @(($msg ~~ Associative ?? $msg<content> !! []) // []) -> $c {
-                    next unless $c ~~ Associative && str-of($c<type>) eq 'tool_result' && $c<is_error>;
-                    my $tool = %!tool-names{str-of($c<tool_use_id>)} // '';
-                    my $text = $c<content> ~~ Str ?? $c<content>
-                        !! @(($c<content> ~~ Positional ?? $c<content> !! []) // []).grep(Associative).map({ str-of(.<text>) }).join("\n");
-                    $text = $text.trim.subst(/\s+/, ' ', :g);
-                    $text = $text.substr(0, 200) ~ '…' if $text.chars > 200;
-                    self!say('  · ' ~ ($tool || 'a tool') ~ ' failed' ~ ($text ne '' ?? ": {first-line($text, 100)}" !! ''));
-                    $!ctl.emit.(EVENT-TOOL-RESULT, %( tool => $tool, ok => False, error => $text )) with $!ctl;
-                }
-            }
-            when 'assistant' {
-                my $msg = $ev<message>;
-                for @(($msg ~~ Associative ?? $msg<content> !! []) // []) -> $c {
-                    next unless $c ~~ Associative;
-                    given str-of($c<type>) {
-                        when 'tool_use' {
-                            %!tool-names{str-of($c<id>)} = str-of($c<name>) if str-of($c<id>) ne '';
-                            next if str-of($c<name>) eq 'StructuredOutput';
-                            my $target = tool-target($c<input>);
-                            self!say('  · ' ~ (str-of($c<name>) ~ ' ' ~ $target).trim);
-                            $!ctl.emit.(EVENT-TOOL-CALL, %( tool => str-of($c<name>), target => $target )) with $!ctl;
-                            $!ctl.saw-tool.(str-of($c<name>), $c<input>) with $!ctl;
-                        }
-                        when 'text' {
-                            my $t = str-of($c<text>).trim;
-                            if $t ne '' {
-                                @!said.push($t);
-                                self!say($t);
-                                $!ctl.emit.(EVENT-PROGRESS, %( text => redact(cap-tail($t, 500)) )) with $!ctl;
-                            }
-                        }
-                    }
-                }
-            }
+            when 'system'           { self!note-where-it-starts($ev) }
+            when 'rate_limit_event' { self!say-it-is-rate-limited }
+            when 'user'             { self!note-the-tools-that-failed($ev) }
+            when 'assistant'        { self!hear-what-it-says($ev) }
         }
+    }
+
+    #| Where the session starts: its id, to take it up again, and the model as the harness names it.
+    method !note-where-it-starts($ev) {
+        return unless str-of($ev<subtype>) eq 'init';
+        $!session = $ev<session_id> if str-of($ev<session_id>) ne '';
+        $!model = str-of($ev<model>);
+    }
+
+    method !say-it-is-rate-limited {
+        self!say("  · rate limited, waiting");
+        # the runtime's own note about the run, not the agent's words
+        $!ctl.emit.(EVENT-PROGRESS, %( notice => 'rate limited, waiting' )) with $!ctl;
+    }
+
+    #| Tool results come back as the user's turn.  Only a failure
+    #| is recorded: it is something 321 saw, not the agent's
+    #| word.  A success is left out to keep the log small.
+    method !note-the-tools-that-failed($ev) {
+        my $msg = $ev<message>;
+        for @(($msg ~~ Associative ?? $msg<content> !! []) // []) -> $c {
+            next unless $c ~~ Associative && str-of($c<type>) eq 'tool_result' && $c<is_error>;
+            self!note-a-tool-that-failed($c);
+        }
+    }
+
+    #| One failure: which tool, and the first of what it said, kept short.
+    method !note-a-tool-that-failed($c) {
+        my $tool = %!tool-names{str-of($c<tool_use_id>)} // '';
+        my $text = $c<content> ~~ Str ?? $c<content>
+            !! @(($c<content> ~~ Positional ?? $c<content> !! []) // []).grep(Associative).map({ str-of(.<text>) }).join("\n");
+        $text = $text.trim.subst(/\s+/, ' ', :g);
+        $text = $text.substr(0, 200) ~ '…' if $text.chars > 200;
+        self!say('  · ' ~ ($tool || 'a tool') ~ ' failed' ~ ($text ne '' ?? ": {first-line($text, 100)}" !! ''));
+        $!ctl.emit.(EVENT-TOOL-RESULT, %( tool => $tool, ok => False, error => $text )) with $!ctl;
+    }
+
+    #| What the assistant says, a part at a time: a tool it calls, or its own words.
+    method !hear-what-it-says($ev) {
+        my $msg = $ev<message>;
+        for @(($msg ~~ Associative ?? $msg<content> !! []) // []) -> $c {
+            next unless $c ~~ Associative;
+            self!hear-a-part($c);
+        }
+    }
+
+    method !hear-a-part($c) {
+        given str-of($c<type>) {
+            when 'tool_use' { self!note-a-tool-call($c) }
+            when 'text'     { self!note-its-words($c) }
+        }
+    }
+
+    #| A tool it calls: named for the result that follows, and reported, unless it is only the shape of its answer.
+    method !note-a-tool-call($c) {
+        %!tool-names{str-of($c<id>)} = str-of($c<name>) if str-of($c<id>) ne '';
+        return if str-of($c<name>) eq 'StructuredOutput';
+        my $target = tool-target($c<input>);
+        self!say('  · ' ~ (str-of($c<name>) ~ ' ' ~ $target).trim);
+        $!ctl.emit.(EVENT-TOOL-CALL, %( tool => str-of($c<name>), target => $target )) with $!ctl;
+        $!ctl.saw-tool.(str-of($c<name>), $c<input>) with $!ctl;
+    }
+
+    #| Its own words: kept in order, written to the transcript, and said as progress.
+    method !note-its-words($c) {
+        my $t = str-of($c<text>).trim;
+        return if $t eq '';
+        @!said.push($t);
+        self!say($t);
+        $!ctl.emit.(EVENT-PROGRESS, %( text => redact(cap-tail($t, 500)) )) with $!ctl;
     }
 
     method !say(Str $s) { with $!transcript { .say($s) } }
