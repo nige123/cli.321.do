@@ -1358,59 +1358,74 @@ sub cmd-agents(Env $env, Global $g, @args --> Int) {
     0;
 }
 
+#| What the prompt package says it is: its agent.json.
+my sub prompt-package-manifest(--> Str) {
+    q:to/JSON/;
+        {
+          "schema": "agent-package.v1",
+          "id": "local/prompt",
+          "name": "prompt",
+          "displayName": "Prompt",
+          "version": "0.1.0",
+          "publisher": { "domain": "" },
+          "licence": { "spdx": "Apache-2.0" },
+          "identity": {
+            "role": "a reader that answers one question about the files it can see, in text, and changes nothing",
+            "byline": "the plain-spoken page reader",
+            "tone": "direct"
+          },
+          "prompts": ["prompts/identity.md"],
+          "capabilities": {
+            "required": ["repo.read", "model.text"],
+            "optional": [],
+            "denied": ["repo.write", "files.write", "shell.run", "net.fetch", "deploy.invoke"]
+          },
+          "harness": { "requires": ["tool_allowlist", "structured_output"] },
+          "placement": { "allowed": ["client", "server"] },
+          "outputSchemas": { "default": "schemas/outcome.json" }
+        }
+        JSON
+}
+
+#| What the prompt package tells the model it is.
+my sub prompt-package-identity(--> Str) {
+    q:to/MD/;
+        You answer the question in the work below by reading the repository you are given, and you reply in text only.
+
+        You change nothing: no file is created, edited or deleted, and no command is run. If the question cannot be answered from what you can see, say what is missing instead of guessing.
+
+        Put the whole answer in `summary`. When the work asks for a file's content, `summary` is that content and nothing else.
+        MD
+}
+
+#| The shape the prompt package answers in.
+my sub prompt-package-outcome-schema(--> Str) {
+    q:to/JSON/;
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "summary"],
+          "properties": {
+            "status": {"type": "string", "enum": ["changed", "no_change", "blocked"]},
+            "summary": {"type": "string", "description": "The whole answer, as text."},
+            "blocked_on": {"type": "string", "description": "When status is blocked, the single thing that is missing."},
+            "conditions": {"type": "array",
+              "description": "One element per done condition, in the order they were given.",
+              "items": {"type": "object", "required": ["met"],
+                "properties": {"met": {"type": "boolean"}, "proof": {"type": "string"}}}}
+          }
+        }
+        JSON
+}
+
 #| The packages built into the runtime, written out on request so a
 #| caller with only the binary can use them by path.  `prompt` is the
 #| prompt-only package (packages/prompt in the repository).
 sub builtin-packages(--> Hash) {
     %( prompt => %(
-        'agent.json' => q:to/JSON/,
-            {
-              "schema": "agent-package.v1",
-              "id": "local/prompt",
-              "name": "prompt",
-              "displayName": "Prompt",
-              "version": "0.1.0",
-              "publisher": { "domain": "" },
-              "licence": { "spdx": "Apache-2.0" },
-              "identity": {
-                "role": "a reader that answers one question about the files it can see, in text, and changes nothing",
-                "byline": "the plain-spoken page reader",
-                "tone": "direct"
-              },
-              "prompts": ["prompts/identity.md"],
-              "capabilities": {
-                "required": ["repo.read", "model.text"],
-                "optional": [],
-                "denied": ["repo.write", "files.write", "shell.run", "net.fetch", "deploy.invoke"]
-              },
-              "harness": { "requires": ["tool_allowlist", "structured_output"] },
-              "placement": { "allowed": ["client", "server"] },
-              "outputSchemas": { "default": "schemas/outcome.json" }
-            }
-            JSON
-        'prompts/identity.md' => q:to/MD/,
-            You answer the question in the work below by reading the repository you are given, and you reply in text only.
-
-            You change nothing: no file is created, edited or deleted, and no command is run. If the question cannot be answered from what you can see, say what is missing instead of guessing.
-
-            Put the whole answer in `summary`. When the work asks for a file's content, `summary` is that content and nothing else.
-            MD
-        'schemas/outcome.json' => q:to/JSON/,
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["status", "summary"],
-              "properties": {
-                "status": {"type": "string", "enum": ["changed", "no_change", "blocked"]},
-                "summary": {"type": "string", "description": "The whole answer, as text."},
-                "blocked_on": {"type": "string", "description": "When status is blocked, the single thing that is missing."},
-                "conditions": {"type": "array",
-                  "description": "One element per done condition, in the order they were given.",
-                  "items": {"type": "object", "required": ["met"],
-                    "properties": {"met": {"type": "boolean"}, "proof": {"type": "string"}}}}
-              }
-            }
-            JSON
+        'agent.json' => prompt-package-manifest(),
+        'prompts/identity.md' => prompt-package-identity(),
+        'schemas/outcome.json' => prompt-package-outcome-schema(),
     ) );
 }
 
