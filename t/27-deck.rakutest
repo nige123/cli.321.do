@@ -845,6 +845,11 @@ subtest 'an agent is named with a mention, and Tab finishes the name' => {
     is parse-run-line('/start @b1ll write hello')<words>, 'write hello', 'with the request as said';
     run-line($mm, '@b1ll write hello');
     ok $mm.flash.starts-with('not started: trust') && !$mm.flash.contains('@'), 'a line that begins by naming an agent here is work for that agent' or diag $mm.flash;
+    $mm.mode = 'input'; $mm.input = ''; $mm.cursor = 0;
+    handle-key($mm, Key.new(:name<alt-enter>));
+    is $mm.input, "\n", 'a field may hold a new line alone';
+    lives-ok { handle-key($mm, Key.new(:name<down>)); render($mm, 36, 120) }, 'and is no mention: the keys and the screen go on';
+    nok $mm.flash.contains('went wrong'), 'and nothing is said to have gone wrong';
 }
 
 subtest 'the 3 2 1: one easy decision, the first nearest the prompt' => {

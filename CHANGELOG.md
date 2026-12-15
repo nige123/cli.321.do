@@ -172,6 +172,10 @@ calling program will notice. Why a choice was made is in
   limit. It is now given `--max-budget-usd`, as 321 gives it, and the
   result says `spendCapped`.
 
+- In Mission Control, a field holding only a new line (Alt+Enter on an
+  empty prompt), then Down, said "that went wrong" with a Raku error. It
+  names nobody, and the keys go on.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

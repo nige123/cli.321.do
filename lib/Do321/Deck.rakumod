@@ -2007,6 +2007,7 @@ sub agents-here(--> List) is export {
 sub mention(Str $t --> List) is export {
     return () if $t eq '' || $t.ends-with(' ');
     my @w = $t.words;
+    return () unless @w;        # new lines alone name nobody
     my $last = @w.tail;
     my $at = $last.starts-with('@');
     my $start = $t.starts-with('/') && !$t.starts-with('//') && @w > 1
