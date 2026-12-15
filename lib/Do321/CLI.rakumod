@@ -2843,11 +2843,12 @@ my class UpgradeBeingAnswered {
     #| Fetch it, check it and put it in place, with a line while it fetches; then say what is where.
     method replace-it(Str $want, %inst --> Int) {
         $!env.stderr.print("fetching 321 $want ...\r") if $!env.interactive && !$!g.brief && !$!json;
-        my %u = try upgrade-to($want, VERSION, %inst);
+        # held as an item: a refusal leaves the try with nothing, which no hash can be made of
+        my $u = try upgrade-to($want, VERSION, %inst);
         my $problem = $! ?? $!.message !! '';
         $!env.stderr.print("\e[2K\r") if $!env.interactive && !$!g.brief && !$!json;
         return self.failed($problem, 'this 321 is as it was', '321 version') if $problem ne '';
-        self!say-it-was-replaced($want, %u);
+        self!say-it-was-replaced($want, %$u);
     }
 
     method !say-it-was-replaced(Str $want, %u --> Int) {

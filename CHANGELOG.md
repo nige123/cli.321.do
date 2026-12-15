@@ -176,6 +176,11 @@ calling program will notice. Why a choice was made is in
   empty prompt), then Down, said "that went wrong" with a Raku error. It
   names nobody, and the keys go on.
 
+- `321 upgrade to VERSION` for a release whose file does not match its
+  sha256, or a version never released, ended in a Raku error ("Odd
+  number of elements") instead of saying why. Nothing was replaced then
+  either; now it says why, and that this 321 is as it was.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

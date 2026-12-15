@@ -95,6 +95,31 @@ subtest 'a file that is not what the release published changes nothing' => {
     is $bin.dir.map(*.basename).sort, ('321',), 'with nothing left beside it';
 }
 
+subtest 'the command: a release refused is said in words, and this 321 is as it was' => {
+    use Do321::CLI;
+    # in this process, with $*EXECUTABLE a stand-in 321 file, so the command gets as far as replacing it
+    my class Said { has @.l; method say(*@a) { @!l.push(@a.join) }; method put(*@a) { @!l.push(@a.join) }; method print(*@a) { @!l.push(@a.join) }; method t { False }; method flush { } }
+    my class Nothing { method get { Str }; method lines { () }; method eof { True }; method t { False }; method slurp { '' } }
+    my $bin = temp-dir();
+    my $f = $bin.add('321');
+    $f.spurt(fake(Do321::CLI::VERSION)); $f.chmod(0o755);
+    my $home = temp-dir();
+    temp %*ENV<DO_321_HOME> = $home.Str;
+    temp %*ENV<DO_321_TRUST> = $home.add('trust.json').Str;
+    for '9.2.0', 'does not match what was published', '9.9.9', 'never released' -> $version, $why {
+        my ($out, $err) = Said.new, Said.new;
+        my $rc = do {
+            my $*EXECUTABLE = $f;
+            my $*OUT = $out; my $*ERR = $err;
+            cli-main(Env.new(stdin => Nothing.new, stdout => $out, stderr => $err, args => ['upgrade', 'to', $version], home => $home.Str, :!interactive));
+        };
+        isnt $rc, 0, "a version $why fails";
+        ok $err.l.join("\n").contains('321 upgrade') && $err.l.join("\n").contains('this 321 is as it was'), 'and says why, and that nothing changed' or diag $err.l.join("\n");
+    }
+    is says($f), "321 {Do321::CLI::VERSION}", 'this 321 is as it was';
+    is $bin.dir.map(*.basename).sort, ('321',), 'with nothing left beside it';
+}
+
 subtest 'the command: check only looks, and says the next step' => {
     my ($code, $out, $err) = cli('upgrade', 'check');
     is $code, 0, 'check succeeds';
