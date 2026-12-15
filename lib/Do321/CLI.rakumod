@@ -3679,6 +3679,117 @@ sub cmd-harness-versions(Env $env, Global $g, @args --> Int) {
     0;
 }
 
+#| The harnesses a controller command acts on: the one named; with none
+#| named, the ones that are here; and if none is here, every harness 321
+#| knows, so that each is still reported on.
+my sub harnesses-to-act-on(Env $env, Str $harness --> List) {
+    my @adapters = harness-adapters($env);
+    return @adapters.grep(*.name eq $harness).List if $harness ne '';
+    my @here = @adapters.grep({ .detect.available });
+    (@here || @adapters).List;
+}
+
+#| Wire the controller into each harness, take it out, or look: a status for each.
+my sub wire-or-look(Str $sub, @adapters, $controller, IO::Path $ws, %found, Bool $advisory --> List) {
+    my @statuses = do given $sub {
+        when 'install' {
+            %found ?? @adapters.map({ install-enforcement($_, $controller, $ws, hook-self(), :$advisory) })
+                   !! @adapters.map({ enforcement-status($_, $controller, $ws) })
+        }
+        when 'remove'  { @adapters.map({ remove-enforcement($_, $controller, $ws) }) }
+        default        { @adapters.map({ enforcement-status($_, $controller, $ws) }) }
+    };
+    @statuses.List;
+}
+
+#| What a controller command found, a status for each harness, said as a
+#| document, as records, or on the screen: one verdict per harness.  The
+#| detail, control by control, is --verbose; what the levels mean is 321
+#| help enforcement.
+my class EnforcementSaid {
+    has Env $.env;
+    has Global $.g;
+    has Str $.name;              # the controller's name
+    has Str $.sub;               # install, status or remove
+    has IO::Path $.ws;
+    has %.found;                 # what the controller found governing here
+    has @.statuses;
+    has Bool $.verbose;
+    has Bool $.json;
+    has $!wide;                  # the harness column
+    has $!w;
+
+    submethod TWEAK {
+        $!w = $!env.stdout;
+        $!wide = @!statuses.map({ .<harness>.chars }).max // 10;
+    }
+
+    method answer(--> Int) {
+        if $!json       { self.say-the-document }
+        elsif $!g.brief { self.say-the-records }
+        else            { self.say-the-screen }
+        @!statuses.grep({ (.<action> // '') eq 'failed' }) ?? EXIT-FAILED !! 0;
+    }
+
+    method say-the-document {
+        $!env.stdout.say(encode-json-pretty(%( schema => 'enforcement-report.v1', workspace => $!ws.absolute, controller => $!name, harnesses => [ |@!statuses ],
+                                              unwired => [ |(%!found ?? unwired-harnesses($!env) !! ()) ] )));
+    }
+
+    method say-the-records {
+        $!env.stdout.say(brief-line(.<harness>, (.<action> // $!sub), (.<headline> // '').lc, verdict($_))) for @!statuses;
+        $!env.stdout.say(brief-line(.<harness>, 'unwired', '', .<why>)) for (%!found ?? unwired-harnesses($!env) !! ());
+    }
+
+    method say-the-screen {
+        # One verdict per harness.  The detail, control by control, is
+        # --verbose; what the levels mean is 321 help enforcement.
+        $!w.say(header("$!name $!sub", $!ws.absolute.Str));
+        $!w.say('');
+        self.say-a-harness($_) for @!statuses;
+        # what is not wired is said, not left out
+        $!w.say(sprintf('  %-2s%-*s  %s', '', $!wide, .<harness>, .<why>)) for (%!found ?? unwired-harnesses($!env) !! ());
+        $!w.say('');
+        self.say-the-next-step;
+    }
+
+    #| A row is marked ? when calls could not reach the controller: the
+    #| one thing on this screen a person acts on.
+    method unreached(%s --> Bool) { ((%s<exercised> // %())<unansweredSince> // 0) > 0 }
+
+    method say-a-harness(%s) {
+        my $did = $!sub eq 'status' || !%s<applies> ?? ''
+            !! %s<action> ~ (%s<action> eq 'unchanged' | 'removed' | 'failed' ?? '' !! (%s<wiring> ne '' ?? " ({%s<wiring>})" !! '')) ~ '; ';
+        $!w.say(sprintf('  %-2s%-*s  %s%s', (self.unreached(%s) ?? '?' !! ''), $!wide, %s<harness>, $did, verdict(%s)));
+        $!w.say(sprintf('  %-2s%-*s  adopted the wiring an earlier %s wrote (%s): its commands are replaced by 321\'s', '', $!wide, '', $!name, @(%s<adopted> // []).map({ control-label($_) }).join(', ')))
+            if (%s<action> // '') eq 'adopted';
+        $!w.say(sprintf('  %-2s%-*s  ! %s', '', $!wide, '', %s<error>)) if (%s<error> // '') ne '';
+        if $!verbose { $!w.say(''); $!w.say($_) for status-lines(%s) }
+    }
+
+    method say-the-next-step {
+        my @live = @!statuses.grep({ .<applies> });
+        my @weak = @live.grep({ !.<available> || .<headline> ne 'GUARDED' });
+        my @legacy = @live.grep({ @(.<legacy> // []).elems });
+        return $!w.say(next-text('an IZ4 here would say what the software is for; iz4 init starts one', 'iz4 init')) if !@live;
+        return $!w.say(next-text("{$!name} cannot be driven here; make it so, then install again", "321 $!name install")) if @live.grep({ !.<available> });
+        return $!w.say(next-text("adopt the wiring an earlier {$!name} wrote, so 321 drives it", "321 $!name install")) if @legacy;
+        return $!w.say(next-text("some checks could not reach {$!name}; doctor says whether it can be driven here", '321 doctor')) if @live.grep({ self.unreached($_) });
+        return $!w.say(next-text('wire it as strongly as the harness allows', "321 $!name install")) if @weak && $!sub ne 'remove';
+        return $!w.say(next-text('wire it again when wanted', "321 $!name install")) if $!sub eq 'remove';
+        self.say-it-is-wired(@live);
+    }
+
+    method say-it-is-wired(@live) {
+        # when it last checked work, from the hooks' own records; nothing
+        # is claimed where there are none (timestamps sort as text)
+        my @when = @live.map({ (.<exercised> // %())<lastAnswered> // '' }).grep(* ne '').sort;
+        my $when = @when ?? @when.tail.Str !! '';
+        $!w.say(all-well('wired', "{$!name.uc} is guarded in {@live.map(*<harness>).join(', ')}"
+            ~ ($when ne '' ?? ", and it last checked work {ago-words($when)}" !! '') ~ '.'));
+    }
+}
+
 #| install | status | remove for one controller, in one harness or every
 #| harness detected here.
 sub cmd-controller(Env $env, Global $g, Str $name, @args --> Int) {
@@ -3688,79 +3799,15 @@ sub cmd-controller(Env $env, Global $g, Str $name, @args --> Int) {
     if $! { return usage-error($env, "$name $sub", $!.message) }
     my $controller = controller-named($name);
     without $controller { $env.stderr.say("321: no controller \"$name\""); return EXIT-USAGE }
-    my @adapters = harness-adapters($env);
-    if $harness ne '' {
-        @adapters = @adapters.grep(*.name eq $harness);
-        unless @adapters { $env.stderr.say("321 $name: no harness \"$harness\" (321 harness detect lists them)"); return EXIT-USAGE }
-    }
-    else {
-        # With no harness named, act on the ones that are here; if none is,
-        # still report on every harness 321 knows.
-        my @here = @adapters.grep({ .detect.available });
-        @adapters = @here if @here;
-    }
+    my @adapters = harnesses-to-act-on($env, $harness);
+    if $harness ne '' && !@adapters { $env.stderr.say("321 $name: no harness \"$harness\" (321 harness detect lists them)"); return EXIT-USAGE }
     unless @adapters { $env.stderr.say("321 $name: this 321 knows no harness it can wire a controller into"); return EXIT-FAILED }
     my $ws = $workspace.IO;
     my %found = $controller.discover($workspace);
-    my @statuses = do given $sub {
-        when 'install' {
-            %found ?? @adapters.map({ install-enforcement($_, $controller, $ws, hook-self(), :$advisory) })
-                   !! @adapters.map({ enforcement-status($_, $controller, $ws) })
-        }
-        when 'remove'  { @adapters.map({ remove-enforcement($_, $controller, $ws) }) }
-        default        { @adapters.map({ enforcement-status($_, $controller, $ws) }) }
-    };
+    my @statuses = wire-or-look($sub, @adapters, $controller, $ws, %found, $advisory);
     # what the hooks really did here, beside what is wired
     with-exercised($_, exercised-summary(home-of($env), exercised-key(%found, $ws.absolute.Str), .<harness>)) for @statuses;
-    if $json {
-        $env.stdout.say(encode-json-pretty(%( schema => 'enforcement-report.v1', workspace => $ws.absolute, controller => $name, harnesses => [ |@statuses ],
-                                              unwired => [ |(%found ?? unwired-harnesses($env) !! ()) ] )));
-    }
-    elsif $g.brief {
-        $env.stdout.say(brief-line(.<harness>, (.<action> // $sub), (.<headline> // '').lc, verdict($_))) for @statuses;
-        $env.stdout.say(brief-line(.<harness>, 'unwired', '', .<why>)) for (%found ?? unwired-harnesses($env) !! ());
-    }
-    else {
-        # One verdict per harness.  The detail, control by control, is
-        # --verbose; what the levels mean is 321 help enforcement.
-        my $w = $env.stdout;
-        $w.say(header("$name $sub", $ws.absolute.Str));
-        $w.say('');
-        my $wide = @statuses.map({ .<harness>.chars }).max // 10;
-        # a row is marked ? when calls could not reach the controller: the
-        # one thing on this screen a person acts on
-        my sub unreached(%s --> Bool) { ((%s<exercised> // %())<unansweredSince> // 0) > 0 }
-        for @statuses -> %s {
-            my $did = $sub eq 'status' || !%s<applies> ?? ''
-                !! %s<action> ~ (%s<action> eq 'unchanged' | 'removed' | 'failed' ?? '' !! (%s<wiring> ne '' ?? " ({%s<wiring>})" !! '')) ~ '; ';
-            $w.say(sprintf('  %-2s%-*s  %s%s', (unreached(%s) ?? '?' !! ''), $wide, %s<harness>, $did, verdict(%s)));
-            $w.say(sprintf('  %-2s%-*s  adopted the wiring an earlier %s wrote (%s): its commands are replaced by 321\'s', '', $wide, '', $name, @(%s<adopted> // []).map({ control-label($_) }).join(', ')))
-                if (%s<action> // '') eq 'adopted';
-            $w.say(sprintf('  %-2s%-*s  ! %s', '', $wide, '', %s<error>)) if (%s<error> // '') ne '';
-            if $verbose { $w.say(''); $w.say($_) for status-lines(%s) }
-        }
-        # what is not wired is said, not left out
-        $w.say(sprintf('  %-2s%-*s  %s', '', $wide, .<harness>, .<why>)) for (%found ?? unwired-harnesses($env) !! ());
-        $w.say('');
-        my @live = @statuses.grep({ .<applies> });
-        my @weak = @live.grep({ !.<available> || .<headline> ne 'GUARDED' });
-        my @legacy = @live.grep({ @(.<legacy> // []).elems });
-        if !@live { $w.say(next-text('an IZ4 here would say what the software is for; iz4 init starts one', 'iz4 init')) }
-        elsif @live.grep({ !.<available> }) { $w.say(next-text("{$name} cannot be driven here; make it so, then install again", "321 $name install")) }
-        elsif @legacy { $w.say(next-text("adopt the wiring an earlier {$name} wrote, so 321 drives it", "321 $name install")) }
-        elsif @live.grep({ unreached($_) }) { $w.say(next-text("some checks could not reach {$name}; doctor says whether it can be driven here", '321 doctor')) }
-        elsif @weak && $sub ne 'remove' { $w.say(next-text('wire it as strongly as the harness allows', "321 $name install")) }
-        elsif $sub eq 'remove' { $w.say(next-text('wire it again when wanted', "321 $name install")) }
-        else {
-            # when it last checked work, from the hooks' own records; nothing
-            # is claimed where there are none (timestamps sort as text)
-            my @when = @live.map({ (.<exercised> // %())<lastAnswered> // '' }).grep(* ne '').sort;
-            my $when = @when ?? @when.tail.Str !! '';
-            $w.say(all-well('wired', "{$name.uc} is guarded in {@live.map(*<harness>).join(', ')}"
-                ~ ($when ne '' ?? ", and it last checked work {ago-words($when)}" !! '') ~ '.'));
-        }
-    }
-    @statuses.grep({ (.<action> // '') eq 'failed' }) ?? EXIT-FAILED !! 0;
+    EnforcementSaid.new(:$env, :$g, :$name, :$sub, :$ws, :%found, :@statuses, :$verbose, :$json).answer;
 }
 
 #| One call of the glue: a harness, at one of its own events, asks a
@@ -3996,9 +4043,10 @@ sub status-line(Env $env --> Int) {
     0;
 }
 
-sub cmd-hooks(Env $env, Global $g, @args --> Int) {
-    return usage-error($env, 'hooks', 'say what to do') unless @args;
-    my $sub = @args[0];
+#| The options of `321 hooks`: where, which hook command, and in which
+#| form.  It throws a usage error for an option it does not know and for
+#| one left without its value.
+my sub hooks-options(Global $g, @args --> List) {
     my ($workspace, $command, $strict, $json) = $g.workspace, '', False, $g.json-out;
     my $i = 1;
     while $i < @args {
@@ -4010,51 +4058,61 @@ sub cmd-hooks(Env $env, Global $g, @args --> Int) {
             $i++;
             @args[$i];
         }
-        my $err = try {
-            given $name {
-                when '--workspace' { $workspace = need() }
-                when '--command'   { $command = need() }
-                when '--strict'    { $strict = True }
-                when '--json'      { $json = True }
-                default { X::Do321::Usage.new(message => "unknown option $name for hooks").throw }
-            }
-            Str;
-        };
-        if $! { return usage-error($env, 'hooks', $!.message) }
+        given $name {
+            when '--workspace' { $workspace = need() }
+            when '--command'   { $command = need() }
+            when '--strict'    { $strict = True }
+            when '--json'      { $json = True }
+            default { X::Do321::Usage.new(message => "unknown option $name for hooks").throw }
+        }
         $i++;
     }
+    ($workspace, $command, $strict, $json);
+}
+
+#| A hook 321 writes calls 321, which asks the controller.  This
+#| older command wrote the controller's own command straight into
+#| a harness, and no longer does: what is there is reported and
+#| left exactly as it is, and nothing new is written.
+my sub what-is-wired-left-as-it-is(IO::Path $workspace, Str $command --> List) {
+    status-all($workspace, $command).map({
+        %( |$_, action => 'refused',
+           error => "321 no longer writes a controller's own command into a harness: hooks 321 installs call 321. "
+                  ~ "Nothing was written and nothing here was changed. Use: 321 <controller> install (for iz4: 321 iz4 install, with iz4 0.15.0 or later)" )
+    }).List
+}
+
+my sub say-the-hooks-of-a-harness($w, %r) {
+    my $head = %r<harness> ~ (%r<available> ?? '' !! ' (not on PATH here)') ~ (%r<action>:exists ?? ": {%r<action>}" !! '');
+    $w.say($head);
+    $w.say("  {%r<settings>}");
+    for EVENTS -> $e { $w.say("  {$e}: {%r<events>{$e}}") }
+    $w.say("  enforced: {@(%r<enforced> // []).join(', ') || 'nothing'}; advisory: {@(%r<advisory> // []).join(', ') || 'nothing'}");
+    $w.say("  ! {%r<error>}") with %r<error>;
+}
+
+my sub say-hooks(Env $env, Str $sub, Str $workspace, @records) {
+    $env.stdout.say(header("hooks $sub", $workspace.IO.absolute.Str));
+    $env.stdout.say('');
+    say-the-hooks-of-a-harness($env.stdout, $_) for @records;
+}
+
+sub cmd-hooks(Env $env, Global $g, @args --> Int) {
+    return usage-error($env, 'hooks', 'say what to do') unless @args;
+    my $sub = @args[0];
+    my ($workspace, $command, $strict, $json) = try hooks-options($g, @args);
+    if $! { return usage-error($env, 'hooks', $!.message) }
     $workspace = $*CWD.Str if $workspace eq '';
     if $command eq '' { return usage-error($env, 'hooks', '--command names the hook command, such as "iz4 hook"') }
     unless $workspace.IO.d { return usage-error($env, 'hooks', "no such directory {$workspace}") }
+    return usage-error($env, 'hooks', "there is no 'hooks $sub'") unless $sub eq 'install' | 'status' | 'remove';
     my @records = do given $sub {
-        when 'install' {
-            # A hook 321 writes calls 321, which asks the controller.  This
-            # older command wrote the controller's own command straight into
-            # a harness, and no longer does: what is there is reported and
-            # left exactly as it is, and nothing new is written.
-            status-all($workspace.IO, $command).map({
-                %( |$_, action => 'refused',
-                   error => "321 no longer writes a controller's own command into a harness: hooks 321 installs call 321. "
-                          ~ "Nothing was written and nothing here was changed. Use: 321 <controller> install (for iz4: 321 iz4 install, with iz4 0.15.0 or later)" )
-            }).List
-        }
+        when 'install' { what-is-wired-left-as-it-is($workspace.IO, $command) }
         when 'status'  { status-all($workspace.IO, $command) }
         when 'remove'  { remove-all($workspace.IO, $command) }
-        default { return usage-error($env, 'hooks', "there is no 'hooks $sub'") }
     };
     if $json { $env.stdout.say(encode-json-pretty(%( schema => 'hooks.v1', workspace => $workspace.IO.absolute, command => $command, harnesses => [ |@records ] ))) }
-    else {
-        $env.stdout.say(header("hooks $sub", $workspace.IO.absolute.Str));
-        $env.stdout.say('');
-        for @records -> %r {
-            my $head = %r<harness> ~ (%r<available> ?? '' !! ' (not on PATH here)') ~ (%r<action>:exists ?? ": {%r<action>}" !! '');
-            $env.stdout.say($head);
-            $env.stdout.say("  {%r<settings>}");
-            for EVENTS -> $e { $env.stdout.say("  {$e}: {%r<events>{$e}}") }
-            $env.stdout.say("  enforced: {@(%r<enforced> // []).join(', ') || 'nothing'}; advisory: {@(%r<advisory> // []).join(', ') || 'nothing'}");
-            $env.stdout.say("  ! {%r<error>}") with %r<error>;
-        }
-    }
+    else     { say-hooks($env, $sub, $workspace, @records) }
     @records.grep({ .<error>.defined }) ?? EXIT-FAILED !! 0;
 }
 
