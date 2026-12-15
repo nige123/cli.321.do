@@ -539,42 +539,80 @@ sub spent(%st, IO::Path $home, RunDir $planner --> Numeric) {
 
 # ---------------------------------------------------------------- the receipt
 
-sub finish(Orch $o, %st, Str $status, Str $why --> Int) {
-    my $home = $o.dir.parent.parent;
-    my %rec = $o.record;
-    my @units;
-    my (@established, @not);
-    my ($usd, $unreported, $runs) = (0, 0, 0);
-    my sub count-cost(%c) {
-        $runs++;
-        if (%c<basis> // 'unreported') eq 'unreported' { $unreported++ } else { $usd += (%c<usd> // 0) }
+#| What an orchestration's receipt says of its units and what their runs
+#| cost, gathered unit by unit as the receipt is made.
+my class ReceiptBeingMade {
+    has IO::Path $.home;
+    has @.established;
+    has @.not;
+    has $.usd = 0;
+    has $.unreported = 0;
+    has $.runs = 0;
+
+    method count-cost(%c) {
+        $!runs++;
+        if (%c<basis> // 'unreported') eq 'unreported' { $!unreported++ } else { $!usd += (%c<usd> // 0) }
     }
-    with %st<planReceipt> { count-cost(run-dir(.<runId>, $home).receipt<cost> // {}) }
-    for @(%st<plan> // []) -> %p {
-        my %s = (%st<units> // {}){%p<id>} // {};
+
+    #| One unit as the receipt shows it: what it was asked, how it ended, and each of its attempts.
+    method unit(%p, %s --> Hash) {
+        my @att = self!attempts-of(%s);
+        my $last = @att ?? run-dir(@att.tail<runId>, $!home).receipt !! {};
+        self!say-what-it-established(%p, %s, @($last<checks> // []));
+        %( id => %p<id>, agent => %p<agent>, request => %p<request>, status => (%s<status> // U-WAITING),
+            |(%p<after> ?? (after => [ |@(%p<after>) ]) !! ()), |(%p<reviews> ?? (reviews => %p<reviews>) !! ()),
+            |((%s<why> // '') ne '' ?? (why => %s<why>) !! ()), |((%s<summary> // '') ne '' ?? (summary => %s<summary>) !! ()),
+            attempts => [ |@att ] );
+    }
+
+    method !attempts-of(%s) {
         my @att = @(%s<attempts> // []).map(-> %a {
-            my %rc = run-dir(%a<runId>, $home).receipt;
-            count-cost(%rc<cost> // {}) if %rc;
+            my %rc = run-dir(%a<runId>, $!home).receipt;
+            self.count-cost(%rc<cost> // {}) if %rc;
             %( runId => %a<runId>, status => (%rc<status> // %a<status> // 'unknown'),
                |((%rc<receiptDigest> // '') ne '' ?? (receiptDigest => %rc<receiptDigest>) !! ()),
                |((%rc<harness> // {})<name> ?? (harness => %rc<harness><name>) !! ()),
                |(%rc<cost> ?? (cost => %rc<cost>) !! ()),
                |(%rc<checks> ?? (checks => [ @(%rc<checks>).map({ %( name => .<name>, result => .<result> ) }) ]) !! ()) );
         });
-        my $last = @att ?? run-dir(@att.tail<runId>, $home).receipt !! {};
-        my @checks = @($last<checks> // []);
-        my $checked = @checks.elems && !@checks.first({ (.<result> // '') ne 'passed' }).defined;
-        if (%s<status> // '') eq U-DONE {
-            @established.push("'{%p<id>}' ({%p<agent>}) completed, by its own receipt" ~ ($checked ?? ', and every check 321 ran on it passed' !! ''));
-            @not.push("whether '{%p<id>}' did what it was asked: its done conditions are the agent's word, and no check of 321's decided them") unless $checked;
-        }
-        @units.push(%( id => %p<id>, agent => %p<agent>, request => %p<request>, status => (%s<status> // U-WAITING),
-            |(%p<after> ?? (after => [ |@(%p<after>) ]) !! ()), |(%p<reviews> ?? (reviews => %p<reviews>) !! ()),
-            |((%s<why> // '') ne '' ?? (why => %s<why>) !! ()), |((%s<summary> // '') ne '' ?? (summary => %s<summary>) !! ()),
-            attempts => [ |@att ] ));
+        @att;
     }
-    @not.push("what $unreported of $runs runs cost: their harness did not report it, so the budget held only what was reported") if $unreported;
-    @not.push('that the units\' work fits together: each was judged alone') if @units > 1 && $status eq 'completed';
+
+    #| A unit done is established by its receipt; that it did what it was
+    #| asked, only where every check 321 ran on it passed.
+    method !say-what-it-established(%p, %s, @checks) {
+        my $checked = @checks.elems && !@checks.first({ (.<result> // '') ne 'passed' }).defined;
+        return unless (%s<status> // '') eq U-DONE;
+        @!established.push("'{%p<id>}' ({%p<agent>}) completed, by its own receipt" ~ ($checked ?? ', and every check 321 ran on it passed' !! ''));
+        @!not.push("whether '{%p<id>}' did what it was asked: its done conditions are the agent's word, and no check of 321's decided them") unless $checked;
+    }
+
+    #| What the whole leaves open: costs nobody reported, and whether the units' work fits together.
+    method say-what-the-whole-leaves-open(Str $status, Int $units) {
+        @!not.push("what $!unreported of $!runs runs cost: their harness did not report it, so the budget held only what was reported") if $!unreported;
+        @!not.push('that the units\' work fits together: each was judged alone') if $units > 1 && $status eq 'completed';
+    }
+}
+
+sub finish(Orch $o, %st, Str $status, Str $why --> Int) {
+    my $home = $o.dir.parent.parent;
+    my %rec = $o.record;
+    my $made = ReceiptBeingMade.new(:$home);
+    with %st<planReceipt> { $made.count-cost(run-dir(.<runId>, $home).receipt<cost> // {}) }
+    my @units;
+    for @(%st<plan> // []) -> %p { @units.push($made.unit(%p, (%st<units> // {}){%p<id>} // {})) }
+    $made.say-what-the-whole-leaves-open($status, @units.elems);
+    my %r = the-orchestration-receipt($o, %rec, %st, $status, $why, @units, $made);
+    # the report first: whatever waits on the receipt then finds it there
+    try leave-orchestration-report(%rec, %st, %r);
+    write-atomic($o.receipt-file, encode-json-pretty(%r) ~ "\n", :durable);
+    %st<phase> = 'ended';
+    write-atomic($o.state-file, encode-json-pretty(%st) ~ "\n", :durable);
+    0;
+}
+
+#| The receipt itself: how it ended, each unit, what it all cost, and what it established and did not.
+sub the-orchestration-receipt(Orch $o, %rec, %st, Str $status, Str $why, @units, $made --> Hash) {
     my $done = @units.grep(*<status> eq U-DONE).elems;
     my $summary = $why ne '' ?? $why
         !! "{$done} of {@units.elems} unit{@units.elems == 1 ?? '' !! 's'} done" ~ ((%st<stopping> // '') ne '' ?? "; {%st<stopping>}" !! '');
@@ -583,15 +621,10 @@ sub finish(Orch $o, %st, Str $status, Str $why --> Int) {
         :$status, :$summary,
         |(%st<planReceipt> ?? (plan => %st<planReceipt>) !! ()),
         |(%st<authority> ?? (authority => %st<authority>) !! ()),
-        units => @units, cost => %( usd => $usd, runs => $runs, unreported => $unreported, basis => ($unreported == $runs ?? 'unreported' !! 'harness') ),
-        established => @established, notEstablished => @not;
+        units => @units, cost => %( usd => $made.usd, runs => $made.runs, unreported => $made.unreported, basis => ($made.unreported == $made.runs ?? 'unreported' !! 'harness') ),
+        established => $made.established, notEstablished => $made.not;
     %r<receiptDigest> = digest-of(%r);
-    # the report first: whatever waits on the receipt then finds it there
-    try leave-orchestration-report(%rec, %st, %r);
-    write-atomic($o.receipt-file, encode-json-pretty(%r) ~ "\n", :durable);
-    %st<phase> = 'ended';
-    write-atomic($o.state-file, encode-json-pretty(%st) ~ "\n", :durable);
-    0;
+    %r;
 }
 
 #| On a step, the orchestration's end is a report there: what it came to,
