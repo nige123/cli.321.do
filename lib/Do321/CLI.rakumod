@@ -1136,6 +1136,87 @@ sub why-not-here(Adapter $a, Str $cap, @needs --> Str) {
     $a.native-here($cap).subst(/^ 'not found: ' /, '');
 }
 
+#| An agent introduced to a person about to address it: the screen of
+#| `321 whois NAME`.  Each line is the package's own field under its own
+#| label.
+my class AgentIntroduced {
+    has Str $.name;         #= as the person typed it
+    has $.agent;
+    has %.m;                #= its manifest
+    has @.means;            #= what a harness here has of its own for it
+    has $.w;
+
+    method say(--> Int) {
+        self.say-who-it-is;
+        self.say-its-skills;
+        self.say-what-it-may-do;
+        self.say-what-a-harness-here-has-for-it;
+        self.say-its-trust-and-what-next;
+        0;
+    }
+
+    method row(Str $k, Str $v) { $!w.say($_) for flat row-lines($k, $v) }
+
+    # a skill and what it is for, in a column of its own so a long name
+    # never pushes the words it explains out of line
+    method note(Str $n, Str $t) {
+        my @l = wrap-at($t, 54);
+        $!w.say(sprintf('  %-14s %s', $n, @l[0] // ''));
+        $!w.say((' ' x 17) ~ $_) for @l[1 .. *];
+    }
+
+    method say-who-it-is {
+        $!w.say(header('whois', "{%!m<displayName>}, {agent-byline(%!m)}"));
+        $!w.say(subtitle("{%!m<id>} {%!m<version>}", $!agent.level));
+        $!w.say('');
+        # The introduction: its reason for being, its personality, and its ways
+        # of working (how it speaks, how it decides), then its skills and what
+        # it may do.  Each line is the package's own field under its own label:
+        # joining two of them into a sentence would be writing words the
+        # publisher did not.
+        self.row('is for:', %!m<identity><role>);
+        for ('personality:', 'personality'), ('speaks:', 'tone'), ('decides:', 'decisionStyle') -> ($label, $field) {
+            my $v = (%!m<identity>{$field} // '').trim;
+            self.row($label, $v) if $v ne '';
+        }
+    }
+
+    method say-its-skills {
+        my @skills = (try $!agent.skill-notes) // ();
+        return unless @skills;
+        $!w.say('');
+        self.row('skills:', "{many-of(@skills.elems, 'skill')}, as the package describes them");
+        self.note(.<name>, .<what>) for @skills;
+    }
+
+    method say-what-it-may-do {
+        my @req = @(%!m<capabilities><required> // []);
+        my @opt = @(%!m<capabilities><optional> // []);
+        my @no  = @(%!m<capabilities><denied> // []);
+        $!w.say('');
+        self.row('may:', 'what it asks to be allowed, and what it refuses even if offered');
+        $!w.say("  {glyph('yes')} {capability-plain($_)}") for @req;
+        $!w.say("  {glyph('unknown')} {capability-plain($_)}, if you grant it") for @opt;
+        $!w.say("  {glyph('no')} {capability-plain($_)}") for @no;
+        $!w.say("  a run gets that, your grants and this machine's policy, intersected");
+    }
+
+    method say-what-a-harness-here-has-for-it {
+        return unless @!means;
+        $!w.say('');
+        self.row('here:', 'what a harness on this machine has of its own for it');
+        $!w.say('  ' ~ means-line($_)) for @!means;
+    }
+
+    method say-its-trust-and-what-next {
+        $!w.say('');
+        self.row('trust:', $!agent.label);
+        self.row('note:', $_) for $!agent.warnings;
+        $!w.say('');
+        $!w.say(next-text('ask it; nothing is committed, so you read the change and commit it', "321 $!name <request...>"));
+    }
+}
+
 sub cmd-agent-profile(Env $env, Global $g, Str $name --> Int) {
     my $cfg = try trust-of($env);
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-INTERNAL }
@@ -1155,53 +1236,7 @@ sub cmd-agent-profile(Env $env, Global $g, Str $name --> Int) {
                           @means.grep(*<here>).map(*<capability>).join(',')));
         return 0;
     }
-    my sub row(Str $k, Str $v) { $w.say($_) for flat row-lines($k, $v) }
-    # a skill and what it is for, in a column of its own so a long name
-    # never pushes the words it explains out of line
-    my sub note(Str $n, Str $t) {
-        my @l = wrap-at($t, 54);
-        $w.say(sprintf('  %-14s %s', $n, @l[0] // ''));
-        $w.say((' ' x 17) ~ $_) for @l[1 .. *];
-    }
-    $w.say(header('whois', "{%m<displayName>}, {agent-byline(%m)}"));
-    $w.say(subtitle("{%m<id>} {%m<version>}", $agent.level));
-    $w.say('');
-    # The introduction: its reason for being, its personality, and its ways
-    # of working (how it speaks, how it decides), then its skills and what
-    # it may do.  Each line is the package's own field under its own label:
-    # joining two of them into a sentence would be writing words the
-    # publisher did not.
-    row('is for:', %m<identity><role>);
-    for ('personality:', 'personality'), ('speaks:', 'tone'), ('decides:', 'decisionStyle') -> ($label, $field) {
-        my $v = (%m<identity>{$field} // '').trim;
-        row($label, $v) if $v ne '';
-    }
-    my @skills = (try $agent.skill-notes) // ();
-    if @skills {
-        $w.say('');
-        row('skills:', "{many-of(@skills.elems, 'skill')}, as the package describes them");
-        note(.<name>, .<what>) for @skills;
-    }
-    my @req = @(%m<capabilities><required> // []);
-    my @opt = @(%m<capabilities><optional> // []);
-    my @no  = @(%m<capabilities><denied> // []);
-    $w.say('');
-    row('may:', 'what it asks to be allowed, and what it refuses even if offered');
-    $w.say("  {glyph('yes')} {capability-plain($_)}") for @req;
-    $w.say("  {glyph('unknown')} {capability-plain($_)}, if you grant it") for @opt;
-    $w.say("  {glyph('no')} {capability-plain($_)}") for @no;
-    $w.say("  a run gets that, your grants and this machine's policy, intersected");
-    if @means {
-        $w.say('');
-        row('here:', 'what a harness on this machine has of its own for it');
-        $w.say('  ' ~ means-line($_)) for @means;
-    }
-    $w.say('');
-    row('trust:', $agent.label);
-    row('note:', $_) for $agent.warnings;
-    $w.say('');
-    $w.say(next-text('ask it; nothing is committed, so you read the change and commit it', "321 $name <request...>"));
-    0;
+    AgentIntroduced.new(:$name, :$agent, :%m, :@means, :$w).say;
 }
 
 #| One line for a means of a harness's own: there to be used, or why not.
