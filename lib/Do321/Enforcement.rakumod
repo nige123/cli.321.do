@@ -186,15 +186,7 @@ sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $work
     # hooks that can only fail.  So nothing is written and nothing already
     # there is touched: an older direct wiring keeps doing what it does.
     my %found = $controller.discover($workspace.Str);
-    if %found && !%found<available> {
-        my %s = enforcement-status($adapter, $controller, $workspace);
-        %s<action> = 'failed';
-        %s<mode>   = $advisory ?? 'advisory' !! 'full';
-        %s<error>  = "{$controller.name} cannot be driven here ({%found<reason>}), so nothing was wired and nothing was changed."
-            ~ (@(%s<legacy> // []) ?? " The hooks an earlier {$controller.name} wrote are untouched and still active." !! '')
-            ~ " Make {$controller.name} drivable, then install again.";
-        return %s;
-    }
+    return nothing-wired-where-it-cannot-be-driven($adapter, $controller, $workspace, %found, $advisory) if %found && !%found<available>;
     # What is already wired here is never taken away by an install: an
     # advisory install over fuller wiring, or over a controller's own old
     # hook commands, keeps every moment that was covered.  Removing is
@@ -209,6 +201,24 @@ sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $work
     my $action = try $adapter.install-controller($workspace, $self, $controller.name, @can);
     my $error = $! ?? $!.message.trim !! '';
     my %s = enforcement-status($adapter, $controller, $workspace);
+    what-came-of-the-install(%s, $action, $error, @legacy, @can, $advisory);
+}
+
+#| The controller cannot be driven here: the status as it is, saying
+#| that nothing was wired, nothing changed, and what to do.
+sub nothing-wired-where-it-cannot-be-driven(Adapter $adapter, Controller $controller, IO::Path $workspace, %found, Bool $advisory --> Hash) {
+    my %s = enforcement-status($adapter, $controller, $workspace);
+    %s<action> = 'failed';
+    %s<mode>   = $advisory ?? 'advisory' !! 'full';
+    %s<error>  = "{$controller.name} cannot be driven here ({%found<reason>}), so nothing was wired and nothing was changed."
+        ~ (@(%s<legacy> // []) ?? " The hooks an earlier {$controller.name} wrote are untouched and still active." !! '')
+        ~ " Make {$controller.name} drivable, then install again.";
+    %s;
+}
+
+#| What the install came to, on the status read back after it: installed,
+#| updated, unchanged, adopted, or failed with the reason.
+sub what-came-of-the-install(%s, $action is copy, Str $error, @legacy, @can, Bool $advisory --> Hash) {
     $action = 'adopted' if $error eq '' && @legacy && is-in(($action // ''), ['installed', 'updated']);
     %s<action> = $error ne '' ?? 'failed' !! $action;
     %s<error> = $error if $error ne '';
