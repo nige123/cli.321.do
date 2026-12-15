@@ -1614,9 +1614,8 @@ class ClaudeCode does Adapter is export {
     method turn-wrote(%native --> Bool) { claude-turn-may-have-changed((%native<transcript_path> // '').Str) }
     method session-key(%native --> Str) { ((%native<session_id> // '') ~~ Str ?? %native<session_id> // '' !! '').subst(/ <-[A..Za..z0..9._-]> /, '', :g) }
 
-    #| The whole invocation, exported so the surface is testable without a
-    #| process.
-    method args(Spec $spec, Str :$tmp = '' --> List) {
+    #| The way it is called, the tools it may use, its browser on or off, and the shape of its answer.
+    method !how-it-is-asked(Spec $spec --> List) {
         my @tools = tool-names($spec.grants, CLAUDE-CODE-TOOLS);
         @tools.push('TodoWrite');
         # The prompt goes on stdin (see run): on the command line it is
@@ -1628,8 +1627,20 @@ class ClaudeCode does Adapter is export {
         # own, and that choice was not made for this run.
         @args.push(is-in(CAP-BROWSER-READ, $spec.grants) || is-in(CAP-BROWSER-ACT, $spec.grants) ?? '--chrome' !! '--no-chrome');
         @args.push('--json-schema', $spec.output-schema) if $spec.output-schema ne '';
+        @args.List;
+    }
+
+    #| The turns and the money it may spend, where the package limits them.
+    method !its-limits(Spec $spec --> List) {
+        my @args;
         @args.push('--max-turns', ($spec.limits<maxTurns> // 0).Str) if ($spec.limits<maxTurns> // 0) > 0;
         @args.push('--max-budget-usd', sprintf('%.2f', $spec.limits<maxUsd>)) if ($spec.limits<maxUsd> // 0) > 0;
+        @args.List;
+    }
+
+    #| Nothing, where policy says so; else the session it goes on in.
+    method !what-it-keeps(Spec $spec --> List) {
+        my @args;
         if $spec.no-state {
             # nothing of the work is saved, and only what the repository
             # holds is loaded: not the person's instructions for every
@@ -1638,13 +1649,23 @@ class ClaudeCode does Adapter is export {
             @args.push('--no-session-persistence', '--setting-sources', 'project,local', '--strict-mcp-config');
         }
         elsif $spec.session-ref ne '' { @args.push('--resume', $spec.session-ref) }
-        # the directories the run was given besides its own: a file names
-        # the directory it is in
+        @args.List;
+    }
+
+    #| The directories the run was given besides its own: a file names
+    #| the directory it is in
+    method !where-else-it-may-look(Spec $spec --> List) {
+        my @args;
         for $spec.resources -> %r { @args.push('--add-dir', %r<kind> eq 'file' ?? %r<path>.IO.parent.Str !! %r<path>) }
         # the folders of the skills pinned for the run, to read a part at a time
         for $spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk { @args.push('--add-dir', %sk<dir>.Str) }
-        # Hooks for this run only: handed to the harness on its command
-        # line, so the caller's settings file is not written.
+        @args.List;
+    }
+
+    #| Hooks for this run only: handed to the harness on its command
+    #| line, so the caller's settings file is not written.
+    method !its-settings(Spec $spec, Str :$tmp = '' --> List) {
+        my @args;
         my %settings = self.sandbox-settings($spec, :$tmp);
         if $spec.hook-controls && $spec.hook-self ne '' {
             my $hooks = claude-run-settings($spec.hook-self, $spec.hook-controls);
@@ -1652,8 +1673,13 @@ class ClaudeCode does Adapter is export {
             %settings<hooks> = $doc<hooks> if $doc ~~ Associative && $doc<hooks>.defined;
         }
         @args.push('--settings', encode-json(%settings)) if %settings;
-        # The pinned plan names the model; a package's own overlay is the
-        # older way and stands only when no plan named one.
+        @args.List;
+    }
+
+    #| The pinned plan names the model; a package's own overlay is the
+    #| older way and stands only when no plan named one.
+    method !its-model(Spec $spec --> List) {
+        my @args;
         if $spec.model ne '' { @args.push('--model', $spec.model) }
         else {
             with $spec.overlay {
@@ -1663,6 +1689,13 @@ class ClaudeCode does Adapter is export {
         }
         @args.push('--effort', $spec.effort) if $spec.effort ne '';
         @args.List;
+    }
+
+    #| The whole invocation, exported so the surface is testable without a
+    #| process.
+    method args(Spec $spec, Str :$tmp = '' --> List) {
+        (|self!how-it-is-asked($spec), |self!its-limits($spec), |self!what-it-keeps($spec), |self!where-else-it-may-look($spec),
+         |self!its-settings($spec, :$tmp), |self!its-model($spec)).List;
     }
 
     #| A temporary directory of the run's own when its shell is held:
