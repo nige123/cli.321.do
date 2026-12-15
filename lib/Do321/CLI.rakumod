@@ -486,87 +486,127 @@ sub slash-to-words(Env $env, Global $g, Str $typed, Str $rest --> List) {
     (Nil, $agent, render-command($c, %i<args>));
 }
 
+#| What `321 commands` says: the commands here, one of them, or the files
+#| that would be commands, checked.
+my class CommandsSaid {
+    has Env $.env;
+    has Global $.g;
+    has @.a;            #= the words after `commands`, without the flags
+    has Bool $.json;
+    has @.all;
+    has $.bad;          #= (path, reason) for each file that is not a command
+    has $.w;
+
+    method list(--> Int) {
+        my @show = @!all.grep({ .user });
+        return self.list-as-a-document if $!json;
+        return self.list-as-records(@show) if $!g.brief;
+        self.list-as-a-screen(@show);
+    }
+
+    method list-as-a-document(--> Int) {
+        $!w.say(encode-json(%( schema => '321.commands.v1',
+            commands => @!all.map({ %( name => .name, kind => .kind, scope => .scope, description => .description,
+                hint => .hint, agent => .agent, skills => [ |.skills ], requires => [ |.requires ], invocation => .invocation,
+                context => .context, shadowed => .shadowed, |(.path ne '' ?? (path => .path) !! ()) ) }).Array,
+            problems => $!bad.map({ %( path => .[0], problem => .[1] ) }).Array )));
+        return $!bad.elems ?? 1 !! 0;
+    }
+
+    method list-as-records(@show --> Int) {
+        $!w.say(.full ~ "	" ~ .kind ~ "	" ~ (.shadowed ?? 'shadowed' !! 'used') ~ "	" ~ .description) for @show;
+        return $!bad.elems ?? 1 !! 0;
+    }
+
+    method list-as-a-screen(@show --> Int) {
+        my @l = header('commands', "{@show.grep(!*.shadowed).elems} here; type / in Mission Control"), '';
+        for <native project personal builtin skill> -> $s { @l.append: self.lines-of-a-scope($s, @show.grep({ .scope eq $s })) }
+        for @$!bad -> $b { @l.push("{glyph('no')} {$b[0]}: {$b[1]}") }
+        @l.push('') if @$!bad;
+        @l.push(next-text('write one for this repository as a .md file in .321/commands, then check it', '321 commands check'));
+        learn-say($!env, @l);
+        return $!bad.elems ?? 1 !! 0;
+    }
+
+    #| The commands from one place, under the words that say where that is.
+    method lines-of-a-scope(Str $s, @in --> List) {
+        return () unless @in;
+        my @l;
+        @l.push({ native => '321 itself, no model', project => 'this repository (.321/commands)', personal => 'yours (~/.321/commands)',
+                  builtin => 'agent commands 321 brings', skill => 'installed skills, by name' }{$s});
+        for @in -> $c {
+            my $n = '/' ~ ($c.shadowed ?? $c.full !! $c.name);
+            @l.push(sprintf('  %-22s %s', $n, $c.description ~ ($c.shadowed ?? '  (a nearer one has the name)' !! '')));
+        }
+        @l.push('');
+        @l.List;
+    }
+
+    method show(--> Int) {
+        return usage-error($!env, 'commands', 'say which: 321 commands show NAME') unless @!a > 1;
+        my $c = command-named(@!all, @!a[1].subst(/^ '/'/, ''));
+        without $c { $!env.stderr.say("{glyph('no')} 321 commands: no command is called /{@!a[1]}"); return EXIT-USAGE }
+        return self.show-as-a-document($c) if $!json;
+        my @l = header("/{$c.name}", $c.description), '';
+        @l.append: row-lines('from', $c.scope ~ ($c.path ne '' ?? ", {$c.path}" !! ''));
+        @l.append: self.rows-on-what-it-does($c);
+        @l.push('');
+        @l.push(next-text('try it', "321 /{$c.name}" ~ ($c.hint ne '' ?? " {$c.hint}" !! '')));
+        learn-say($!env, @l);
+        return 0;
+    }
+
+    method show-as-a-document($c --> Int) {
+        $!w.say(encode-json(%( name => $c.name, kind => $c.kind, scope => $c.scope, description => $c.description, hint => $c.hint,
+            agent => $c.agent, skills => [ |$c.skills ], requires => [ |$c.requires ], invocation => $c.invocation,
+            context => $c.context, body => $c.body, words => [ |$c.argv ] )));
+        return 0;
+    }
+
+    method rows-on-what-it-does($c --> List) {
+        return row-lines('does', $c.argv ?? "321 {$c.argv.join(' ')}, with no model" !! 'a word of Mission Control').List if $c.kind eq 'native';
+        my @l;
+        @l.append: row-lines('agent', $c.agent ne '' ?? $c.agent !! 'the one in front of you, or @NAME');
+        @l.append: row-lines('skills', $c.skills ?? $c.skills.join(', ') !! 'none');
+        @l.append: row-lines('requires', $c.requires ?? $c.requires.join(', ') ~ '; asked for as grants, never given by the command' !! 'nothing beyond the agent\'s own');
+        @l.append: row-lines('asks', $c.body.lines.head // '');
+        @l.List;
+    }
+
+    method check(--> Int) {
+        my @files = @!a > 1 ?? @!a[1 .. *].map(*.IO) !! (project-commands-dir($*CWD), personal-commands-dir(home-of($!env))).grep(*.defined).grep(*.d).map({ .dir(test => / '.md' $ /).sort }).flat;
+        my $fail = 0;
+        for @files -> $f { $fail++ if self.check-a-file($f) }
+        $!w.say('no command files here: .321/commands in this repository, or ~/.321/commands') unless @files || $!g.brief;
+        return $fail ?? 1 !! 0;
+    }
+
+    #| Says what is wrong with one file, or that nothing is; True when it fails.
+    method check-a-file($f --> Bool) {
+        my @p = $f.d ?? ('it is a folder; name the files',) !! command-problems((try $f.slurp) // '', file => $f.Str);
+        my $native = NATIVE.first({ .<name> eq $f.basename.subst(/ '.md' $/, '') });
+        @p.push("/{$native<name>} is 321's own; this is reached only as /project:{$native<name>} or /personal:{$native<name>}") if $native && !@p;
+        self.say-a-checked-file($f, @p);
+        so @p && !$native;
+    }
+
+    method say-a-checked-file($f, @p) {
+        if $!g.brief { $!w.say((@p ?? 'invalid' !! 'valid') ~ "	" ~ $f.Str ~ "	" ~ @p.join('; ')); return }
+        $!w.say(@p ?? "{glyph('no')} {$f.Str}: {@p.join('; ')}" !! "{glyph('yes')} {$f.Str}");
+    }
+}
+
 #| The slash commands here: what each is, where it comes from, and any
 #| file that is not one, with why.
 sub cmd-commands(Env $env, Global $g, @args --> Int) {
     my @a = @args.grep({ !.starts-with('--') });
     my $json = $g.json-out || is-in('--json', @args);
     my ($all, $bad) = commands-here($env, $g);
-    my @all = @$all;
-    my $w = $env.stdout;
+    my $said = CommandsSaid.new(:$env, :$g, :@a, json => so $json, all => @$all, :$bad, w => $env.stdout);
     given @a[0] // 'list' {
-        when 'list' {
-            my @show = @all.grep({ .user });
-            if $json {
-                $w.say(encode-json(%( schema => '321.commands.v1',
-                    commands => @all.map({ %( name => .name, kind => .kind, scope => .scope, description => .description,
-                        hint => .hint, agent => .agent, skills => [ |.skills ], requires => [ |.requires ], invocation => .invocation,
-                        context => .context, shadowed => .shadowed, |(.path ne '' ?? (path => .path) !! ()) ) }).Array,
-                    problems => $bad.map({ %( path => .[0], problem => .[1] ) }).Array )));
-                return $bad.elems ?? 1 !! 0;
-            }
-            if $g.brief {
-                $w.say(.full ~ "	" ~ .kind ~ "	" ~ (.shadowed ?? 'shadowed' !! 'used') ~ "	" ~ .description) for @show;
-                return $bad.elems ?? 1 !! 0;
-            }
-            my @l = header('commands', "{@show.grep(!*.shadowed).elems} here; type / in Mission Control"), '';
-            for <native project personal builtin skill> -> $s {
-                my @in = @show.grep({ .scope eq $s });
-                next unless @in;
-                @l.push({ native => '321 itself, no model', project => 'this repository (.321/commands)', personal => 'yours (~/.321/commands)',
-                          builtin => 'agent commands 321 brings', skill => 'installed skills, by name' }{$s});
-                for @in -> $c {
-                    my $n = '/' ~ ($c.shadowed ?? $c.full !! $c.name);
-                    @l.push(sprintf('  %-22s %s', $n, $c.description ~ ($c.shadowed ?? '  (a nearer one has the name)' !! '')));
-                }
-                @l.push('');
-            }
-            for @$bad -> $b { @l.push("{glyph('no')} {$b[0]}: {$b[1]}") }
-            @l.push('') if @$bad;
-            @l.push(next-text('write one for this repository as a .md file in .321/commands, then check it', '321 commands check'));
-            learn-say($env, @l);
-            return $bad.elems ?? 1 !! 0;
-        }
-        when 'show' {
-            return usage-error($env, 'commands', 'say which: 321 commands show NAME') unless @a > 1;
-            my $c = command-named(@all, @a[1].subst(/^ '/'/, ''));
-            without $c { $env.stderr.say("{glyph('no')} 321 commands: no command is called /{@a[1]}"); return EXIT-USAGE }
-            if $json {
-                $w.say(encode-json(%( name => $c.name, kind => $c.kind, scope => $c.scope, description => $c.description, hint => $c.hint,
-                    agent => $c.agent, skills => [ |$c.skills ], requires => [ |$c.requires ], invocation => $c.invocation,
-                    context => $c.context, body => $c.body, words => [ |$c.argv ] )));
-                return 0;
-            }
-            my @l = header("/{$c.name}", $c.description), '';
-            @l.append: row-lines('from', $c.scope ~ ($c.path ne '' ?? ", {$c.path}" !! ''));
-            if $c.kind eq 'native' {
-                @l.append: row-lines('does', $c.argv ?? "321 {$c.argv.join(' ')}, with no model" !! 'a word of Mission Control');
-            }
-            else {
-                @l.append: row-lines('agent', $c.agent ne '' ?? $c.agent !! 'the one in front of you, or @NAME');
-                @l.append: row-lines('skills', $c.skills ?? $c.skills.join(', ') !! 'none');
-                @l.append: row-lines('requires', $c.requires ?? $c.requires.join(', ') ~ '; asked for as grants, never given by the command' !! 'nothing beyond the agent\'s own');
-                @l.append: row-lines('asks', $c.body.lines.head // '');
-            }
-            @l.push('');
-            @l.push(next-text('try it', "321 /{$c.name}" ~ ($c.hint ne '' ?? " {$c.hint}" !! '')));
-            learn-say($env, @l);
-            return 0;
-        }
-        when 'check' {
-            my @files = @a > 1 ?? @a[1 .. *].map(*.IO) !! (project-commands-dir($*CWD), personal-commands-dir(home-of($env))).grep(*.defined).grep(*.d).map({ .dir(test => / '.md' $ /).sort }).flat;
-            my $fail = 0;
-            for @files -> $f {
-                my @p = $f.d ?? ('it is a folder; name the files',) !! command-problems((try $f.slurp) // '', file => $f.Str);
-                my $native = NATIVE.first({ .<name> eq $f.basename.subst(/ '.md' $/, '') });
-                @p.push("/{$native<name>} is 321's own; this is reached only as /project:{$native<name>} or /personal:{$native<name>}") if $native && !@p;
-                $fail++ if @p && !$native;
-                if $g.brief { $w.say((@p ?? 'invalid' !! 'valid') ~ "	" ~ $f.Str ~ "	" ~ @p.join('; ')); next }
-                $w.say(@p ?? "{glyph('no')} {$f.Str}: {@p.join('; ')}" !! "{glyph('yes')} {$f.Str}");
-            }
-            $w.say('no command files here: .321/commands in this repository, or ~/.321/commands') unless @files || $g.brief;
-            return $fail ?? 1 !! 0;
-        }
+        when 'list'  { return $said.list }
+        when 'show'  { return $said.show }
+        when 'check' { return $said.check }
         default { return usage-error($env, 'commands', "it is list, show or check, not '$_'") }
     }
 }
