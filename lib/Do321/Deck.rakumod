@@ -1449,55 +1449,81 @@ sub comms-lines(Crew $c, Int $w, Bool :$narrow = False, :@starts --> List) is ex
 #| something that only shows (act).  What a word sends is as careful as
 #| when it is typed: a stop or a run again still asks first.
 sub choices-for(Model $m --> List) is export {
-    if $m.layout eq 'flow' && $m.on-agent ne '' {
-        my $who = $m.crew.first({ .name eq $m.on-agent });
-        my $n = $who.defined ?? $who.display !! $m.on-agent;
-        return (
-            $m.only eq $m.on-agent ?? %( label => "Every agent's runs", act => 'all' ) !! %( label => "Only {$n}'s runs", act => 'only' ),
-            %( label => "Start $n on something", type => "/start {$m.on-agent.lc} " ),
-        ).List;
-    }
+    return choices-for-an-agent($m) if $m.layout eq 'flow' && $m.on-agent ne '';
     my $c = $m.selected;
     return (%( label => 'Start an agent on something', type => '/start ' ),).List unless $c.defined;
-    my $n = $c.display;
-    my $watch = $m.zoom ?? %( label => 'Back to every line', act => 'unzoom' )
-                        !! %( label => "Watch $n alone", act => 'zoom' );
-    my $look  = $m.evidence ?? %( label => 'Put the evidence away', act => 'evidence' )
-                            !! %( label => 'See the evidence', act => 'evidence' );
-    my $stop  = %( label => 'Stop it', word => '/stop' );
-    my $again = %( label => 'Run it again', word => '/restart' );
-    my $force = %( label => 'Force stop it', act => 'force' );
-    my $new   = %( label => "Start $n on something new", type => "/start {$c.name.lc} " );
-    my $forced = $c.phase eq 'lost' || $c.live<unswept> || control-note($c).contains('unconfirmed')
-        || ($c.phase eq 'stopping' && ($c.live<phase> // '') ne 'ended');
-    my @a = do given $c.phase {
-        when 'running'  { $watch, %( label => 'Hold it', word => '/hold' ), $stop }
-        when 'held'     { %( label => 'Carry on', word => '/resume' ), $stop, $watch }
-        when 'queued'   { %( label => 'Start it now', word => '/resume' ), $stop, $watch }
-        when 'starting' { $watch, $stop, $look }
-        when 'stopping' { $forced ?? ($force, $watch, $look) !! ($watch, $look, $new) }
-        when 'lost'     { $again, $look, $force }
-        default {
-            given $c.outcome {
-                when 'blocked' {
-                    # it said what it needs: a person may run it again with that, and nothing else
-                    my %a = $c.asks;
-                    if %a<grant> || %a<skill> {
-                        my @more = (|@(%a<grant>), |@(%a<skill>));
-                        my $word = '/restart' ~ @(%a<grant>).map({ " --grant $_" }).join ~ @(%a<skill>).map({ " --skill $_" }).join;
-                        %( label => "Run it again with {@more.join(', ')}", word => $word ), %( label => "Answer $n", type => '' ), $look
-                    }
-                    else { %( label => "Answer $n", type => '' ), $look, $again }
-                }
-                when 'done' | 'no_change' { $look, %( label => "Ask $n for more", type => '' ), $again }
-                when 'stopped'            { $again, $look, $new }
-                default                   { $again, $look, ($forced ?? $force !! $new) }
-            }
+    RunChoices.new(:$m, :$c).three;
+}
+
+#| In the flow, with the lens on an agent: its runs alone or everyone's,
+#| and something new for it.
+my sub choices-for-an-agent(Model $m --> List) {
+    my $who = $m.crew.first({ .name eq $m.on-agent });
+    my $n = $who.defined ?? $who.display !! $m.on-agent;
+    (
+        $m.only eq $m.on-agent ?? %( label => "Every agent's runs", act => 'all' ) !! %( label => "Only {$n}'s runs", act => 'only' ),
+        %( label => "Start $n on something", type => "/start {$m.on-agent.lc} " ),
+    ).List;
+}
+
+#| What can be offered for one run: each thing by name, and which three
+#| fit how the run stands.
+my class RunChoices {
+    has Model $.m;
+    has Crew $.c;
+
+    method watch { $!m.zoom ?? %( label => 'Back to every line', act => 'unzoom' ) !! %( label => "Watch {$!c.display} alone", act => 'zoom' ) }
+    method look  { $!m.evidence ?? %( label => 'Put the evidence away', act => 'evidence' ) !! %( label => 'See the evidence', act => 'evidence' ) }
+    method stop  { %( label => 'Stop it', word => '/stop' ) }
+    method again { %( label => 'Run it again', word => '/restart' ) }
+    method force { %( label => 'Force stop it', act => 'force' ) }
+    method anew  { %( label => "Start {$!c.display} on something new", type => "/start {$!c.name.lc} " ) }
+    method answer { %( label => "Answer {$!c.display}", type => '' ) }
+
+    #| A control nobody acknowledged, a run lost, or one that will not
+    #| end: the way out is to force it.
+    method must-be-forced(--> Bool) {
+        so $!c.phase eq 'lost' || $!c.live<unswept> || control-note($!c).contains('unconfirmed')
+            || ($!c.phase eq 'stopping' && ($!c.live<phase> // '') ne 'ended');
+    }
+
+    method three(--> List) {
+        my @a = self.for-its-phase;
+        # a control nobody acknowledged: the way out leads
+        @a = (self.force, |@a).head(3) if self.must-be-forced && !@a.first({ (.<act> // '') eq 'force' });
+        @a.head(3).List;
+    }
+
+    method for-its-phase(--> List) {
+        given $!c.phase {
+            when 'running'  { (self.watch, %( label => 'Hold it', word => '/hold' ), self.stop) }
+            when 'held'     { (%( label => 'Carry on', word => '/resume' ), self.stop, self.watch) }
+            when 'queued'   { (%( label => 'Start it now', word => '/resume' ), self.stop, self.watch) }
+            when 'starting' { (self.watch, self.stop, self.look) }
+            when 'stopping' { self.must-be-forced ?? (self.force, self.watch, self.look) !! (self.watch, self.look, self.anew) }
+            when 'lost'     { (self.again, self.look, self.force) }
+            default         { self.for-how-it-ended }
         }
-    };
-    # a control nobody acknowledged: the way out leads
-    @a = ($force, |@a).head(3) if $forced && !@a.first({ (.<act> // '') eq 'force' });
-    @a.head(3).List;
+    }
+
+    method for-how-it-ended(--> List) {
+        given $!c.outcome {
+            when 'blocked'            { self.for-a-blocked-run }
+            when 'done' | 'no_change' { (self.look, %( label => "Ask {$!c.display} for more", type => '' ), self.again) }
+            when 'stopped'            { (self.again, self.look, self.anew) }
+            default                   { (self.again, self.look, (self.must-be-forced ?? self.force !! self.anew)) }
+        }
+    }
+
+    #| It said what it needs: a person may run it again with that, and
+    #| nothing else.
+    method for-a-blocked-run(--> List) {
+        my %a = $!c.asks;
+        return (self.answer, self.look, self.again) unless %a<grant> || %a<skill>;
+        my @more = (|@(%a<grant>), |@(%a<skill>));
+        my $word = '/restart' ~ @(%a<grant>).map({ " --grant $_" }).join ~ @(%a<skill>).map({ " --skill $_" }).join;
+        (%( label => "Run it again with {@more.join(', ')}", word => $word ), self.answer, self.look);
+    }
 }
 
 #| Do one of the 3 2 1.  Returns False when there is no such choice.
