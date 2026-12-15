@@ -2798,12 +2798,8 @@ sub cmd-skills(Env $env, Global $g, @args --> Int) {
     SkillsCommand.new(:$env, :$g, home => home-of($env), :@a, :$json, :$version).answer($sub);
 }
 
-# ------------------------------------------------------------ completion
+# ------------------------------------------------------------ upgrade
 
-#| `321 completion bash|zsh|fish` writes the script a shell sources;
-#| `321 completion words -- <typed...>` is the seam that script calls on
-#| every TAB.  Both read the one registry that dispatch and help read, so
-#| no shell holds a list of its own and none can drift.  Completing
 #| `321 upgrade`: the latest released 321, put where this one is.  Only
 #| when a person types it; `check` only looks.  The file is compared
 #| with the sha256 its release publishes and run once to say which 321
@@ -2866,6 +2862,12 @@ sub cmd-upgrade(Env $env, Global $g, @args --> Int) {
     0;
 }
 
+# ------------------------------------------------------------ completion
+
+#| `321 completion bash|zsh|fish` writes the script a shell sources;
+#| `321 completion words -- <typed...>` is the seam that script calls on
+#| every TAB.  Both read the one registry that dispatch and help read, so
+#| no shell holds a list of its own and none can drift.  Completing
 #| nothing runs, loads no package and asks for no authority
 #| (loading-executes-nothing.cli.321.do): it reads trust.json and each
 #| package's agent.json, and writes nothing anywhere.
