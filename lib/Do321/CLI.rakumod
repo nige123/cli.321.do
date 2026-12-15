@@ -1688,191 +1688,251 @@ sub cmd-reports(Env $env, Global $g, @args --> Int) {
     reports-command($env, place-here($g), home-of($env), @$a, :$json, :$brief);
 }
 
-sub cmd-lessons(Env $env, Global $g, @args --> Int) {
-    my $home = home-of($env);
-    my @a = @args.grep({ $_ ne '--plain' });
-    my $json = $g.json-out || so @a.first('--json');
-    $g.brief = True if @a.first('--brief');
-    @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
-    my $w = $env.stdout;
-    my $place = place-here($g);
-    my %policy = (try trust-of($env).policy) // %();
-    my $sub = @a ?? @a.shift !! 'list';
-    return usage-error($env, 'lessons', "it is add, show, keep, revert, remove or review, not '$sub'") unless $sub eq 'list' | 'add' | 'show' | 'keep' | 'revert' | 'remove' | 'review';
-    if $place eq '' {
-        return no-place($env, 'there is nowhere to keep a lesson', 'lessons') unless $sub eq 'list';
-        if $json { $w.say(encode-json(%( place => Nil, lessons => [] ))); return 0 }
-        return 0 if $g.brief;
-        learn-say($env, [header('lessons', 'no repository here'), '',
+#| `321 lessons`, asked once: the place it is asked in, the policy that
+#| says what that place may draw on, the words after the verb, the form
+#| to answer in, and a method for each thing it can be asked.
+my class LessonsCommand {
+    has Env $.env;
+    has Global $.g;
+    has IO::Path $.home;
+    has Str $.place;         # the repository this is asked in; '' in none
+    has %.policy;
+    has @.a;                 # the words after the verb
+    has Bool $.json;
+    has $!w;
+
+    submethod TWEAK { $!w = $!env.stdout }
+
+    method answer(Str $sub --> Int) {
+        return self.answer-where-there-is-no-repository($sub) if $!place eq '';
+        given $sub {
+            when 'list'   { self.list-them }
+            when 'review' { self.let-the-runs-move-them }
+            when 'add'    { self.add-one }
+            when 'show' | 'keep' | 'revert' | 'remove' { self.with-the-one-named($sub) }
+        }
+    }
+
+    method answer-where-there-is-no-repository(Str $sub --> Int) {
+        return no-place($!env, 'there is nowhere to keep a lesson', 'lessons') unless $sub eq 'list';
+        if $!json { $!w.say(encode-json(%( place => Nil, lessons => [] ))); return 0 }
+        return 0 if $!g.brief;
+        learn-say($!env, [header('lessons', 'no repository here'), '',
             'A lesson is kept in the repository it was learnt in, as a file under .321/lessons, and is told to work there. This directory is in no repository.', '',
             next-text('see a repository\'s lessons', '321 --workspace <repo> lessons')]);
         return 0;
     }
-    my sub in-repo(Str $file --> Str) { $file.subst($place ~ '/', '').subst(($*HOME // '').Str, '~') }
-    my sub fail-line(Str $m, Str $advice, Str $cmd --> Int) {
-        $env.stderr.say("321 lessons: $m");
-        $env.stderr.say(next-text($advice, $cmd));
+
+    method in-repo(Str $file --> Str) { $file.subst($!place ~ '/', '').subst(($*HOME // '').Str, '~') }
+
+    method fail-line(Str $m, Str $advice, Str $cmd --> Int) {
+        $!env.stderr.say("321 lessons: $m");
+        $!env.stderr.say(next-text($advice, $cmd));
         EXIT-USAGE;
     }
-    my sub need-lesson(Str $id) {
-        my $l = lessons-in-reach($place, %policy).first({ (.<id> // '') eq $id });
+
+    #| The lesson of that id, or nothing, said.
+    method need-lesson(Str $id) {
+        my $l = lessons-in-reach($!place, %!policy).first({ (.<id> // '') eq $id });
         without $l {
-            $env.stderr.say("321: no lesson in {place-name($place)}, or in a knowledge store it may draw on, is called '$id'");
-            $env.stderr.say(next-text('see the ones there are', '321 lessons'));
+            $!env.stderr.say("321: no lesson in {place-name($!place)}, or in a knowledge store it may draw on, is called '$id'");
+            $!env.stderr.say(next-text('see the ones there are', '321 lessons'));
         }
         $l;
     }
-    my sub verdict(%c --> Str) {
+
+    #| What the runs with a lesson and without it show, in a line.
+    method verdict(%c --> Str) {
         return "applied to {many-of(%c<with><runs>, 'run')}; {MIN-SAMPLE} with it and {MIN-SAMPLE} comparable without are needed before anything can be said" unless %c<enough>;
         my sub rate(%x) { %x<runs> ?? (100 * %x<finished> / %x<runs>).round ~ '% finished' !! '' }
         my sub cost(%x) { %x<median-usd>.defined ?? 'median ' ~ money(%x<median-usd>) !! 'cost unknown' }
         "with it: {%c<with><runs>} runs, {rate(%c<with>)}, {cost(%c<with>)}, median {duration(%c<with><median-seconds> // 0)}. "
             ~ "Without: {%c<without><runs>} runs, {rate(%c<without>)}, {cost(%c<without>)}, median {duration(%c<without><median-seconds> // 0)}."
     }
-    given $sub {
-        when 'list' {
-            my @ls = lessons-in-reach($place, %policy);
-            my @stores = stores-for(%policy, $place).grep({ .<path> ne $place });
-            my @work = read-work($home, :days(365));
-            if $json {
-                $w.say(encode-json(%( place => $place, lessons => [ @ls.map({ %( |$_, label => lesson-label($_), owner => lesson-owner($_), access => lesson-access($_, %policy), comparison => compare-lesson($_, @work) ) }) ],
-                    stores => [ @stores.map({ %( name => .<name>, path => .<path>, places => [ |@(.<places>) ], |((.<providers>:exists) ?? (providers => [ |@(.<providers>) ]) !! ()) ) }) ] )));
-                return 0;
-            }
-            if $g.brief { $w.say(brief-line(.<id>, .<state>, .<place>, scope-text($_), .<text>, (.<owner> // ''))) for @ls; return 0 }
-            my $mine = @ls.grep({ (.<owner> // '') eq '' }).elems;
-            my @l = header('lessons', ($mine ?? many-of($mine, 'lesson') !! 'none yet') ~ " in {place-name($place)}"
-                ~ (@ls.elems > $mine ?? ", {@ls.elems - $mine} more it may draw on" !! '')), '';
-            for @ls -> %x {
-                my $n = @work.grep({ .place eq $place && %x<id> (elem) .lessons }).elems;
-                my $state = lesson-expired(%x) ?? 'expired' !! %x<state>;
-                @l.push: sprintf('  %-7s %-9s %s', %x<id>, $state, ((%x<owner> // '') ne '' ?? "of {%x<owner>}; " !! '') ~ "{scope-text(%x)}; applied to {many-of($n, 'run')}" ~ ($n ?? ' here' !! ''));
-                @l.append: wrap-at(%x<text>, 66).map({ (' ' x 10) ~ $_ });
-            }
-            @l.push: '' if @ls;
-            for @stores -> %s {
-                @l.append: row-lines("{%s<name>}:", "a knowledge store this repository may draw on, kept in {%s<path>.subst(($*HOME // '').Str, '~')}"
-                    ~ ((%s<providers>:exists) ?? "; a run told its lessons is placed only on {@(%s<providers> // []).join(', ') || 'no provider'}" !! ''));
-            }
-            @l.push: '' if @stores;
-            # enough kept lessons for one agent to make a skill worth writing
-            with skill-ready($place).sort(*.key).first -> $ready {
-                @l.push: next-text("{$ready.value.elems} lessons {$ready.key.uc} learnt here are kept: make them a skill of yours, to use anywhere",
-                    "321 skills make {$ready.key}-ways {$ready.value.join(' ')}");
-            }
-            @l.push: @ls ?? next-text('see whether one helps: the runs with it against the runs without', "321 lessons show {@ls[0]<id>}")
-                         !! next-text('add one; it is tried from the next run here that it applies to', '321 lessons add --agent <agent> <what was learnt...>');
-            learn-say($env, @l);
+
+    method list-them(--> Int) {
+        my @ls = lessons-in-reach($!place, %!policy);
+        my @stores = stores-for(%!policy, $!place).grep({ .<path> ne $!place });
+        my @work = read-work($!home, :days(365));
+        if $!json {
+            $!w.say(encode-json(%( place => $!place, lessons => [ @ls.map({ %( |$_, label => lesson-label($_), owner => lesson-owner($_), access => lesson-access($_, %!policy), comparison => compare-lesson($_, @work) ) }) ],
+                stores => [ @stores.map({ %( name => .<name>, path => .<path>, places => [ |@(.<places>) ], |((.<providers>:exists) ?? (providers => [ |@(.<providers>) ]) !! ()) ) }) ] )));
             return 0;
         }
-        when 'review' {
-            # let the runs move the lessons only the runs have decided
-            my @moved = review-lessons($place, read-work($home, :days(365)));
-            if $json { $w.say(encode-json(%( place => $place, reviewed => [ @moved.map({ %( id => .<id>, from => .<was>, to => .<state>, why => (.<history>[*-1]<why> // ''), figures => (.<history>[*-1]<figures> // {}) ) }) ] ))); return 0 }
-            if $g.brief { $w.say(brief-line(.<id>, .<was>, .<state>)) for @moved; return 0 }
-            learn-say($env, [header('lessons review', @moved ?? many-of(@moved.elems, 'lesson') ~ ' moved' !! 'nothing moved'), '',
-                |(@moved ?? @moved.map({ |row-lines("{.<id>}:", "{.<was>} -> {.<state>}: {.<history>[*-1]<why>}") })
-                         !! row-lines('the runs:', "no lesson on trial here has {MIN-SAMPLE} judged runs either way yet; a person's keep or revert is never moved")), '',
-                next-text('see them all', '321 lessons')]);
-            return 0;
+        if $!g.brief { $!w.say(brief-line(.<id>, .<state>, .<place>, scope-text($_), .<text>, (.<owner> // ''))) for @ls; return 0 }
+        my $mine = @ls.grep({ (.<owner> // '') eq '' }).elems;
+        my @l = header('lessons', ($mine ?? many-of($mine, 'lesson') !! 'none yet') ~ " in {place-name($!place)}"
+            ~ (@ls.elems > $mine ?? ", {@ls.elems - $mine} more it may draw on" !! '')), '';
+        for @ls -> %x {
+            my $n = @work.grep({ .place eq $!place && %x<id> (elem) .lessons }).elems;
+            my $state = lesson-expired(%x) ?? 'expired' !! %x<state>;
+            @l.push: sprintf('  %-7s %-9s %s', %x<id>, $state, ((%x<owner> // '') ne '' ?? "of {%x<owner>}; " !! '') ~ "{scope-text(%x)}; applied to {many-of($n, 'run')}" ~ ($n ?? ' here' !! ''));
+            @l.append: wrap-at(%x<text>, 66).map({ (' ' x 10) ~ $_ });
         }
-        when 'add' {
-            my (%scope, $from);
-            my ($when, $because, $to, $expires) = '', '', '', '';
-            while @a && @a[0].starts-with('--') {
-                my $f = @a.shift;
-                my $v = (@a.shift // '').Str;
-                return usage-error($env, 'lessons', "$f needs a value") if $v eq '';
-                given $f {
-                    when '--agent'   { %scope<agent> = $v }
-                    when '--skill'   { %scope<skill> = $v }
-                    when '--from'    { $from = $v }
-                    when '--when'    { $when = $v }
-                    when '--because' { $because = $v }
-                    when '--to'      { $to = $v }
-                    when '--expires' { $expires = $v }
-                    default { return usage-error($env, 'lessons', "add takes --agent, --skill, --to, --expires, --from, --when and --because, not '$f'") }
-                }
-            }
-            return usage-error($env, 'lessons', 'say what was learnt: 321 lessons add [--agent NAME] <words...>') unless @a;
-            # a lesson for more than this repository is kept where its
-            # scope's owner keeps it, and only by work in a place they listed
-            my ($keep-in, $owner) = $place, '';
-            if $to ne '' {
-                my $store = stores-for(%policy, $place).first({ .<name> eq $to });
-                without $store {
-                    my $known = knowledge-stores(%policy)[0].first({ .<name> eq $to });
-                    return fail-line($known.defined ?? "$to does not list this repository among the places that may draw on it, so nothing learnt here is kept there"
-                                                    !! "policy names no knowledge store called '$to'", 'see what this repository may draw on', '321 lessons');
-                }
-                return fail-line("the directory $to is kept in is not there: {$store<path>}", 'see what this repository may draw on', '321 lessons') unless $store<path>.IO.d;
-                ($keep-in, $owner) = $store<path>, $to;
-            }
-            my %l = (try add-lesson($keep-in, @a.join(' '), %scope, %( from => ($from.defined ?? 'run' !! 'person'), |($from.defined ?? (runId => $from) !! ()), by => who-am-i(), |($owner ne '' ?? (learntIn => place-name($place)) !! ()) ), :$when, :$because, :$expires, :$owner)) // %();
-            if $! {
-                $env.stderr.say("321: nothing was kept: {$!.message}");
-                $env.stderr.say(next-text('say it again without the secret', '321 lessons add [--agent NAME] <words...>'));
-                return EXIT-USAGE;
-            }
-            if $json { $w.say(encode-json(%l)); return 0 }
-            if $g.brief { $w.say(brief-line(%l<id>, 'trial')); return 0 }
-            learn-say($env, [header('lessons add', %l<id>), '', |row-lines('lesson:', %l<text>),
-                |row-lines('applies to:', scope-text(%l) ~ ($owner ne '' ?? ", wherever $owner is drawn on" !! ", in {place-name($place)}")),
-                |row-lines('state:', 'on trial: runs ' ~ ($owner ne '' ?? 'that may draw on it' !! 'here') ~ ' that it applies to are given it as advice, and record that they were'),
-                |row-lines('kept in:', $owner ne '' ?? "{in-repo(%l<file>)}, which is {$owner}'s own; 321 commits nothing"
-                    !! "{in-repo(%l<file>)}, this repository's own; it reaches the people who work here when it is committed, and 321 commits nothing"),
-                |row-lines('who may be told:', lesson-access(%l, %policy)),
-                |($expires ne '' ?? row-lines('until:', "$expires; after that no run is told it") !! ()), '',
-                next-text('after a few runs, see whether it helps', "321 lessons show {%l<id>}")]);
-            return 0;
+        @l.push: '' if @ls;
+        for @stores -> %s {
+            @l.append: row-lines("{%s<name>}:", "a knowledge store this repository may draw on, kept in {%s<path>.subst(($*HOME // '').Str, '~')}"
+                ~ ((%s<providers>:exists) ?? "; a run told its lessons is placed only on {@(%s<providers> // []).join(', ') || 'no provider'}" !! ''));
         }
-        when 'show' | 'keep' | 'revert' | 'remove' {
-            return usage-error($env, 'lessons', "say which lesson: 321 lessons $sub ID") unless @a;
-            my %l = (need-lesson(@a[0]) // return EXIT-USAGE).Hash;
-            given $sub {
-                when 'show' {
-                    my @work = read-work($home, :days(365));
-                    my %c = compare-lesson(%l, @work);
-                    if $json { $w.say(encode-json(%( |%l, comparison => %( enough => %c<enough>, minimumSample => MIN-SAMPLE, with => sums-doc(%c<with>), without => sums-doc(%c<without>) ) ))); return 0 }
-                    if $g.brief { $w.say(brief-line(%l<id>, %l<state>, %c<with><runs>, %c<without><runs>, (%c<enough> ?? 'comparable' !! 'too few'))); return 0 }
-                    my %p = %l<provenance> // {};
-                    learn-say($env, [header('lessons show', %l<id>), '', |row-lines('lesson:', %l<text>),
-                        |row-lines('applies to:', scope-text(%l) ~ ((%l<owner> // '') ne '' ?? ", wherever {%l<owner>} is drawn on" !! ", in {place-name($place)}")),
-                        |row-lines('state:', lesson-expired(%l) ?? "{%l<state>}, and expired on {%l<expires>}: no run is told it" !! %l<state> ~ ((%l<expires> // '') ne '' ?? ", until {%l<expires>}" !! '')),
-                        |row-lines('owner:', lesson-owner(%l) ~ ((%l<owner> // '') ne '' ?? ', a knowledge store' !! ', this repository')),
-                        |row-lines('label:', lesson-label(%l) ~ ' to its owner; what is made from it stays so unless a person makes a shared skill of it'),
-                        |row-lines('who may be told:', lesson-access(%l, %policy)),
-                        |row-lines('kept in:', in-repo(%l<file>)),
-                        |row-lines('came from:', (%p<from> eq 'outcome' | 'steer' ?? (%p<from> eq 'steer' ?? 'what a person had to tell run ' !! 'what was said of run ') ~ "{%p<runId>} ({%p<outcome>}" ~ ((%p<harness> // '') ne '' ?? ", run on {%p<harness>}" ~ ((%p<model> // '') ne '' ?? " {%p<model>}" !! '') !! '') ~ ')' !! %p<from> eq 'run' ?? "run {%p<runId>}" !! 'a person') ~ ", {%p<by> // '?'}, {%p<at> // '?'}"),
-                        |(@(%l<skills> // []) ?? row-lines('in skill:', @(%l<skills> // []).join(', ')) !! ()),
-                        |row-lines('evidence:', verdict(%c)),
-                        |row-lines('the runs say:', judge-lesson(%l, @work)<why>),
-                        |(@(%l<history> // []) ?? row-lines('decided:', @(%l<history> // []).map({ "{.<state>} by {.<by> // 'a person'}, {.<at>}" ~ ((.<why> // '') ne '' ?? ": {.<why>}" !! '') }).join('; ')) !! ()),
-                        |row-lines('mind:', 'the runs are not a controlled trial: other things may differ between them'), '',
-                        next-text('yours to say', "321 lessons keep {%l<id>}    or    321 lessons revert {%l<id>}")]);
-                    return 0;
-                }
-                when 'keep' | 'revert' {
-                    my %n = set-lesson-state(%l, ($sub eq 'keep' ?? 'kept' !! 'reverted'), @a[1 .. *].join(' '), by => who-am-i());
-                    if $json { $w.say(encode-json(%n)); return 0 }
-                    if $g.brief { $w.say(brief-line(%n<id>, %n<state>)); return 0 }
-                    learn-say($env, [header("lessons $sub", %n<id>), '', |row-lines('lesson:', %n<text>),
-                        |row-lines('now:', $sub eq 'keep' ?? 'kept: it goes on being given to the runs here that it applies to' !! 'reverted: no run is given it; it stays on record, and keep puts it back'), '',
-                        next-text('see them all', '321 lessons')]);
-                    return 0;
-                }
-                when 'remove' {
-                    remove-lesson(%l);
-                    if $json { $w.say(encode-json(%( id => %l<id>, removed => True ))); return 0 }
-                    if $g.brief { $w.say(brief-line(%l<id>, 'removed')); return 0 }
-                    learn-say($env, [header('lessons remove', %l<id>), '', |row-lines('removed:', %l<text>),
-                        |row-lines('runs:', 'the runs that were given it still say so'),
-                        |row-lines('mind:', 'where its file was committed, the history of that repository still holds it'), '', next-text('see what is left', '321 lessons')]);
-                    return 0;
-                }
+        @l.push: '' if @stores;
+        # enough kept lessons for one agent to make a skill worth writing
+        with skill-ready($!place).sort(*.key).first -> $ready {
+            @l.push: next-text("{$ready.value.elems} lessons {$ready.key.uc} learnt here are kept: make them a skill of yours, to use anywhere",
+                "321 skills make {$ready.key}-ways {$ready.value.join(' ')}");
+        }
+        @l.push: @ls ?? next-text('see whether one helps: the runs with it against the runs without', "321 lessons show {@ls[0]<id>}")
+                     !! next-text('add one; it is tried from the next run here that it applies to', '321 lessons add --agent <agent> <what was learnt...>');
+        learn-say($!env, @l);
+        return 0;
+    }
+
+    method let-the-runs-move-them(--> Int) {
+        # let the runs move the lessons only the runs have decided
+        my @moved = review-lessons($!place, read-work($!home, :days(365)));
+        if $!json { $!w.say(encode-json(%( place => $!place, reviewed => [ @moved.map({ %( id => .<id>, from => .<was>, to => .<state>, why => (.<history>[*-1]<why> // ''), figures => (.<history>[*-1]<figures> // {}) ) }) ] ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(.<id>, .<was>, .<state>)) for @moved; return 0 }
+        learn-say($!env, [header('lessons review', @moved ?? many-of(@moved.elems, 'lesson') ~ ' moved' !! 'nothing moved'), '',
+            |(@moved ?? @moved.map({ |row-lines("{.<id>}:", "{.<was>} -> {.<state>}: {.<history>[*-1]<why>}") })
+                     !! row-lines('the runs:', "no lesson on trial here has {MIN-SAMPLE} judged runs either way yet; a person's keep or revert is never moved")), '',
+            next-text('see them all', '321 lessons')]);
+        return 0;
+    }
+
+    #| The options before the words of `lessons add`, or the exit code where one was wrong.
+    method options-of-add {
+        my (%scope, $from);
+        my ($when, $because, $to, $expires) = '', '', '', '';
+        while @!a && @!a[0].starts-with('--') {
+            my $f = @!a.shift;
+            my $v = (@!a.shift // '').Str;
+            return usage-error($!env, 'lessons', "$f needs a value") if $v eq '';
+            given $f {
+                when '--agent'   { %scope<agent> = $v }
+                when '--skill'   { %scope<skill> = $v }
+                when '--from'    { $from = $v }
+                when '--when'    { $when = $v }
+                when '--because' { $because = $v }
+                when '--to'      { $to = $v }
+                when '--expires' { $expires = $v }
+                default { return usage-error($!env, 'lessons', "add takes --agent, --skill, --to, --expires, --from, --when and --because, not '$f'") }
             }
+        }
+        %( :%scope, :$from, :$when, :$because, :$to, :$expires );
+    }
+
+    #| Where a lesson is kept and whose it then is: this repository, or
+    #| the knowledge store named with --to; the exit code where that
+    #| store may not be kept in from here.
+    method where-to-keep(Str $to) {
+        # a lesson for more than this repository is kept where its
+        # scope's owner keeps it, and only by work in a place they listed
+        my ($keep-in, $owner) = $!place, '';
+        if $to ne '' {
+            my $store = stores-for(%!policy, $!place).first({ .<name> eq $to });
+            without $store {
+                my $known = knowledge-stores(%!policy)[0].first({ .<name> eq $to });
+                return self.fail-line($known.defined ?? "$to does not list this repository among the places that may draw on it, so nothing learnt here is kept there"
+                                                !! "policy names no knowledge store called '$to'", 'see what this repository may draw on', '321 lessons');
+            }
+            return self.fail-line("the directory $to is kept in is not there: {$store<path>}", 'see what this repository may draw on', '321 lessons') unless $store<path>.IO.d;
+            ($keep-in, $owner) = $store<path>, $to;
+        }
+        ($keep-in, $owner);
+    }
+
+    method add-one(--> Int) {
+        my $said = self.options-of-add;
+        return $said if $said ~~ Int;
+        my %scope = $said<scope>;
+        my ($from, $when, $because, $to, $expires) = $said<from when because to expires>;
+        return usage-error($!env, 'lessons', 'say what was learnt: 321 lessons add [--agent NAME] <words...>') unless @!a;
+        my $kept = self.where-to-keep($to);
+        return $kept if $kept ~~ Int;
+        my ($keep-in, $owner) = @$kept;
+        my %l = (try add-lesson($keep-in, @!a.join(' '), %scope, %( from => ($from.defined ?? 'run' !! 'person'), |($from.defined ?? (runId => $from) !! ()), by => who-am-i(), |($owner ne '' ?? (learntIn => place-name($!place)) !! ()) ), :$when, :$because, :$expires, :$owner)) // %();
+        if $! {
+            $!env.stderr.say("321: nothing was kept: {$!.message}");
+            $!env.stderr.say(next-text('say it again without the secret', '321 lessons add [--agent NAME] <words...>'));
+            return EXIT-USAGE;
+        }
+        if $!json { $!w.say(encode-json(%l)); return 0 }
+        if $!g.brief { $!w.say(brief-line(%l<id>, 'trial')); return 0 }
+        learn-say($!env, [header('lessons add', %l<id>), '', |row-lines('lesson:', %l<text>),
+            |row-lines('applies to:', scope-text(%l) ~ ($owner ne '' ?? ", wherever $owner is drawn on" !! ", in {place-name($!place)}")),
+            |row-lines('state:', 'on trial: runs ' ~ ($owner ne '' ?? 'that may draw on it' !! 'here') ~ ' that it applies to are given it as advice, and record that they were'),
+            |row-lines('kept in:', $owner ne '' ?? "{self.in-repo(%l<file>)}, which is {$owner}'s own; 321 commits nothing"
+                !! "{self.in-repo(%l<file>)}, this repository's own; it reaches the people who work here when it is committed, and 321 commits nothing"),
+            |row-lines('who may be told:', lesson-access(%l, %!policy)),
+            |($expires ne '' ?? row-lines('until:', "$expires; after that no run is told it") !! ()), '',
+            next-text('after a few runs, see whether it helps', "321 lessons show {%l<id>}")]);
+        return 0;
+    }
+
+    #| Show, keep, revert and remove each speak of one lesson, by its id.
+    method with-the-one-named(Str $sub --> Int) {
+        return usage-error($!env, 'lessons', "say which lesson: 321 lessons $sub ID") unless @!a;
+        my %l = (self.need-lesson(@!a[0]) // return EXIT-USAGE).Hash;
+        given $sub {
+            when 'show'            { self.show-one(%l) }
+            when 'keep' | 'revert' { self.keep-or-revert-one($sub, %l) }
+            when 'remove'          { self.remove-one(%l) }
         }
     }
+
+    method show-one(%l --> Int) {
+        my @work = read-work($!home, :days(365));
+        my %c = compare-lesson(%l, @work);
+        if $!json { $!w.say(encode-json(%( |%l, comparison => %( enough => %c<enough>, minimumSample => MIN-SAMPLE, with => sums-doc(%c<with>), without => sums-doc(%c<without>) ) ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(%l<id>, %l<state>, %c<with><runs>, %c<without><runs>, (%c<enough> ?? 'comparable' !! 'too few'))); return 0 }
+        my %p = %l<provenance> // {};
+        learn-say($!env, [header('lessons show', %l<id>), '', |row-lines('lesson:', %l<text>),
+            |row-lines('applies to:', scope-text(%l) ~ ((%l<owner> // '') ne '' ?? ", wherever {%l<owner>} is drawn on" !! ", in {place-name($!place)}")),
+            |row-lines('state:', lesson-expired(%l) ?? "{%l<state>}, and expired on {%l<expires>}: no run is told it" !! %l<state> ~ ((%l<expires> // '') ne '' ?? ", until {%l<expires>}" !! '')),
+            |row-lines('owner:', lesson-owner(%l) ~ ((%l<owner> // '') ne '' ?? ', a knowledge store' !! ', this repository')),
+            |row-lines('label:', lesson-label(%l) ~ ' to its owner; what is made from it stays so unless a person makes a shared skill of it'),
+            |row-lines('who may be told:', lesson-access(%l, %!policy)),
+            |row-lines('kept in:', self.in-repo(%l<file>)),
+            |row-lines('came from:', (%p<from> eq 'outcome' | 'steer' ?? (%p<from> eq 'steer' ?? 'what a person had to tell run ' !! 'what was said of run ') ~ "{%p<runId>} ({%p<outcome>}" ~ ((%p<harness> // '') ne '' ?? ", run on {%p<harness>}" ~ ((%p<model> // '') ne '' ?? " {%p<model>}" !! '') !! '') ~ ')' !! %p<from> eq 'run' ?? "run {%p<runId>}" !! 'a person') ~ ", {%p<by> // '?'}, {%p<at> // '?'}"),
+            |(@(%l<skills> // []) ?? row-lines('in skill:', @(%l<skills> // []).join(', ')) !! ()),
+            |row-lines('evidence:', self.verdict(%c)),
+            |row-lines('the runs say:', judge-lesson(%l, @work)<why>),
+            |(@(%l<history> // []) ?? row-lines('decided:', @(%l<history> // []).map({ "{.<state>} by {.<by> // 'a person'}, {.<at>}" ~ ((.<why> // '') ne '' ?? ": {.<why>}" !! '') }).join('; ')) !! ()),
+            |row-lines('mind:', 'the runs are not a controlled trial: other things may differ between them'), '',
+            next-text('yours to say', "321 lessons keep {%l<id>}    or    321 lessons revert {%l<id>}")]);
+        return 0;
+    }
+
+    method keep-or-revert-one(Str $sub, %l --> Int) {
+        my %n = set-lesson-state(%l, ($sub eq 'keep' ?? 'kept' !! 'reverted'), @!a[1 .. *].join(' '), by => who-am-i());
+        if $!json { $!w.say(encode-json(%n)); return 0 }
+        if $!g.brief { $!w.say(brief-line(%n<id>, %n<state>)); return 0 }
+        learn-say($!env, [header("lessons $sub", %n<id>), '', |row-lines('lesson:', %n<text>),
+            |row-lines('now:', $sub eq 'keep' ?? 'kept: it goes on being given to the runs here that it applies to' !! 'reverted: no run is given it; it stays on record, and keep puts it back'), '',
+            next-text('see them all', '321 lessons')]);
+        return 0;
+    }
+
+    method remove-one(%l --> Int) {
+        remove-lesson(%l);
+        if $!json { $!w.say(encode-json(%( id => %l<id>, removed => True ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(%l<id>, 'removed')); return 0 }
+        learn-say($!env, [header('lessons remove', %l<id>), '', |row-lines('removed:', %l<text>),
+            |row-lines('runs:', 'the runs that were given it still say so'),
+            |row-lines('mind:', 'where its file was committed, the history of that repository still holds it'), '', next-text('see what is left', '321 lessons')]);
+        return 0;
+    }
+}
+
+sub cmd-lessons(Env $env, Global $g, @args --> Int) {
+    my @a = @args.grep({ $_ ne '--plain' });
+    my $json = $g.json-out || so @a.first('--json');
+    $g.brief = True if @a.first('--brief');
+    @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
+    my $place = place-here($g);
+    my %policy = (try trust-of($env).policy) // %();
+    my $sub = @a ?? @a.shift !! 'list';
+    return usage-error($env, 'lessons', "it is add, show, keep, revert, remove or review, not '$sub'") unless $sub eq 'list' | 'add' | 'show' | 'keep' | 'revert' | 'remove' | 'review';
+    LessonsCommand.new(:$env, :$g, home => home-of($env), :$place, :%policy, :@a, :$json).answer($sub);
 }
 
 # ------------------------------------------------------- the registry, and skills
@@ -2024,233 +2084,279 @@ sub cmd-record(Env $env, Global $g, @args --> Int) {
     0;
 }
 
+#| `321 skills`, asked once: the words after the verb, the form to answer
+#| in, and a method for each thing it can be asked.
+my class SkillsCommand {
+    has Env $.env;
+    has Global $.g;
+    has IO::Path $.home;
+    has @.a;                 # the words after the verb
+    has Bool $.json;
+    has Str $.version;       # --version, for install
+    has $!w;
+
+    submethod TWEAK { $!w = $!env.stdout }
+
+    method answer(Str $sub --> Int) {
+        given $sub {
+            when 'list'      { self.list-the-skills-here }
+            when 'available' { self.list-what-the-registry-offers }
+            when 'install'   { self.install-one }
+            when 'show' | 'rollback' | 'remove' { self.with-one-that-is-here($sub) }
+            when 'make'      { self.make-one }
+            when 'draft'     { self.draft-one-for-an-agent }
+            when 'always'    { self.give-one-always }
+            when 'publish'   { self.publish-one }
+            when 'check'     { self.check-one }
+            when 'export'    { self.export-one }
+            default { return usage-error($!env, 'skills', "it is available, install, show, rollback, remove, make, draft, always, publish, export or check, not '$sub'") }
+        }
+    }
+
+    method fail-line(Str $m, Str $advice, Str $cmd --> Int) {
+        $!env.stderr.say("321: $m");
+        $!env.stderr.say(next-text($advice, $cmd));
+        EXIT-FAILED;
+    }
+
+    #| What a skill asks of the run it is given to; it grants none of it.
+    method asks(%m --> Str) { @(%m<requires> // []) ?? @(%m<requires> // []).join(', ') ~ ' (it works only where the run is granted these; it grants none)' !! 'nothing beyond the run\'s own grants' }
+
+    method list-the-skills-here(--> Int) {
+        my @s = installed-skills($!home);
+        if $!json { $!w.say(encode-json(%( skills => [ @s.map({ %( |$_, news => skill-news($!home, $_) ) }) ] ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(.<id>, .<version>, .<digest>, .<source>, skill-news($!home, $_), (.<always> ?? 'always' !! ''))) for @s; return 0 }
+        my @always = @s.grep({ so .<always> });
+        my @l = header('skills', @s ?? "{many-of(@s.elems, 'skill')} here" ~ (@always ?? ", {@always.elems} given to every run you start" !! '') !! 'none here yet'), '';
+        for @s -> %m {
+            my @notes = (%m<always> ?? 'always' !! '', skill-news($!home, %m)).grep(* ne '');
+            @l.push: sprintf('  %-28s v%-5s %s', %m<id>, %m<version>, %m<description>.substr(0, 40)) ~ (@notes ?? "   ({@notes.join('; ')})" !! '');
+        }
+        @l.push: '' if @s;
+        @l.push: @s ?? next-text('give one to a run; it adds no permission', "321 --skill {@s[0]<id>} <agent> <request...>")
+                    !! next-text('see what the registry offers you', '321 skills available');
+        learn-say($!env, @l);
+        return 0;
+    }
+
+    method list-what-the-registry-offers(--> Int) {
+        my %st = registry-state($!home);
+        my @s = registry-skills($!home);
+        my %here = installed-skills($!home).map({ .<id> => .<version> });
+        if $!json { $!w.say(encode-json(%( syncedAt => (%st<syncedAt> // Nil), url => registry-url($!home), skills => [ @s.map({ %( $_.grep({ .key ne 'instructions' }) ) }) ] ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(.<id>, .<version>, (.<sharing> // ''), (%here{.<id>} // ''), (.<description> // ''))) for @s; return 0 }
+        if (%st<syncedAt> // '') eq '' {
+            learn-say($!env, [header('skills available', 'the registry has not been read yet'), '', next-text('read what you may see', '321 registry sync')]);
+            return 0;
+        }
+        my @l = header('skills available', "{many-of(@s.elems, 'skill')}, as the registry was {age-text(%st<syncedAt>)}"), '';
+        for @s -> %r {
+            my $mark = (%here{%r<id>}:exists) ?? (%here{%r<id>} eq (%r<version> // '').Str ?? 'here' !! "here: v{%here{%r<id>}}") !! '';
+            @l.push: sprintf('  %-28s v%-5s %-8s %s', %r<id>, (%r<version> // ''), (%r<sharing> // ''), (%r<description> // '').substr(0, 36)) ~ ($mark ne '' ?? "   ($mark)" !! '');
+        }
+        @l.push: '' if @s;
+        @l.push: @s ?? next-text('install one by name', "321 skills install {@s[0]<id>}") !! next-text('read the registry again', '321 registry sync');
+        learn-say($!env, @l);
+        return 0;
+    }
+
+    method install-one(--> Int) {
+        return usage-error($!env, 'skills', 'say which skill: 321 skills install PUBLISHER/NAME') unless @!a;
+        my ($m, $what) = try install-skill($!home, @!a[0], :version($!version));
+        return self.fail-line($!.message, 'see what the registry offers you', '321 skills available') if $!;
+        my %m = $m.Hash;
+        if $!json { $!w.say(encode-json(%( |%m, result => $what ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(%m<id>, %m<version>, $what, %m<digest>)); return 0 }
+        learn-say($!env, [header('skills install', "{%m<id>} $what"), '', |row-lines('skill:', "{%m<id>} version {%m<version>}"),
+            |row-lines('from:', %m<source>), |row-lines('checked:', "its text matches the digest the registry gave ({%m<digest>.substr(0, 19)}…)"),
+            |(@(%m<previous> // []) && $what eq 'updated' ?? row-lines('kept:', "version {@(%m<previous> // []).tail}, which it replaced; 321 skills rollback {%m<id>} puts it back") !! ()),
+            |row-lines('it asks for:', self.asks(%m)), '',
+            next-text('give it to a run; it adds no permission', "321 --skill {%m<id>} <agent> <request...>")]);
+        return 0;
+    }
+
+    #| Show, rollback and remove each speak of a skill that is here.
+    method with-one-that-is-here(Str $sub --> Int) {
+        return usage-error($!env, 'skills', "say which skill: 321 skills $sub PUBLISHER/NAME") unless @!a;
+        my $have = installed-skill($!home, @!a[0]);
+        return self.fail-line("{@!a[0]} is not installed here", 'see what is', '321 skills') without $have;
+        my %m = $have.Hash;
+        given $sub {
+            when 'show'     { self.show-one(%m) }
+            when 'rollback' { self.roll-one-back(%m) }
+            when 'remove'   { self.remove-one(%m) }
+        }
+    }
+
+    method show-one(%m --> Int) {
+        my $news = skill-news($!home, %m);
+        if $!json { $!w.say(encode-json(%( |%m, news => $news ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(%m<id>, %m<version>, %m<digest>, %m<source>, %m<installedAt>)); return 0 }
+        my %p = %m<provenance> ~~ Associative ?? %m<provenance>.Hash !! {};
+        learn-say($!env, [header('skills show', %m<id>), '', |row-lines('skill:', "{%m<id>} version {%m<version>}" ~ ($news ne '' ?? "; $news" !! '')),
+            |row-lines('what:', %m<description> ~ (%m<purpose> ne '' ?? " {%m<purpose>}" !! '')),
+            |row-lines('from:', "{%m<source>}, installed {age-text(%m<installedAt>)}" ~ ((%p<createdBy> // '') ne '' ?? "; made by {%p<createdBy>}" !! '')
+                ~ (%p<adoptedFrom> ~~ Associative ?? "; adopted from {%p<adoptedFrom><id>} v{%p<adoptedFrom><version>}" !! '')),
+            |row-lines('digest:', %m<digest>),
+            |row-lines('harnesses:', @(%m<harnesses> // []) ?? @(%m<harnesses> // []).join(', ') ~ ', by its publisher\'s word' !! 'not stated'),
+            |row-lines('it asks for:', self.asks(%m)),
+            |row-lines('kept:', @(%m<previous> // []) ?? "earlier versions {@(%m<previous> // []).join(', ')}" !! 'no earlier version'), '',
+            next-text('read its words', skill-dir($!home, %m<id>).add('SKILL.md').Str.subst(($*HOME // '').Str, '~'))]);
+        return 0;
+    }
+
+    method roll-one-back(%m --> Int) {
+        my $n = try rollback-skill($!home, %m<id>);
+        return self.fail-line($!.message, 'see what is kept', "321 skills show {%m<id>}") if $!;
+        if $!json { $!w.say(encode-json($n)); return 0 }
+        if $!g.brief { $!w.say(brief-line($n<id>, $n<version>, 'rolled back', $n<digest>)); return 0 }
+        learn-say($!env, [header('skills rollback', $n<id>), '', |row-lines('now:', "version {$n<version>}, the copy this machine kept"),
+            |row-lines('was:', "version {$n<rolledBackFrom>}, kept too: installing it again brings it back"), '', next-text('see it', "321 skills show {$n<id>}")]);
+        return 0;
+    }
+
+    method remove-one(%m --> Int) {
+        remove-skill($!home, %m<id>);
+        if $!json { $!w.say(encode-json(%( id => %m<id>, removed => True ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(%m<id>, 'removed')); return 0 }
+        learn-say($!env, [header('skills remove', %m<id>), '', |row-lines('removed:', "{%m<id>} and the earlier versions kept with it"), '', next-text('see what is left', '321 skills')]);
+        return 0;
+    }
+
+    method make-one(--> Int) {
+        # a skill of this person's own: the words of a file they wrote,
+        # or the kept lessons of the repository they are in, under a name
+        my ($describe, $from) = '', '';
+        with @!a.first('--describe', :k) -> $i { $describe = (@!a[$i + 1] // '').Str; @!a.splice($i, 2) }
+        with @!a.first('--from', :k) -> $i { $from = (@!a[$i + 1] // '').Str; @!a.splice($i, 2); return usage-error($!env, 'skills', '--from takes the SKILL.md you wrote') if $from eq '' }
+        my $sharing = '';
+        for <private shared> -> $s { with @!a.first("--$s", :k) -> $i { return usage-error($!env, 'skills', 'a skill made of lessons is --private or --shared, not both') if $sharing ne ''; $sharing = $s; @!a.splice($i, 1) } }
+        return usage-error($!env, 'skills', "--$sharing is for a skill made of lessons; one you wrote yourself is yours to say") if $sharing ne '' && $from ne '';
+        my %policy = (try trust-of($!env).policy) // %();
+        return usage-error($!env, 'skills', 'say its name, and the kept lessons or the file that make it: 321 skills make NAME LESSON...   or   321 skills make NAME --from FILE')
+            if @!a < 1 || ($from eq '' && @!a < 2) || ($from ne '' && @!a > 1);
+        my ($m, $what) = try { $from ne '' ?? skill-from-file($!home, @!a[0], $from.IO) !! skill-from-lessons($!home, place-here($!g), @!a[0], @!a[1 .. *], description => $describe, :%policy, :$sharing, by => who-am-i()) };
+        return self.fail-line($!.message, 'see the open skill format', 'agentskills.io/specification') if $! && $from ne '';
+        return self.fail-line($!.message, 'see the lessons and their states', '321 lessons') if $!;
+        my %m = $m.Hash;
+        if $!json { $!w.say(encode-json(%( |%m, result => $what ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(%m<id>, %m<version>, $what, %m<digest>)); return 0 }
+        my @from = @((%m<provenance> // {})<lessons> // []);
+        learn-say($!env, [header('skills make', "{%m<id>} $what"), '',
+            |row-lines('skill:', "{%m<id>} version {%m<version>}, yours, on this machine"),
+            |row-lines('made of:', $from ne '' ?? "the words of $from, as you wrote them"
+                !! "{many-of(@from.elems, 'kept lesson')} of {place-name(place-here($!g))}: {@from.join(', ')}; they stay there, and are still told to work there"),
+            |row-lines('what:', %m<description>),
+            |((%m<provenance> // {})<confidential>
+                ?? row-lines('who it is for:', "confidential to {(%m<provenance>)<owner>}: given only to runs there, and never published")
+                !! ($from eq '' ?? row-lines('who it is for:', "yours to use anywhere and to share: you, {who-am-i()}, took these lessons' words wider by making it") !! ())),
+            |row-lines('its words:', skill-dir($!home, %m<id>).add('SKILL.md').Str.subst(($*HOME // '').Str, '~')),
+            |row-lines('use it:', "321 --skill {%m<id>} <agent> <request...>; it adds no permission"), '',
+            ((%m<provenance> // {})<confidential>
+                ?? next-text('give it to every run you start where it is allowed', "321 skills always {%m<id>}")
+                !! next-text('give it to every run you start, in any repository', "321 skills always {%m<id>}"))]);
+        return 0;
+    }
+
+    method draft-one-for-an-agent(--> Int) {
+        # what an agent's kept lessons here would make, for another program to offer; nothing is written
+        return usage-error($!env, 'skills', 'say which agent: 321 skills draft AGENT') unless @!a;
+        my %d = skill-draft(place-here($!g), @!a[0].Str);
+        if $!json { $!w.say(encode-json(%d)); return 0 }
+        unless %d<ready> {
+            learn-say($!env, [header('skills draft', @!a[0]), '',
+                |row-lines('not yet:', "{many-of(%d<kept>, 'kept lesson')} for {@!a[0]} in this repository; a skill takes {SKILL-SUGGEST-AT} that can be shared"), '',
+                next-text('see the lessons and their states', '321 lessons')]);
+            return 0;
+        }
+        $!w.print(%d<instructions>);
+        return 0;
+    }
+
+    method give-one-always(--> Int) {
+        # a skill this person gives to every run they start, in any repository
+        return usage-error($!env, 'skills', 'say which skill: 321 skills always PUBLISHER/NAME [off]') unless @!a == 1 || (@!a == 2 && @!a[1] eq 'off');
+        my $on = @!a == 1;
+        if $on {
+            # it must be usable before every run is made to carry it
+            my $why = skill-unusable($!home, @!a[0]);
+            return self.fail-line($why, 'see the skills here', '321 skills') if $why;
+        }
+        my $n = try set-skill-always($!home, @!a[0], $on);
+        return self.fail-line($!.message, 'see the skills here', '321 skills') if $!;
+        if $!json { $!w.say(encode-json($n)); return 0 }
+        if $!g.brief { $!w.say(brief-line($n<id>, $n<version>, ($on ?? 'always' !! 'off'))); return 0 }
+        learn-say($!env, [header('skills always', "{$n<id>} " ~ ($on ?? 'on' !! 'off')), '',
+            |row-lines('skill:', "{$n<id>} version {$n<version>}"),
+            |row-lines('now:', $on ?? 'given to every run you start on this machine, for every agent, as --skill would; it adds no permission'
+                                   !! 'given only to the runs you name it for with --skill'),
+            |row-lines('never:', 'added to a package a work system issued: that package is run as it was issued'), '',
+            $on ?? next-text('stop giving it to every run', "321 skills always {$n<id>} off") !! next-text('see the skills here', '321 skills')]);
+        return 0;
+    }
+
+    method publish-one(--> Int) {
+        return usage-error($!env, 'skills', "say which skill: 321 skills publish {LOCAL-PUBLISHER}/NAME") unless @!a;
+        my $p = try publish-skill($!home, @!a[0]);
+        return self.fail-line($!.message, 'see the skills here', '321 skills') if $!;
+        if $!json { $!w.say(encode-json($p)); return 0 }
+        if $!g.brief { $!w.say(brief-line($p<id>, $p<version>, $p<sharing>, ($p<created> ?? 'created' !! $p<changed> ?? 'updated' !! 'unchanged'))); return 0 }
+        learn-say($!env, [header('skills publish', "{@!a[0]} -> {$p<id>}"), '',
+            |row-lines('at the registry:', "{$p<id>} version {$p<version>}, " ~ ($p<created> ?? 'new' !! $p<changed> ?? 'a new version' !! 'unchanged: it already says this')),
+            |row-lines('who sees it:', $p<sharing> eq 'public' ?? 'everyone: it is public' !! 'your account only; a person makes it public on the registry\'s site'), '',
+            next-text('decide who may use it', $p<url> ne '' ?? $p<url> !! '321 registry')]);
+        return 0;
+    }
+
+    method check-one(--> Int) {
+        # the open Agent Skills format, checked here by a grammar: no other program
+        return usage-error($!env, 'skills', 'say which skill or folder: 321 skills check PUBLISHER/NAME|FOLDER') unless @!a;
+        my $layers = try check-skill-layers($!home, @!a[0]);
+        return self.fail-line($!.message, 'see the skills here', '321 skills') if $!;
+        my @p = (|@($layers<format>), |@($layers<bundle>));
+        my @warnings = @($layers<warnings>);
+        # format problems, bundle problems and warnings are different claims and stay apart
+        if $!json { $!w.say(encode-json(%( skill => @!a[0], valid => !@p, problems => [ |@p ], format => [ |@($layers<format>) ], bundle => [ |@($layers<bundle>) ], warnings => [ |@warnings ] ))); return @p ?? 1 !! 0 }
+        if $!g.brief { $!w.say(brief-line(@!a[0], (@p ?? 'invalid' !! 'valid'), |@p)); return @p ?? 1 !! 0 }
+        if @p {
+            learn-say($!env, [header('skills check', "{@!a[0]} does not meet the open skill format"), '',
+                |@p.map({ |row-lines('✗', $_) }), '', next-text('the format', 'agentskills.io/specification')]);
+            return 1;
+        }
+        learn-say($!env, [header('skills check', "{@!a[0]} meets the open skill format"), '',
+            |row-lines('✓', 'frontmatter, name, description and fields as agentskills.io/specification asks'),
+            |(@warnings ?? ('', |@warnings.map({ |row-lines('look at:', $_) }), |row-lines('', 'these are things to read, found by pattern; none found would not show a skill is safe')) !! ()), '',
+            next-text('put it where other harnesses load skills', skill-id-ok(@!a[0]) ?? "321 skills export {@!a[0]} ~/.claude/skills" !! 'copy the folder into a harness\'s skills folder')]);
+        return 0;
+    }
+
+    method export-one(--> Int) {
+        # the open Agent Skills folder, for any harness that reads it
+        return usage-error($!env, 'skills', 'say which skill and where: 321 skills export PUBLISHER/NAME FOLDER') if @!a < 2;
+        my $f = try export-skill($!home, @!a[0], @!a[1].IO);
+        return self.fail-line($!.message, 'see the skills here', '321 skills') if $!;
+        if $!json { $!w.say(encode-json(%( id => @!a[0], file => $f.Str ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(@!a[0], $f.Str)); return 0 }
+        learn-say($!env, [header('skills export', @!a[0]), '',
+            |row-lines('written:', $f.Str.subst(($*HOME // '').Str, '~')),
+            |row-lines('format:', 'Agent Skills (agentskills.io): a folder with SKILL.md, frontmatter naming it and saying when to use it'), '',
+            next-text('a harness that reads skills loads it from its skills folder, e.g. Claude Code', '321 skills export ' ~ @!a[0] ~ ' ~/.claude/skills')]);
+        return 0;
+    }
+}
+
 #| `321 skills`: the skills on this machine and the ones the registry
 #| offers.  Installing checks the text against its digest and keeps the
 #| version it replaces.  A skill grants nothing.
 sub cmd-skills(Env $env, Global $g, @args --> Int) {
-    my $home = home-of($env);
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
     my $version = '';
     with @a.first('--version', :k) -> $i { $version = (@a[$i + 1] // '').Str; @a.splice($i, 2) }
-    my $w = $env.stdout;
     my $sub = @a ?? @a.shift !! 'list';
-    my sub fail-line(Str $m, Str $advice, Str $cmd --> Int) {
-        $env.stderr.say("321: $m");
-        $env.stderr.say(next-text($advice, $cmd));
-        EXIT-FAILED;
-    }
-    my sub asks(%m --> Str) { @(%m<requires> // []) ?? @(%m<requires> // []).join(', ') ~ ' (it works only where the run is granted these; it grants none)' !! 'nothing beyond the run\'s own grants' }
-    given $sub {
-        when 'list' {
-            my @s = installed-skills($home);
-            if $json { $w.say(encode-json(%( skills => [ @s.map({ %( |$_, news => skill-news($home, $_) ) }) ] ))); return 0 }
-            if $g.brief { $w.say(brief-line(.<id>, .<version>, .<digest>, .<source>, skill-news($home, $_), (.<always> ?? 'always' !! ''))) for @s; return 0 }
-            my @always = @s.grep({ so .<always> });
-            my @l = header('skills', @s ?? "{many-of(@s.elems, 'skill')} here" ~ (@always ?? ", {@always.elems} given to every run you start" !! '') !! 'none here yet'), '';
-            for @s -> %m {
-                my @notes = (%m<always> ?? 'always' !! '', skill-news($home, %m)).grep(* ne '');
-                @l.push: sprintf('  %-28s v%-5s %s', %m<id>, %m<version>, %m<description>.substr(0, 40)) ~ (@notes ?? "   ({@notes.join('; ')})" !! '');
-            }
-            @l.push: '' if @s;
-            @l.push: @s ?? next-text('give one to a run; it adds no permission', "321 --skill {@s[0]<id>} <agent> <request...>")
-                        !! next-text('see what the registry offers you', '321 skills available');
-            learn-say($env, @l);
-            return 0;
-        }
-        when 'available' {
-            my %st = registry-state($home);
-            my @s = registry-skills($home);
-            my %here = installed-skills($home).map({ .<id> => .<version> });
-            if $json { $w.say(encode-json(%( syncedAt => (%st<syncedAt> // Nil), url => registry-url($home), skills => [ @s.map({ %( $_.grep({ .key ne 'instructions' }) ) }) ] ))); return 0 }
-            if $g.brief { $w.say(brief-line(.<id>, .<version>, (.<sharing> // ''), (%here{.<id>} // ''), (.<description> // ''))) for @s; return 0 }
-            if (%st<syncedAt> // '') eq '' {
-                learn-say($env, [header('skills available', 'the registry has not been read yet'), '', next-text('read what you may see', '321 registry sync')]);
-                return 0;
-            }
-            my @l = header('skills available', "{many-of(@s.elems, 'skill')}, as the registry was {age-text(%st<syncedAt>)}"), '';
-            for @s -> %r {
-                my $mark = (%here{%r<id>}:exists) ?? (%here{%r<id>} eq (%r<version> // '').Str ?? 'here' !! "here: v{%here{%r<id>}}") !! '';
-                @l.push: sprintf('  %-28s v%-5s %-8s %s', %r<id>, (%r<version> // ''), (%r<sharing> // ''), (%r<description> // '').substr(0, 36)) ~ ($mark ne '' ?? "   ($mark)" !! '');
-            }
-            @l.push: '' if @s;
-            @l.push: @s ?? next-text('install one by name', "321 skills install {@s[0]<id>}") !! next-text('read the registry again', '321 registry sync');
-            learn-say($env, @l);
-            return 0;
-        }
-        when 'install' {
-            return usage-error($env, 'skills', 'say which skill: 321 skills install PUBLISHER/NAME') unless @a;
-            my ($m, $what) = try install-skill($home, @a[0], :$version);
-            return fail-line($!.message, 'see what the registry offers you', '321 skills available') if $!;
-            my %m = $m.Hash;
-            if $json { $w.say(encode-json(%( |%m, result => $what ))); return 0 }
-            if $g.brief { $w.say(brief-line(%m<id>, %m<version>, $what, %m<digest>)); return 0 }
-            learn-say($env, [header('skills install', "{%m<id>} $what"), '', |row-lines('skill:', "{%m<id>} version {%m<version>}"),
-                |row-lines('from:', %m<source>), |row-lines('checked:', "its text matches the digest the registry gave ({%m<digest>.substr(0, 19)}…)"),
-                |(@(%m<previous> // []) && $what eq 'updated' ?? row-lines('kept:', "version {@(%m<previous> // []).tail}, which it replaced; 321 skills rollback {%m<id>} puts it back") !! ()),
-                |row-lines('it asks for:', asks(%m)), '',
-                next-text('give it to a run; it adds no permission', "321 --skill {%m<id>} <agent> <request...>")]);
-            return 0;
-        }
-        when 'show' | 'rollback' | 'remove' {
-            return usage-error($env, 'skills', "say which skill: 321 skills $sub PUBLISHER/NAME") unless @a;
-            my $have = installed-skill($home, @a[0]);
-            return fail-line("{@a[0]} is not installed here", 'see what is', '321 skills') without $have;
-            my %m = $have.Hash;
-            given $sub {
-                when 'show' {
-                    my $news = skill-news($home, %m);
-                    if $json { $w.say(encode-json(%( |%m, news => $news ))); return 0 }
-                    if $g.brief { $w.say(brief-line(%m<id>, %m<version>, %m<digest>, %m<source>, %m<installedAt>)); return 0 }
-                    my %p = %m<provenance> ~~ Associative ?? %m<provenance>.Hash !! {};
-                    learn-say($env, [header('skills show', %m<id>), '', |row-lines('skill:', "{%m<id>} version {%m<version>}" ~ ($news ne '' ?? "; $news" !! '')),
-                        |row-lines('what:', %m<description> ~ (%m<purpose> ne '' ?? " {%m<purpose>}" !! '')),
-                        |row-lines('from:', "{%m<source>}, installed {age-text(%m<installedAt>)}" ~ ((%p<createdBy> // '') ne '' ?? "; made by {%p<createdBy>}" !! '')
-                            ~ (%p<adoptedFrom> ~~ Associative ?? "; adopted from {%p<adoptedFrom><id>} v{%p<adoptedFrom><version>}" !! '')),
-                        |row-lines('digest:', %m<digest>),
-                        |row-lines('harnesses:', @(%m<harnesses> // []) ?? @(%m<harnesses> // []).join(', ') ~ ', by its publisher\'s word' !! 'not stated'),
-                        |row-lines('it asks for:', asks(%m)),
-                        |row-lines('kept:', @(%m<previous> // []) ?? "earlier versions {@(%m<previous> // []).join(', ')}" !! 'no earlier version'), '',
-                        next-text('read its words', skill-dir($home, %m<id>).add('SKILL.md').Str.subst(($*HOME // '').Str, '~'))]);
-                    return 0;
-                }
-                when 'rollback' {
-                    my $n = try rollback-skill($home, %m<id>);
-                    return fail-line($!.message, 'see what is kept', "321 skills show {%m<id>}") if $!;
-                    if $json { $w.say(encode-json($n)); return 0 }
-                    if $g.brief { $w.say(brief-line($n<id>, $n<version>, 'rolled back', $n<digest>)); return 0 }
-                    learn-say($env, [header('skills rollback', $n<id>), '', |row-lines('now:', "version {$n<version>}, the copy this machine kept"),
-                        |row-lines('was:', "version {$n<rolledBackFrom>}, kept too: installing it again brings it back"), '', next-text('see it', "321 skills show {$n<id>}")]);
-                    return 0;
-                }
-                when 'remove' {
-                    remove-skill($home, %m<id>);
-                    if $json { $w.say(encode-json(%( id => %m<id>, removed => True ))); return 0 }
-                    if $g.brief { $w.say(brief-line(%m<id>, 'removed')); return 0 }
-                    learn-say($env, [header('skills remove', %m<id>), '', |row-lines('removed:', "{%m<id>} and the earlier versions kept with it"), '', next-text('see what is left', '321 skills')]);
-                    return 0;
-                }
-            }
-        }
-        when 'make' {
-            # a skill of this person's own: the words of a file they wrote,
-            # or the kept lessons of the repository they are in, under a name
-            my ($describe, $from) = '', '';
-            with @a.first('--describe', :k) -> $i { $describe = (@a[$i + 1] // '').Str; @a.splice($i, 2) }
-            with @a.first('--from', :k) -> $i { $from = (@a[$i + 1] // '').Str; @a.splice($i, 2); return usage-error($env, 'skills', '--from takes the SKILL.md you wrote') if $from eq '' }
-            my $sharing = '';
-            for <private shared> -> $s { with @a.first("--$s", :k) -> $i { return usage-error($env, 'skills', 'a skill made of lessons is --private or --shared, not both') if $sharing ne ''; $sharing = $s; @a.splice($i, 1) } }
-            return usage-error($env, 'skills', "--$sharing is for a skill made of lessons; one you wrote yourself is yours to say") if $sharing ne '' && $from ne '';
-            my %policy = (try trust-of($env).policy) // %();
-            return usage-error($env, 'skills', 'say its name, and the kept lessons or the file that make it: 321 skills make NAME LESSON...   or   321 skills make NAME --from FILE')
-                if @a < 1 || ($from eq '' && @a < 2) || ($from ne '' && @a > 1);
-            my ($m, $what) = try { $from ne '' ?? skill-from-file($home, @a[0], $from.IO) !! skill-from-lessons($home, place-here($g), @a[0], @a[1 .. *], description => $describe, :%policy, :$sharing, by => who-am-i()) };
-            return fail-line($!.message, 'see the open skill format', 'agentskills.io/specification') if $! && $from ne '';
-            return fail-line($!.message, 'see the lessons and their states', '321 lessons') if $!;
-            my %m = $m.Hash;
-            if $json { $w.say(encode-json(%( |%m, result => $what ))); return 0 }
-            if $g.brief { $w.say(brief-line(%m<id>, %m<version>, $what, %m<digest>)); return 0 }
-            my @from = @((%m<provenance> // {})<lessons> // []);
-            learn-say($env, [header('skills make', "{%m<id>} $what"), '',
-                |row-lines('skill:', "{%m<id>} version {%m<version>}, yours, on this machine"),
-                |row-lines('made of:', $from ne '' ?? "the words of $from, as you wrote them"
-                    !! "{many-of(@from.elems, 'kept lesson')} of {place-name(place-here($g))}: {@from.join(', ')}; they stay there, and are still told to work there"),
-                |row-lines('what:', %m<description>),
-                |((%m<provenance> // {})<confidential>
-                    ?? row-lines('who it is for:', "confidential to {(%m<provenance>)<owner>}: given only to runs there, and never published")
-                    !! ($from eq '' ?? row-lines('who it is for:', "yours to use anywhere and to share: you, {who-am-i()}, took these lessons' words wider by making it") !! ())),
-                |row-lines('its words:', skill-dir($home, %m<id>).add('SKILL.md').Str.subst(($*HOME // '').Str, '~')),
-                |row-lines('use it:', "321 --skill {%m<id>} <agent> <request...>; it adds no permission"), '',
-                ((%m<provenance> // {})<confidential>
-                    ?? next-text('give it to every run you start where it is allowed', "321 skills always {%m<id>}")
-                    !! next-text('give it to every run you start, in any repository', "321 skills always {%m<id>}"))]);
-            return 0;
-        }
-        when 'draft' {
-            # what an agent's kept lessons here would make, for another program to offer; nothing is written
-            return usage-error($env, 'skills', 'say which agent: 321 skills draft AGENT') unless @a;
-            my %d = skill-draft(place-here($g), @a[0].Str);
-            if $json { $w.say(encode-json(%d)); return 0 }
-            unless %d<ready> {
-                learn-say($env, [header('skills draft', @a[0]), '',
-                    |row-lines('not yet:', "{many-of(%d<kept>, 'kept lesson')} for {@a[0]} in this repository; a skill takes {SKILL-SUGGEST-AT} that can be shared"), '',
-                    next-text('see the lessons and their states', '321 lessons')]);
-                return 0;
-            }
-            $w.print(%d<instructions>);
-            return 0;
-        }
-        when 'always' {
-            # a skill this person gives to every run they start, in any repository
-            return usage-error($env, 'skills', 'say which skill: 321 skills always PUBLISHER/NAME [off]') unless @a == 1 || (@a == 2 && @a[1] eq 'off');
-            my $on = @a == 1;
-            if $on {
-                # it must be usable before every run is made to carry it
-                my $why = skill-unusable($home, @a[0]);
-                return fail-line($why, 'see the skills here', '321 skills') if $why;
-            }
-            my $n = try set-skill-always($home, @a[0], $on);
-            return fail-line($!.message, 'see the skills here', '321 skills') if $!;
-            if $json { $w.say(encode-json($n)); return 0 }
-            if $g.brief { $w.say(brief-line($n<id>, $n<version>, ($on ?? 'always' !! 'off'))); return 0 }
-            learn-say($env, [header('skills always', "{$n<id>} " ~ ($on ?? 'on' !! 'off')), '',
-                |row-lines('skill:', "{$n<id>} version {$n<version>}"),
-                |row-lines('now:', $on ?? 'given to every run you start on this machine, for every agent, as --skill would; it adds no permission'
-                                       !! 'given only to the runs you name it for with --skill'),
-                |row-lines('never:', 'added to a package a work system issued: that package is run as it was issued'), '',
-                $on ?? next-text('stop giving it to every run', "321 skills always {$n<id>} off") !! next-text('see the skills here', '321 skills')]);
-            return 0;
-        }
-        when 'publish' {
-            return usage-error($env, 'skills', "say which skill: 321 skills publish {LOCAL-PUBLISHER}/NAME") unless @a;
-            my $p = try publish-skill($home, @a[0]);
-            return fail-line($!.message, 'see the skills here', '321 skills') if $!;
-            if $json { $w.say(encode-json($p)); return 0 }
-            if $g.brief { $w.say(brief-line($p<id>, $p<version>, $p<sharing>, ($p<created> ?? 'created' !! $p<changed> ?? 'updated' !! 'unchanged'))); return 0 }
-            learn-say($env, [header('skills publish', "{@a[0]} -> {$p<id>}"), '',
-                |row-lines('at the registry:', "{$p<id>} version {$p<version>}, " ~ ($p<created> ?? 'new' !! $p<changed> ?? 'a new version' !! 'unchanged: it already says this')),
-                |row-lines('who sees it:', $p<sharing> eq 'public' ?? 'everyone: it is public' !! 'your account only; a person makes it public on the registry\'s site'), '',
-                next-text('decide who may use it', $p<url> ne '' ?? $p<url> !! '321 registry')]);
-            return 0;
-        }
-        when 'check' {
-            # the open Agent Skills format, checked here by a grammar: no other program
-            return usage-error($env, 'skills', 'say which skill or folder: 321 skills check PUBLISHER/NAME|FOLDER') unless @a;
-            my $layers = try check-skill-layers($home, @a[0]);
-            return fail-line($!.message, 'see the skills here', '321 skills') if $!;
-            my @p = (|@($layers<format>), |@($layers<bundle>));
-            my @warnings = @($layers<warnings>);
-            # format problems, bundle problems and warnings are different claims and stay apart
-            if $json { $w.say(encode-json(%( skill => @a[0], valid => !@p, problems => [ |@p ], format => [ |@($layers<format>) ], bundle => [ |@($layers<bundle>) ], warnings => [ |@warnings ] ))); return @p ?? 1 !! 0 }
-            if $g.brief { $w.say(brief-line(@a[0], (@p ?? 'invalid' !! 'valid'), |@p)); return @p ?? 1 !! 0 }
-            if @p {
-                learn-say($env, [header('skills check', "{@a[0]} does not meet the open skill format"), '',
-                    |@p.map({ |row-lines('✗', $_) }), '', next-text('the format', 'agentskills.io/specification')]);
-                return 1;
-            }
-            learn-say($env, [header('skills check', "{@a[0]} meets the open skill format"), '',
-                |row-lines('✓', 'frontmatter, name, description and fields as agentskills.io/specification asks'),
-                |(@warnings ?? ('', |@warnings.map({ |row-lines('look at:', $_) }), |row-lines('', 'these are things to read, found by pattern; none found would not show a skill is safe')) !! ()), '',
-                next-text('put it where other harnesses load skills', skill-id-ok(@a[0]) ?? "321 skills export {@a[0]} ~/.claude/skills" !! 'copy the folder into a harness\'s skills folder')]);
-            return 0;
-        }
-        when 'export' {
-            # the open Agent Skills folder, for any harness that reads it
-            return usage-error($env, 'skills', 'say which skill and where: 321 skills export PUBLISHER/NAME FOLDER') if @a < 2;
-            my $f = try export-skill($home, @a[0], @a[1].IO);
-            return fail-line($!.message, 'see the skills here', '321 skills') if $!;
-            if $json { $w.say(encode-json(%( id => @a[0], file => $f.Str ))); return 0 }
-            if $g.brief { $w.say(brief-line(@a[0], $f.Str)); return 0 }
-            learn-say($env, [header('skills export', @a[0]), '',
-                |row-lines('written:', $f.Str.subst(($*HOME // '').Str, '~')),
-                |row-lines('format:', 'Agent Skills (agentskills.io): a folder with SKILL.md, frontmatter naming it and saying when to use it'), '',
-                next-text('a harness that reads skills loads it from its skills folder, e.g. Claude Code', '321 skills export ' ~ @a[0] ~ ' ~/.claude/skills')]);
-            return 0;
-        }
-        default { return usage-error($env, 'skills', "it is available, install, show, rollback, remove, make, draft, always, publish, export or check, not '$sub'") }
-    }
+    SkillsCommand.new(:$env, :$g, home => home-of($env), :@a, :$json, :$version).answer($sub);
 }
 
 # ------------------------------------------------------------ completion
