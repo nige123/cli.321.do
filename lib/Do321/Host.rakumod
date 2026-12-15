@@ -1052,43 +1052,57 @@ sub force-stop(RunDir $r --> Hash) is export {
     return %( done => False, why => "it has already ended: {%l<outcome>}" ) if %l<phase> eq 'ended' && !%l<unswept>;
     my %h = $r.host;
     my @signalled;
-    if %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') {
-        my $hp = %h<pid>.Int;
-        @signalled = sweep($hp);
-        send-signal($hp, SIGTERM);
-        my $deadline = now + KILL-GRACE;
-        sleep 0.1 while now < $deadline && same-process($hp, %h<startTicks>.Int, '');
-        my $sig = 'TERM';
-        if same-process($hp, %h<startTicks>.Int, '') { send-signal($hp, SIGKILL); $sig = 'KILL' }
-        @signalled.push(%( pid => $hp, command => 'the run host', signal => $sig ));
-    }
-    elsif %h && (%h<bootId> // '') eq boot-id() {
-        # The host is gone.  What it ran may still be alive: every process
-        # its last snapshot named that is still that same process, and
-        # every process in the host's session or in a session one of those
-        # led (a background task that set up its own).
-        my %tree = (read-json-file($r.dir.add('tree.json')) // {}).Hash;
-        my %sids;
-        %sids{%h<sid>.Int} = True if (%h<sid> // 0) > 1;
-        my %kill;
-        for @(%tree<processes> // []) -> %p {
-            next unless same-process(%p<pid>.Int, %p<start>.Int, '');
-            %kill{%p<pid>.Int} = True;
-            %sids{%p<sid>.Int} = True if %p<sid>.Int == %p<pid>.Int;    # it leads its own session
-        }
-        for '/proc'.IO.dir.grep({ .basename ~~ /^ \d+ $/ }) -> $d {
-            my %s = proc-stat($d.basename.Int) // next;
-            %kill{%s<pid>} = True if %sids{%s<sid>} && %s<pid> != my-pid();
-        }
-        for %kill.keys.map(*.Int).sort -> $pid {
-            my $cmd = proc-cmdline($pid).substr(0, 200);
-            send-signal($pid, SIGKILL) and @signalled.push(%( pid => $pid, command => $cmd, signal => 'KILL' ));
-        }
-    }
+    if %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') { @signalled = stop-its-host(%h) }
+    elsif %h && (%h<bootId> // '') eq boot-id() { @signalled = stop-what-the-gone-host-left($r, %h) }
     sleep 0.3;
     my $recorded = $r.receipt-file.e ?? False !! record-ended($r, %(
         summary => @signalled ?? "stopped by force; the run left no receipt" !! "the host was gone and left no receipt; nothing of it was still running",
         hostPid => %h<pid> // Nil, lastHeartbeat => ($r.status<heartbeatAt> // ''), signalled => @signalled, observedBy => 'force-stop' ));
     try $r.live-file.unlink;
     %( done => True, signalled => @signalled, recorded => $recorded, receipt => $r.receipt-file.e );
+}
+
+#| Its host is still the process host.json names: take everything below
+#| it, then ask it to end, and end it if it has not within the grace.
+sub stop-its-host(%h --> Array) {
+    my $hp = %h<pid>.Int;
+    my @signalled = sweep($hp);
+    send-signal($hp, SIGTERM);
+    my $deadline = now + KILL-GRACE;
+    sleep 0.1 while now < $deadline && same-process($hp, %h<startTicks>.Int, '');
+    my $sig = 'TERM';
+    if same-process($hp, %h<startTicks>.Int, '') { send-signal($hp, SIGKILL); $sig = 'KILL' }
+    @signalled.push(%( pid => $hp, command => 'the run host', signal => $sig ));
+    @signalled;
+}
+
+#| The host is gone.  What it ran may still be alive: every process
+#| its last snapshot named that is still that same process, and
+#| every process in the host's session or in a session one of those
+#| led (a background task that set up its own).
+sub stop-what-the-gone-host-left(RunDir $r, %h --> Array) {
+    my @signalled;
+    for what-the-gone-host-left($r, %h) -> $pid {
+        my $cmd = proc-cmdline($pid).substr(0, 200);
+        send-signal($pid, SIGKILL) and @signalled.push(%( pid => $pid, command => $cmd, signal => 'KILL' ));
+    }
+    @signalled;
+}
+
+#| Its processes still alive, by pid, lowest first: never this one.
+sub what-the-gone-host-left(RunDir $r, %h --> List) {
+    my %tree = (read-json-file($r.dir.add('tree.json')) // {}).Hash;
+    my %sids;
+    %sids{%h<sid>.Int} = True if (%h<sid> // 0) > 1;
+    my %kill;
+    for @(%tree<processes> // []) -> %p {
+        next unless same-process(%p<pid>.Int, %p<start>.Int, '');
+        %kill{%p<pid>.Int} = True;
+        %sids{%p<sid>.Int} = True if %p<sid>.Int == %p<pid>.Int;    # it leads its own session
+    }
+    for '/proc'.IO.dir.grep({ .basename ~~ /^ \d+ $/ }) -> $d {
+        my %s = proc-stat($d.basename.Int) // next;
+        %kill{%s<pid>} = True if %sids{%s<sid>} && %s<pid> != my-pid();
+    }
+    %kill.keys.map(*.Int).sort.eager.List;
 }
