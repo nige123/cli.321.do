@@ -1153,9 +1153,12 @@ sub draw-rail(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $w, Str $e
 #| A run's evidence, each row from a file or the kernel, with its source
 #| where the words alone would overclaim.
 sub evidence-rows(Crew $c --> List) is export {
+    (|rows-on-how-it-stands($c), |rows-on-what-it-used($c), |rows-on-what-it-knew($c),
+     |rows-on-its-host($c), |rows-on-where-it-works($c), |rows-on-its-record($c)).List;
+}
+
+my sub rows-on-how-it-stands(Crew $c --> Array) {
     my $s = $c.state;
-    my %h = $c.rd.host;
-    my $hb = $c.heartbeat-age;
     my @r;
     @r.push(['phase', $c.phase ~ ($c.outcome ne '' ?? ", {$c.outcome}" !! ''), '']);
     my $h = $c.harness;
@@ -1167,11 +1170,22 @@ sub evidence-rows(Crew $c --> List) is export {
     my $held = held-words($c.rd.receipt);
     @r.push(['held to', $held ~ ', by policy', '']) if $held ne '';
     @r.push(['ran on', $s.ran-on ~ ($s.profile ne '' ?? " ({$s.profile})" !! ''), '']) if $s.ran-on ne '';
+    @r;
+}
+
+my sub rows-on-what-it-used(Crew $c --> Array) {
+    my $s = $c.state;
+    my @r;
     @r.push(['attempts', $s.attempts.Str, '']);
     @r.push(['tools', many-of($s.tools, 'call'), '']);
     @r.push(['cost', $s.cost-reported ?? "{$s.cost-text}, as the harness reported it" !! 'none reported yet', '']);
     @r.push(['tokens', $s.tokens-text ne '' ?? $s.tokens-text !! 'not reported', $s.tokens-text ne '' ?? '' !! 'dim']);
-    # what the run was started knowing, and what has been said of it since
+    @r;
+}
+
+#| What the run was started knowing, and what has been said of it since.
+my sub rows-on-what-it-knew(Crew $c --> Array) {
+    my @r;
     my %ap = runs-applied($c.rd.dir.parent.parent){$c.id} // {};
     @r.push(['place', %ap<place>, '']) if (%ap<place> // '') ne '';
     @r.push(['lessons', @(%ap<lessons> // []).join(', ') ~ ', given as advice', '']) if @(%ap<lessons> // []);
@@ -1179,6 +1193,13 @@ sub evidence-rows(Crew $c --> List) is export {
         my %oc = run-outcomes($c.rd.dir.parent.parent){$c.id} // {};
         @r.push(['outcome', (%oc<outcome> // '') ne '' ?? "{%oc<outcome>}, said by {%oc<by> // '?'}" !! 'not yet said: 321 outcome ' ~ $c.short ~ ' accepted', (%oc<outcome> // '') ne '' ?? '' !! 'dim']);
     }
+    @r;
+}
+
+my sub rows-on-its-host(Crew $c --> Array) {
+    my %h = $c.rd.host;
+    my $hb = $c.heartbeat-age;
+    my @r;
     @r.push(['host', %h<pid> ?? "pid {%h<pid>}" ~ ($hb >= 0 ?? ", heartbeat {$hb}s ago" !! '') !! 'not started yet',
              $hb > HEARTBEAT-STALE && $c.active ?? 'wait' !! '']);
     my $u = $c.status<usage>;
@@ -1187,6 +1208,11 @@ sub evidence-rows(Crew $c --> List) is export {
         @r.push(['below it', "$n process{$n == 1 ?? '' !! 'es'}", '']);
         @r.push(['cpu, mem', sprintf('%.1fs, %d MB', ($u<cpuSeconds> // 0).Num, (($u<rssBytes> // 0) / 1_048_576).Int), '']);
     }
+    @r;
+}
+
+my sub rows-on-where-it-works(Crew $c --> Array) {
+    my @r;
     @r.push(['workspace', ($c.run<workspace> // '') || 'none', '']);
     # where the work came from: the issuer's own references, or this machine
     @r.push(['from', $c.origin ne '' ?? $c.origin !! 'started here' ~ ((($c.run<launchedBy> // {})<via> // '') eq 'mission-control' ?? ', in Mission Control' !! ''), '']);
@@ -1194,11 +1220,17 @@ sub evidence-rows(Crew $c --> List) is export {
     with iz4-last-line(($c.run<workspace> // '') ~~ Str ?? ($c.run<workspace> // '') !! '') -> $iz4 {
         @r.push(['iz4', $iz4.subst(/^ \S+ ' IZ4: '/, ''), $iz4.starts-with('◈') ?? 'ok' !! $iz4.starts-with('✗') ?? 'bad' !! 'wait']) if $iz4 ne '';
     }
+    @r;
+}
+
+my sub rows-on-its-record(Crew $c --> Array) {
+    my $s = $c.state;
+    my @r;
     my $ctl = control-note($c) || $s.open-control;
     @r.push(['control', $ctl || 'none open', $ctl.contains('unconfirmed') ?? 'wait' !! '']);
     @r.push(['receipt', $c.rd.receipt-file.e ?? 'written by the runtime' !! $c.rd.ended-file.e ?? 'none; ended.json has the basis' !! 'not yet', '']);
     @r.push(['log', many-of($c.total, 'line') ~ ($s.dropped ?? ", {$s.dropped} only in events.jsonl" !! ''), '']);
-    @r.List;
+    @r;
 }
 
 sub draw-evidence(Canvas $cv, Crew $c, Int $top, Int $bottom, Int $left, Int $w) {
