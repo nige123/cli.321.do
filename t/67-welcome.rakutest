@@ -24,6 +24,7 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
         ok (^120).first({ down($before, $_) ~~ / $name \s+ $n / }).defined, "$name is written down the side of rocket $n, over its number" or diag $before.text;
     }
     is $before.text.comb('■').elems, 18, 'and at the windows of each, the same six agents';
+    is $before.text.comb('❮▣❯').elems, 3, 'and 321\'s mark on each';
     ok $before.text.contains('─'), 'they stand on the sea, under the stars';
     nok $before.text ~~ / <[▓▒]> /, 'nothing is lit before the count';
     nok $before.text.contains('3 ·'), 'and nothing is counted';
@@ -37,10 +38,11 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
     ok $two.text.contains('3 · 2') && !$two.text.contains('· 1'), 'then 2 is said' or diag $two.text;
     ok row-of($two, 'Codex') < row-of($before, 'Codex'), 'and 2 climbs';
     is row-of($two, 'Gemini'), row-of($before, 'Gemini'), 'while 1 waits';
+    my $gone = welcome-frame(500 + RISE + 50, 40, 120);
+    ok !row-of($gone, 'Claude').defined && row-of($gone, 'Gemini').defined, '3 flies clean off the top of the screen while 1 is still in the sky' or diag $gone.text;
     my $away = welcome-frame(AWAY, 40, 120);
     ok $away.text.contains('3 · 2 · 1 · do'), 'then 1, and do' or diag $away.text;
-    my %climbed = <Claude Codex Gemini>.map({ $_ => row-of($before, $_) - row-of($away, $_) });
-    ok %climbed<Gemini> > %climbed<Claude> && %climbed<Gemini> > %climbed<Codex>, 'the last away climbs furthest' or diag %climbed.raku;
+    ok !$away.text.contains('▲') && !$away.text.contains('❮▣❯'), 'and all three have gone, every rocket off the screen' or diag $away.text;
     ok $away.text.contains('Your agents. Your harness.'), 'and it says what it means';
     is welcome-frame(AWAY, 40, 120).text, $away.text, 'the same moment is the same frame';
     {
@@ -56,6 +58,8 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
         temp %*ENV<COLORTERM> = '';
         temp %*ENV<TERM> = 'xterm';
         nok welcome-frame(1000, 40, 120).grid.map({ |$_ }).first({ .[1].contains('#') }).defined, 'on sixteen colours, no shades it cannot show';
+        my $solid = welcome-frame(400, 40, 120);
+        ok (^120).first({ down($solid, $_) ~~ / 'Claude Code' \s+ 3 / }).defined, 'and a name down a solid body still reads as words' or diag $solid.text;
     }
     my $short = welcome-frame(2400, 24, 80);
     ok ('Claude Code', 'Codex', 'Gemini').map(-> $n { $short.text.contains($n) || (^80).first({ down($short, $_).contains($n) }).defined }).all,
@@ -73,6 +77,9 @@ subtest 'the brand, and the person by name' => {
     ok $cv.text.contains('Welcome, sam.'), 'the person by name';
     nok welcome-frame(NAMED + 100, 24, 80).text.contains('Welcome'), 'nobody is named who is not known';
     is welcome-frame(NAMED + 100, 24, 80, name => 'sam').text, $cv.text, 'the same moment is the same frame';
+    my $wide = welcome-frame(NAMED + 100, 40, 120);
+    ok $wide.text.lines.first(*.contains('321.do')).index('321.do') > 60, 'the brand grows where the rockets stood, not in the middle' or diag $wide.text;
+    ok $wide.text.lines.first(*.contains('Drive agents')).chars <= 120, 'and its words fit on the screen';
 }
 
 subtest 'small screens, plain terminals, no motion' => {
@@ -93,6 +100,7 @@ subtest 'arrival: the mark goes to the lens on Mission Control' => {
         $cv.put(5, 10, '■■', 'ok'); $cv.put(5, 12, '❮', 'now'); $cv.put(5, 13, '▣', 'now'); $cv.put(5, 14, '❯', 'now');
         $cv;
     };
+    ok welcome-arrive(screen(), ARRIVE).line(12).index('❮') > 40, 'it leaves from where the brand went small, where the rockets stood';
     my $mid = welcome-arrive(screen(), (ARRIVE + WELCOME-END) div 2);
     is $mid.text.comb('❮').elems, 2, 'one lens on its way, and the header\'s mark';
     nok $mid.line(5).contains('❮'), 'the lens has left its run while it travels';
