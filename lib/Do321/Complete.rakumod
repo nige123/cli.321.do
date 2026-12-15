@@ -165,55 +165,61 @@ my class Typing {
     }
 }
 
+my constant BASH-SCRIPT = q:to/SH/;
+# 321 completion for bash.  Install with:
+#   321 completion bash >> ~/.bashrc
+_321_complete() {
+    local words candidates
+    words=("${COMP_WORDS[@]:1}")
+    [[ -z "${COMP_WORDS[COMP_CWORD]}" ]] && words+=("")
+    candidates="$(321 completion words -- "${words[@]}" 2>/dev/null)"
+    if [[ "$candidates" == "--paths--" ]]; then
+        COMPREPLY=($(compgen -f -- "${COMP_WORDS[COMP_CWORD]}"))
+    else
+        COMPREPLY=($(compgen -W "$candidates" -- "${COMP_WORDS[COMP_CWORD]}"))
+    fi
+}
+complete -o default -F _321_complete 321
+SH
+
+my constant ZSH-SCRIPT = q:to/SH/;
+# 321 completion for zsh.  Install with:
+#   321 completion zsh >> ~/.zshrc
+_321_complete() {
+    local -a candidates
+    candidates=(${(f)"$(321 completion words -- ${words[2,-1]} 2>/dev/null)"})
+    if [[ "$candidates[1]" == "--paths--" ]]; then
+        _files
+    else
+        compadd -- $candidates
+    fi
+}
+compdef _321_complete 321
+SH
+
+my constant FISH-SCRIPT = q:to/SH/;
+# 321 completion for fish.  Install with:
+#   321 completion fish > ~/.config/fish/completions/321.fish
+function __321_complete
+    set -l words (commandline -opc) (commandline -ct)
+    set -l candidates (321 completion words -- $words[2..-1] 2>/dev/null)
+    if test "$candidates[1]" = "--paths--"
+        __fish_complete_path (commandline -ct)
+    else
+        printf '%s\n' $candidates
+    end
+end
+complete -c 321 -f -a '(__321_complete)'
+SH
+
 #| The scripts.  Each is a few lines that call '321 completion words' and
 #| offer what comes back, so the shell holds no list of its own and
 #| nothing goes stale between releases.
 sub script(Str $shell --> Str) is export {
     given $shell {
-        when 'bash' { q:to/SH/ }
-            # 321 completion for bash.  Install with:
-            #   321 completion bash >> ~/.bashrc
-            _321_complete() {
-                local words candidates
-                words=("${COMP_WORDS[@]:1}")
-                [[ -z "${COMP_WORDS[COMP_CWORD]}" ]] && words+=("")
-                candidates="$(321 completion words -- "${words[@]}" 2>/dev/null)"
-                if [[ "$candidates" == "--paths--" ]]; then
-                    COMPREPLY=($(compgen -f -- "${COMP_WORDS[COMP_CWORD]}"))
-                else
-                    COMPREPLY=($(compgen -W "$candidates" -- "${COMP_WORDS[COMP_CWORD]}"))
-                fi
-            }
-            complete -o default -F _321_complete 321
-            SH
-        when 'zsh' { q:to/SH/ }
-            # 321 completion for zsh.  Install with:
-            #   321 completion zsh >> ~/.zshrc
-            _321_complete() {
-                local -a candidates
-                candidates=(${(f)"$(321 completion words -- ${words[2,-1]} 2>/dev/null)"})
-                if [[ "$candidates[1]" == "--paths--" ]]; then
-                    _files
-                else
-                    compadd -- $candidates
-                fi
-            }
-            compdef _321_complete 321
-            SH
-        when 'fish' { q:to/SH/ }
-            # 321 completion for fish.  Install with:
-            #   321 completion fish > ~/.config/fish/completions/321.fish
-            function __321_complete
-                set -l words (commandline -opc) (commandline -ct)
-                set -l candidates (321 completion words -- $words[2..-1] 2>/dev/null)
-                if test "$candidates[1]" = "--paths--"
-                    __fish_complete_path (commandline -ct)
-                else
-                    printf '%s\n' $candidates
-                end
-            end
-            complete -c 321 -f -a '(__321_complete)'
-            SH
+        when 'bash' { BASH-SCRIPT }
+        when 'zsh'  { ZSH-SCRIPT }
+        when 'fish' { FISH-SCRIPT }
         default { '' }
     }
 }
