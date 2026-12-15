@@ -2351,6 +2351,35 @@ sub edit-draft(Model $m, &open --> Str) is export {
 
 #| Open Mission Control.  Returns the exit code when the person leaves.
 sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
+    my $m = the-model-it-opens-on($focus);
+    my $t = Terminal.new;
+    my $log = TuiLog.new.open;
+    $m.log = $log;
+    # a warning from anything the screen calls goes to the log, never
+    # across the screen
+    my $*ERR = (try open(tui-log-path(), :a)) // $*ERR;
+    LEAVE { try $*ERR.close if $*ERR !=== $PROCESS::ERR }
+    $t.size;                                   # the real size, not the defaults, in the log
+    $log.note("open {$t.cols}x{$t.rows}, {+$m.crew} runs{$focus ne '' ?? ', on ' ~ $focus !! ''}");
+    $t.enter;
+    LEAVE $t.leave;
+    signal(SIGTERM, SIGHUP).tap({ $t.leave; exit 0 });
+    my $keys = Channel.new;
+    $t.key-reader($keys);
+    my $deck = MissionControlAtWork.new(:$m, :$t, :$log, :$keys);
+    signal(SIGWINCH).tap({ $deck.resized = True });
+    $deck.show = the-welcome-if-owed($m, $log, $welcome);
+    # the harnesses here, found off the screen's thread: asking each for
+    # its version takes seconds, and the screen does not wait for it
+    $deck.found = start { harnesses-here() };
+    $deck.until-the-person-leaves;
+    $t.leave;
+    say-mission-control-is-left($m, $log);
+}
+
+#| The model the screen opens on: the flow, or the view DO_321_VIEW
+#| names, with the cursor on work in hand, the run asked for, or the newest.
+sub the-model-it-opens-on(Str $focus --> Model) {
     my $m = Model.new;
     $m.scan;
     # the flow: what is next, the agents, the harnesses, what is done.
@@ -2364,148 +2393,165 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
     # the screen opens on the runs, as 123 opens on its line; with none
     # yet, on the prompt, where the first is started
     $m.mode = $m.visible ?? 'nav' !! 'input';
-    my $t = Terminal.new;
-    my $log = TuiLog.new.open;
-    $m.log = $log;
-    # a warning from anything the screen calls goes to the log, never
-    # across the screen
-    my $*ERR = (try open(tui-log-path(), :a)) // $*ERR;
-    LEAVE { try $*ERR.close if $*ERR !=== $PROCESS::ERR }
-    $t.size;                                   # the real size, not the defaults, in the log
-    $log.note("open {$t.cols}x{$t.rows}, {+$m.crew} runs{$focus ne '' ?? ', on ' ~ $focus !! ''}");
-    # what the person sees change after a key: the mode, the run, the view, a question
-    my sub seen(--> Str) {
-        my $c = $m.selected;
-        "mode={$m.mode} run={$c.defined ?? $c.short !! '-'} view={$m.filter}" ~ ($m.confirm ?? " asking: {$m.confirm[0]}" !! '');
-    }
-    my $restore = { $t.leave };
-    $t.enter;
-    LEAVE $t.leave;
-    signal(SIGTERM, SIGHUP).tap({ $t.leave; exit 0 });
-    my $keys = Channel.new;
-    $t.key-reader($keys);
-    my $resized = False;
-    signal(SIGWINCH).tap({ $resized = True });
-    my $dirty = True;
-    my $last-draw = 0e0;
-    my $last-tick = now.Num;
-    # the first time Mission Control opens on a machine, or when asked
-    # for, the welcome plays first; then the screen is the person's
-    my $show = WelcomeShow;
-    if $welcome || welcome-owed() {
-        $show = WelcomeShow.new(name => welcome-name(), agents => welcome-agents($m.home));
-        welcome-given();
-        $log.note('welcome' ~ ($show.still ?? ', still' !! ''));
-    }
-    # the harnesses here, found off the screen's thread: asking each for
-    # its version takes seconds, and the screen does not wait for it
-    my $found = start { harnesses-here() };
-    until $m.quit {
-        if !$m.harnesses && $found.status ~~ Kept { $m.harnesses = $found.result.List; $dirty = True }
-        # keys first: input never waits for a draw
-        while $keys.poll -> $k {
-            my ($rows, $cols) = ($t.rows, $t.cols);
-            my $name = $k.name eq 'char' ?? 'typed' !! $k.name eq 'paste' ?? "paste of {$k.text.chars} characters" !! $k.name;
-            if $show.defined {
-                # a key ends the welcome and is spent doing so: it reaches
-                # nothing on the screen under it
-                $show.key;
-                $log.note("welcome ended by a key at {$show.ms}ms");
-                $show = WelcomeShow;
-                $t.invalidate;
-                $dirty = True;
-                next;
-            }
-            my $before = seen();
-            try {
-                handle-key($m, $k, :page(($rows - 12) max 5));
-                CATCH { default {
-                    $log.note("error after key $name: {.message}\n{.backtrace.Str}");
-                    $m.tell("that went wrong: {.message.lines.head}; {$log.path} has the detail");
-                } }
-            }
-            # a note for fixing is written with the screen as it stood when it was said
-            while $m.pft { write-pft($m, $m.pft.shift, $rows, $cols); $log.note('pft noted') }
-            my $after = seen();
-            # a letter typed is logged only when it changed what is shown
-            $log.note("key $name" ~ ($after ne $before ?? " → $after" !! '')) if $name ne 'typed' || $after ne $before;
-            $dirty = True;
-            last if $m.quit;
-        }
-        last if $m.quit;
-        if $m.want-editor {
-            $m.want-editor = False;
-            my $ed = editor-command();
-            $log.note("editor: $ed");
-            # the screen and the keys go to the editor, and come back after
-            $t.leave;
-            sleep 0.2;
-            my $why = edit-draft($m, -> $f { my $p = shell("$ed '{$f.Str.subst("'", "'\\''", :g)}'"); die "$ed ended {$p.exitcode}" if $p.exitcode != 0 });
-            $t.enter;
-            while $keys.poll { }
-            $t.key-reader($keys);
-            $t.invalidate;
-            $m.tell($why.defined ?? "the editor did not finish: $why" !! $m.input eq '' ?? 'nothing was written' !! 'written; Enter sends it');
-            $dirty = True;
-        }
-        if $resized { $resized = False; $t.size; $t.invalidate; $dirty = True; $log.note("resize {$t.cols}x{$t.rows}") }
-        for $m.crew -> $c { $dirty = True if $c.refresh }
-        $dirty = True if $m.notice;
-        $dirty = True if sheet-ready($m);
-        # a run started elsewhere shows within two seconds; a run started
-        # here is scanned for at once
-        if now.Num - $m.scanned > 2 { my $n = $m.crew.elems; $m.scan; $dirty = True if $m.crew.elems != $n }
-        if now.Num - $last-tick >= 0.4 {
-            $m.tick++;
-            $last-tick = now.Num;
-            # the beat moves while a run works; otherwise only the clock,
-            # the flash and the 'ago' words change, once a second at most.
-            # An idle screen is not redrawn more often than that
-            $dirty = True if $m.crew.first(*.active) || $last-tick.Int != $last-draw.Int;
-        }
-        if $show.defined && $show.over {
-            $log.note('welcome played to its end');
-            $show = WelcomeShow;
-            $t.invalidate;
-            $dirty = True;
-        }
-        $dirty = True if $show.defined;
-        # the lens's light changes smoothly while it is lit: about twelve frames a second
-        $dirty = True if !$dirty && now.Num - $last-draw >= 0.08 && $m.selected.defined && lens-light($m.selected, now.Num) ne '';
-        if $dirty && now.Num - $last-draw >= 1/30 {
-            my ($rows, $cols) = ($t.rows, $t.cols);
-            $m.now = 0e0;
-            try {
-                if $show.defined {
-                    # no cursor while it plays: nothing is being typed yet
-                    $t.draw($show.frame(now.Num, $rows, $cols, { render($m, $rows, $cols) }));
-                }
-                else {
-                    my $cv = render($m, $rows, $cols);
-                    my ($cr, $cc) = cursor-at($m, $rows, $cols);
-                    $t.draw($cv, :cursor-row($cr), :cursor-col($cc));
-                }
-                CATCH { default {
-                    # a welcome that cannot be drawn gives way to the screen
-                    $show = WelcomeShow;
-                    # said once per message, not thirty times a second
-                    my $msg = .message.lines.head;
-                    unless $m.flash.contains($msg) {
-                        $log.note("error drawing {$cols}x{$rows}: {.message}\n{.backtrace.Str}");
-                        $m.tell("the screen could not be drawn: $msg; {$log.path} has the detail");
-                    }
-                } }
-            }
-            $last-draw = now.Num;
-            $dirty = False;
-        }
-        sleep 0.03;
-    }
-    $t.leave;
+    $m;
+}
+
+#| The first time Mission Control opens on a machine, or when asked
+#| for, the welcome plays first; then the screen is the person's.
+sub the-welcome-if-owed(Model $m, $log, Bool $welcome --> WelcomeShow) {
+    return WelcomeShow unless $welcome || welcome-owed();
+    my $show = WelcomeShow.new(name => welcome-name(), agents => welcome-agents($m.home));
+    welcome-given();
+    $log.note('welcome' ~ ($show.still ?? ', still' !! ''));
+    $show;
+}
+
+sub say-mission-control-is-left(Model $m, $log --> Int) {
     my $live = $m.crew.grep(*.active).elems;
     $log.note("leave, {$live} still going");
     $log.close;
     say "{icon()} 321 tui: left Mission Control; " ~ ($live ?? "{many-of($live, 'run')} still going" !! 'nothing is running');
     say next-text('come back to them', '321 tui') if $live;
     0;
+}
+
+#| Mission Control while it is open: the keys taken as they come, the
+#| screen handed to an editor and back, what changed noticed, and the
+#| screen drawn when it is due, until the person leaves.
+my class MissionControlAtWork {
+    has Model $.m;
+    has $.t;
+    has $.log;
+    has Channel $.keys;
+    has $.found is rw;
+    has $.show is rw = WelcomeShow;
+    has Bool $.resized is rw = False;
+    has Bool $!dirty = True;
+    has $!last-draw = 0e0;
+    has $!last-tick = now.Num;
+
+    method until-the-person-leaves {
+        until $!m.quit {
+            if !$!m.harnesses && $!found.status ~~ Kept { $!m.harnesses = $!found.result.List; $!dirty = True }
+            # keys first: input never waits for a draw
+            while $!keys.poll -> $k {
+                self!take-a-key($k);
+                last if $!m.quit;
+            }
+            last if $!m.quit;
+            self!hand-the-screen-to-the-editor if $!m.want-editor;
+            self!notice-what-changed;
+            self!draw-when-it-is-due;
+            sleep 0.03;
+        }
+    }
+
+    #| What the person sees change after a key: the mode, the run, the view, a question.
+    method !seen(--> Str) {
+        my $c = $!m.selected;
+        "mode={$!m.mode} run={$c.defined ?? $c.short !! '-'} view={$!m.filter}" ~ ($!m.confirm ?? " asking: {$!m.confirm[0]}" !! '');
+    }
+
+    method !take-a-key($k) {
+        my ($rows, $cols) = ($!t.rows, $!t.cols);
+        my $name = $k.name eq 'char' ?? 'typed' !! $k.name eq 'paste' ?? "paste of {$k.text.chars} characters" !! $k.name;
+        return self!end-the-welcome-with-a-key if $!show.defined;
+        my $before = self!seen;
+        try {
+            handle-key($!m, $k, :page(($rows - 12) max 5));
+            CATCH { default {
+                $!log.note("error after key $name: {.message}\n{.backtrace.Str}");
+                $!m.tell("that went wrong: {.message.lines.head}; {$!log.path} has the detail");
+            } }
+        }
+        # a note for fixing is written with the screen as it stood when it was said
+        while $!m.pft { write-pft($!m, $!m.pft.shift, $rows, $cols); $!log.note('pft noted') }
+        my $after = self!seen;
+        # a letter typed is logged only when it changed what is shown
+        $!log.note("key $name" ~ ($after ne $before ?? " → $after" !! '')) if $name ne 'typed' || $after ne $before;
+        $!dirty = True;
+    }
+
+    #| A key ends the welcome and is spent doing so: it reaches nothing on the screen under it.
+    method !end-the-welcome-with-a-key {
+        $!show.key;
+        $!log.note("welcome ended by a key at {$!show.ms}ms");
+        $!show = WelcomeShow;
+        $!t.invalidate;
+        $!dirty = True;
+    }
+
+    #| The screen and the keys go to the editor, and come back after.
+    method !hand-the-screen-to-the-editor {
+        $!m.want-editor = False;
+        my $ed = editor-command();
+        $!log.note("editor: $ed");
+        $!t.leave;
+        sleep 0.2;
+        my $why = edit-draft($!m, -> $f { my $p = shell("$ed '{$f.Str.subst("'", "'\\''", :g)}'"); die "$ed ended {$p.exitcode}" if $p.exitcode != 0 });
+        $!t.enter;
+        while $!keys.poll { }
+        $!t.key-reader($!keys);
+        $!t.invalidate;
+        $!m.tell($why.defined ?? "the editor did not finish: $why" !! $!m.input eq '' ?? 'nothing was written' !! 'written; Enter sends it');
+        $!dirty = True;
+    }
+
+    #| Whatever changed since the last look marks the screen to be drawn again.
+    method !notice-what-changed {
+        if $!resized { $!resized = False; $!t.size; $!t.invalidate; $!dirty = True; $!log.note("resize {$!t.cols}x{$!t.rows}") }
+        for $!m.crew -> $c { $!dirty = True if $c.refresh }
+        $!dirty = True if $!m.notice;
+        $!dirty = True if sheet-ready($!m);
+        # a run started elsewhere shows within two seconds; a run started
+        # here is scanned for at once
+        if now.Num - $!m.scanned > 2 { my $n = $!m.crew.elems; $!m.scan; $!dirty = True if $!m.crew.elems != $n }
+        if now.Num - $!last-tick >= 0.4 {
+            $!m.tick++;
+            $!last-tick = now.Num;
+            # the beat moves while a run works; otherwise only the clock,
+            # the flash and the 'ago' words change, once a second at most.
+            # An idle screen is not redrawn more often than that
+            $!dirty = True if $!m.crew.first(*.active) || $!last-tick.Int != $!last-draw.Int;
+        }
+        if $!show.defined && $!show.over {
+            $!log.note('welcome played to its end');
+            $!show = WelcomeShow;
+            $!t.invalidate;
+            $!dirty = True;
+        }
+        $!dirty = True if $!show.defined;
+        # the lens's light changes smoothly while it is lit: about twelve frames a second
+        $!dirty = True if !$!dirty && now.Num - $!last-draw >= 0.08 && $!m.selected.defined && lens-light($!m.selected, now.Num) ne '';
+    }
+
+    #| At most thirty frames a second, and only when something changed.
+    method !draw-when-it-is-due {
+        return unless $!dirty && now.Num - $!last-draw >= 1/30;
+        my ($rows, $cols) = ($!t.rows, $!t.cols);
+        $!m.now = 0e0;
+        try {
+            if $!show.defined {
+                # no cursor while it plays: nothing is being typed yet
+                $!t.draw($!show.frame(now.Num, $rows, $cols, { render($!m, $rows, $cols) }));
+            }
+            else {
+                my $cv = render($!m, $rows, $cols);
+                my ($cr, $cc) = cursor-at($!m, $rows, $cols);
+                $!t.draw($cv, :cursor-row($cr), :cursor-col($cc));
+            }
+            CATCH { default {
+                # a welcome that cannot be drawn gives way to the screen
+                $!show = WelcomeShow;
+                # said once per message, not thirty times a second
+                my $msg = .message.lines.head;
+                unless $!m.flash.contains($msg) {
+                    $!log.note("error drawing {$cols}x{$rows}: {.message}\n{.backtrace.Str}");
+                    $!m.tell("the screen could not be drawn: $msg; {$!log.path} has the detail");
+                }
+            } }
+        }
+        $!last-draw = now.Num;
+        $!dirty = False;
+    }
 }
