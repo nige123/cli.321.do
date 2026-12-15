@@ -601,100 +601,158 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) {
 #| one under the cursor, in the detail beneath.  The cursor is 321's
 #| own mark closed on a job.  Never more than two fifths of the screen;
 #| rows past that are counted, above and below.  Returns the next free row.
-sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $empty, Bool :$panel = False, Int :$screen = $cols --> Int) {
-    my $row = $top;
-    my $sc = $m.selected;
-    my %zone = $m.zones;
-    my @names = @crew.map(*.name).unique;
-    my %of = @names.map(-> $n { $n => %( done => [], now => [], next => [] ) });
-    %of{.name}{%zone{.id}}.push($_) for @crew;
-    my $nw = (@names.map(*.chars).max // 4) max 4;
-    my $left = 2 + $nw + 2;
-    # room between the marks, so each reads as a thing of its own
-    my $step = $cols >= 100 ?? 4 !! 3;
-    # the band is as wide as the busiest agent needs, the same on every row
-    my $most = (@names.map({ %of{$_}<now>.elems }).max // 0) max 1;
-    my $cap = ((($cols - $left) div (2 * $step)) max 2) min 12;
-    my $slots = $most min $cap;
-    my $band-w = $step * $slots + ($step - 2) + ($most > $cap ?? 3 !! 0);
-    # NOW is the middle of the screen: the band sits centred, what was
-    # done runs up to it from the left and what waits runs on to the
-    # right.  A narrow screen keeps room for a short memory of the done.
-    # The middle is the whole screen's, a panel at the side or not, as
-    # long as the band and a little of what is next still fit beside it.
-    my $done-w = (((($screen - $band-w - 2) div 2) - $left) min ($cols - $left - $band-w - 2 - 2 * $step - 4)) max (3 * $step + 5);
-    my $bar = $left + $done-w;                 # the left bar
-    my $bar2 = $bar + $band-w + 1;             # the right bar
-    $cv.put($row, 2, 'CREW', 'dim');
-    $cv.put($row, $bar - 5, 'DONE', 'ok');
-    # NOW sits over the middle of the band
-    $cv.put($row, $bar + 1 + (($band-w - 3) div 2 max 0), fit('NOW', $band-w), 'now');
-    $cv.put($row, $bar2 + $step - 1, 'NEXT', 'wait');
-    # the key to the shapes: beside the headings where there is room past
-    # NEXT, else on a row of its own where the screen is tall or wide
-    my $key-at = $cols - 1 - text-width(TRACK-LEGEND);
-    my $key-beside = !$panel && $key-at > $bar2 + 6 * $step + 8;
-    $cv.put($row, $key-at, TRACK-LEGEND, 'dim') if $key-beside;
-    $row++;
-    my $at = $sc.defined ?? (@names.first({ $_ eq $sc.name }, :k) // 0) !! 0;
-    my $max = ((($rows * 2) div 5) - 4) max 3;
-    my $fits = @names <= $max ?? @names.elems !! $max - 1;
-    my $first = @names <= $max ?? 0 !! ((($at - $fits + 1) max 0) min (@names - $fits));
-    # zoomed in: the cursor's row alone; the conversation has the rest
-    my $zoom = $m.zoom && $sc.defined && @names.elems > 0;
-    if $zoom { $first = $at; $fits = 1 }
-    # the cursor is 321's own mark closing on a job: ❮▣❯.  The square
-    # keeps its state's colour; the brackets wear the focus blue.
-    my sub square(Int $col, Crew $c) {
-        my ($mark, $tone) = track-mark($c, $m.tick, :answered(%zone{$c.id} eq 'done'));
-        my $on = $sc.defined && $c.id eq $sc.id;
-        $cv.put($row, $col, $mark, $on ?? 'bold+' ~ (lens-light($c, $m.clock) || $tone) !! $tone);
+#| The tracklines being drawn: where the three zones stand across the
+#| screen, which agents' lines fit, and the row the drawing has reached.
+my class Tracklines {
+    has Canvas $.cv;
+    has Model $.m;
+    has @.crew;
+    has Int $.top;
+    has Int $.rows;
+    has Int $.cols;
+    has Str $.empty;
+    has Bool $.panel;
+    has Int $.screen;
+    has $!row;
+    has $!sc;           # the run the lens is on
+    has %!zone;         # done, now or next, by run
+    has @!names;        # the agents, a line each
+    has %!of;           # each agent's runs by zone
+    has $!nw;           # how wide the names are
+    has $!step;         # room between the marks, so each reads as a thing of its own
+    has $!slots;        # how many marks the band shows
+    has $!done-w;
+    has $!bar;          # the left bar of NOW
+    has $!bar2;         # the right bar
+    has $!band-w;
+    has $!key-at;       # where the key to the shapes would begin
+    has $!key-beside;   # whether it fits beside the headings
+    has $!first;        # the first line shown
+    has $!fits;         # how many are
+    has $!zoom;         # the cursor's row alone; the conversation has the rest
+
+    submethod TWEAK {
+        $!row = $!top;
+        $!sc = $!m.selected;
+        %!zone = $!m.zones;
+        @!names = @!crew.map(*.name).unique;
+        %!of = @!names.map(-> $n { $n => %( done => [], now => [], next => [] ) });
+        %!of{.name}{%!zone{.id}}.push($_) for @!crew;
+        self.place-the-zones;
+        self.choose-the-lines-that-show;
+    }
+
+    method place-the-zones {
+        $!nw = (@!names.map(*.chars).max // 4) max 4;
+        my $left = 2 + $!nw + 2;
+        $!step = $!cols >= 100 ?? 4 !! 3;
+        # the band is as wide as the busiest agent needs, the same on every row
+        my $most = (@!names.map({ %!of{$_}<now>.elems }).max // 0) max 1;
+        my $cap = ((($!cols - $left) div (2 * $!step)) max 2) min 12;
+        $!slots = $most min $cap;
+        $!band-w = $!step * $!slots + ($!step - 2) + ($most > $cap ?? 3 !! 0);
+        # NOW is the middle of the screen: the band sits centred, what was
+        # done runs up to it from the left and what waits runs on to the
+        # right.  A narrow screen keeps room for a short memory of the done.
+        # The middle is the whole screen's, a panel at the side or not, as
+        # long as the band and a little of what is next still fit beside it.
+        $!done-w = (((($!screen - $!band-w - 2) div 2) - $left) min ($!cols - $left - $!band-w - 2 - 2 * $!step - 4)) max (3 * $!step + 5);
+        $!bar = $left + $!done-w;
+        $!bar2 = $!bar + $!band-w + 1;
+        # the key to the shapes: beside the headings where there is room past
+        # NEXT, else on a row of its own where the screen is tall or wide
+        $!key-at = $!cols - 1 - text-width(TRACK-LEGEND);
+        $!key-beside = !$!panel && $!key-at > $!bar2 + 6 * $!step + 8;
+    }
+
+    method choose-the-lines-that-show {
+        my $at = $!sc.defined ?? (@!names.first({ $_ eq $!sc.name }, :k) // 0) !! 0;
+        my $max = ((($!rows * 2) div 5) - 4) max 3;
+        $!fits = @!names <= $max ?? @!names.elems !! $max - 1;
+        $!first = @!names <= $max ?? 0 !! ((($at - $!fits + 1) max 0) min (@!names - $!fits));
+        $!zoom = $!m.zoom && $!sc.defined && @!names.elems > 0;
+        if $!zoom { $!first = $at; $!fits = 1 }
+    }
+
+    #| Draws the lines and, under them, what the lens is on.  Returns the
+    #| row after that.
+    method draw(--> Int) {
+        self.draw-the-headings;
+        self.draw-the-line-of($_) for @!names[$!first ..^ ($!first + $!fits)];
+        if @!names > $!fits && !$!zoom {
+            my ($above, $below) = $!first, @!names - $!first - $!fits;
+            $!cv.put($!row++, 2, ($above ?? "↑ $above above" !! '') ~ ($above && $below ?? '   ' !! '') ~ ($below ?? "↓ $below below" !! ''), 'dim');
+        }
+        unless @!crew { $!cv.put($!row, 2, $_, 'dim', :max($!cols - 3)) for wrap($!empty, $!cols - 3)[0]; $!row++ }
+        if !$!panel && !$!key-beside && !$!zoom && ($!rows >= 30 || $!key-at > $!cols div 2) && $!key-at >= 2 { $!cv.put($!row++, 2, TRACK-LEGEND, 'dim') }
+        $!cv.put($!row, 0, '─' x $!cols, $!m.mode eq 'nav' ?? 'now' !! 'rule');
+        $!row++;
+        draw-detail($!cv, $!m, $!row, $!cols);
+    }
+
+    method draw-the-headings {
+        $!cv.put($!row, 2, 'CREW', 'dim');
+        $!cv.put($!row, $!bar - 5, 'DONE', 'ok');
+        # NOW sits over the middle of the band
+        $!cv.put($!row, $!bar + 1 + (($!band-w - 3) div 2 max 0), fit('NOW', $!band-w), 'now');
+        $!cv.put($!row, $!bar2 + $!step - 1, 'NEXT', 'wait');
+        $!cv.put($!row, $!key-at, TRACK-LEGEND, 'dim') if $!key-beside;
+        $!row++;
+    }
+
+    #| One agent's line: what it has done, what it is doing between the
+    #| bars, and what waits its turn.
+    method draw-the-line-of(Str $name) {
+        my %z = %!of{$name};
+        $!cv.put($!row, 2, pad($name, $!nw), ($!sc.defined && $!sc.name eq $name ?? 'bold+' !! '') ~ (@!crew.first({ .name eq $name }).accent));
+        # done: the newest nearest now, the rest counted
+        my @shown = self.window(%z<done>, ($!done-w - 5) div $!step, :newest);
+        my $col = $!bar - $!step * @shown.elems;
+        $!cv.put($!row, $col - $!step - "+{%z<done> - @shown}".chars, "+{%z<done> - @shown}", 'dim') if %z<done> > @shown;
+        for @shown -> $d { self.square($col, $d); $col += $!step }
+        # now: side by side between the bars; a still point when there is none
+        $!cv.put($!row, $!bar, '│', 'now');
+        $!cv.put($!row, $!bar2, '│', 'now');
+        my @now = self.window(%z<now>, $!slots);
+        $col = $!bar + $!step - 1;
+        for @now -> $n { self.square($col, $n); $col += $!step }
+        $!cv.put($!row, $!bar + $!step - 1, '·', 'dim') unless @now;
+        $!cv.put($!row, $col, "+{%z<now> - @now}", 'dim') if %z<now> > @now;
+        # next: what waits its turn, oldest first, the rest counted
+        my @q = self.window(%z<next>, ((($!cols - $!bar2 - 7) div $!step) max 1));
+        $col = $!bar2 + $!step - 1;
+        for @q -> $n { self.square($col, $n); $col += $!step }
+        $!cv.put($!row, $col, "+{%z<next> - @q}", 'dim') if %z<next> > @q;
+        $!row++;
+    }
+
+    #| The cursor is 321's own mark closing on a job: ❮▣❯.  The square
+    #| keeps its state's colour; the brackets wear the focus blue.
+    method square(Int $col, Crew $c) {
+        my ($mark, $tone) = track-mark($c, $!m.tick, :answered(%!zone{$c.id} eq 'done'));
+        my $on = $!sc.defined && $c.id eq $!sc.id;
+        $!cv.put($!row, $col, $mark, $on ?? 'bold+' ~ (lens-light($c, $!m.clock) || $tone) !! $tone);
         # lit while the arrows are on the lines; dim while the keys have
         # gone into the field, where it still says who the words go to
         # (one lens lit at a time, as 123 has it)
-        my $br = $m.mode eq 'nav' ?? 'bold+now' !! 'dim';
-        if $on { $cv.put($row, $col - 1, '❮', $br); $cv.put($row, $col + 1, '❯', $br) }
+        my $br = $!m.mode eq 'nav' ?? 'bold+now' !! 'dim';
+        if $on { $!cv.put($!row, $col - 1, '❮', $br); $!cv.put($!row, $col + 1, '❯', $br) }
     }
-    # as many as fit, around the cursor's own, which is always on the line
-    my sub window(@all, Int $fit, Bool :$newest --> List) {
+
+    #| As many as fit, around the cursor's own, which is always on the line.
+    method window(@all, Int $fit, Bool :$newest --> List) {
         return @all.List if @all <= $fit;
-        my $k = $sc.defined ?? @all.first({ .id eq $sc.id }, :k) !! Int;
+        my $k = $!sc.defined ?? @all.first({ .id eq $!sc.id }, :k) !! Int;
         my $from = $newest ?? @all - $fit !! 0;
         with $k { $from = $k if $k < $from; $from = $k - $fit + 1 if $k >= $from + $fit }
         @all[$from ..^ ($from + $fit)].List;
     }
-    for @names[$first ..^ ($first + $fits)] -> $name {
-        my %z = %of{$name};
-        $cv.put($row, 2, pad($name, $nw), ($sc.defined && $sc.name eq $name ?? 'bold+' !! '') ~ (@crew.first({ .name eq $name }).accent));
-        # done: the newest nearest now, the rest counted
-        my @shown = window(%z<done>, ($done-w - 5) div $step, :newest);
-        my $col = $bar - $step * @shown.elems;
-        $cv.put($row, $col - $step - "+{%z<done> - @shown}".chars, "+{%z<done> - @shown}", 'dim') if %z<done> > @shown;
-        for @shown -> $d { square($col, $d); $col += $step }
-        # now: side by side between the bars; a still point when there is none
-        $cv.put($row, $bar, '│', 'now');
-        $cv.put($row, $bar2, '│', 'now');
-        my @now = window(%z<now>, $slots);
-        $col = $bar + $step - 1;
-        for @now -> $n { square($col, $n); $col += $step }
-        $cv.put($row, $bar + $step - 1, '·', 'dim') unless @now;
-        $cv.put($row, $col, "+{%z<now> - @now}", 'dim') if %z<now> > @now;
-        # next: what waits its turn, oldest first, the rest counted
-        my @q = window(%z<next>, ((($cols - $bar2 - 7) div $step) max 1));
-        $col = $bar2 + $step - 1;
-        for @q -> $n { square($col, $n); $col += $step }
-        $cv.put($row, $col, "+{%z<next> - @q}", 'dim') if %z<next> > @q;
-        $row++;
-    }
-    if @names > $fits && !$zoom {
-        my ($above, $below) = $first, @names - $first - $fits;
-        $cv.put($row++, 2, ($above ?? "↑ $above above" !! '') ~ ($above && $below ?? '   ' !! '') ~ ($below ?? "↓ $below below" !! ''), 'dim');
-    }
-    unless @crew { $cv.put($row, 2, $_, 'dim', :max($cols - 3)) for wrap($empty, $cols - 3)[0]; $row++ }
-    if !$panel && !$key-beside && !$zoom && ($rows >= 30 || $key-at > $cols div 2) && $key-at >= 2 { $cv.put($row++, 2, TRACK-LEGEND, 'dim') }
-    $cv.put($row, 0, '─' x $cols, $m.mode eq 'nav' ?? 'now' !! 'rule');
-    $row++;
-    draw-detail($cv, $m, $row, $cols);
+}
+
+#| Draw the tracklines from $top down, and under them what the lens is on.
+#| Returns the row after that.
+sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $empty, Bool :$panel = False, Int :$screen = $cols --> Int) {
+    Tracklines.new(:$cv, :$m, :@crew, :$top, :$rows, :$cols, :$empty, :$panel, :$screen).draw;
 }
 
 #| The lower window is the focus lens: it says in full what the lens is
