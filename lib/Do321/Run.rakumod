@@ -1954,9 +1954,28 @@ class Runner is export {
         my $s = Session.make(self, %wp, $agent, $opts);
         LEAVE $s.close;
         $s.emit(EVENT-STARTED, %( agent => $agent.id, trust => $agent.label ));
+        my $refused = self!refuse-at-the-door($s)
+            // self!settle-what-is-granted($s, %wp, $opts)
+            // self!refuse-checks-it-cannot-run($s, %wp)
+            // self!find-its-resources($s, %wp, $opts)
+            // self!pin-its-skills($s, %wp, $opts)
+            // self!choose-what-runs-it($s, %wp, $agent, $opts);
+        return $refused with $refused;
+        self!say-how-each-skill-is-given($s);
+        self!note-the-harness($s, $opts);
+        $s.drive($ctx);
+    }
+
+    #| What stops a package at the door: the package itself, or the agent's own IZ4.
+    method !refuse-at-the-door($s --> Hash) {
         my ($reason, $details) = $s.check;
         return $s.deny($reason, @$details) if $reason ne '';
         with $s.own-iz4 -> $why { return $s.deny("the agent's own IZ4 is not valid", [$why]) }
+        Hash;
+    }
+
+    #| What the run is granted, written on the receipt beside what was asked for.
+    method !settle-what-is-granted($s, %wp, Options $opts --> Hash) {
         my ($grants, $reason2, $details2) = $s.effective-grants;
         # What was asked for and what was granted are both kept, so the
         # receipt shows the difference: a harness able to do more gave
@@ -1967,137 +1986,186 @@ class Runner is export {
         $s.receipt<authority><policyDigest> = digest-of($opts.policy) if $opts.policy;
         return $s.deny($reason2, @$details2) if $reason2 ne '';
         $s.grants = @$grants;
-        # A check the issuer bound to the work is part of what it asked: one
-        # 321 cannot run here is a refusal before anything starts, never a
-        # run that ends on the agent's word with the check quietly skipped.
-        with @((%wp<completion> // {})<checks> // []).grep(Associative) -> @cks {
-            my $n = @((%wp<completion> // {})<conditions> // []).elems;
-            my @why;
-            @why.push('checks are run in the workspace, and this package has none') if @cks && ((%wp<workspace> // {})<path> // '') eq '';
-            for @cks -> %c {
-                my $name = (%c<name> // '').Str;
-                my $c = (%c<condition> // 0).Int;
-                @why.push("the check '$name' decides condition $c, and the package has $n") if $c > $n;
-                @why.push("the check '$name' pins '{.key}', which is not a path inside the workspace") for (%c<files> // {}).grep({ !safe-rel-path(.key.Str) });
-                my @argv = @(%c<argv> // []);
-                @why.push("the check '$name' names no files and no command") unless @argv || (%c<files> // {});
-                next unless @argv;
-                @why.push("the check '$name' runs a command, and the run is not granted shell.run: a check does nothing the run could not")
-                    unless is-in(CAP-SHELL-RUN, @$grants);
-                @why.push("the check '$name' runs a command, and this machine has no bwrap to confine it") unless on-path('bwrap');
-            }
-            return $s.deny('the package binds checks 321 cannot run here', [ |@why.unique ]) if @why;
+        Hash;
+    }
+
+    #| A check the issuer bound to the work is part of what it asked: one
+    #| 321 cannot run here is a refusal before anything starts, never a
+    #| run that ends on the agent's word with the check quietly skipped.
+    method !refuse-checks-it-cannot-run($s, %wp --> Hash) {
+        my $grants = $s.grants;
+        my @cks = @((%wp<completion> // {})<checks> // []).grep(Associative);
+        my $n = @((%wp<completion> // {})<conditions> // []).elems;
+        my @why;
+        @why.push('checks are run in the workspace, and this package has none') if @cks && ((%wp<workspace> // {})<path> // '') eq '';
+        for @cks -> %c {
+            my $name = (%c<name> // '').Str;
+            my $c = (%c<condition> // 0).Int;
+            @why.push("the check '$name' decides condition $c, and the package has $n") if $c > $n;
+            @why.push("the check '$name' pins '{.key}', which is not a path inside the workspace") for (%c<files> // {}).grep({ !safe-rel-path(.key.Str) });
+            my @argv = @(%c<argv> // []);
+            @why.push("the check '$name' names no files and no command") unless @argv || (%c<files> // {});
+            next unless @argv;
+            @why.push("the check '$name' runs a command, and the run is not granted shell.run: a check does nothing the run could not")
+                unless is-in(CAP-SHELL-RUN, @$grants);
+            @why.push("the check '$name' runs a command, and this machine has no bwrap to confine it") unless on-path('bwrap');
         }
-        # A package says which resources; this machine says where they
-        # are.  One that is not here is a refusal, never a guess.
+        return $s.deny('the package binds checks 321 cannot run here', [ |@why.unique ]) if @why;
+        Hash;
+    }
+
+    #| A package says which resources; this machine says where they
+    #| are.  One that is not here is a refusal, never a guess.
+    method !find-its-resources($s, %wp, Options $opts --> Hash) {
+        my $grants = $s.grants;
         my @refs = @(%wp<resources> // []).grep(Associative);
-        if @refs {
-            # a caller may hand these over as one list inside another
-            my sub flat-of(@l) { @l.map({ $_ ~~ Positional ?? |@$_ !! $_ }).List }
-            my %here = flat-of($opts.resources).grep(Associative).map({ (.<name> // '').Str => $_ });
-            my @absent = @refs.grep({ !%here{.<name>} }).map({ "the resource '{.<name>}' was not found on this machine" });
-            my @why = flat-of($opts.resource-problems) || @absent.List;
-            return $s.deny('a resource this package names is not available here', [ |@why ]) if @why || @absent;
-            # to change a resource is to change files: the package must be
-            # granted that, as for its own workspace
-            my @unbacked = @refs.grep({ (.<access> // '') eq 'write' }).map({ "the resource '{.<name>}' is to be changed" });
-            return $s.deny('a resource is to be changed, and the package is granted nothing that changes files', [ |@unbacked ])
-                if @unbacked && !@$grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
-            $s.resources = @refs.map({ %here{.<name>} });
-            $s.resources-before = %( $s.resources.map({ .<name> => resource-state($_) }) );
-        }
-        # A package pins its skills: which release of each, exactly.  This
-        # machine says where each is kept, and a release that is not here,
-        # or is not the one pinned, or whose copy here has changed, is a
-        # refusal.  Nothing is fetched, and a skill grants nothing.
+        return Hash unless @refs;
+        # a caller may hand these over as one list inside another
+        my sub flat-of(@l) { @l.map({ $_ ~~ Positional ?? |@$_ !! $_ }).List }
+        my %here = flat-of($opts.resources).grep(Associative).map({ (.<name> // '').Str => $_ });
+        my @absent = @refs.grep({ !%here{.<name>} }).map({ "the resource '{.<name>}' was not found on this machine" });
+        my @why = flat-of($opts.resource-problems) || @absent.List;
+        return $s.deny('a resource this package names is not available here', [ |@why ]) if @why || @absent;
+        # to change a resource is to change files: the package must be
+        # granted that, as for its own workspace
+        my @unbacked = @refs.grep({ (.<access> // '') eq 'write' }).map({ "the resource '{.<name>}' is to be changed" });
+        return $s.deny('a resource is to be changed, and the package is granted nothing that changes files', [ |@unbacked ])
+            if @unbacked && !@$grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
+        $s.resources = @refs.map({ %here{.<name>} });
+        $s.resources-before = %( $s.resources.map({ .<name> => resource-state($_) }) );
+        Hash;
+    }
+
+    #| A package pins its skills: which release of each, exactly.  This
+    #| machine says where each is kept, and a release that is not here,
+    #| or is not the one pinned, or whose copy here has changed, is a
+    #| refusal.  Nothing is fetched, and a skill grants nothing.
+    method !pin-its-skills($s, %wp, Options $opts --> Hash) {
         my @pins = @(%wp<skills> // []).grep(Associative);
         for @pins -> %pin {
-            my ($id, $v, $want) = (%pin<id> // '').Str, (%pin<version> // '').Str, (%pin<bundleDigest> // '').Str;
-            my sub refuse(Str $why, @details) {
-                $s.emit(EVENT-SKILL-INTEGRITY-FAILED, %( skill => $id, version => $v, bundleDigest => $want, reason => $why ));
-                $s.deny($why, [ |@details ]);
-            }
-            my $home = $opts.skills-home;
-            my $m = $home.defined ?? installed-manifest($home, $id, $v) !! Nil;
-            return refuse('a skill this package pins is not kept on this machine', ["$id version $v is not here; nothing is fetched while a run starts"]) without $m;
-            return refuse('a skill kept here is not the release this package pins', ["$id version $v is kept with the digest {$m<bundleDigest> // 'none'}, and the package pins $want"])
-                unless ($m<bundleDigest> // '') eq $want;
-            my @p = installed-bundle-problems($home, $id, $v);
-            return refuse('the copy of a pinned skill kept here is no longer the release', [ |@p.map({ "$id version $v: $_" }) ]) if @p;
-            my $text = bundle-file($home, $id, $v, 'SKILL.md').decode('utf-8');
-            my ($front) = parse-frontmatter($text);
-            my ($, $body) = split-skill-md($text);
-            # A skill says what it requires in its own frontmatter.  A run
-            # that is not granted it is refused here, whichever route the
-            # package came by: a skill is words and adds no permission, and
-            # it is never carried into a run to do what it can without it.
-            my $req = (($front // {})<metadata> // {})<requires> // '';
-            my @needs = ($req ~~ Positional ?? $req.map(*.Str) !! $req.Str.split(/ <[\s,]>+ /)).map(*.trim).grep(* ne '');
-            my @lacking = @needs.grep({ !is-in($_, @$grants) });
-            return $s.deny('a skill this package pins requires what the package is not granted',
-                ["$id requires {@lacking.join(', ')}, which this run is not granted; a skill adds no permission"]) if @lacking;
-            $s.skills.push(%( :$id, version => $v, bundleDigest => $want, why => (%pin<why> // '').Str, publisher => (($m<provenance> // {})<publisher> // '').Str,
-                description => (($front // {})<description> // '').Str, dir => bundle-tree($home, $id, $v).Str, words => ($body // $text).Str,
-                files => %( @($m<files>).map({ .<path>.Str => .<digest>.Str }) ),
-                scripts => [ @($m<files>).grep({ (.<role> // '') eq 'script' || .<executable> }).map(*<path>.Str) ],
-                mode => SKILL-MODE-EAGER, available => False ));
+            my $refused = self!pin-a-skill($s, %pin, $opts);
+            return $refused with $refused;
         }
+        Hash;
+    }
+
+    #| One pinned skill, found here as the release the package pins, and held
+    #| to what the run is granted; or the refusal.
+    method !pin-a-skill($s, %pin, Options $opts --> Hash) {
+        my $grants = $s.grants;
+        my ($id, $v, $want) = (%pin<id> // '').Str, (%pin<version> // '').Str, (%pin<bundleDigest> // '').Str;
+        my sub refuse(Str $why, @details) {
+            $s.emit(EVENT-SKILL-INTEGRITY-FAILED, %( skill => $id, version => $v, bundleDigest => $want, reason => $why ));
+            $s.deny($why, [ |@details ]);
+        }
+        my $home = $opts.skills-home;
+        my $m = $home.defined ?? installed-manifest($home, $id, $v) !! Nil;
+        return refuse('a skill this package pins is not kept on this machine', ["$id version $v is not here; nothing is fetched while a run starts"]) without $m;
+        return refuse('a skill kept here is not the release this package pins', ["$id version $v is kept with the digest {$m<bundleDigest> // 'none'}, and the package pins $want"])
+            unless ($m<bundleDigest> // '') eq $want;
+        my @p = installed-bundle-problems($home, $id, $v);
+        return refuse('the copy of a pinned skill kept here is no longer the release', [ |@p.map({ "$id version $v: $_" }) ]) if @p;
+        my $text = bundle-file($home, $id, $v, 'SKILL.md').decode('utf-8');
+        my ($front) = parse-frontmatter($text);
+        my ($, $body) = split-skill-md($text);
+        # A skill says what it requires in its own frontmatter.  A run
+        # that is not granted it is refused here, whichever route the
+        # package came by: a skill is words and adds no permission, and
+        # it is never carried into a run to do what it can without it.
+        my $req = (($front // {})<metadata> // {})<requires> // '';
+        my @needs = ($req ~~ Positional ?? $req.map(*.Str) !! $req.Str.split(/ <[\s,]>+ /)).map(*.trim).grep(* ne '');
+        my @lacking = @needs.grep({ !is-in($_, @$grants) });
+        return $s.deny('a skill this package pins requires what the package is not granted',
+            ["$id requires {@lacking.join(', ')}, which this run is not granted; a skill adds no permission"]) if @lacking;
+        $s.skills.push(%( :$id, version => $v, bundleDigest => $want, why => (%pin<why> // '').Str, publisher => (($m<provenance> // {})<publisher> // '').Str,
+            description => (($front // {})<description> // '').Str, dir => bundle-tree($home, $id, $v).Str, words => ($body // $text).Str,
+            files => %( @($m<files>).map({ .<path>.Str => .<digest>.Str }) ),
+            scripts => [ @($m<files>).grep({ (.<role> // '') eq 'script' || .<executable> }).map(*<path>.Str) ],
+            mode => SKILL-MODE-EAGER, available => False ));
+        Hash;
+    }
+
+    #| What runs the package: the procedure its request names, or the first
+    #| harness here that can hold it to what it is granted.
+    method !choose-what-runs-it($s, %wp, Loaded $agent, Options $opts --> Hash) {
         my ($proc, $captures) = $s.match-procedure;
         $s.captures = %$captures;
-        my $ad;
-        with $proc {
-            $ad = $!adapters.get('procedure');
-            return $s.deny('no procedure executor is registered', []) without $ad;
-            $s.plan = procedure-plan($ad);
-            $s.emit(EVENT-PROCEDURE-SELECTED, %( procedure => $proc<name> ));
-        }
-        else {
-            my @reqs = requirements($agent.manifest, %wp, @$grants);
-            # The agent's curation asked; here the runtime answers.  The
-            # harness must enforce the package first, and then be able to
-            # run what was asked: never the other way about.
-            my $want = $opts.want // Want.new;
-            my ($chosen, $plan, $rejections) = pin-plan($!adapters, @reqs, package-policy($opts.policy<adapters> // {}, %wp), $opts.adapter, $want, $opts.models);
-            without $chosen {
-                my @details = @$rejections.map(*.Str);
-                # what could not be had, by name: each thing that had to
-                # be held and that a harness here said it could not hold
-                my @lacking = @reqs.grep(-> $r { @$rejections.first({ .missing.first(*.starts-with($r.feature ~ ' ')) }) });
-                $s.receipt<authority><guarantees> = [ @lacking.map(-> $r { doc('Guarantee', name => $r.feature, why => $r.reason, status => GUARANTEE-UNAVAILABLE,
-                    detail => @$rejections.grep({ .missing.first(*.starts-with($r.feature ~ ' ')) }).map(*.adapter).join(', ') ~ ' could not hold it') }) ] if @lacking;
-                @details.push('required enforcement: ' ~ @reqs.map(*.feature).join(', ')) if @reqs;
-                # the one step that most often puts it right: a shell with
-                # the network shut needs a harness none installed is
-                @details.push('to run it here: 321 trust network open grants the network to every run started here, --network open to one; shell.run never grants it by itself')
-                    if @reqs.first(*.feature eq FEAT-NETWORK-DENY) && @$rejections.first({ .Str.contains(FEAT-NETWORK-DENY) });
-                return $s.deny('no installed adapter can enforce what this package requires', @details);
-            }
-            $ad = $chosen;
-            $s.plan = %$plan;
-            # Each thing that had to be held, and who holds it.  A harness
-            # that could not was passed over above, so every row here is
-            # enforced; how far that claim has been taken is said beside it.
-            my %by = $ad.enforced-by;
-            my %seen = $ad.seen-on-harness;
-            $s.receipt<authority><guarantees> = [ @reqs.map(-> $r { doc('Guarantee', name => $r.feature, why => $r.reason, status => GUARANTEE-ENFORCED,
-                by => (%by{$r.feature} // 'harness').Str, evidence => (%seen{$r.feature} ?? 'seen_on_harness' !! 'declared'),
-                |($r.grants ?? (detail => 'held to ' ~ $r.grants.join(', ')) !! ())) }) ];
-            my %pol = package-policy($opts.policy<adapters> // {}, %wp);
-            my @because = $opts.adapter ne '' ?? ('it was asked for by name',)
-                !! is-in($ad.name, @(%pol<preferred> // [])) ?? ('it is the first in the order policy prefers that can hold this run to what it is granted',)
-                !! ('it is the first in the order harnesses are tried here that can hold this run to what it is granted',);
-            @because.push('nothing about how earlier runs went chose it: that is advice a person reads');
-            my @over = @($plan<considered> // []);
-            $s.receipt<authority><selection> = doc('Selection', harness => $ad.name, because => [ |@because ],
-                |(@over ?? (passedOver => [ |@over ]) !! ()));
-            $s.emit(EVENT-ADAPTER-SELECTED, %( adapter => $ad.name, version => $plan<harnessVersion>,
-                |(($plan<modelName> // '') ne '' ?? (model => $plan<modelName>) !! ()),
-                |(($plan<effort> // '') ne '' ?? (effort => $plan<effort>) !! ()),
-                |(($plan<profile> // '') ne '' ?? (profile => $plan<profile>) !! ()) ));
-        }
+        return self!take-the-procedure-executor($s, $proc) with $proc;
+        self!choose-a-harness($s, %wp, $agent, $opts, $proc);
+    }
+
+    method !take-the-procedure-executor($s, $proc --> Hash) {
+        my $ad = $!adapters.get('procedure');
+        return $s.deny('no procedure executor is registered', []) without $ad;
+        $s.plan = procedure-plan($ad);
+        $s.emit(EVENT-PROCEDURE-SELECTED, %( procedure => $proc<name> ));
         $s.adapter = $ad;
         $s.procedure = $proc;
-        # How this harness is given each skill, said before it starts.
+        Hash;
+    }
+
+    method !choose-a-harness($s, %wp, Loaded $agent, Options $opts, $proc --> Hash) {
+        my $grants = $s.grants;
+        my @reqs = requirements($agent.manifest, %wp, @$grants);
+        # The agent's curation asked; here the runtime answers.  The
+        # harness must enforce the package first, and then be able to
+        # run what was asked: never the other way about.
+        my $want = $opts.want // Want.new;
+        my ($chosen, $plan, $rejections) = pin-plan($!adapters, @reqs, package-policy($opts.policy<adapters> // {}, %wp), $opts.adapter, $want, $opts.models);
+        return self!deny-for-want-of-a-harness($s, @reqs, $rejections) without $chosen;
+        my $ad = $chosen;
+        $s.plan = %$plan;
+        self!note-who-holds-it($s, %wp, $opts, $ad, $plan, @reqs);
+        $s.adapter = $ad;
+        $s.procedure = $proc;
+        Hash;
+    }
+
+    #| No harness here can hold the run to what it is granted: the refusal,
+    #| naming each thing that could not be held and the step that most often puts it right.
+    method !deny-for-want-of-a-harness($s, @reqs, $rejections --> Hash) {
+        my @details = @$rejections.map(*.Str);
+        # what could not be had, by name: each thing that had to
+        # be held and that a harness here said it could not hold
+        my @lacking = @reqs.grep(-> $r { @$rejections.first({ .missing.first(*.starts-with($r.feature ~ ' ')) }) });
+        $s.receipt<authority><guarantees> = [ @lacking.map(-> $r { doc('Guarantee', name => $r.feature, why => $r.reason, status => GUARANTEE-UNAVAILABLE,
+            detail => @$rejections.grep({ .missing.first(*.starts-with($r.feature ~ ' ')) }).map(*.adapter).join(', ') ~ ' could not hold it') }) ] if @lacking;
+        @details.push('required enforcement: ' ~ @reqs.map(*.feature).join(', ')) if @reqs;
+        # the one step that most often puts it right: a shell with
+        # the network shut needs a harness none installed is
+        @details.push('to run it here: 321 trust network open grants the network to every run started here, --network open to one; shell.run never grants it by itself')
+            if @reqs.first(*.feature eq FEAT-NETWORK-DENY) && @$rejections.first({ .Str.contains(FEAT-NETWORK-DENY) });
+        return $s.deny('no installed adapter can enforce what this package requires', @details);
+    }
+
+    #| Each thing that had to be held, and who holds it.  A harness
+    #| that could not was passed over above, so every row here is
+    #| enforced; how far that claim has been taken is said beside it.
+    method !note-who-holds-it($s, %wp, Options $opts, $ad, $plan, @reqs) {
+        my %by = $ad.enforced-by;
+        my %seen = $ad.seen-on-harness;
+        $s.receipt<authority><guarantees> = [ @reqs.map(-> $r { doc('Guarantee', name => $r.feature, why => $r.reason, status => GUARANTEE-ENFORCED,
+            by => (%by{$r.feature} // 'harness').Str, evidence => (%seen{$r.feature} ?? 'seen_on_harness' !! 'declared'),
+            |($r.grants ?? (detail => 'held to ' ~ $r.grants.join(', ')) !! ())) }) ];
+        my %pol = package-policy($opts.policy<adapters> // {}, %wp);
+        my @because = $opts.adapter ne '' ?? ('it was asked for by name',)
+            !! is-in($ad.name, @(%pol<preferred> // [])) ?? ('it is the first in the order policy prefers that can hold this run to what it is granted',)
+            !! ('it is the first in the order harnesses are tried here that can hold this run to what it is granted',);
+        @because.push('nothing about how earlier runs went chose it: that is advice a person reads');
+        my @over = @($plan<considered> // []);
+        $s.receipt<authority><selection> = doc('Selection', harness => $ad.name, because => [ |@because ],
+            |(@over ?? (passedOver => [ |@over ]) !! ()));
+        $s.emit(EVENT-ADAPTER-SELECTED, %( adapter => $ad.name, version => $plan<harnessVersion>,
+            |(($plan<modelName> // '') ne '' ?? (model => $plan<modelName>) !! ()),
+            |(($plan<effort> // '') ne '' ?? (effort => $plan<effort>) !! ()),
+            |(($plan<profile> // '') ne '' ?? (profile => $plan<profile>) !! ()) ));
+    }
+
+    #| How this harness is given each skill, said before it starts.
+    method !say-how-each-skill-is-given($s) {
+        my $proc = $s.procedure;
+        my $ad = $s.adapter;
+        my $grants = $s.grants;
         for $s.skills.keys -> $i {
             my %sk = $s.skills[$i];
             if $proc.defined {
@@ -2113,6 +2181,12 @@ class Runner is export {
             $s.emit(EVENT-SKILL-AVAILABLE, %( skill => %sk<id>, version => %sk<version>, bundleDigest => %sk<bundleDigest>,
                 mode => $s.skills[$i]<mode>, why => (%how<why> // '').Str ));
         }
+    }
+
+    #| The harness the run is placed on, on the receipt, with what policy held it to.
+    method !note-the-harness($s, Options $opts) {
+        my $proc = $s.procedure;
+        my $ad = $s.adapter;
         $s.receipt<harness><adapter> = $ad.name;
         $s.receipt<harness><version> = $ad.detect.version;
         $s.receipt<harness><procedure> = $proc<name> with $proc;
@@ -2122,7 +2196,6 @@ class Runner is export {
             my %held = |(state-none(%pol) ?? (state => STATE-NONE) !! ()), |(reach-workspace(%pol) ?? (reach => REACH-WORKSPACE) !! ());
             $s.receipt<harness><held> = %held if %held;
         }
-        $s.drive($ctx);
     }
 }
 
