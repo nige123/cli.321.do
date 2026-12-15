@@ -809,6 +809,165 @@ sub agent-byline(%m --> Str) {
     trim-to((%m<identity><role> // '').split(/ <[:;,.]> /, 2)[0].trim, 40);
 }
 
+#| What `321 status` has to say, worked out once: where this is, who can
+#| be asked, how receipts are signed and the last runs; then said as a
+#| document, as records, or on the screen.
+my class StatusSaid {
+    has Env $.env;
+    has Global $.g;
+    has @.args;
+    has Int $.want;          # how many of the last runs to show
+    has %!ctx;
+    has $!home;
+    has $!workspace;
+    has $!kind;
+    has $!cfg;
+    has $!iz4;               # the workspace's IZ4 file, where it has one
+    has @!harnesses;
+    has $!key;
+    has $!runs;
+    has @!runs;              # the last runs, newest first
+    has $!total;
+    has @!agents;
+    has $!done;              # how many of the runs shown completed
+    has $!w;
+
+    submethod TWEAK {
+        $!w = $!env.stdout;
+        %!ctx = help-ctx($!env);
+        $!home = home-of($!env);
+        ($!workspace, $!kind) = resolve-workspace($!g.workspace);
+        $!cfg = try trust-of($!env);
+        my %alias-of = $!cfg.defined ?? $!cfg.aliases.kv.map(-> $a, $id { $id.Str => $a }).Hash !! %();
+
+        # the workspace and whether its IZ4 is enforced in a harness that is here
+        $!iz4 = $!workspace ne '' ?? find-iz4-file($!workspace) !! IO::Path;
+        @!harnesses = self.how-the-harnesses-here-hold-the-iz4;
+
+        # receipt signing
+        $!key = try load-key($!home);
+
+        # the last runs, newest first
+        $!runs = $!home.add('runs');
+        my @dirs = $!runs.d ?? $!runs.dir.grep(*.d).sort(*.basename).reverse !! ();
+        @!runs = @dirs.head($!want).map({ run-summary($_, %alias-of) });
+        $!total = @dirs.elems;
+        @!agents = @(%!ctx<agents> // []);
+        $!done = @!runs.grep({ .<status> eq 'completed' | 'no_change' }).elems;
+    }
+
+    #| In the controller's own words: the headline iz4 status gives for each
+    #| harness that is here (aware, enforced, ...), never a reading of ours.
+    method how-the-harnesses-here-hold-the-iz4(--> List) {
+        return () unless $!iz4.defined && $!iz4.f;
+        my @harnesses;
+        my $controller = controller-named('iz4');
+        for harness-adapters($!env).grep({ .detect.available }) -> $a {
+            my %s = (try enforcement-status($a, $controller, $!workspace.IO)) // %();
+            next unless %s;
+            @harnesses.push(%( harness => $a.name, headline => (%s<headline> // '').Str ));
+        }
+        @harnesses.List;
+    }
+
+    method where-this-is(--> Str) {
+        $!workspace eq '' ?? 'no workspace (not inside a git repository)'
+            !! "$!workspace ($!kind)" ~ (($!iz4.defined && $!iz4.f)
+                ?? (@!harnesses ?? ', IZ4 ' ~ @!harnesses.map({ "{.<headline>.lc} in {.<harness>}" }).join('; ') !! ', IZ4 present')
+                !! ', no IZ4');
+    }
+
+    method how-receipts-are-signed(--> Str) {
+        $!key.defined ?? "signed with key {public-part(%$!key)<keyId>}" !! 'unsigned (no key; 321 key new makes one)';
+    }
+
+    method answer(--> Int) {
+        return self.say-the-document if $!g.json-out || is-in('--json', @!args);
+        return self.say-the-records if $!g.brief;
+        self.say-the-screen;
+    }
+
+    method say-the-document(--> Int) {
+        $!env.stdout.say(encode-json-pretty(%(
+            schema => 'status.v1', version => VERSION, host => $*KERNEL.hostname.Str,
+            workspace => %( path => $!workspace, kind => $!kind, iz4 => ($!iz4.defined && $!iz4.f ?? $!iz4.Str !! ''), harnesses => @!harnesses ),
+            trust => %( path => ($!cfg.defined ?? $!cfg.path.Str !! ''), exists => %!ctx<trust-exists>, agents => %!ctx<agents> ),
+            deploy => %( bound => %!ctx<dp-bound>, bin => %!ctx<dp-bin>, execute => %!ctx<dp-execute> ),
+            receipts => %( signed => $!key.defined, keyId => ($!key.defined ?? public-part(%$!key)<keyId> !! '') ),
+            runs => %( total => $!total, recent => @!runs ),
+        )));
+        0;
+    }
+
+    #| One run per line, newest first, for a tool: when (ISO 8601), agent,
+    #| status, what was asked, what it waits on.
+    method say-the-records(--> Int) {
+        $!env.stdout.say(brief-line(.<startedAt>, .<agent>, run-word(.<status>), .<objective>, .<blockedOn>)) for @!runs;
+        0;
+    }
+
+    method say-the-screen(--> Int) {
+        $!w.say(header('status'));
+        $!w.say(subtitle(VERSION, $*KERNEL.hostname.Str));
+        $!w.say('');
+        self.say-the-runtime;
+        self.say-the-last-runs;
+        self.say-the-next-step;
+        0;
+    }
+
+    method row(Str $label, Str $value) { $!w.say(sprintf('%-13s %s', $label, $value)) }
+
+    method say-the-runtime {
+        self.row('here:', self.where-this-is);
+        self.row('agents:', @!agents
+            ?? "{@!agents.elems} configured ({trim-to(@!agents.join(', '), 40)}); trust: {$!cfg.path}"
+            !! (%!ctx<trust-exists> ?? "none configured in {$!cfg.path}" !! 'none; no trust file yet'));
+        self.row('deploy:', (%!ctx<dp-bound> ?? "dp bound ({%!ctx<dp-bin>})" !! 'dp not bound (DP_BIN unset)')
+            ~ '; execute ' ~ (%!ctx<dp-execute> ne '' ?? "enabled for {%!ctx<dp-execute>}" !! 'not enabled here (DP_EXECUTE unset)'));
+        self.row('receipts:', self.how-receipts-are-signed);
+        $!w.say('');
+    }
+
+    method say-the-last-runs {
+        # three columns: how long ago, what was asked as it was typed, and
+        # how it ended; a question it waits on follows its line
+        if @!runs {
+            self.row('last runs:', ($!total > @!runs ?? "{@!runs.elems} of $!total, " !! "{@!runs.elems} of $!total, ")
+                ~ "$!done completed" ~ ($!total > @!runs ?? ' (321 status --runs N for more)' !! ''));
+            for @!runs -> %r {
+                my $line = sprintf('  %-13s %-44s %s', when-text(%r<startedAt>), trim-to("{%r<agent>} {%r<objective>}", 44), last-word(%r<status>));
+                $line ~= '   ' ~ trim-to(%r<blockedOn>, 40) if %r<blockedOn> ne '';
+                $!w.say($line);
+            }
+            $!w.say('  a receipt says what ran and what changed, never that the work is right');
+        }
+        else { self.row('last runs:', 'none yet') }
+        $!w.say('');
+    }
+
+    method say-the-next-step {
+        # the next step: the newest run waiting on a person wins
+        my $first = @!agents ?? @!agents[0] !! 'helper';
+        my $blocked = @!runs.first({ .<status> eq 'blocked' && .<blockedOn> ne '' });
+        my $failed  = @!runs && @!runs[0]<status> eq 'failed' ?? @!runs[0] !! Nil;   # an older failure that later runs moved past is not news
+        my $running = @!runs.first({ .<status> eq 'running' });
+        $!w.say(do
+            with $blocked { next-text("a run is waiting on an answer: {.<blockedOn>}", "321 {.<agent>} {.<objective>} <answer>") }
+            orwith $running { next-text('a run has not ended; its directory has the package but no receipt yet', "ls {$!runs.add(.<packageId>)}") }
+            orwith $failed { next-text('the last run failed; its receipt names the cause. Fix that, then ask again', "321 {.<agent>} {.<objective>}") }
+            elsif !@!agents { next-text('no agent is configured yet; set one up', '321 help trust') }
+            elsif !@!runs { next-text('make a first run', "321 $first status") }
+            else { next-text('ask the next thing', "321 $first <request...>") });
+        # a clean state is said last, plainly, and only when it is so: every
+        # run shown ended completed and nothing waits on the person
+        if @!runs && $!done == @!runs && !$blocked && !$running && !$failed {
+            $!w.say('');
+            $!w.say(all-well('clear', "the last {many-of(@!runs.elems, 'run')} completed and nothing is waiting on you."));
+        }
+    }
+}
+
 #| `321 status`: what is going on with this 321, on one screen: the
 #| runtime, the workspace and its IZ4, the agents, the deploy binding,
 #| receipt signing, the last runs, and the next step the newest run that
@@ -819,107 +978,7 @@ sub cmd-status(Env $env, Global $g, @args --> Int) {
     my $want = 5;
     if @args && @args[0] eq '--runs' { $want = (@args[1] // '5').Int max 1 }
     elsif @args && @args[0] ne '--json' { return usage-error($env, 'status', "it takes --runs N, --json and --brief, not '{@args[0]}'") }
-    my %ctx = help-ctx($env);
-    my $home = home-of($env);
-    my ($workspace, $kind) = resolve-workspace($g.workspace);
-    my $cfg = try trust-of($env);
-    my %alias-of = $cfg.defined ?? $cfg.aliases.kv.map(-> $a, $id { $id.Str => $a }).Hash !! %();
-
-    # the workspace and whether its IZ4 is enforced in a harness that is here
-    my $iz4 = $workspace ne '' ?? find-iz4-file($workspace) !! IO::Path;
-    # In the controller's own words: the headline iz4 status gives for each
-    # harness that is here (aware, enforced, ...), never a reading of ours.
-    my @harnesses;
-    if $iz4.defined && $iz4.f {
-        my $controller = controller-named('iz4');
-        for harness-adapters($env).grep({ .detect.available }) -> $a {
-            my %s = (try enforcement-status($a, $controller, $workspace.IO)) // %();
-            next unless %s;
-            @harnesses.push(%( harness => $a.name, headline => (%s<headline> // '').Str ));
-        }
-    }
-    my $here = $workspace eq '' ?? 'no workspace (not inside a git repository)'
-        !! "$workspace ($kind)" ~ (($iz4.defined && $iz4.f)
-            ?? (@harnesses ?? ', IZ4 ' ~ @harnesses.map({ "{.<headline>.lc} in {.<harness>}" }).join('; ') !! ', IZ4 present')
-            !! ', no IZ4');
-
-    # receipt signing
-    my $k = try load-key($home);
-    my $signing = $k.defined ?? "signed with key {public-part(%$k)<keyId>}" !! 'unsigned (no key; 321 key new makes one)';
-
-    # the last runs, newest first
-    my $runs = $home.add('runs');
-    my @dirs = $runs.d ?? $runs.dir.grep(*.d).sort(*.basename).reverse !! ();
-    my @runs = @dirs.head($want).map({ run-summary($_, %alias-of) });
-    my $total = @dirs.elems;
-
-    if $g.json-out || is-in('--json', @args) {
-        $env.stdout.say(encode-json-pretty(%(
-            schema => 'status.v1', version => VERSION, host => $*KERNEL.hostname.Str,
-            workspace => %( path => $workspace, kind => $kind, iz4 => ($iz4.defined && $iz4.f ?? $iz4.Str !! ''), harnesses => @harnesses ),
-            trust => %( path => ($cfg.defined ?? $cfg.path.Str !! ''), exists => %ctx<trust-exists>, agents => %ctx<agents> ),
-            deploy => %( bound => %ctx<dp-bound>, bin => %ctx<dp-bin>, execute => %ctx<dp-execute> ),
-            receipts => %( signed => $k.defined, keyId => ($k.defined ?? public-part(%$k)<keyId> !! '') ),
-            runs => %( total => $total, recent => @runs ),
-        )));
-        return 0;
-    }
-    # one run per line, newest first, for a tool: when (ISO 8601), agent,
-    # status, what was asked, what it waits on
-    if $g.brief {
-        $env.stdout.say(brief-line(.<startedAt>, .<agent>, run-word(.<status>), .<objective>, .<blockedOn>)) for @runs;
-        return 0;
-    }
-
-    my $w = $env.stdout;
-    $w.say(header('status'));
-    $w.say(subtitle(VERSION, $*KERNEL.hostname.Str));
-    $w.say('');
-    my sub row(Str $k, Str $v) { $w.say(sprintf('%-13s %s', $k, $v)) }
-    row('here:', $here);
-    my @agents = @(%ctx<agents> // []);
-    row('agents:', @agents
-        ?? "{@agents.elems} configured ({trim-to(@agents.join(', '), 40)}); trust: {$cfg.path}"
-        !! (%ctx<trust-exists> ?? "none configured in {$cfg.path}" !! 'none; no trust file yet'));
-    row('deploy:', (%ctx<dp-bound> ?? "dp bound ({%ctx<dp-bin>})" !! 'dp not bound (DP_BIN unset)')
-        ~ '; execute ' ~ (%ctx<dp-execute> ne '' ?? "enabled for {%ctx<dp-execute>}" !! 'not enabled here (DP_EXECUTE unset)'));
-    row('receipts:', $signing);
-    $w.say('');
-    # three columns: how long ago, what was asked as it was typed, and
-    # how it ended; a question it waits on follows its line
-    my $done = @runs.grep({ .<status> eq 'completed' | 'no_change' }).elems;
-    if @runs {
-        row('last runs:', ($total > @runs ?? "{@runs.elems} of $total, " !! "{@runs.elems} of $total, ")
-            ~ "$done completed" ~ ($total > @runs ?? ' (321 status --runs N for more)' !! ''));
-        for @runs -> %r {
-            my $line = sprintf('  %-13s %-44s %s', when-text(%r<startedAt>), trim-to("{%r<agent>} {%r<objective>}", 44), last-word(%r<status>));
-            $line ~= '   ' ~ trim-to(%r<blockedOn>, 40) if %r<blockedOn> ne '';
-            $w.say($line);
-        }
-        $w.say('  a receipt says what ran and what changed, never that the work is right');
-    }
-    else { row('last runs:', 'none yet') }
-    $w.say('');
-
-    # the next step: the newest run waiting on a person wins
-    my $first = @agents ?? @agents[0] !! 'helper';
-    my $blocked = @runs.first({ .<status> eq 'blocked' && .<blockedOn> ne '' });
-    my $failed  = @runs && @runs[0]<status> eq 'failed' ?? @runs[0] !! Nil;   # an older failure that later runs moved past is not news
-    my $running = @runs.first({ .<status> eq 'running' });
-    $w.say(do
-        with $blocked { next-text("a run is waiting on an answer: {.<blockedOn>}", "321 {.<agent>} {.<objective>} <answer>") }
-        orwith $running { next-text('a run has not ended; its directory has the package but no receipt yet', "ls {$runs.add(.<packageId>)}") }
-        orwith $failed { next-text('the last run failed; its receipt names the cause. Fix that, then ask again', "321 {.<agent>} {.<objective>}") }
-        elsif !@agents { next-text('no agent is configured yet; set one up', '321 help trust') }
-        elsif !@runs { next-text('make a first run', "321 $first status") }
-        else { next-text('ask the next thing', "321 $first <request...>") });
-    # a clean state is said last, plainly, and only when it is so: every
-    # run shown ended completed and nothing waits on the person
-    if @runs && $done == @runs && !$blocked && !$running && !$failed {
-        $w.say('');
-        $w.say(all-well('clear', "the last {many-of(@runs.elems, 'run')} completed and nothing is waiting on you."));
-    }
-    0;
+    StatusSaid.new(:$env, :$g, :@args, :$want).answer;
 }
 
 # ------------------------------------------------------------------ run
