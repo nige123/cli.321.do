@@ -758,102 +758,138 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
 #| The lower window is the focus lens: it says in full what the lens is
 #| on, run, agent or harness, under a title bar in reverse, so it reads as
 #| the window onto that one thing.  Returns the next free row.
-sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0, Bool :$bar = False --> Int) {
-    my $row = $top;
-    my $sc = $m.selected;
-    my %zone = $m.zones;
-    # the title bar: the whole width, in reverse, while the flow has it
-    my sub title(**@parts) {
-        if $bar {
-            $cv.put($row, $left, ' ' x ($cols - $left), 'rev');
-            my $c = $left + 1;
-            for @parts -> ($t, $s) { $c = $cv.put($row, $c, fit($t, ($cols - $c - 1) max 0), ($s ?? "$s+" !! '') ~ 'rev') }
-        }
-        else {
-            my $c = $left + 1;
-            for @parts -> ($t, $s) { $c = $cv.put($row, $c, fit($t, ($cols - $c - 1) max 0), $s) }
-        }
-        $row++;
+#| The lens's window being drawn: where it is on the screen, and the row
+#| the drawing has reached.
+my class LensWindow {
+    has Canvas $.cv;
+    has Model $.m;
+    has Int $.top;
+    has Int $.cols;
+    has Int $.left;
+    has Bool $.bar;
+    has $!row;
+    has $!sc;
+    has %!zone;
+
+    submethod TWEAK {
+        $!row = $!top;
+        $!sc = $!m.selected;
+        %!zone = $!m.zones;
     }
-    my sub line(Str $label, Str $text, Str $style = '') {
+
+    #| Says what the lens is on: a harness, an agent, or the job under the
+    #| cursor.  Returns the next free row.
+    method draw(--> Int) {
+        return self.draw-a-harness if $!m.on-harness ne '';
+        return self.draw-an-agent  if $!m.on-agent ne '';
+        self.draw-the-job if $!sc.defined;
+        $!row;
+    }
+
+    #| The title bar: the whole width, in reverse, while the flow has it.
+    method title(**@parts) {
+        $!cv.put($!row, $!left, ' ' x ($!cols - $!left), 'rev') if $!bar;
+        my $c = $!left + 1;
+        for @parts -> ($t, $s) {
+            my $style = $!bar ?? ($s ?? "$s+" !! '') ~ 'rev' !! $s;
+            $c = $!cv.put($!row, $c, fit($t, ($!cols - $c - 1) max 0), $style);
+        }
+        $!row++;
+    }
+
+    #| A labelled line, where there is something to say.
+    method line(Str $label, Str $text, Str $style = '') {
         return if $text eq '';
-        $cv.put($row, $left + 3, $label, 'dim') if $label ne '';
-        $cv.put($row, $left + 3 + ($label ne '' ?? 13 !! 0), fit($text, ($cols - $left - 17) max 8), $style);
-        $row++;
+        $!cv.put($!row, $!left + 3, $label, 'dim') if $label ne '';
+        $!cv.put($!row, $!left + 3 + ($label ne '' ?? 13 !! 0), fit($text, ($!cols - $!left - 17) max 8), $style);
+        $!row++;
     }
-    if $m.on-harness ne '' {
-        # the lens on a harness: what it is here, what it can hold to, what is on it
-        my %h = $m.harnesses.first({ .<display> eq $m.on-harness }) // %( display => $m.on-harness );
-        title((%h<display>, 'bold'), (%h<version> ?? "  {%h<version>}" !! '', ''), (%h<available> ?? '  · here' !! %h<adapter> ?? '  · not here' !! '', ''));
-        my @on = $m.crew.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
-        my $at = @on.grep({ %zone{.id} eq 'now' }).elems;
-        line('now', "$at run{$at == 1 ?? '' !! 's'} at work" ~ (@on ?? " · {@on.elems} today" !! ''));
+
+    #| The lens on a harness: what it is here, what it can hold to, what is on it.
+    method draw-a-harness(--> Int) {
+        my %h = $!m.harnesses.first({ .<display> eq $!m.on-harness }) // %( display => $!m.on-harness );
+        self.title((%h<display>, 'bold'), (%h<version> ?? "  {%h<version>}" !! '', ''), (%h<available> ?? '  · here' !! %h<adapter> ?? '  · not here' !! '', ''));
+        my @on = $!m.crew.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
+        my $at = @on.grep({ %!zone{.id} eq 'now' }).elems;
+        self.line('now', "$at run{$at == 1 ?? '' !! 's'} at work" ~ (@on ?? " · {@on.elems} today" !! ''));
         with %h<adapter> -> $a {
             with known-registry().get($a) -> $ad {
                 my %ab = abilities($ad);
-                line('holds to', %ab<enforces>.join(', '));
-                line('cannot', %ab<cannot>.join(', '), 'wait');
+                self.line('holds to', %ab<enforces>.join(', '));
+                self.line('cannot', %ab<cannot>.join(', '), 'wait');
             }
         }
-        my @w = $m.work.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
-        line('30 days', work-words(@w));
-        line('', "more: 321 harness can {%h<adapter> // ''}".trim, 'dim');
-        return $row;
+        my @w = $!m.work.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
+        self.line('30 days', work-words(@w));
+        self.line('', "more: 321 harness can {%h<adapter> // ''}".trim, 'dim');
+        $!row;
     }
-    if $m.on-agent ne '' {
-        # the lens on an agent: who it is, and what the record says of it,
-        # every figure from receipts and outcomes on this machine
-        my @its = $m.crew.grep({ .name eq $m.on-agent });
+
+    #| The lens on an agent: who it is, and what the record says of it,
+    #| every figure from receipts and outcomes on this machine.
+    method draw-an-agent(--> Int) {
+        my @its = $!m.crew.grep({ .name eq $!m.on-agent });
         my $who = @its.head;
-        return $row without $who;
+        return $!row without $who;
         my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
         my $id = ($who.run<agent> // {})<id> // '';
-        my $role = agent-role($m.home, $id);
-        title(('■ ', $bar ?? '' !! $hue), ($who.display, 'bold'), ($who.byline ne '' ?? ", {$who.byline}" !! '', ''), ($role ne '' ?? "  · $role" !! '', ''));
-        my $at = @its.grep({ %zone{.id} eq 'now' }).elems;
-        my $next = @its.grep({ %zone{.id} eq 'next' }).elems;
+        my $role = agent-role($!m.home, $id);
+        self.title(('■ ', $!bar ?? '' !! $hue), ($who.display, 'bold'), ($who.byline ne '' ?? ", {$who.byline}" !! '', ''), ($role ne '' ?? "  · $role" !! '', ''));
+        my $at = @its.grep({ %!zone{.id} eq 'now' }).elems;
+        my $next = @its.grep({ %!zone{.id} eq 'next' }).elems;
         my $waits = @its.grep({ needs-you($_) }).elems;
-        line('now', ($at ?? "$at at work" !! 'nothing at work') ~ ($next ?? " · $next next" !! '') ~ ($waits ?? " · $waits wait{$waits == 1 ?? 's' !! ''} on you" !! ''));
-        my $lc = $who.run<agent><name> // $m.on-agent.lc;
-        my @w = $m.work.grep({ .who eq $lc });
-        line('30 days', work-words(@w));
-        line('outcomes', outcome-words(@w));
+        self.line('now', ($at ?? "$at at work" !! 'nothing at work') ~ ($next ?? " · $next next" !! '') ~ ($waits ?? " · $waits wait{$waits == 1 ?? 's' !! ''} on you" !! ''));
+        my $lc = $who.run<agent><name> // $!m.on-agent.lc;
+        my @w = $!m.work.grep({ .who eq $lc });
+        self.line('30 days', work-words(@w));
+        self.line('outcomes', outcome-words(@w));
         my %s = sums(@w);
-        line('stepped in', %s<driven-runs> ?? "on {%s<stepped-in-runs>} of the {%s<driven-runs>} runs an outcome counted" !! '');
-        line('lessons', lesson-words($m, $id, @w));
+        self.line('stepped in', %s<driven-runs> ?? "on {%s<stepped-in-runs>} of the {%s<driven-runs>} runs an outcome counted" !! '');
+        self.line('lessons', lesson-words($!m, $id, @w));
         # against its 30 days before, like with like, where both have enough
-        for compare-periods(@w, $m.work(:before).grep({ .who eq $lc })).grep({ .<rate> || .<measure> eq 'median time' }).head(3) -> %c {
-            my sub fig($v) { %c<rate> ?? (($v * 100).round ~ '%') !! duration($v.Int) }
-            my $arrow = %c<before> == %c<now> ?? '=' !! %c<now> < %c<before> ?? '↓' !! '↑';
-            line('since before', "{%c<measure>} $arrow {fig(%c<before>)} to {fig(%c<now>)} ({%c<runsBefore>} and {%c<runsNow>} runs), {%c<group>.subst(/^ \S+ ' on '/, '')}", 'dim');
+        for compare-periods(@w, $!m.work(:before).grep({ .who eq $lc })).grep({ .<rate> || .<measure> eq 'median time' }).head(3) -> %c {
+            self.line('since before', since-before(%c), 'dim');
         }
         my %by;
         %by{harness-name(.harness)}.push($_) for @w.grep(*.harness ne '');
-        line('harnesses', %by.keys.sort({ -%by{$_}.elems }).map({ "$_ {%by{$_}.elems}, {%by{$_}.grep(*.finished).elems} finished" }).join(' · '));
-        return $row;
+        self.line('harnesses', %by.keys.sort({ -%by{$_}.elems }).map({ "$_ {%by{$_}.elems}, {%by{$_}.grep(*.finished).elems} finished" }).join(' · '));
+        $!row;
     }
-    if $sc.defined {
-        # the job under the cursor: what it is, then how it stands
-        my ($mark, $tone) = track-mark($sc, $m.tick, :answered(%zone{$sc.id} eq 'done'));
+
+    #| The job under the cursor: what it is, then how it stands.
+    method draw-the-job {
+        my ($mark, $tone) = track-mark($!sc, $!m.tick, :answered(%!zone{$!sc.id} eq 'done'));
         # its mark, without the cursor: the cursor is in one place only
-        title(("$mark ", $bar ?? '' !! $tone), ($sc.display, 'bold' ~ ($bar ?? '' !! '+' ~ $sc.accent)), (" {$sc.short}  ", 'bold'), ($sc.request, 'bold'));
+        self.title(("$mark ", $!bar ?? '' !! $tone), ($!sc.display, 'bold' ~ ($!bar ?? '' !! '+' ~ $!sc.accent)), (" {$!sc.short}  ", 'bold'), ($!sc.request, 'bold'));
         # what a person wants at a glance: how it stands, the time it has
         # taken, what it has cost, and the harness it is on.  These are
         # kept whole; the status takes the room that is left.
-        my ($, $word, $wt) = crew-line($sc, $m.tick, :narrow($cols - $left < 110));
-        my $time = met($sc);
+        my ($, $word, $wt) = crew-line($!sc, $!m.tick, :narrow($!cols - $!left < 110));
+        my $time = met($!sc);
         my $rest = ($time ne '' ?? " · $time" !! '')
-            ~ ($sc.state.cost-reported ?? " · {$sc.state.cost-text}" !! '')
-            ~ ($sc.harness ne '' ?? " · on {harness-name($sc.harness)}" !! '')
-            ~ ($sc.state.model ne '' && $cols - $left >= 110 ?? ", {$sc.state.model}" !! '');
-        my $from = $sc.origin ne '' ?? " · from {$sc.origin}" !! '';
-        my $c = $cv.put($row, $left + 3, fit($word, ($cols - $left - 4 - text-width($rest)) max 12), $wt eq 'ok' | 'now' ?? '' !! $wt);
-        $c = $cv.put($row, $c, fit($rest, $cols - $c - 1));
-        $cv.put($row, $c, fit($from, $cols - $c - 1), 'dim') if $cols - $c > 12;
-        $row++;
-        $row = draw-ending($cv, $sc, $row, $cols, :$left);
+            ~ ($!sc.state.cost-reported ?? " · {$!sc.state.cost-text}" !! '')
+            ~ ($!sc.harness ne '' ?? " · on {harness-name($!sc.harness)}" !! '')
+            ~ ($!sc.state.model ne '' && $!cols - $!left >= 110 ?? ", {$!sc.state.model}" !! '');
+        my $from = $!sc.origin ne '' ?? " · from {$!sc.origin}" !! '';
+        my $c = $!cv.put($!row, $!left + 3, fit($word, ($!cols - $!left - 4 - text-width($rest)) max 12), $wt eq 'ok' | 'now' ?? '' !! $wt);
+        $c = $!cv.put($!row, $c, fit($rest, $!cols - $c - 1));
+        $!cv.put($!row, $c, fit($from, $!cols - $c - 1), 'dim') if $!cols - $c > 12;
+        $!row++;
+        $!row = draw-ending($!cv, $!sc, $!row, $!cols, :$!left);
     }
-    $row;
+}
+
+#| Draw the lens's window from $top down.  Returns the next free row.
+sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0, Bool :$bar = False --> Int) {
+    LensWindow.new(:$cv, :$m, :$top, :$cols, :$left, :$bar).draw;
+}
+
+#| One measure of an agent's last 30 days against its 30 before: which
+#| way it went, the two figures, and how many runs each stands on.
+my sub since-before(%c --> Str) {
+    my sub fig($v) { %c<rate> ?? (($v * 100).round ~ '%') !! duration($v.Int) }
+    my $arrow = %c<before> == %c<now> ?? '=' !! %c<now> < %c<before> ?? '↓' !! '↑';
+    "{%c<measure>} $arrow {fig(%c<before>)} to {fig(%c<now>)} ({%c<runsBefore>} and {%c<runsNow>} runs), {%c<group>.subst(/^ \S+ ' on '/, '')}";
 }
 
 #| A set of runs in a line: how many, how many finished, the middle time,
