@@ -3,91 +3,66 @@ use lib 't/lib';
 use Do321Test;
 use Do321::Term;
 use Do321::Welcome;
-use Do321::Welcome :TEST;
 
-# The welcome: capability brought under command, then the mark, then
+# The welcome: the launch the site opens on, then the mark, then
 # Mission Control.  A frame is a pure function of the moment asked for,
 # so each part of the story is read at a moment of its own.
 
 %*ENV<LANG> = 'en_GB.UTF-8';
 
-subtest 'work in, through agents and harnesses, results back to the person' => {
-    my $in = welcome-frame(1200, 24, 80);
-    ok $in.text.contains('▪') && $in.text.contains('Work comes in.'), 'work comes in' or diag $in.text;
-    {
-        # top to bottom, an hourglass: work falls to the agents across the
-        # top, through the harnesses in the neck, to the person's lens under
-        my @l = $in.text.lines;
-        my $agents = @l.first({ .comb('■') >= 5 }, :k);
-        my $neck = @l.first({ .contains('Codex') }, :k);
-        my $lens = @l.first({ .contains('❮▣❯') }, :k);
-        ok $agents.defined && @l.first({ .contains('▪') }, :k) < $agents, 'work falls from the top to the agents' or diag $in.text;
-        ok $agents < $neck < $lens, 'then the harnesses, then the person' or diag $in.text;
+# What is written down one column of the screen, top to bottom.
+sub down(Canvas $cv, Int $x --> Str) { (^$cv.rows).map({ $cv.line($_).comb[$x] // ' ' }).join }
+# The row where a word written down the screen begins: its rocket's height.
+sub row-of(Canvas $cv, Str $word --> Int) {
+    for ^$cv.cols -> $x { with down($cv, $x).index($word) { return $_ } }
+    Int;
+}
+
+subtest 'the launch: three rockets, a countdown, the same crew in each' => {
+    my $before = welcome-frame(400, 40, 120);
+    for ('Claude Code', 3), ('Codex', 2), ('Gemini', 1) -> ($name, $n) {
+        ok (^120).first({ down($before, $_) ~~ / $name \s+ $n / }).defined, "$name is written down the side of rocket $n, over its number" or diag $before.text;
     }
-    ok <Claude Codex Gemini WildMunkAI>.map({ $in.text.contains($_) }).all, 'more than one harness';
-    my $busy = welcome-frame(2400, 24, 80);
-    ok $busy.text ~~ / '×' <[2..9]> /, 'an agent with more than one piece of work at once says how many' or diag $busy.text;
-    {
-        # a bar over a harness's name: the same column, three rows or more
-        my @l = $busy.text.lines;
-        my $neck = @l.first({ .contains('Codex') }, :k);
-        ok (^80).first(-> $x { (1..3).map({ (@l[$neck - $_].comb[$x] // '') eq '▣' | '◧' }).all }).defined, 'the runs at a harness stand as a bar over it, like an equalizer' or diag $busy.text;
-    }
-    my @t = (1500, 1600 ... 4500).map({ welcome-frame($_, 24, 80).text });
-    ok @t.first({ .contains('◧') }).defined, 'some wait on the person a while, marked so, not by colour alone';
-    my @eq = (2000, 2300, 2600, 2900).map({ my $f = welcome-frame($_, 24, 80); (^24).map({ $f.line($_).comb('▣').elems }).join(',') });
-    ok @eq.unique.elems > 1, 'and rise and fall as work comes and goes';
-    ok $busy.text.contains('·'), 'what moves leaves a short tail of light';
-    ok $busy.text.contains('▁'), 'and each harness bar has a peak cap, as a meter does';
+    is $before.text.comb('■').elems, 18, 'and at the windows of each, the same six agents';
+    ok $before.text.contains('─'), 'they stand on the sea, under the stars';
+    nok $before.text ~~ / <[▓▒]> /, 'nothing is lit before the count';
+    nok $before.text.contains('3 ·'), 'and nothing is counted';
+
+    ok welcome-frame(600, 40, 120).text.lines.first(*.contains('3')).defined, 'rocket 3 lights as 3 is said';
+    my $three = welcome-frame(1200, 40, 120);
+    ok $three.text ~~ / <[▓▒█]> /, 'its plume' or diag $three.text;
+    ok row-of($three, 'Claude') < row-of($before, 'Claude'), 'and it climbs first';
+    is row-of($three, 'Codex'), row-of($before, 'Codex'), 'while 2 waits';
+    my $two = welcome-frame(2000, 40, 120);
+    ok $two.text.contains('3 · 2') && !$two.text.contains('· 1'), 'then 2 is said' or diag $two.text;
+    ok row-of($two, 'Codex') < row-of($before, 'Codex'), 'and 2 climbs';
+    is row-of($two, 'Gemini'), row-of($before, 'Gemini'), 'while 1 waits';
+    my $away = welcome-frame(AWAY, 40, 120);
+    ok $away.text.contains('3 · 2 · 1 · do'), 'then 1, and do' or diag $away.text;
+    my %climbed = <Claude Codex Gemini>.map({ $_ => row-of($before, $_) - row-of($away, $_) });
+    ok %climbed<Gemini> > %climbed<Claude> && %climbed<Gemini> > %climbed<Codex>, 'the last away climbs furthest' or diag %climbed.raku;
+    ok $away.text.contains('Your agents. Your harness.'), 'and it says what it means';
+    is welcome-frame(AWAY, 40, 120).text, $away.text, 'the same moment is the same frame';
     {
         temp %*ENV<COLORTERM> = 'truecolor';
-        my $h = work(0)<home>;
-        my sub lens-style($cv) { my $r = (^24).first({ $cv.line($_).contains('❮▣❯') }); my $i = $cv.line($r).index('❮▣❯'); $cv.grid[$r][$i + 1][1] }
-        isnt lens-style(welcome-frame($h + 20, 24, 80)), lens-style(welcome-frame($h + 400, 24, 80)), 'a result landing lights the lens a moment, then it settles';
-        ok welcome-frame(800, 24, 80).text.contains('┆'), 'faint lanes show the way work comes in';
-        my @gaps = (^WORK-N).map({ work($_)<in> }).rotor(2 => -1).map({ .[1] - .[0] });
-        ok @gaps.head > 2 * @gaps.tail, 'it comes in slowly at first, then in a burst';
-        my sub agent-style($cv) { my $r = (^24).first({ $cv.line($_) ~~ / '■ ×' / }); $r.defined ?? $cv.grid[$r][$cv.line($r).index('■ ×')][1] !! '' }
-        isnt agent-style(welcome-frame(1900, 24, 80)), '', 'an agent with work in hand glows with it';
+        my sub crew(Canvas $cv) { $cv.grid.map({ |$_ }).grep(*[0] eq '■').map(*[1]).List }
+        my @now = crew(welcome-frame(1000, 40, 120));
+        isnt @now, crew(welcome-frame(2300, 40, 120)), 'the agents pulse';
+        ok @now.head(6).unique.elems > 1, 'each in its own colour and its own time';
+        ok welcome-frame(1000, 40, 120).grid.map({ |$_ }).first({ .[1].contains('on#') }).defined, 'the rockets have bodies, not outlines';
+        nok welcome-frame(HERO - 20, 40, 120).text.contains('▲'), 'and the scene has gone when the brand comes';
     }
     {
         temp %*ENV<COLORTERM> = '';
         temp %*ENV<TERM> = 'xterm';
-        nok welcome-frame(800, 24, 80).text.contains('┆'), 'on sixteen colours there are no lanes: they would not be faint';
+        nok welcome-frame(1000, 40, 120).grid.map({ |$_ }).first({ .[1].contains('#') }).defined, 'on sixteen colours, no shades it cannot show';
     }
-    my $back = welcome-frame(4000, 24, 80);
-    ok $back.text.contains('❮▣❯') && $back.text.contains('you'), 'results come back to the person\'s lens' or diag $back.text;
-    {
-        # what is done piles up between the neck and the person's lens
-        my @l = welcome-frame(HOME, 24, 80).text.lines;
-        my $neck = @l.first({ .contains('Codex') }, :k);
-        my $lens = @l.first({ .contains('❮▣❯') }, :k);
-        is @l[$neck ^..^ $lens].map(*.comb('■').elems).sum, WORK-N, 'every piece of work is back, in the pile over the lens, before the lens moves';
-    }
-    nok welcome-frame(200, 24, 80).text.contains('❮'), 'no lens before the work begins';
-    nok welcome-frame(2400, 10, 30).text.contains('Codex'), 'a screen too small for it has the lens alone';
-    my $mid = welcome-frame(HERO - 20, 24, 80);
-    ok $mid.line(12).contains('❮▣❯') && !$mid.text.contains('Codex'), 'then the person\'s lens comes to the middle, and the rest goes' or diag $mid.text;
-}
-
-subtest 'work is planned before agents take it on' => {
-    my $f = welcome-frame(900, 24, 80);
-    my @l = $f.text.lines;
-    my $plan = @l.first({ .contains('◆') }, :k);
-    my $agents = @l.first({ .comb('■') >= 5 }, :k);
-    ok $plan.defined && $plan < $agents, 'what plans the work is above the agents' or diag $f.text;
-    ok @l[$plan].contains('plans'), 'and, with no agent here that delegates, is named by what it does, never by a name';
-    ok (^WORK-N).map({ work($_)<split> }).max > 1, 'an objective is sometimes split among agents';
-    ok (^WORK-N).map({ work($_)<split> }).grep(1) > WORK-N / 4, 'and often handed to one, as it should be';
-    ok (500, 600 ... 2300).map({ welcome-frame($_, 24, 80).text }).first(*.contains('agents')).defined, 'it says how it split one';
-    my $home = temp-dir();
-    my $pkg = $home.add('p');
-    $pkg.mkdir;
-    $pkg.add('agent.json').spurt('{"delegates": {}}');
-    $home.add('trust.json').spurt(qq[\{"publishers": \{"x.test": \{"packages": \{"plnr": \{"path": "$pkg"\}\}\}\}, "aliases": \{"plnr": "x.test/plnr", "bob": "x.test/bob"\}\}]);
-    my @a = welcome-agents($home);
-    ok @a.first({ .<name> eq 'plnr' && .<delegates> }).defined, 'an agent whose package delegates is the one that plans';
-    ok welcome-frame(900, 24, 80, agents => @a).text.lines.first(*.contains('◆')).contains('plnr'), 'and is named by its own name';
+    my $short = welcome-frame(2400, 24, 80);
+    ok ('Claude Code', 'Codex', 'Gemini').map(-> $n { $short.text.contains($n) || (^80).first({ down($short, $_).contains($n) }).defined }).all,
+        'on a short screen a name that does not fit down its rocket is written under it' or diag $short.text;
+    my $small = welcome-frame(2400, 10, 30);
+    ok $small.text.contains('3 · 2 · 1') && !$small.text.contains('▲'), 'too small for the scene: the count alone' or diag $small.text;
+    nok welcome-frame(2400, 40, 120, :ascii).text.comb.first(*.ord > 127), 'without UTF-8, plain characters only';
 }
 
 subtest 'the brand, and the person by name' => {

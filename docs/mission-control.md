@@ -145,21 +145,20 @@ here work at the shell. Only words the shell takes get one;
 still: the words carry the state by themselves.
 
 The first time Mission Control opens on a machine, a welcome plays
-before it, what 321 does, as an hourglass falling top to bottom: work
-falls in from the top (`▪`) to the agents across it, by name where you
-have them (the names in your trust file, then the registry you synced;
-none is written into 321), each in its own colour, several pieces at
-once (`×4`); they send it into the neck, the harnesses that can do it
-(Claude Code, Codex, Gemini, and WildMunkAI for every other), where the
-runs at work (`▣`, `◧` waiting on you) stand as a bar over each harness
-that rises and falls like an equalizer; and the results (`■`) spread
-out into a pile in their agents' colours, over your lens. Work comes in
-slowly at first, then in a burst; faint lanes show its way, an agent
-glows brighter the more it has in hand, what moves leaves a short tail
-of light, each harness bar has a peak cap that falls back as a meter's
-does, and the
-lens lights a moment as each result lands. Then your lens comes to the
-middle and the mark grows large, `321.do`
+before it: the launch the site opens on. Three rockets stand on the sea
+at night, each a harness with its name down its side (Claude Code,
+Codex, Gemini) and its number under the name, and at its windows the
+same six agents, three down each side, each in its own colour and
+pulsing in its own time: your agents, whichever harness carries them.
+It is a countdown: rocket 3, nearest the shore, lights and climbs
+first, then 2, then 1, which climbs furthest; each plume lights the
+water under it. At the left the count is said as it goes (`3 · 2 · 1 ·
+do`), then `Your agents. Your harness.`, and under that your agents by
+name where you have them (the names in your trust file, then the
+registry you synced; none is written into 321). On a screen too short
+to write a name down its rocket, the name is written on the water under
+its pad; on one too small for the scene, the count is said alone. Then
+the scene fades and the mark grows large in the middle, `321.do`
 and `Ready. Set. Do.` under it (Set is also what agents learn, set in
 over time), then `Drive agents that learn while they work.`, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
@@ -238,7 +237,7 @@ approval or grant. Nothing of the old harness's session moves across.
 
 ## The flow
 
-The screen opens on the flow, the hourglass the welcome shows, drawn
+The screen opens on the flow, an hourglass, drawn
 from the runs on disk alone: what is coming in at the top, by where it
 came from; the agents, many; the harnesses in the neck, every one that
 is here, with what is at work on each; and what is done piling up at

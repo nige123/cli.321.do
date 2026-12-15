@@ -65,6 +65,14 @@ subtest "an agent's accent is read as 123 reads it" => {
     is colour-sgr('#c055'), '', 'a short hex is not a colour';
 }
 
+subtest "a cell's ground, behind its glyph, where the terminal can shade it" => {
+    use Do321::Term;
+    at({ COLORTERM => 'truecolor' }, { is sgr('#101014+on#e6e3da', True), "\e[0;38;2;16;16;20;48;2;230;227;218m", 'the glyph on its ground' });
+    at({ TERM => 'xterm-256color' }, { is colour-sgr-behind('#e6e3da'), '48;5;188', 'the nearest of the 256' });
+    at({ TERM => 'xterm' }, { is colour-sgr-behind('#e6e3da'), '', 'none on sixteen: a ground there would not be a shade' });
+    at({ COLORTERM => 'truecolor' }, { is sgr('on#e6e3da', False), "\e[0m", 'and none where colour is off' });
+}
+
 subtest 'the cursor takes the blue of the mark' => {
     is colour-hex('blue'), '5ab8ff', 'as six hex digits for the terminal';
     is colour-hex('red'), '', 'red has no shade of its own';

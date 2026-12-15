@@ -8,6 +8,14 @@ calling program will notice. Why a choice was made is in
 
 ### Changed
 
+- The welcome is the launch the site opens on: three rockets on the sea
+  at night, each a harness with its name down its side (Claude Code,
+  Codex, Gemini) and the same six agents at its windows, pulsing out of
+  step. A countdown: rocket 3 goes first, then 2, then 1, which climbs
+  furthest, while `3 · 2 · 1 · do` is said at the left. The mark, its
+  words and its heartbeat follow as before. It replaces the hourglass of
+  work, agents, harnesses and results. A screen's cells can now carry a
+  ground colour (`on#rrggbb`) where the terminal has 256 colours or more.
 - 321 speaks the agents' vernacular. A track is an **operation**, a trail a
   **report**, the horizon and handoff the **dossier**, and the Careometer
   **need to know**: `321 operations`, `321 reports`, `321 operations

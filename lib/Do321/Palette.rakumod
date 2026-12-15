@@ -58,6 +58,17 @@ sub colour-sgr(Str $name --> Str) is export {
     @s[2];
 }
 
+#| The code that colours a cell's ground, behind its glyph, as #rrggbb;
+#| '' where the terminal has too few colours for it to be a shade.
+sub colour-sgr-behind(Str $hex --> Str) is export {
+    return '' unless $hex ~~ / ^ '#' (<xdigit> ** 6) $ /;
+    given colour-depth() {
+        when 24 { rgb(~$0, 48) }
+        when 8  { "48;5;{nearest-cube(~$0)}" }
+        default { '' }
+    }
+}
+
 #| The nearest of the 216 in the 256-colour cube to a shade: each
 #| channel to the nearest of the cube's six levels.
 my constant @LEVEL = 0, 95, 135, 175, 215, 255;

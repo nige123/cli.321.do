@@ -91,7 +91,8 @@ sub wrap(Str $text, Int $w --> List) is export {
 # ------------------------------------------------------------ styles
 
 #| A style is a set of names joined by '+': brand, bold, dim, now, ok,
-#| wait, bad, rule, sel, rev, or an agent's own accent as #rrggbb.  The
+#| wait, bad, rule, sel, rev, an agent's own accent as #rrggbb, or a
+#| cell's ground as on#rrggbb.  The
 #| colours are the family's (Do321::Palette), only where the terminal and
 #| NO_COLOR allow them; the selection stays visible without colour
 #| (reverse video).
@@ -111,6 +112,7 @@ sub sgr(Str $style, Bool $colour --> Str) is export {
             when 'rule' { @c.push($colour ?? colour-sgr('hairline') !! '2') }
             when 'sel'  { @c.push($colour ?? colour-sgr('sel') !! '7') }
             when .starts-with('#') { @c.push(colour-sgr($s)) if $colour }
+            when .starts-with('on#') { my $g = colour-sgr-behind($s.substr(2)); @c.push($g) if $colour && $g ne '' }
         }
     }
     "\e[" ~ @c.join(';') ~ 'm';
