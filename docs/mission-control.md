@@ -173,6 +173,16 @@ approves and changes nothing, and is never shown to a pipe.
 alone, still, for two and a half seconds. `~/.321/welcomed` records that
 this machine has seen it.
 
+`321 tui demo` plays Christmas Eve at the North Pole, for the Raku advent
+calendar: the welcome, then Mission Control on an evening of its own,
+with the reindeer out delivering and Comet waiting on an answer. The
+missions go on by themselves; `/start hal light the way through the fog`
+sends Hal out, and an answer to Comet carries her on to Sydney. No
+agent, harness or model runs: every event is written from the demo's
+story into a home of its own, which is removed when you leave, and your
+own `~/.321` is not read or written. It is seasonal, and comes out after
+the advent.
+
 An agent is named on the input line by its short name, with or without
 an `@`: `/start b1ll tidy the README` and `/start @b1ll tidy the README`
 are the same, and a line that begins `@b1ll` is work for b1ll, a new run

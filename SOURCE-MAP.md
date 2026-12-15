@@ -31,6 +31,7 @@ Keyed by what someone wants to change. Open the first file named.
 | Mission Control: what is drawn, and what a key does | `lib/Do321/Deck.rakumod` | `t/27-deck.rakutest`, `t/57-tui-help.rakutest` | `docs/mission-control.md` |
 | Mission Control's Terrain view | `lib/Do321/Terrain.rakumod` | `t/88-terrain.rakutest` | |
 | the welcome a person sees first | `lib/Do321/Welcome.rakumod` | `t/67-welcome.rakutest` | |
+| the Christmas demo, `321 tui demo` | `lib/Do321/Deck/Demo.rakumod` | `t/68-demo.rakutest` | seasonal: to take it out, remove the module, its test, the `launch` seam and `$.demo` in Deck, and `demo` in `cmd-tui` and the tui help |
 | a slash command, or a word that acts on a run | `lib/Do321/Slash.rakumod`, `lib/Do321/RunWords.rakumod` | `t/75-slash.rakutest`, `t/30-run-words.rakutest` | |
 | how operations, steps and reports are kept | `lib/Do321/Operations.rakumod` | `t/81-operations.rakutest` | `docs/terrain.md` |
 | the `321 operations` and `321 reports` commands | `lib/Do321/OperationCmds.rakumod` | `t/82-operations-cli.rakutest` | `lib/Do321/Help.rakumod` |
@@ -75,6 +76,7 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/Deck.rakumod` | Mission Control's screen and its keys |
 | `lib/Do321/Deck/Crew.rakumod` | a run as Mission Control holds it: its state, what it needs, its zone |
 | `lib/Do321/Deck/Marks.rakumod` | a run's state as a mark, a word, a tone and a light |
+| `lib/Do321/Deck/Demo.rakumod` | `321 tui demo`: Christmas Eve at the North Pole, missions written from a story in a home of its own; seasonal, to come out after the advent |
 | `lib/Do321/Deck/Flow/Board.rakumod` | where each run, agent and harness sits on the flow's board |
 | `lib/Do321/Deck/Model.rakumod` | what the screen knows between keys: the crew, the lens, the typed line, the layout |
 | `lib/Do321/Deck/Flow.rakumod` | the flow view: how the lens walks it and how it is drawn |

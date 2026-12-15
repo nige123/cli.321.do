@@ -91,8 +91,8 @@ sub topics(--> List) is export {
       '321 receipt show 3by', :shown('receipt show <run>')),
 
     t('tui', RUNS, 'every run on one screen, watched and steered',
-      ['321 tui', '321 tui welcome'],
-      '321 alone at a terminal opens it too; in a pipe it prints this help. Mission Control: a line an agent, the 3 2 1 (what to do about the run under the cursor; Enter does the first) and a prompt to speak to it. Runs keep going when you close it. The first time it opens a welcome plays; any key ends it, and welcome plays it again. In a pipe, 321 start, 321 stop and --brief do the same work.',
+      ['321 tui', '321 tui welcome', '321 tui demo'],
+      '321 alone at a terminal opens it too; in a pipe it prints this help. Mission Control: a line an agent, the 3 2 1 (what to do about the run under the cursor; Enter does the first) and a prompt to speak to it. Runs keep going when you close it. The first time it opens a welcome plays; any key ends it, and welcome plays it again. demo plays Christmas Eve at the North Pole, where no agent runs. In a pipe, 321 start, 321 stop and --brief do the same work.',
       '321 tui'),
     t('start', RUNS-MORE, 'start a run that keeps going when you leave',
       ['321 start <agent> <request...>', '321 start --package FILE [--signature FILE] [--continue|--follows RECEIPT]'],

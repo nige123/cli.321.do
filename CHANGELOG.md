@@ -6,6 +6,18 @@ calling program will notice. Why a choice was made is in
 
 ## Unreleased
 
+### Added
+
+- `321 tui demo`: Christmas Eve at the North Pole, for the Raku advent
+  calendar. Mission Control opens, after the welcome, on an evening of
+  its own: the reindeer out delivering, Comet waiting on an answer.
+  The missions go on by themselves; `/start hal ...` sends Hal to
+  light the way, and words to an ended mission carry it on. No agent,
+  harness or model runs: the demo writes each mission's events from its
+  story into a home of its own, a small `sleep` stands in for each
+  mission's host, and the home is gone when you leave. Seasonal: it
+  comes out after the advent.
+
 ### Changed
 
 - In the welcome the six agents sit together in one window at the top

@@ -42,6 +42,7 @@ use Do321::Deck::Crew;
 use Do321::Deck::Marks;
 use Do321::Deck::Flow::Board;
 use Do321::Deck::Flow;
+use Do321::Deck::Demo;
 
 # ------------------------------------------------------------ the lens's light
 
@@ -568,7 +569,7 @@ sub slash-run(Model $m, SlashCommand $c, Str $rest) is export {
     }
     $clear();
     $m.tell("starting $agent on /{$c.name}…");
-    my ($rd, $err) = launch-run($agent, render-command($c, %i<args>), :via('mission-control'), :$harness,
+    my ($rd, $err) = launch($m, $agent, render-command($c, %i<args>), :via('mission-control'), :$harness,
         :want($c.requires.List), :skill($c.skills.List), :isolate($c.context eq 'isolated'));
     with $err { $m.tell("not started: $_"); return }
     $m.filter = 'all'; $m.scan;
@@ -1908,7 +1909,7 @@ my sub start-as-said(Model $m, %w) {
     with $why { $m.tell($why); return }
     clear-the-field($m);
     $m.tell("starting {%w<agent>}…");
-    my ($rd, $err) = launch-run(%w<agent>, %w<words>, :via('mission-control'), :$harness,
+    my ($rd, $err) = launch($m, %w<agent>, %w<words>, :via('mission-control'), :$harness,
         :workspace(%w<workspace>), :isolate(%w<isolate>));
     with $err { $m.tell("not started: $_"); return }
     $m.filter = 'all'; $m.scan;
@@ -1970,7 +1971,7 @@ sub follow-up(Model $m, Crew $c, Str $words, &clear) {
     return $m.tell("{$c.name} {$c.short} has ended; its run names no agent to ask") if $name eq '';
     clear();
     $m.tell("asking {$c.display}…");
-    my ($rd, $err) = launch-run($name, $words, :via('mission-control'), :follows($c.rd),
+    my ($rd, $err) = launch($m, $name, $words, :via('mission-control'), :follows($c.rd),
         :workspace((%run<workspace> // '').Str), :harness(((%run<harness> // {})<requested> // '').Str));
     with $err { $m.tell("not asked: $_"); return }
     $m.filter = 'all'; $m.scan;
@@ -2361,11 +2362,19 @@ sub edit-draft(Model $m, &open --> Str) is export {
     $err;
 }
 
+#| Start a run as the person asked: in the demo, one of Christmas Eve's
+#| missions, and nothing is run.
+my sub launch(Model $m, |c --> List) { $m.demo ?? $m.demo.launch(|c) !! launch-run(|c) }
+
 # ------------------------------------------------------------ the loop
 
 #| Open Mission Control.  Returns the exit code when the person leaves.
-sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
+sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False --> Int) is export {
+    # the demo opens its own home first, so nothing after reads the person's
+    my $evening = $demo ?? Demo.open !! Nil;
+    LEAVE { .close with $evening }
     my $m = the-model-it-opens-on($focus);
+    $m.demo = $evening;
     my $t = Terminal.new;
     my $log = TuiLog.new.open;
     $m.log = $log;
@@ -2382,12 +2391,13 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False --> Int) is export {
     $t.key-reader($keys);
     my $deck = MissionControlAtWork.new(:$m, :$t, :$log, :$keys);
     signal(SIGWINCH).tap({ $deck.resized = True });
-    $deck.show = the-welcome-if-owed($m, $log, $welcome);
+    $deck.show = the-welcome-if-owed($m, $log, $welcome || $demo);
     # the harnesses here, found off the screen's thread: asking each for
     # its version takes seconds, and the screen does not wait for it
     $deck.found = start { harnesses-here() };
     $deck.until-the-person-leaves;
     $t.leave;
+    return christmas-eve-is-over($log) if $demo;
     say-mission-control-is-left($m, $log);
 }
 
@@ -2418,6 +2428,13 @@ sub the-welcome-if-owed(Model $m, $log, Bool $welcome --> WelcomeShow) {
     welcome-given();
     $log.note('welcome' ~ ($show.still ?? ', still' !! ''));
     $show;
+}
+
+sub christmas-eve-is-over($log --> Int) {
+    $log.note('leave the demo');
+    $log.close;
+    say "{icon()} 321 tui demo: Christmas Eve is over; no agent ran, and its home is gone";
+    0;
 }
 
 sub say-mission-control-is-left(Model $m, $log --> Int) {
@@ -2514,6 +2531,7 @@ my class MissionControlAtWork {
     #| Whatever changed since the last look marks the screen to be drawn again.
     method !notice-what-changed {
         if $!resized { $!resized = False; $!t.size; $!t.invalidate; $!dirty = True; $!log.note("resize {$!t.cols}x{$!t.rows}") }
+        $!dirty = True if $!m.demo && $!m.demo.play(tell => -> $words { $!m.tell($words) });
         for $!m.crew -> $c { $!dirty = True if $c.refresh }
         $!dirty = True if $!m.notice;
         $!dirty = True if sheet-ready($!m);

@@ -1,0 +1,68 @@
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::Deck;
+use Do321::Deck::Demo;
+
+# '321 tui demo': Christmas Eve at the North Pole, for the Raku advent
+# calendar.  The real Mission Control reads an evening of missions the
+# demo writes into a home of its own; no agent runs.  Each moment is
+# asked for by its time, so the evening is read without waiting for it.
+
+%*ENV<LANG> = 'en_GB.UTF-8';
+my $person = %*ENV<DO_321_HOME> // '';
+my $start = now.Num;
+my $demo = Demo.open(:now($start));
+my $shows = $demo.shows;
+
+sub crew() { my $m = Model.new; $m.filter = 'all'; $m.scan; $m.crew }
+sub mission(Str $agent, Str $end = '') { crew().first({ .run<agent><name> eq $agent && .id.ends-with($end) }) }
+
+subtest 'the evening: a home of its own' => {
+    ok %*ENV<DO_321_HOME>.IO.d && %*ENV<DO_321_HOME> ne $person, 'everything is read from the evening\'s own home, not the person\'s';
+    ok %*ENV<DO_321_HOME>.IO.add('trust.json').e, 'which names the reindeer the welcome shows';
+    nok %*ENV<DO_321_HOME>.IO.mode.Int +& 0o077, 'and no one else may read it';
+};
+
+subtest 'the evening so far, as Mission Control reads it' => {
+    my @c = crew();
+    is @c.elems, 6, 'six missions';
+    is @c.grep(*.active).map(*.run<agent><name>).sort.List, <dasher donner vixen>, 'Dasher, Donner and Vixen out delivering';
+    is mission('comet', 'SYD').outcome, 'blocked', 'Comet waits on an answer';
+    is mission('dancer', 'NCE').outcome, 'done', 'and the list has been checked twice';
+    is mission('dasher').run<agent><color>, '#e8b04b', 'each reindeer in its own colour';
+};
+
+subtest 'it goes on by itself once Mission Control shows' => {
+    my @said;
+    $demo.play(:now($shows + 1), tell => -> $w { @said.push($w) });
+    ok @said.head.contains('/start hal'), 'saying first that it is a demo, and what to try';
+    $demo.play(:now($shows + 30));
+    is crew().grep(*.active).elems, 0, 'and by half a minute every reindeer is home';
+    is mission('dasher').outcome, 'done', 'London delivered';
+};
+
+subtest 'the person drives: Hal lights the way, and Comet is answered' => {
+    my ($rd, $err) = $demo.launch('hal', 'light the way through the fog');
+    nok $err.defined, 'Hal starts, as a run would';
+    ok $rd.id.ends-with('RED'), 'his mission ending RED';
+    ok mission('hal').active, 'and he is out';
+    my $comet = mission('comet', 'SYD');
+    my ($answer) = $demo.launch('comet', 'use the front door', :follows($comet.rd));
+    is mission('comet', 'SYE').run<follows><runId>, $comet.id, 'the answer carries Comet on from where she waited';
+    $demo.play(:now(now.Num + 20));
+    is mission('hal').outcome, 'done', 'Hal comes home';
+    is mission('comet', 'SYE').outcome, 'done', 'and Sydney is delivered';
+    my ($other) = $demo.launch('cupid', 'one more stocking');
+    $demo.play(:now(now.Num + 20));
+    is crew().first({ .id eq $other.id }).outcome, 'done', 'any other reindeer sent out comes home too';
+};
+
+subtest 'leaving' => {
+    my $home = %*ENV<DO_321_HOME>.IO;
+    $demo.close;
+    nok $home.e, 'the evening\'s home is gone';
+    is %*ENV<DO_321_HOME> // '', $person, 'and the person\'s own settings are back';
+};
+
+done-testing;

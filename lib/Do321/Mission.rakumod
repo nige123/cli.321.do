@@ -125,13 +125,15 @@ sub mc-with-no-word(%o, @argv --> Int) {
     return EXIT-USAGE;
 }
 
-#| The screen, or in a pipe the screen's rows as records; '321 tui welcome' plays the welcome first.
+#| The screen, or in a pipe the screen's rows as records; '321 tui
+#| welcome' plays the welcome first, and '321 tui demo' plays Christmas Eve.
 sub cmd-tui(%o, @rest, @argv --> Int) {
     my $welcome = (@rest[1] // '') eq 'welcome';
-    return usage("'321 tui {@rest[1]}' is not a form of it: 321 tui, or 321 tui welcome") if @rest > 1 && !($welcome && @rest == 2);
+    my $demo = (@rest[1] // '') eq 'demo';
+    return usage("'321 tui {@rest[1]}' is not a form of it: 321 tui, 321 tui welcome or 321 tui demo") if @rest > 1 && !(($welcome || $demo) && @rest == 2);
     return cmd-runs(%o) if %o<json> || %o<brief>;
     return usage('Mission Control runs on Linux for now; 321 tui --brief lists the runs') unless screen-supported();
-    return screen-allowed(@argv) ?? run-deck(:$welcome) !! usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
+    return screen-allowed(@argv) ?? run-deck(:$welcome, :$demo) !! usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
 }
 
 #| Run Mission Control's command line; returns the exit code.
