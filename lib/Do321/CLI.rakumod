@@ -1738,71 +1738,91 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) {
     OutcomeSaid.new(:$env, :$g, :$home, :$run, :$word, :$by, :%o, :$json).answer;
 }
 
+#| `321 resources`, asked once, with a method for each thing it can be asked.
+my class ResourcesCommand {
+    has Env $.env;
+    has Global $.g;
+    has IO::Path $.home;
+    has @.a;                 # the words after the verb
+    has Bool $.json;
+    has $!w;
+
+    submethod TWEAK { $!w = $!env.stdout }
+
+    method answer(Str $sub --> Int) {
+        given $sub {
+            when 'list'   { self.list-them }
+            when 'add'    { self.add-one }
+            when 'remove' { self.remove-one }
+            default { return usage-error($!env, 'resources', "resources has list, add and remove, not '$sub'") }
+        }
+    }
+
+    method list-them(--> Int) {
+        my @r = resources($!home);
+        if $!json { $!w.say(encode-json(%( schema => SCHEMA-RESOURCES, resources => [ |@r ] ))); return 0 }
+        if $!g.brief { $!w.say(brief-line(.<name>, .<kind>, .<path>, .<url> // '')) for @r; return 0 }
+        unless @r {
+            learn-say($!env, [header('resources', 'none yet'), '',
+                'A resource is something a run can be given besides its own directory: another repository, a directory, a file.', '',
+                next-text('say where one is on this machine', '321 resources add NAME PATH')]);
+            return 0;
+        }
+        my @lines = header('resources', many-of(+@r, 'resource') ~ ' on this machine'), '';
+        for @r -> %r {
+            @lines.append(row-lines(%r<name> ~ ':', "{%( git => 'repository', dir => 'directory', file => 'file' ){%r<kind>} // %r<kind>} at {%r<path>}"));
+            @lines.append(row-lines('', "known as {%r<url>}")) if (%r<url> // '') ne '';
+        }
+        @lines.push('', next-text('give one to a run, to read, or to change', "321 --with {@r[0]<name>} <agent> <request...>   (--with {@r[0]<name>}:write to change it)"));
+        learn-say($!env, @lines);
+        return 0;
+    }
+
+    method add-one(--> Int) {
+        my $url = '';
+        my @p;
+        while @!a {
+            my $f = @!a.shift;
+            if $f eq '--url' { $url = (@!a.shift // '').Str; return usage-error($!env, 'resources', '--url needs the address the repository is known by') if $url eq '' }
+            elsif $f.starts-with('--') { return usage-error($!env, 'resources', "add takes --url, not '$f'") }
+            else { @p.push($f) }
+        }
+        return usage-error($!env, 'resources', 'say its name and where it is: 321 resources add NAME PATH [--url ADDRESS]') unless @p == 2;
+        # a checkout says what it is known by; asked only when not told
+        if $url eq '' && kind-at(@p[1]) eq 'git' {
+            my $o = try { my $p = run 'git', '-C', @p[1], 'remote', 'get-url', 'origin', :out, :err; my $t = $p.out.slurp(:close).trim; $p.err.slurp(:close); $p.exitcode == 0 ?? $t !! '' };
+            $url = $o if $o ~~ Str && $o ne '' && address-problem($o) eq '';
+        }
+        my ($r, $why) = add-resource($!home, @p[0], @p[1], :$url);
+        with $why { $!env.stderr.say("321: $why"); return 3 }
+        if $!json { $!w.say(encode-json($r)); return 0 }
+        if $!g.brief { $!w.say(brief-line($r<name>, $r<kind>, $r<path>, $r<url> // '')); return 0 }
+        learn-say($!env, [header('resources add', $r<name>), '', |row-lines('resource:', "{%( git => 'repository', dir => 'directory', file => 'file' ){$r<kind>} // $r<kind>} at {$r<path>}"),
+            |(($r<url> // '') ne '' ?? row-lines('known as:', $r<url>) !! ()),
+            |row-lines('kept in:', '~/.321/resources.json; the path stays on this machine'), '',
+            next-text('give it to a run', "321 --with {$r<name>} <agent> <request...>")]);
+        return 0;
+    }
+
+    method remove-one(--> Int) {
+        return usage-error($!env, 'resources', 'say which: 321 resources remove NAME') unless @!a == 1;
+        unless remove-resource($!home, @!a[0]) { $!env.stderr.say("321: no resource here is called '{@!a[0]}'"); return 3 }
+        if $!g.brief || $!json { $!w.say($!json ?? encode-json(%( removed => @!a[0] )) !! brief-line(@!a[0], 'removed')); return 0 }
+        learn-say($!env, [header('resources remove', @!a[0]), '', "321 no longer knows where {@!a[0]} is. Nothing at that place was touched.", '',
+            next-text('see what is left', '321 resources')]);
+        return 0;
+    }
+}
+
 #| `321 resources`: what a run can be given besides its workspace, and
 #| where each is on this machine.
 sub cmd-resources(Env $env, Global $g, @args --> Int) {
-    my $home = home-of($env);
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
-    my $w = $env.stdout;
     my $sub = @a ?? @a.shift !! 'list';
-    given $sub {
-        when 'list' {
-            my @r = resources($home);
-            if $json { $w.say(encode-json(%( schema => SCHEMA-RESOURCES, resources => [ |@r ] ))); return 0 }
-            if $g.brief { $w.say(brief-line(.<name>, .<kind>, .<path>, .<url> // '')) for @r; return 0 }
-            unless @r {
-                learn-say($env, [header('resources', 'none yet'), '',
-                    'A resource is something a run can be given besides its own directory: another repository, a directory, a file.', '',
-                    next-text('say where one is on this machine', '321 resources add NAME PATH')]);
-                return 0;
-            }
-            my @lines = header('resources', many-of(+@r, 'resource') ~ ' on this machine'), '';
-            for @r -> %r {
-                @lines.append(row-lines(%r<name> ~ ':', "{%( git => 'repository', dir => 'directory', file => 'file' ){%r<kind>} // %r<kind>} at {%r<path>}"));
-                @lines.append(row-lines('', "known as {%r<url>}")) if (%r<url> // '') ne '';
-            }
-            @lines.push('', next-text('give one to a run, to read, or to change', "321 --with {@r[0]<name>} <agent> <request...>   (--with {@r[0]<name>}:write to change it)"));
-            learn-say($env, @lines);
-            return 0;
-        }
-        when 'add' {
-            my $url = '';
-            my @p;
-            while @a {
-                my $f = @a.shift;
-                if $f eq '--url' { $url = (@a.shift // '').Str; return usage-error($env, 'resources', '--url needs the address the repository is known by') if $url eq '' }
-                elsif $f.starts-with('--') { return usage-error($env, 'resources', "add takes --url, not '$f'") }
-                else { @p.push($f) }
-            }
-            return usage-error($env, 'resources', 'say its name and where it is: 321 resources add NAME PATH [--url ADDRESS]') unless @p == 2;
-            # a checkout says what it is known by; asked only when not told
-            if $url eq '' && kind-at(@p[1]) eq 'git' {
-                my $o = try { my $p = run 'git', '-C', @p[1], 'remote', 'get-url', 'origin', :out, :err; my $t = $p.out.slurp(:close).trim; $p.err.slurp(:close); $p.exitcode == 0 ?? $t !! '' };
-                $url = $o if $o ~~ Str && $o ne '' && address-problem($o) eq '';
-            }
-            my ($r, $why) = add-resource($home, @p[0], @p[1], :$url);
-            with $why { $env.stderr.say("321: $why"); return 3 }
-            if $json { $w.say(encode-json($r)); return 0 }
-            if $g.brief { $w.say(brief-line($r<name>, $r<kind>, $r<path>, $r<url> // '')); return 0 }
-            learn-say($env, [header('resources add', $r<name>), '', |row-lines('resource:', "{%( git => 'repository', dir => 'directory', file => 'file' ){$r<kind>} // $r<kind>} at {$r<path>}"),
-                |(($r<url> // '') ne '' ?? row-lines('known as:', $r<url>) !! ()),
-                |row-lines('kept in:', '~/.321/resources.json; the path stays on this machine'), '',
-                next-text('give it to a run', "321 --with {$r<name>} <agent> <request...>")]);
-            return 0;
-        }
-        when 'remove' {
-            return usage-error($env, 'resources', 'say which: 321 resources remove NAME') unless @a == 1;
-            unless remove-resource($home, @a[0]) { $env.stderr.say("321: no resource here is called '{@a[0]}'"); return 3 }
-            if $g.brief || $json { $w.say($json ?? encode-json(%( removed => @a[0] )) !! brief-line(@a[0], 'removed')); return 0 }
-            learn-say($env, [header('resources remove', @a[0]), '', "321 no longer knows where {@a[0]} is. Nothing at that place was touched.", '',
-                next-text('see what is left', '321 resources')]);
-            return 0;
-        }
-        default { return usage-error($env, 'resources', "resources has list, add and remove, not '$sub'") }
-    }
+    ResourcesCommand.new(:$env, :$g, home => home-of($env), :@a, :$json).answer($sub);
 }
 
 #| `321 lessons`: what agents have learnt in this repository.  Add one,
@@ -2085,117 +2105,141 @@ my sub age-text(Str $iso --> Str) {
     $s < 120 ?? 'just now' !! $s < 7200 ?? "{$s div 60} minutes ago" !! $s < 172800 ?? "{$s div 3600} hours ago" !! "{$s div 86400} days ago";
 }
 
-#| `321 registry`: where agents and skills are described, the copy kept
-#| here, and the token this person holds.
-sub cmd-registry(Env $env, Global $g, @args --> Int) {
-    my $home = home-of($env);
-    my @a = @args.grep({ $_ ne '--plain' });
-    my $json = $g.json-out || so @a.first('--json');
-    $g.brief = True if @a.first('--brief');
-    @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
-    my $w = $env.stdout;
-    my $sub = @a ?? @a[0] !! 'status';
-    given $sub {
-        when 'use' {
-            return usage-error($env, 'registry', 'say which registry: 321 registry use URL') if @a < 2 || !(@a[1] ~~ / ^ [ 'https://' | 'http://' | 'file://' ] /);
-            set-registry-url($home, @a[1]);
-            if $json { $w.say(encode-json(%( url => registry-url($home) ))); return 0 }
-            if $g.brief { $w.say(brief-line('registry', registry-url($home))); return 0 }
-            learn-say($env, [header('registry use', registry-url($home)), '', |row-lines('registry:', registry-url($home)),
-                |row-lines('copy:', 'the copy kept here is of the registry it was read from; sync reads this one'), '', next-text('read it', '321 registry sync')]);
-            return 0;
+#| `321 registry`, asked once, with a method for each thing it can be asked.
+my class RegistryCommand {
+    has Env $.env;
+    has Global $.g;
+    has IO::Path $.home;
+    has @.a;                 # the words after the command
+    has Bool $.json;
+    has $!w;
+
+    submethod TWEAK { $!w = $!env.stdout }
+
+    method answer(Str $sub --> Int) {
+        given $sub {
+            when 'use'             { self.use-another }
+            when 'token'           { self.take-a-token }
+            when 'sync' | 'status' { self.read-or-say-where-it-stands($sub) }
+            default { return usage-error($!env, 'registry', "it is sync, token or use, not '$sub'") }
         }
-        when 'token' {
-            my $t = ($env.stdin.next // '').trim;
-            set-registry-token($home, $t);
-            if $json { $w.say(encode-json(%( token => ($t ne '' ?? 'set' !! 'removed') ))); return 0 }
-            if $g.brief { $w.say(brief-line('token', $t ne '' ?? 'set' !! 'removed')); return 0 }
-            learn-say($env, [header('registry token', $t ne '' ?? 'set' !! 'removed'), '',
-                |row-lines('token:', $t ne '' ?? 'kept in ~/.321/registry-token, readable by you alone; it is never shown' !! 'none: the registry is read as anyone may read it'), '',
-                next-text('read what it lets you see', '321 registry sync')]);
-            return 0;
+    }
+
+    method use-another(--> Int) {
+        return usage-error($!env, 'registry', 'say which registry: 321 registry use URL') if @!a < 2 || !(@!a[1] ~~ / ^ [ 'https://' | 'http://' | 'file://' ] /);
+        set-registry-url($!home, @!a[1]);
+        if $!json { $!w.say(encode-json(%( url => registry-url($!home) ))); return 0 }
+        if $!g.brief { $!w.say(brief-line('registry', registry-url($!home))); return 0 }
+        learn-say($!env, [header('registry use', registry-url($!home)), '', |row-lines('registry:', registry-url($!home)),
+            |row-lines('copy:', 'the copy kept here is of the registry it was read from; sync reads this one'), '', next-text('read it', '321 registry sync')]);
+        return 0;
+    }
+
+    method take-a-token(--> Int) {
+        my $t = ($!env.stdin.next // '').trim;
+        set-registry-token($!home, $t);
+        if $!json { $!w.say(encode-json(%( token => ($t ne '' ?? 'set' !! 'removed') ))); return 0 }
+        if $!g.brief { $!w.say(brief-line('token', $t ne '' ?? 'set' !! 'removed')); return 0 }
+        learn-say($!env, [header('registry token', $t ne '' ?? 'set' !! 'removed'), '',
+            |row-lines('token:', $t ne '' ?? 'kept in ~/.321/registry-token, readable by you alone; it is never shown' !! 'none: the registry is read as anyone may read it'), '',
+            next-text('read what it lets you see', '321 registry sync')]);
+        return 0;
+    }
+
+    #| sync reads the registry, and sends what this person shares; status
+    #| says what the copy here was when it was last read.
+    method read-or-say-where-it-stands(Str $sub --> Int) {
+        my %s = try { $sub eq 'sync' ?? registry-sync($!home) !! registry-state($!home) } // %();
+        if $! { $!env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
+        my $failed = $sub eq 'sync' && (%s<error> // '') ne '';
+        my $told = '';
+        if $sub eq 'sync' && !$failed && sharing-on($!home) {
+            my %r = try { send-reports($!home) } // %();
+            $told = $! ?? "not sent: {$!.message}" !! %r<sent> ?? "{many-of(%r<sent>, 'outcome')} sent to the record" ~ (%r<signed> ?? ", {%r<signed>} signed" !! '') ~ (%r<duplicateReceipt> ?? "; {%r<duplicateReceipt>} already counted from another account" !! '') ~ (%r<unknownAgent> ?? "; {%r<unknownAgent>} for agents the registry does not hold" !! '') !! 'nothing new to send';
+            %s<reports> = $told;
         }
-        when 'sync' | 'status' {
-            my %s = try { $sub eq 'sync' ?? registry-sync($home) !! registry-state($home) } // %();
-            if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
-            my $failed = $sub eq 'sync' && (%s<error> // '') ne '';
-            my $told = '';
-            if $sub eq 'sync' && !$failed && sharing-on($home) {
-                my %r = try { send-reports($home) } // %();
-                $told = $! ?? "not sent: {$!.message}" !! %r<sent> ?? "{many-of(%r<sent>, 'outcome')} sent to the record" ~ (%r<signed> ?? ", {%r<signed>} signed" !! '') ~ (%r<duplicateReceipt> ?? "; {%r<duplicateReceipt>} already counted from another account" !! '') ~ (%r<unknownAgent> ?? "; {%r<unknownAgent>} for agents the registry does not hold" !! '') !! 'nothing new to send';
-                %s<reports> = $told;
-            }
-            if $json { $w.say(encode-json(%( url => registry-url($home), |%s ))); return $failed ?? EXIT-FAILED !! 0 }
-            if $g.brief {
-                $w.say(brief-line('registry', registry-url($home), ($failed ?? 'unreachable' !! (%s<syncedAt> // '') ne '' ?? 'synced' !! 'never'), (%s<syncedAt> // ''), (%s<agents> // ''), (%s<skills> // '')));
-                return $failed ?? EXIT-FAILED !! 0;
-            }
-            my $have = (%s<syncedAt> // '') ne '';
-            my @l = header("registry" ~ ($sub eq 'sync' ?? ' sync' !! ''), $failed ?? 'not read' !! $have ?? "read {age-text(%s<syncedAt>)}" !! 'never read'), '';
-            @l.append: row-lines('registry:', registry-url($home));
-            @l.append: row-lines('you are:', registry-token($home) ne '' ?? 'known to it by your token' !! 'anyone: no token, so public descriptions only');
-            @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' && ($failed || $sub eq 'status');
-            if $have {
-                @l.append: row-lines('copy here:', "{many-of((%s<agents> // 0).Int, 'agent')}" ~ ((%s<skills>:exists) ?? ", {many-of(%s<skills>.Int, 'skill')}" !! '') ~ ", read {age-text(%s<syncedAt>)}" ~ ($failed ?? '; still in use' !! ''));
-                @l.append: row-lines('skills:', "not listed by this registry ({%s<skillsNote>})") if (%s<skillsNote> // '') ne '';
-            }
-            else { @l.append: row-lines('copy here:', 'none yet') }
-            @l.append: row-lines('your reports:', $told) if $told ne '';
-            @l.append: row-lines('packages:', 'never served by the registry: an agent runs from a package pinned in your trust file');
-            @l.push: '';
-            @l.push: $failed ?? next-text('321 goes on working from what is here; try again when it can be reached', '321 registry sync')
-                !! $have && (%s<skillsNote> // '') ne '' ?? next-text('see who you can ask on this machine', '321 agents')
-                !! $have ?? next-text('see the skills it offers you', '321 skills available')
-                !! next-text('read what you may see, and keep a copy', '321 registry sync');
-            learn-say($env, @l);
+        if $!json { $!w.say(encode-json(%( url => registry-url($!home), |%s ))); return $failed ?? EXIT-FAILED !! 0 }
+        if $!g.brief {
+            $!w.say(brief-line('registry', registry-url($!home), ($failed ?? 'unreachable' !! (%s<syncedAt> // '') ne '' ?? 'synced' !! 'never'), (%s<syncedAt> // ''), (%s<agents> // ''), (%s<skills> // '')));
             return $failed ?? EXIT-FAILED !! 0;
         }
-        default { return usage-error($env, 'registry', "it is sync, token or use, not '$sub'") }
+        self.say-where-it-stands($sub, %s, $failed, $told);
+    }
+
+    method say-where-it-stands(Str $sub, %s, Bool $failed, Str $told --> Int) {
+        my $have = (%s<syncedAt> // '') ne '';
+        my @l = header("registry" ~ ($sub eq 'sync' ?? ' sync' !! ''), $failed ?? 'not read' !! $have ?? "read {age-text(%s<syncedAt>)}" !! 'never read'), '';
+        @l.append: row-lines('registry:', registry-url($!home));
+        @l.append: row-lines('you are:', registry-token($!home) ne '' ?? 'known to it by your token' !! 'anyone: no token, so public descriptions only');
+        @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' && ($failed || $sub eq 'status');
+        if $have {
+            @l.append: row-lines('copy here:', "{many-of((%s<agents> // 0).Int, 'agent')}" ~ ((%s<skills>:exists) ?? ", {many-of(%s<skills>.Int, 'skill')}" !! '') ~ ", read {age-text(%s<syncedAt>)}" ~ ($failed ?? '; still in use' !! ''));
+            @l.append: row-lines('skills:', "not listed by this registry ({%s<skillsNote>})") if (%s<skillsNote> // '') ne '';
+        }
+        else { @l.append: row-lines('copy here:', 'none yet') }
+        @l.append: row-lines('your reports:', $told) if $told ne '';
+        @l.append: row-lines('packages:', 'never served by the registry: an agent runs from a package pinned in your trust file');
+        @l.push: '';
+        @l.push: $failed ?? next-text('321 goes on working from what is here; try again when it can be reached', '321 registry sync')
+            !! $have && (%s<skillsNote> // '') ne '' ?? next-text('see who you can ask on this machine', '321 agents')
+            !! $have ?? next-text('see the skills it offers you', '321 skills available')
+            !! next-text('read what you may see, and keep a copy', '321 registry sync');
+        learn-say($!env, @l);
+        return $failed ?? EXIT-FAILED !! 0;
     }
 }
 
-#| `321 record`: how an agent's versions have done, as the people who ran
-#| them reported; and whether this machine adds what its person said.
-sub cmd-record(Env $env, Global $g, @args --> Int) {
-    my $home = home-of($env);
+#| `321 registry`: where agents and skills are described, the copy kept
+#| here, and the token this person holds.
+sub cmd-registry(Env $env, Global $g, @args --> Int) {
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
+    my $sub = @a ?? @a[0] !! 'status';
+    RegistryCommand.new(:$env, :$g, home => home-of($env), :@a, :$json).answer($sub);
+}
+
+#| `321 record share [on|off]`: whether this machine adds what its person
+#| said of their runs to the record, what goes and what stays, and what
+#| is waiting to be sent.
+my sub record-share(Env $env, Global $g, IO::Path $home, @a, Bool $json --> Int) {
     my $w = $env.stdout;
-    return usage-error($env, 'record', 'name an agent, or say share: 321 record 1da') unless @a;
-    if @a[0] eq 'share' {
-        my $word = (@a[1] // '').Str;
-        return usage-error($env, 'record', "it is on or off, not '$word'") unless $word eq '' | 'on' | 'off';
-        my $done = try { set-sharing($home, $word eq 'on') if $word ne ''; True };
-        if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
-        my $on = sharing-on($home);
-        my @p = try { reports-pending($home) } // ();
-        my $token = registry-token($home) ne '';
-        if $json { $w.say(encode-json(%( sharing => $on, since => sharing-since($home), registry => registry-url($home), token => $token, key => report-key($home), pending => [ |@p ] ))); return 0 }
-        if $g.brief { $w.say(brief-line('share', $on ?? 'on' !! 'off', @p.elems)); $w.say(brief-line('report', .<agent>, .<version>, .<outcome>, (.<tokens> // ''), ((.<signature>:exists) ?? 'signed' !! 'unsigned'))) for @p; return 0 }
-        my @l = header('record share', $on ?? 'on' !! 'off'), '';
-        @l.append: row-lines('sharing:', $on ?? "on: 321 registry sync sends what you said of your runs to {registry-url($home)}" !! 'off: nothing about your runs leaves this machine');
-        @l.append: row-lines('goes:', 'for a run you gave an outcome: the agent and its version, the harness, how it ended, your outcome, tokens, cost, time, attempts');
-        @l.append: row-lines('stays:', 'the request, files, paths, lessons, your notes and the run id');
-        @l.append: row-lines('to send:', @p ?? many-of(@p.elems, 'run') !! 'nothing: no run with an outcome is waiting');
-        my $sg = @p.grep({ .<signature>:exists }).elems;
-        @l.append: row-lines('signed:', $sg ?? "$sg of them carry the signature this 321 gave their receipt; its public key goes too"
-            !! report-key($home) ?? 'none of them: their receipts were not signed by the key here now' !! 'none: this 321 has no key (321 key new makes one, for receipts from then on)') if @p;
-        @l.append: row-lines('token:', 'none: the registry takes reports only from someone it knows') if $on && !$token;
-        if @p {
-            @l.push: '';
-            @l.push: sprintf('  %-22s %-10s %-10s %s', .<agent>, (.<version> || '-'), .<outcome>, (.<tokens>.defined ?? count-text(.<tokens>) ~ ' tokens' !! 'tokens not reported')) for @p.head(8);
-            @l.push: "  and {@p.elems - 8} more" if @p.elems > 8;
-        }
+    my $word = (@a[1] // '').Str;
+    return usage-error($env, 'record', "it is on or off, not '$word'") unless $word eq '' | 'on' | 'off';
+    my $done = try { set-sharing($home, $word eq 'on') if $word ne ''; True };
+    if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
+    my $on = sharing-on($home);
+    my @p = try { reports-pending($home) } // ();
+    my $token = registry-token($home) ne '';
+    if $json { $w.say(encode-json(%( sharing => $on, since => sharing-since($home), registry => registry-url($home), token => $token, key => report-key($home), pending => [ |@p ] ))); return 0 }
+    if $g.brief { $w.say(brief-line('share', $on ?? 'on' !! 'off', @p.elems)); $w.say(brief-line('report', .<agent>, .<version>, .<outcome>, (.<tokens> // ''), ((.<signature>:exists) ?? 'signed' !! 'unsigned'))) for @p; return 0 }
+    my @l = header('record share', $on ?? 'on' !! 'off'), '';
+    @l.append: row-lines('sharing:', $on ?? "on: 321 registry sync sends what you said of your runs to {registry-url($home)}" !! 'off: nothing about your runs leaves this machine');
+    @l.append: row-lines('goes:', 'for a run you gave an outcome: the agent and its version, the harness, how it ended, your outcome, tokens, cost, time, attempts');
+    @l.append: row-lines('stays:', 'the request, files, paths, lessons, your notes and the run id');
+    @l.append: row-lines('to send:', @p ?? many-of(@p.elems, 'run') !! 'nothing: no run with an outcome is waiting');
+    my $sg = @p.grep({ .<signature>:exists }).elems;
+    @l.append: row-lines('signed:', $sg ?? "$sg of them carry the signature this 321 gave their receipt; its public key goes too"
+        !! report-key($home) ?? 'none of them: their receipts were not signed by the key here now' !! 'none: this 321 has no key (321 key new makes one, for receipts from then on)') if @p;
+    @l.append: row-lines('token:', 'none: the registry takes reports only from someone it knows') if $on && !$token;
+    if @p {
         @l.push: '';
-        @l.push: !$on ?? next-text('add what you said of your runs to the record', '321 record share on')
-            !! !$token ?? next-text('say who you are to the registry', '321 registry token')
-            !! @p ?? next-text('send them', '321 registry sync')
-            !! next-text('say what came of a run, and it can be sent', '321 outcome accepted');
-        learn-say($env, @l);
-        return 0;
+        @l.push: sprintf('  %-22s %-10s %-10s %s', .<agent>, (.<version> || '-'), .<outcome>, (.<tokens>.defined ?? count-text(.<tokens>) ~ ' tokens' !! 'tokens not reported')) for @p.head(8);
+        @l.push: "  and {@p.elems - 8} more" if @p.elems > 8;
     }
+    @l.push: '';
+    @l.push: !$on ?? next-text('add what you said of your runs to the record', '321 record share on')
+        !! !$token ?? next-text('say who you are to the registry', '321 registry token')
+        !! @p ?? next-text('send them', '321 registry sync')
+        !! next-text('say what came of a run, and it can be sent', '321 outcome accepted');
+    learn-say($env, @l);
+    return 0;
+}
+
+#| `321 record AGENT`: how that agent's versions have done, as reported.
+my sub record-of-an-agent(Env $env, Global $g, IO::Path $home, @a, Bool $json --> Int) {
+    my $w = $env.stdout;
     my %r = try { agent-record($home, @a[0]) } // %();
     if $! {
         $env.stderr.say("321: {$!.message}");
@@ -2223,6 +2267,19 @@ sub cmd-record(Env $env, Global $g, @args --> Int) {
         !! next-text('add what you said of your runs to the record', '321 record share on');
     learn-say($env, @l);
     0;
+}
+
+#| `321 record`: how an agent's versions have done, as the people who ran
+#| them reported; and whether this machine adds what its person said.
+sub cmd-record(Env $env, Global $g, @args --> Int) {
+    my $home = home-of($env);
+    my @a = @args.grep({ $_ ne '--plain' });
+    my $json = $g.json-out || so @a.first('--json');
+    $g.brief = True if @a.first('--brief');
+    @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
+    return usage-error($env, 'record', 'name an agent, or say share: 321 record 1da') unless @a;
+    return record-share($env, $g, $home, @a, $json) if @a[0] eq 'share';
+    record-of-an-agent($env, $g, $home, @a, $json);
 }
 
 #| `321 skills`, asked once: the words after the verb, the form to answer
