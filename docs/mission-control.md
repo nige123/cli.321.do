@@ -159,7 +159,7 @@ name where you have them (the names in your trust file, then the
 registry you synced; none is written into 321). On a screen too short
 to write a name down its rocket, the name is written on the water under
 its pad; on one too small for the scene, the count is said alone. Then
-the scene fades and the mark grows large in the middle, `321.do`
+the scene fades and the mark grows large in the middle, `321·do`
 and `Ready. Set. Do.` under it (Set is also what agents learn, set in
 over time), then `Launch Agent Missions`, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,

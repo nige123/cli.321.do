@@ -73,13 +73,13 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
 subtest 'the brand, and the person by name' => {
     my $cv = welcome-frame(NAMED + 100, 24, 80, name => 'sam');
     ok $cv.text ~~ / <[▀▄█▌▐]> /, 'the mark drawn large';
-    ok $cv.text.contains('321.do') && $cv.text.contains('Ready. Set. Do.'), 'its name and strapline';
+    ok $cv.text.contains('321·do') && $cv.text.contains('Ready. Set. Do.'), 'its name and strapline';
     ok $cv.text.contains('Launch Agent Missions'), 'and what it is for: launch agent missions';
     ok $cv.text.contains('Welcome, sam.'), 'the person by name';
     nok welcome-frame(NAMED + 100, 24, 80).text.contains('Welcome'), 'nobody is named who is not known';
     is welcome-frame(NAMED + 100, 24, 80, name => 'sam').text, $cv.text, 'the same moment is the same frame';
     my $wide = welcome-frame(NAMED + 100, 40, 120);
-    is $wide.text.lines.first(*.contains('321.do')).index('321.do'), (120 - 6) div 2, 'the brand grows in the middle of the screen' or diag $wide.text;
+    is $wide.text.lines.first(*.contains('321·do')).index('321·do'), (120 - 6) div 2, 'the brand grows in the middle of the screen' or diag $wide.text;
 }
 
 subtest 'small screens, plain terminals, no motion' => {
@@ -89,7 +89,7 @@ subtest 'small screens, plain terminals, no motion' => {
     my $plain = welcome-frame(NAMED + 100, 24, 80, :ascii);
     nok $plain.text.comb.first(*.ord > 127), 'without UTF-8, plain characters only';
     my $still = welcome-frame(0, 24, 80, :still);
-    ok $still.text.contains('321.do'), 'still: the brand alone, at once';
+    ok $still.text.contains('321·do'), 'still: the brand alone, at once';
     nok $still.text.contains('■'), 'and no squares moving';
 }
 

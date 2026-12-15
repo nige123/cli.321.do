@@ -7,7 +7,7 @@ unit module Do321::Welcome;
 #| its window, pulsing out of step; a countdown, rocket 3 away first, then
 #| 2, then 1, each flying clean off the top of the screen.  Your agents,
 #| your harness.  Then the brand grows in the middle (the mark large,
-#| 321.do, its strapline, the person by name), beats twice and goes small
+#| 321·do, its strapline, the person by name), beats twice and goes small
 #| again onto Mission Control, where it is the lens on the run the keys
 #| are on.
 #|
@@ -224,9 +224,9 @@ sub hero-place(Int $rows, Int $cols --> List) is export {
 #| screen and the row of its pad (as parts of the screen), when it
 #| lights, and how many cells wide it is.
 my constant @ROCKETS =
-    %( number => 3, harness => 'Claude Code', across => 0.617e0, pad => 0.80e0,  lights => 500,  wide => 7 ),
-    %( number => 2, harness => 'Codex',       across => 0.767e0, pad => 0.68e0,  lights => 1300, wide => 7 ),
-    %( number => 1, harness => 'Gemini',      across => 0.908e0, pad => 0.585e0, lights => 2100, wide => 5 );
+    %( number => 3, harness => 'Claude Code', across => 0.617e0, pad => 0.80e0,  lights => 500,  wide => 9 ),
+    %( number => 2, harness => 'Codex',       across => 0.767e0, pad => 0.68e0,  lights => 1300, wide => 9 ),
+    %( number => 1, harness => 'Gemini',      across => 0.908e0, pad => 0.585e0, lights => 2100, wide => 7 );
 constant RISE is export = 2600;            # how long a rocket takes to leave the screen
 constant AWAY is export = 2100 + RISE;     # the last of them is away
 my constant SAID-DO = AWAY - 1100;         # when the count says do
@@ -236,8 +236,9 @@ my constant HORIZON = 0.56e0;              # where the sea meets the sky, as a p
 my constant TRAIL = 0.25e0;                # how long a plume grows, as a part of the screen
 my constant GLASS = '#0d1626';             # the window the crew look out of: night blue glass
 
-#| Whether the screen has the room for the scene; where it has not, the count alone.
-my sub scene-fits(Int $rows, Int $cols --> Bool) { $cols >= 60 && $rows >= 20 }
+#| Whether the screen has the room for the scene, the rockets standing
+#| clear of each other; where it has not, the count alone.
+my sub scene-fits(Int $rows, Int $cols --> Bool) { $cols >= 74 && $rows >= 20 }
 
 #| A colour as light as $f of itself, toward the black of the screen;
 #| plain dim where the terminal has not the colours.
@@ -448,19 +449,25 @@ my class LaunchScene {
         }
     }
 
-    #| How many rows the window takes: the six as many abreast as the body
-    #| has room for, a cell apart; three on a wide rocket, two on a narrow.
-    method !window-rows(Int $half --> Int) { (CREW / $half).ceiling }
+    #| How many abreast the crew sit: a cell apart, with a cell of glass
+    #| between the outermost and the body, since a terminal draws ■ a
+    #| little wider than its cell; three on a wide rocket, two on a narrow.
+    method !abreast(Int $half --> Int) { $half - 1 }
 
-    #| The window at the top of the body, with the whole crew in it
-    #| together on the dark glass, a cell apart.
+    #| How many rows the window takes for the six.
+    method !window-rows(Int $half --> Int) { (CREW / self!abreast($half)).ceiling }
+
+    #| The window at the top of the body, a cell in from each side of it,
+    #| with the whole crew in it together on the dark glass.
     method !draw-the-window(Int $top, Int $x, Int $half) {
+        my $left = $x - $half + 1;
         for ^self!window-rows($half) -> $row {
-            &!put($top + $row, $x - $half + 1, ' ' x (2 * $half - 1), $!deep ?? 'on' ~ self!tone(GLASS) !! '');
+            &!put($top + $row, $left, ' ' x (2 * $half - 1), $!deep ?? 'on' ~ self!tone(GLASS) !! '');
         }
+        my $abreast = self!abreast($half);
         for ^CREW -> $i {
-            my ($row, $col) = $i div $half, $i % $half;
-            &!put($top + $row, $x - $half + 1 + 2 * $col, '■', self!lit-in-the-window($i));
+            my ($row, $col) = $i div $abreast, $i % $abreast;
+            &!put($top + $row, $left + 1 + 2 * $col, '■', self!lit-in-the-window($i));
         }
     }
 
@@ -552,7 +559,7 @@ sub draw-a-row-of-the-mark($y, $left, $up, @cells, Bool $at-full, $beat, &put) {
 
 #| Under the mark: its name, then its promise and what it learns, then the person welcomed by name.
 sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
-    centre($r, '321.do', 'brand');
+    centre($r, '321·do', 'brand');
     centre($r + 1, TAGLINE, 'dim') if $still || $t >= PROMISE;
     centre($r + 2, MISSIONS, 'dim') if $still || $t >= PROMISE + 150;
     centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= NAMED);

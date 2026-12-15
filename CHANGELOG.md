@@ -14,6 +14,10 @@ calling program will notice. Why a choice was made is in
   middle of the screen again, as it did before 0.23.0, and goes onto
   Mission Control from there. Under it, `Launch Agent Missions` takes
   the place of `Drive agents that learn while they work.`.
+- The welcome names the brand `321·do`, with the middle dot, as Mission
+  Control's header does. The rockets are two cells wider, so the
+  window has glass about every agent; the scene needs 74 columns, and
+  under that the count is said alone.
 
 ## 0.23.0, 2026-12-15
 
