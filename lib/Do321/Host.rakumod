@@ -45,6 +45,247 @@ constant EXIT-LOST is export = 6;
 
 # ---------------------------------------------------------------- launch
 
+#| A run on its way to being launched: what was asked for it, and what
+#| each stage worked out for the stages after it.  A stage gives the
+#| reason the run cannot start, or nothing.
+my class RunBeingLaunched {
+    has Str $.agent-name;
+    has Str $.request;
+    has Str $.workspace;
+    has Str $.trust-path;
+    has IO::Path $.home;
+    has Str $.via;
+    has %.continues;
+    has RunDir $.follows;
+    has Str $.harness;
+    has Bool $.isolate;
+    has @.with;
+    has @.grant;
+    has @.want;
+    has @.skill;
+    has %.orchestration;
+    has $.ceiling;
+    has $.max-usd;
+    has Str $.timeout;
+    has Str $.step;
+    has @.recall;
+    has @.lease;
+    has Str $.schema;
+    has $!prev-bytes;           #= the receipt a follow-up goes on from
+    has Str $!adapter = '';     #= the harness asked for, by its own name
+    has $!cfg;
+    has $!g;
+    has $!agent;
+    has $!ws;
+    has $!kind;
+    has %!isolation;            #= the worktree it was given, if it was given one
+    has %!wp;
+    has %!queue;                #= what it waits its turn for
+    has %!res-at;               #= where the worktrees of its resources are
+    has RunDir $!rd;
+
+    #| (the run's directory, nothing) or (no directory, why not).
+    method launch(--> List) {
+        return (RunDir, 'say what the agent should do') if $!request.trim eq '';
+        my $why = self!read-the-receipt-it-follows
+            // self!choose-its-harness
+            // self!load-its-agent
+            // self!place-it
+            // self!build-its-package
+            // self!hold-it-to-what-may-be-handed-on
+            // self!give-it-worktrees-of-what-it-writes
+            // self!keep-what-the-followed-run-ran-with
+            // self!make-its-directory
+            // self!write-what-it-is
+            // self!start-its-host;
+        ($!rd, $why);
+    }
+
+    #| A follow-up goes on from a receipt: a run still going has none
+    method !read-the-receipt-it-follows(--> Str) {
+        with $!follows {
+            return "{.short} has no receipt yet; a run is talked to while it works with steer" unless .receipt-file.e;
+            $!prev-bytes = try .receipt-file.slurp(:bin);
+            return "cannot read {.short}'s receipt: {$!.message}" if $!;
+        }
+        Str;
+    }
+
+    #| The harness is chosen here or left to the runtime, which picks the
+    #| first one able to enforce what the package needs.  Either way the
+    #| runtime checks it again: a choice never widens what is enforced.
+    method !choose-its-harness(--> Str) {
+        return Str if $!harness eq '';
+        my ($name, $why) = check-harness($!harness);
+        return $why with $why;
+        $!adapter = $name;
+        Str;
+    }
+
+    #| The agent, loaded as the trust file pins it, with what this launch asked for it.
+    method !load-its-agent(--> Str) {
+        private-umask();
+        $!cfg = try load-trust($!trust-path ne '' ?? $!trust-path.IO !! default-trust-path());
+        return $!.message if $!;
+        $!g = Do321::CLI::Global.new(:trust-path($!trust-path), :workspace($!workspace));
+        $!g.with.push($_) for @!with;
+        $!g.grant.push($_) for @!grant;
+        $!g.skill.push($_) for @!skill;
+        $!g.wants.push($_) for @!want;
+        $!g.step = $!step;
+        $!g.recall.push($_) for @!recall;
+        $!g.schema = $!schema;
+        my ($loaded, $err) = load-agent-named($!cfg, $!g, $!agent-name);
+        return $err with $err;
+        $!agent = $loaded;
+        Str;
+    }
+
+    #| Where it works: the workspace, or a worktree of it where it was asked for one.
+    method !place-it(--> Str) {
+        ($!ws, $!kind) = resolve-workspace($!workspace);
+        ($!ws, $!kind) = ('', 'none') unless needs-workspace($!agent.manifest);
+        # Two runs that write never share a workspace: the second is refused,
+        # or given a worktree of its own.
+        if $!ws ne '' && $!isolate {
+            return "$!ws is not a git repository, so a run cannot have a worktree of it" unless $!kind eq 'git';
+            my ($path, $base, $why) = make-worktree($!ws, $!home);
+            return $why with $why;
+            %!isolation = kind => 'git-worktree', of => $!ws, path => $path, base => $base;
+            $!ws = $path;
+        }
+        Str;
+    }
+
+    #| Otherwise a run that writes waits its turn for the workspace, and a
+    #| run past the agent's standing limit (policy.now) waits for a place:
+    #| the run's own host does the waiting, oldest first.  Nothing here
+    #| chooses between pieces of work.
+    method !build-its-package(--> Str) {
+        %!wp = (try build-package($!cfg, $!agent, $!g, $!request, $!ws, $!kind, :home($!home), harness => $!adapter)) // %();
+        if $! {
+            my $why = $!.message;
+            drop-worktree(%!isolation) if %!isolation;
+            return $why;
+        }
+        # What it was granted, not what its agent might be: a run that only
+        # reads never waits for the workspace.
+        %!queue = workspace => so($!ws ne '' && !%!isolation && writes-with(@(%!wp<capabilities><granted> // []))),
+                    limit => (($!cfg.policy // {})<now> // 0).Int,
+                    # what it holds while it runs, by name: a port, a database, a deployment target
+                    |(@!lease ?? (leases => [ @!lease.map(*.Str).unique ]) !! ());
+        Str;
+    }
+
+    #| A run another run delegated to is granted what it would be on its
+    #| own and nothing that one may not hand on; it spends from what is
+    #| left of the whole, by the time left to the whole.
+    method !hold-it-to-what-may-be-handed-on(--> Str) {
+        return Str without $!ceiling;
+        my @over = @(%!wp<capabilities><granted> // []).grep({ $_ ∉ @($!ceiling) });
+        if @over {
+            drop-worktree(%!isolation) if %!isolation;
+            unstage-dossier(%!wp, :home($!home));
+            return "$!agent-name would be granted {@over.join(', ')}, which the run that delegates to it may not hand on";
+        }
+        %!wp<capabilities><limits><maxUsd> = $!max-usd.Num if $!max-usd.defined && ((%!wp<capabilities><limits><maxUsd> // Inf) > $!max-usd);
+        my $own = (%!wp<capabilities><limits><timeout> // '').Str;
+        %!wp<capabilities><limits><timeout> = $!timeout if $!timeout ne '' && ($own eq '' || parse-duration($!timeout) < parse-duration($own));
+        Str;
+    }
+
+    #| A run with a worktree of its workspace gets one of every repository
+    #| it may change, so nothing it writes lands in a checkout a person or
+    #| another run is using.  What it only reads is read where it is.
+    method !give-it-worktrees-of-what-it-writes(--> Str) {
+        return Str unless $!isolate;
+        my ($found, $) = resolve-resources($!home, @(%!wp<resources> // []));
+        for @$found.grep({ .<kind> eq 'git' && .<access> eq ACCESS-WRITE }) -> %r {
+            my ($path, $base, $why) = make-worktree(%r<path>, $!home);
+            with $why {
+                drop-worktree($_) for %!isolation, |%!res-at.values;
+                unstage-dossier(%!wp, :home($!home));
+                return "the resource '{%r<name>}': $why";
+            }
+            %!res-at{%r<name>} = %( path => $path, of => %r<path>, base => $base );
+        }
+        Str;
+    }
+
+    #| A follow-up is the same agent as it was running: the grants, limits
+    #| and placement the followed package carried, not this shell's
+    #| defaults, so a harness able to run that run can run this one.  The
+    #| local ceiling still bounds them, here and again in the runtime.
+    method !keep-what-the-followed-run-ran-with(--> Str) {
+        with $!follows {
+            my %was = followed-package($_, $!home);
+            %!wp<capabilities> = %was<capabilities> if %was<capabilities> ~~ Associative && (%was<capabilities><granted>:exists);
+            %!wp<placement> = %was<placement> if (%was<placement> // '') ne '';
+            with $!cfg.policy<capabilityCeiling> -> $allowed {
+                for @(%!wp<capabilities><granted> // []) -> $c {
+                    unless $c (elem) @$allowed {
+                        unstage-dossier(%!wp, :home($!home));
+                        return "local policy does not allow $c, which {.short} ran with (policy.capabilityCeiling in {$!cfg.path})";
+                    }
+                }
+            }
+            my $ps = validate-work-package(%!wp);
+            if $ps { unstage-dossier(%!wp, :home($!home)); return "the follow-up package is not valid: $ps" }
+        }
+        Str;
+    }
+
+    #| The run's own directory, private to the person, on a filesystem that can be trusted with it.
+    method !make-its-directory(--> Str) {
+        $!rd = try {
+            private-dir(home-dir-of($!home));
+            private-dir(runs-root($!home));
+            # Control files rely on rename and O_EXCL meaning the same thing to
+            # every reader: on a network filesystem they may not.
+            with weak-filesystem(runs-root($!home).Str) {
+                die "{runs-root($!home)} is on $_, and runs need a local filesystem; set DO_321_HOME to a local directory" if $_ ne '';
+            }
+            my $r = run-dir(%!wp<packageId>, $!home);
+            private-dir($r.dir);
+            private-dir($r.inbox);
+            $r;
+        };
+        # a refusal that already says what to do needs no preface
+        if $! {
+            unstage-dossier(%!wp, :home($!home));
+            return ($!.message.contains('DO_321_HOME') || $!.message.contains('not safe to use') ?? '' !! 'cannot make the run directory: ') ~ $!.message;
+        }
+        Str;
+    }
+
+    #| The package, where its resources are, the receipt it follows, and run.json: what the host reads.
+    method !write-what-it-is(--> Str) {
+        my %m = $!agent.manifest;
+        write-atomic($!rd.package-file, to-wire('WorkPackage', %!wp) ~ "\n", :durable);
+        write-atomic(run-resources-file($!rd.dir), encode-json-pretty(%!res-at) ~ "\n", :durable) if %!res-at;
+        write-atomic(follows-file($!rd), $!prev-bytes.decode, :durable) with $!prev-bytes;
+        my %run = schema => SCHEMA-RUN, runId => %!wp<packageId>, attempt => 1, continues => (%!continues ?? %!continues !! Nil),
+            follows => ($!follows.defined ?? %( runId => $!follows.id, receiptDigest => digest-bytes($!prev-bytes) ) !! Nil),
+            agent => { id => $!agent.id, name => $!agent-name, version => (%m<version> // ''), displayName => (%m<displayName> // $!agent-name),
+                       byline => byline-of(%m) },
+            request => $!request, workspace => $!ws, grants => [ |@(%!wp<capabilities><granted> // []) ],
+            harness => { requested => $!adapter }, isolation => (%!isolation ?? %!isolation !! Nil), queue => %!queue,
+            with => [ |@!with ], asked => [ |@!grant ], skills => [ |@!skill ], orchestration => (%!orchestration ?? %!orchestration !! Nil),
+            |($!step ne '' ?? (step => $!step, recall => [ |@!recall.map(*.Str) ]) !! ()),
+            |($!schema ne '' ?? (outputSchema => $!schema) !! ()),
+            launchedBy => { uid => my-uid(), via => $!via }, launchedAt => now-iso();
+        write-atomic($!rd.run-file, encode-json-pretty(%run) ~ "\n", :durable);
+        Str;
+    }
+
+    #| The host, in a session of its own, so the run outlives this terminal.
+    method !start-its-host(--> Str) {
+        my $spawned = spawn-host($!rd);
+        with $spawned { unstage-dossier(%!wp, :home($!home)); return "the host did not start: $spawned" }
+        Str;
+    }
+}
+
 #| Start a run that outlives this terminal.  The package is built exactly
 #| as `321 <agent> <request>` builds it, through the CLI's own builder:
 #| the same trust, the same grants inside the same policy ceiling.  A run
@@ -53,151 +294,8 @@ constant EXIT-LOST is export = 6;
 sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-path = '', IO::Path :$home = home-dir(),
                Str :$via = 'mission-control', :%continues, RunDir :$follows, Str :$harness = '', Bool :$isolate = False,
                :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, Str :$timeout = '', Str :$step = '', :@recall, :@lease, Str :$schema = '' --> List) is export {
-    return (RunDir, 'say what the agent should do') if $request.trim eq '';
-    # a follow-up goes on from a receipt: a run still going has none
-    my $prev-bytes;
-    with $follows {
-        return (RunDir, "{.short} has no receipt yet; a run is talked to while it works with steer") unless .receipt-file.e;
-        $prev-bytes = try .receipt-file.slurp(:bin);
-        return (RunDir, "cannot read {.short}'s receipt: {$!.message}") if $!;
-    }
-    # The harness is chosen here or left to the runtime, which picks the
-    # first one able to enforce what the package needs.  Either way the
-    # runtime checks it again: a choice never widens what is enforced.
-    my $adapter = '';
-    if $harness ne '' {
-        my ($name, $why) = check-harness($harness);
-        return (RunDir, $why) with $why;
-        $adapter = $name;
-    }
-    private-umask();
-    my $cfg = try load-trust($trust-path ne '' ?? $trust-path.IO !! default-trust-path());
-    return (RunDir, $!.message) if $!;
-    my $g = Do321::CLI::Global.new(:$trust-path, :$workspace);
-    $g.with.push($_) for @with;
-    $g.grant.push($_) for @grant;
-    $g.skill.push($_) for @skill;
-    $g.wants.push($_) for @want;
-    $g.step = $step;
-    $g.recall.push($_) for @recall;
-    $g.schema = $schema;
-    my ($agent, $err) = load-agent-named($cfg, $g, $agent-name);
-    return (RunDir, $err) with $err;
-    my ($ws, $kind) = resolve-workspace($workspace);
-    ($ws, $kind) = ('', 'none') unless needs-workspace($agent.manifest);
-    # Two runs that write never share a workspace: the second is refused,
-    # or given a worktree of its own.
-    my %isolation;
-    if $ws ne '' && $isolate {
-        return (RunDir, "$ws is not a git repository, so a run cannot have a worktree of it") unless $kind eq 'git';
-        my ($path, $base, $why) = make-worktree($ws, $home);
-        return (RunDir, $why) with $why;
-        %isolation = kind => 'git-worktree', of => $ws, path => $path, base => $base;
-        $ws = $path;
-    }
-    # Otherwise a run that writes waits its turn for the workspace, and a
-    # run past the agent's standing limit (policy.now) waits for a place:
-    # the run's own host does the waiting, oldest first.  Nothing here
-    # chooses between pieces of work.
-    my %wp = (try build-package($cfg, $agent, $g, $request, $ws, $kind, :$home, harness => $adapter)) // %();
-    if $! {
-        my $why = $!.message;
-        drop-worktree(%isolation) if %isolation;
-        return (RunDir, $why);
-    }
-    # What it was granted, not what its agent might be: a run that only
-    # reads never waits for the workspace.
-    my %queue = workspace => so($ws ne '' && !%isolation && writes-with(@(%wp<capabilities><granted> // []))),
-                limit => (($cfg.policy // {})<now> // 0).Int,
-                # what it holds while it runs, by name: a port, a database, a deployment target
-                |(@lease ?? (leases => [ @lease.map(*.Str).unique ]) !! ());
-    # A run another run delegated to is granted what it would be on its
-    # own and nothing that one may not hand on; it spends from what is
-    # left of the whole, by the time left to the whole.
-    with $ceiling {
-        my @over = @(%wp<capabilities><granted> // []).grep({ $_ ∉ @$ceiling });
-        if @over {
-            drop-worktree(%isolation) if %isolation;
-            unstage-dossier(%wp, :$home);
-            return (RunDir, "$agent-name would be granted {@over.join(', ')}, which the run that delegates to it may not hand on");
-        }
-        %wp<capabilities><limits><maxUsd> = $max-usd.Num if $max-usd.defined && ((%wp<capabilities><limits><maxUsd> // Inf) > $max-usd);
-        my $own = (%wp<capabilities><limits><timeout> // '').Str;
-        %wp<capabilities><limits><timeout> = $timeout if $timeout ne '' && ($own eq '' || parse-duration($timeout) < parse-duration($own));
-    }
-    # A run with a worktree of its workspace gets one of every repository
-    # it may change, so nothing it writes lands in a checkout a person or
-    # another run is using.  What it only reads is read where it is.
-    my %res-at;
-    if $isolate {
-        my ($found, $) = resolve-resources($home, @(%wp<resources> // []));
-        for @$found.grep({ .<kind> eq 'git' && .<access> eq ACCESS-WRITE }) -> %r {
-            my ($path, $base, $why) = make-worktree(%r<path>, $home);
-            with $why {
-                drop-worktree($_) for %isolation, |%res-at.values;
-                unstage-dossier(%wp, :$home);
-                return (RunDir, "the resource '{%r<name>}': $why");
-            }
-            %res-at{%r<name>} = %( path => $path, of => %r<path>, base => $base );
-        }
-    }
-    # A follow-up is the same agent as it was running: the grants, limits
-    # and placement the followed package carried, not this shell's
-    # defaults, so a harness able to run that run can run this one.  The
-    # local ceiling still bounds them, here and again in the runtime.
-    with $follows {
-        my %was = followed-package($_, $home);
-        %wp<capabilities> = %was<capabilities> if %was<capabilities> ~~ Associative && (%was<capabilities><granted>:exists);
-        %wp<placement> = %was<placement> if (%was<placement> // '') ne '';
-        with $cfg.policy<capabilityCeiling> -> $ceiling {
-            for @(%wp<capabilities><granted> // []) -> $c {
-                unless $c (elem) @$ceiling {
-                    unstage-dossier(%wp, :$home);
-                    return (RunDir, "local policy does not allow $c, which {.short} ran with (policy.capabilityCeiling in {$cfg.path})");
-                }
-            }
-        }
-        my $ps = validate-work-package(%wp);
-        if $ps { unstage-dossier(%wp, :$home); return (RunDir, "the follow-up package is not valid: $ps") }
-    }
-
-    my $rd = try {
-        private-dir(home-dir-of($home));
-        private-dir(runs-root($home));
-        # Control files rely on rename and O_EXCL meaning the same thing to
-        # every reader: on a network filesystem they may not.
-        with weak-filesystem(runs-root($home).Str) {
-            die "{runs-root($home)} is on $_, and runs need a local filesystem; set DO_321_HOME to a local directory" if $_ ne '';
-        }
-        my $r = run-dir(%wp<packageId>, $home);
-        private-dir($r.dir);
-        private-dir($r.inbox);
-        $r;
-    };
-    # a refusal that already says what to do needs no preface
-    if $! {
-        unstage-dossier(%wp, :$home);
-        return (RunDir, ($!.message.contains('DO_321_HOME') || $!.message.contains('not safe to use') ?? '' !! 'cannot make the run directory: ') ~ $!.message);
-    }
-    my %m = $agent.manifest;
-    write-atomic($rd.package-file, to-wire('WorkPackage', %wp) ~ "\n", :durable);
-    write-atomic(run-resources-file($rd.dir), encode-json-pretty(%res-at) ~ "\n", :durable) if %res-at;
-    write-atomic(follows-file($rd), $prev-bytes.decode, :durable) with $prev-bytes;
-    my %run = schema => SCHEMA-RUN, runId => %wp<packageId>, attempt => 1, continues => (%continues ?? %continues !! Nil),
-        follows => ($follows.defined ?? %( runId => $follows.id, receiptDigest => digest-bytes($prev-bytes) ) !! Nil),
-        agent => { id => $agent.id, name => $agent-name, version => (%m<version> // ''), displayName => (%m<displayName> // $agent-name),
-                   byline => byline-of(%m) },
-        request => $request, workspace => $ws, grants => [ |@(%wp<capabilities><granted> // []) ],
-        harness => { requested => $adapter }, isolation => (%isolation ?? %isolation !! Nil), queue => %queue,
-        with => [ |@with ], asked => [ |@grant ], skills => [ |@skill ], orchestration => (%orchestration ?? %orchestration !! Nil),
-        |($step ne '' ?? (step => $step, recall => [ |@recall.map(*.Str) ]) !! ()),
-        |($schema ne '' ?? (outputSchema => $schema) !! ()),
-        launchedBy => { uid => my-uid(), via => $via }, launchedAt => now-iso();
-    write-atomic($rd.run-file, encode-json-pretty(%run) ~ "\n", :durable);
-
-    my $spawned = spawn-host($rd);
-    with $spawned { unstage-dossier(%wp, :$home); return ($rd, "the host did not start: $spawned") }
-    ($rd, Str);
+    RunBeingLaunched.new(:$agent-name, :$request, :$workspace, :$trust-path, :$home, :$via, :%continues, :$follows, :$harness, :$isolate,
+        :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling, :$max-usd, :$timeout, :$step, :@recall, :@lease, :$schema).launch;
 }
 
 #| Host a package something else issued: `321 start --package FILE`.  The
