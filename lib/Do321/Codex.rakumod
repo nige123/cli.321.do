@@ -332,19 +332,79 @@ class Codex does Adapter is export {
             !! ('exec', |@common, '-').List;
     }
 
-    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
-        my $start = now;
-        my $schema-file = '';
-        if $spec.output-schema ne '' {
-            $schema-file = $*TMPDIR.add("321-codex-schema-{$*PID}-{now.Num.Int}-{(^1e6).pick}.json").Str;
-            my $strict = try encode-json(codex-strict-schema(parse-json($spec.output-schema)));
-            $schema-file.IO.spurt($strict // $spec.output-schema);
-            $schema-file.IO.chmod(0o600);
-        }
-        # a temporary directory of the run's own: the machine's shared one
-        # is not in the profile, and most builds and tests want somewhere
+    #| The shape its answer must have, in a file of the run's own, as Codex wants a shape written; '' where none was asked for.
+    method !schema-file-of-its-own(Spec $spec --> Str) {
+        return '' if $spec.output-schema eq '';
+        my $schema-file = $*TMPDIR.add("321-codex-schema-{$*PID}-{now.Num.Int}-{(^1e6).pick}.json").Str;
+        my $strict = try encode-json(codex-strict-schema(parse-json($spec.output-schema)));
+        $schema-file.IO.spurt($strict // $spec.output-schema);
+        $schema-file.IO.chmod(0o600);
+        $schema-file;
+    }
+
+    #| A temporary directory of the run's own: the machine's shared one
+    #| is not in the profile, and most builds and tests want somewhere
+    method !tmp-of-its-own(--> IO::Path) {
         my $tmp = $*TMPDIR.add("321-codex-tmp-{$*PID}-{now.Num.Int}-{(^1e6).pick}");
         $tmp = (try { $tmp.mkdir(0o700); $tmp }) // IO::Path;
+        $tmp;
+    }
+
+    #| Wait for the harness to end, and end it where the run is stopped first; its exit code.
+    method !wait-for-its-end($proc, $started, Cancel $cancel --> Int) {
+        my $done = Promise.new;
+        start { my $r = try await $started; $done.keep($r // Any) }
+        await Promise.anyof($done, $cancel.promise);
+        unless $done.status ~~ Kept {
+            try $proc.kill(SIGTERM);
+            await Promise.anyof($done, Promise.in($!kill-wait));
+            try $proc.kill(SIGKILL) unless $done.status ~~ Kept;
+            # the wait for the end is the await below: a bare await here would
+            # sink the Proc, and a Proc that ended badly throws when sunk
+        }
+        my $result = await $done;
+        my $exit = $result.defined ?? $result.exitcode !! -1;
+        $exit;
+    }
+
+    #| The last message is the structured result when a schema was asked for.
+    #| Gives it, where its last message is one; else that message's first line is the summary.
+    method !take-its-answer(Outcome $out, $said) {
+        my $doc = $said.elems ?? (try parse-json($said.tail)) !! Any;
+        if $doc ~~ Associative {
+            $out.summary = str-of($doc<summary>);
+            $out.blocked-on = str-of($doc<blocked_on>);
+            $out.needs = needs-of($doc);
+            $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
+        }
+        else { $out.summary = first-line(($said.tail // ''), 300) }
+        $doc;
+    }
+
+    #| How the attempt ended, by the first of these that is so: it was stopped; the harness said it failed;
+    #| its turn never finished; it stopped to ask; nothing to change; done.
+    method !say-how-it-ended(Outcome $out, $doc, Str $failure, $completed, Int $exit, Str $err, Cancel $cancel) {
+        if $cancel.done {
+            $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
+            $out.summary = 'stopped before the harness finished' if $out.summary eq '';
+        }
+        elsif $failure ne '' {
+            $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
+            $out.errors.push("codex: $failure");
+        }
+        elsif !$completed {
+            $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
+            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048) !! 'the harness exited without finishing its turn');
+        }
+        elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
+        elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
+        else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
+    }
+
+    method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
+        my $start = now;
+        my $schema-file = self!schema-file-of-its-own($spec);
+        my $tmp = self!tmp-of-its-own;
         LEAVE {
             try $schema-file.IO.unlink if $schema-file ne '';
             with $tmp { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm }
@@ -366,18 +426,7 @@ class Codex does Adapter is export {
         }
         $ctl.delivered.('stdin', $spec.prompt);
         try { await $proc.write($spec.prompt.encode); $proc.close-stdin };
-        my $done = Promise.new;
-        start { my $r = try await $started; $done.keep($r // Any) }
-        await Promise.anyof($done, $cancel.promise);
-        unless $done.status ~~ Kept {
-            try $proc.kill(SIGTERM);
-            await Promise.anyof($done, Promise.in($!kill-wait));
-            try $proc.kill(SIGKILL) unless $done.status ~~ Kept;
-            # the wait for the end is the await below: a bare await here would
-            # sink the Proc, and a Proc that ended badly throws when sunk
-        }
-        my $result = await $done;
-        my $exit = $result.defined ?? $result.exitcode !! -1;
+        my $exit = self!wait-for-its-end($proc, $started, $cancel);
         my ($thread, $said, $failure, $completed, $tokens, $turns) =
             $lock.protect({ ($stream.thread, $stream.said.List, $stream.failure, $stream.completed, $stream.tokens, $stream.turns) });
         my $out = Outcome.new(:session-ref($thread));
@@ -387,30 +436,8 @@ class Codex does Adapter is export {
         $out.final-words = cap-tail($said.join("\n\n"), 32 * 1024);
         # Codex reports tokens, not money: the cost says so.
         $out.cost = doc('Cost', usd => 0, turns => $turns, tokens => $tokens, basis => COST-UNREPORTED);
-        # The last message is the structured result when a schema was asked for.
-        my $doc = $said.elems ?? (try parse-json($said.tail)) !! Any;
-        if $doc ~~ Associative {
-            $out.summary = str-of($doc<summary>);
-            $out.blocked-on = str-of($doc<blocked_on>);
-            $out.needs = needs-of($doc);
-            $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
-        }
-        else { $out.summary = first-line(($said.tail // ''), 300) }
-        if $cancel.done {
-            $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
-            $out.summary = 'stopped before the harness finished' if $out.summary eq '';
-        }
-        elsif $failure ne '' {
-            $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
-            $out.errors.push("codex: $failure");
-        }
-        elsif !$completed {
-            $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
-            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048) !! 'the harness exited without finishing its turn');
-        }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
-        else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
+        my $doc = self!take-its-answer($out, $said);
+        self!say-how-it-ended($out, $doc, $failure, $completed, $exit, $err, $cancel);
         $ctl.emit.(EVENT-COST, %( turns => $turns, tokens => $tokens, durationMs => ((now - $start) * 1000).Int ));
         $out;
     }
