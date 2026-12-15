@@ -507,33 +507,43 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (),
     # the heart beats while the mark stands grown, and never with motion turned down
     my $beat = $still || $t < GROWN || $t >= SHRINK ?? 0e0 !! heartbeat($t - GROWN);
     my $top = $place + ((($full || 1) - ($h >= LEAST ?? $h !! 1)) div 2);     # growing about its middle
-    if $h >= LEAST {
-        my ($art, $w) = hero-art($h);
-        my $left = ($cols - $w) div 2;
-        for $art.kv -> $j, @cells {
-            for @cells.kv -> $x, ($ch, $k, $part) {
-                if $part eq 'G' {
-                    # the glow about the core: shaded, and only near the height of a beat
-                    put($top + $j, $left + $x, '░', lit-blue(1e0, $j / ($h - 1), 0.2e0 + 0.25e0 * $beat)) if $beat > 0.4e0 && colour-depth() >= 8;
-                    next;
-                }
-                next if $ch eq ' ';
-                put($top + $j, $left + $x, $ch, lit-blue($k, $j / ($h - 1), $h == $full ?? gain($part, $beat) !! 1e0));
-            }
-        }
-    }
+    if $h >= LEAST { draw-the-mark-large($h, $full, $top, $beat, $cols, &put) }
     else {
         # too small to be drawn large, or going small: the mark as the person will hold it
         held($words ?? $top !! $y0);
     }
-    if $words {
-        my $r = $under;
-        centre($r, '321.do', 'brand');
-        centre($r + 1, TAGLINE, 'dim') if $still || $t >= PROMISE;
-        centre($r + 2, LEARNS, 'dim') if $still || $t >= PROMISE + 150;
-        centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= NAMED);
-    }
+    say-the-brand-words($under, $name, $t, $still, &centre) if $words;
     $cv;
+}
+
+#| The mark drawn $h rows high from $top, its rows lit by how high they
+#| stand and, at its full height, by the beat of its heart.
+sub draw-the-mark-large($h, $full, $top, $beat, $cols, &put) {
+    my ($art, $w) = hero-art($h);
+    my $left = ($cols - $w) div 2;
+    for $art.kv -> $j, @cells {
+        draw-a-row-of-the-mark($top + $j, $left, $j / ($h - 1), @cells, $h == $full, $beat, &put);
+    }
+}
+
+sub draw-a-row-of-the-mark($y, $left, $up, @cells, Bool $at-full, $beat, &put) {
+    for @cells.kv -> $x, ($ch, $k, $part) {
+        if $part eq 'G' {
+            # the glow about the core: shaded, and only near the height of a beat
+            put($y, $left + $x, '░', lit-blue(1e0, $up, 0.2e0 + 0.25e0 * $beat)) if $beat > 0.4e0 && colour-depth() >= 8;
+            next;
+        }
+        next if $ch eq ' ';
+        put($y, $left + $x, $ch, lit-blue($k, $up, $at-full ?? gain($part, $beat) !! 1e0));
+    }
+}
+
+#| Under the mark: its name, then its promise and what it learns, then the person welcomed by name.
+sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
+    centre($r, '321.do', 'brand');
+    centre($r + 1, TAGLINE, 'dim') if $still || $t >= PROMISE;
+    centre($r + 2, LEARNS, 'dim') if $still || $t >= PROMISE + 150;
+    centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= NAMED);
 }
 
 #| The arrival: over Mission Control, already drawn, the mark goes from
