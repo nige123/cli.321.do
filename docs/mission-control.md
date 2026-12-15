@@ -152,8 +152,10 @@ that, and in the window at the top of each the same six agents
 together, each in its own colour, pulsing in its own time and glowing
 on the glass: your agents, whichever harness carries them. It is a countdown: rocket 3, nearest
 the shore, lights first, then 2, then 1, and each climbs faster and
-faster until it and its plume have left the top of the screen; each
-plume lights the water under it. At the left the count is said as it goes (`3 · 2 · 1 ·
+faster until it and its plume have left the top of the screen. When
+the sky has been empty a moment they come back in the same order, each
+on a short burn, slowing as it comes, until it stands on its pad again;
+each plume lights the water under it. At the left the count is said as it goes (`3 · 2 · 1 ·
 do`), then `Your agents. Your harness.`, and under that your agents by
 name where you have them (the names in your trust file, then the
 registry you synced; none is written into 321). On a screen too short
@@ -164,7 +166,7 @@ and `Ready. Set. Do.` under it (Set is also what agents learn, set in
 over time), then `Launch Agent Missions`, and the person by their login name; its
 heart beats twice, a slow swell of light in the core, less in the ring,
 least in the brackets, the shape never moving; then the mark goes small
-onto the screen, where it is the lens. About ten seconds. Any key ends
+onto the screen, where it is the lens. About thirteen seconds. Any key ends
 it and is spent doing so: it reaches nothing under it. It starts,
 approves and changes nothing, and is never shown to a pipe.
 `321 tui welcome` plays it again; with `DO_321_MOTION=0` it is the mark

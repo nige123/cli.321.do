@@ -18,6 +18,11 @@ calling program will notice. Why a choice was made is in
   Control's header does. The rockets are two cells wider, so the
   window has glass about every agent; the scene needs 74 columns, and
   under that the count is said alone.
+- The rockets come back. Once all three have flown off the top of the
+  screen and the sky has been empty a moment, they come down again in
+  the same order, 3, 2, 1, each on a short burn and slowing as it comes,
+  and stand on their pads before the mark grows. The climb is a little
+  quicker; the welcome is about thirteen seconds, and any key ends it.
 
 ## 0.23.0, 2026-12-15
 

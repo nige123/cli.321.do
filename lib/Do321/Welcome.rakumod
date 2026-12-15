@@ -5,8 +5,9 @@ unit module Do321::Welcome;
 #| on: three rockets on the sea at night, each a harness with its name
 #| down its side, ❮▣❯ on its body and the same crew of agents together in
 #| its window, pulsing out of step; a countdown, rocket 3 away first, then
-#| 2, then 1, each flying clean off the top of the screen.  Your agents,
-#| your harness.  Then the brand grows in the middle (the mark large,
+#| 2, then 1, each flying clean off the top of the screen, and then each
+#| coming back down onto its pad in the same order.  Your agents, your
+#| harness.  Then the brand grows in the middle (the mark large,
 #| 321·do, its strapline, the person by name), beats twice and goes small
 #| again onto Mission Control, where it is the lens on the run the keys
 #| are on.
@@ -27,7 +28,7 @@ use Do321::JSON :DEFAULT;
 
 #| When each part of the story begins, in milliseconds.  Unhurried, as
 #| 123's is: each part has time to be seen before the next begins.
-constant HERO is export = 5500;       # the launch over, the brand grows in the middle
+constant HERO is export = 7000;       # the rockets down again, the brand grows in the middle
 constant GROWN is export = HERO + 600;      # ...and is grown
 constant WORDS is export = HERO + 500;      # its name
 constant PROMISE is export = HERO + 850;    # its strapline
@@ -219,17 +220,22 @@ sub hero-place(Int $rows, Int $cols --> List) is export {
 
 # ------------------------------------------------------------ the launch
 
+constant RISE is export = 1800;            # how long a rocket takes to leave the screen
+constant AWAY is export = 1700 + RISE;     # the last of them is away: rocket 1 lights at 1700
+constant LAND is export = 1600;            # how long a rocket takes to come down onto its pad
+my constant BACK = AWAY + 300;             # the first comes back, once the sky has been empty a moment
+
 #| The rockets, as the site draws them: each a harness, its name down its
-#| side, the nearest the shore first away.  Where each stands across the
-#| screen and the row of its pad (as parts of the screen), when it
-#| lights, and how many cells wide it is.
+#| side, the nearest the shore first away and first back.  Where each
+#| stands across the screen and the row of its pad (as parts of the
+#| screen), when it lights, when it comes back, and how many cells wide
+#| it is.
 my constant @ROCKETS =
-    %( number => 3, harness => 'Claude Code', across => 0.617e0, pad => 0.80e0,  lights => 500,  wide => 9 ),
-    %( number => 2, harness => 'Codex',       across => 0.767e0, pad => 0.68e0,  lights => 1300, wide => 9 ),
-    %( number => 1, harness => 'Gemini',      across => 0.908e0, pad => 0.585e0, lights => 2100, wide => 7 );
-constant RISE is export = 2600;            # how long a rocket takes to leave the screen
-constant AWAY is export = 2100 + RISE;     # the last of them is away
-my constant SAID-DO = AWAY - 1100;         # when the count says do
+    %( number => 3, harness => 'Claude Code', across => 0.617e0, pad => 0.80e0,  lights => 500,  returns => BACK,       wide => 9 ),
+    %( number => 2, harness => 'Codex',       across => 0.767e0, pad => 0.68e0,  lights => 1100, returns => BACK + 400, wide => 9 ),
+    %( number => 1, harness => 'Gemini',      across => 0.908e0, pad => 0.585e0, lights => 1700, returns => BACK + 800, wide => 7 );
+constant LANDED is export = BACK + 800 + LAND;   # the last is down on its pad
+my constant SAID-DO = 1700 + 900;          # when the count says do
 my constant CREW = 6;                      # the agents in the window: the same six in every rocket
 my constant PULSE = 2600;                  # one slow pulse of an agent's light
 my constant HORIZON = 0.56e0;              # where the sea meets the sky, as a part of the screen
@@ -275,7 +281,8 @@ my sub the-count-alone(Int $t, Int $rows, &centre) {
 
 #| The launch at one moment, on one size of screen: the sea at night,
 #| three rockets on their pads leaving in a countdown, 3, then 2, then 1,
-#| each flying off the top of the screen with the same crew at its windows; at
+#| each flying off the top of the screen with the same crew in its window
+#| and coming back down onto its pad; at
 #| the left, the count and what it means.  A method for each layer.
 my class LaunchScene {
     has Int $.t;
@@ -292,7 +299,7 @@ my class LaunchScene {
     submethod TWEAK {
         $!horizon = ($!rows * HORIZON).round.Int;
         $!deep = colour-depth() >= 8;
-        $!light = 1e0 - ease(part($!t, AWAY + 200, HERO - 100));
+        $!light = 1e0 - ease(part($!t, LANDED + 300, HERO - 100));
         @!crew = (^CREW).map({ (@!agents[$_] // {})<hue> || @HUES[$_ % @HUES] }).List;
     }
 
@@ -301,7 +308,7 @@ my class LaunchScene {
         self!draw-the-night;
         for @ROCKETS.reverse -> %r {      # the furthest first: the nearest stands in front
             self!draw-the-pad(%r);
-            self!draw-the-fire(%r) if $!t >= %r<lights>;
+            self!draw-the-fire(%r) if self!burn(%r) > 0e0;
             self!draw-the-rocket(%r);
         }
         self!say-the-count;
@@ -345,11 +352,31 @@ my class LaunchScene {
         my $named-height = $nose + $window + 1 + %r<harness>.chars + 1 + 5;
         my $named = $pad - $named-height >= 1;      # down its side where, so tall, it stands on the screen
         my $h = $named ?? $named-height !! $nose + $window + 1 + 5;
-        # it climbs, faster as it goes, until it and its plume have left the top of the screen
-        my $gone = $pad + self!trail;
-        my $up = ($gone * part($!t, %r<lights>, %r<lights> + RISE) ** 2).round.Int;
+        my $up = self!height-above-the-pad(%r, $pad + self!trail);
         %( :$x, :$pad, :$nose, :$h, :$named, bottom => $pad - 1 - $up );
     }
+
+    #| How high a rocket stands above its pad now: up and away once it
+    #| lights, faster as it goes, until it and its plume have left the top
+    #| of the screen ($gone); out of sight while the sky is empty; then down
+    #| again, slowing as it comes, until it stands on its pad.
+    method !height-above-the-pad(%r, Int $gone --> Int) {
+        return 0 if $!t < %r<lights> || $!t >= %r<returns> + LAND;
+        return ($gone * part($!t, %r<lights>, %r<lights> + RISE) ** 2).round.Int if $!t < %r<lights> + RISE;
+        return $gone if $!t < %r<returns>;
+        ($gone * (1e0 - part($!t, %r<returns>, %r<returns> + LAND)) ** 2).round.Int;
+    }
+
+    #| How strongly its engine burns now, 0 when it is not: from lighting
+    #| until it has gone, and again all the way down until it stands on its pad.
+    method !burn(%r --> Num) {
+        return part($!t, %r<lights>, %r<lights> + 450) if %r<lights> <= $!t < %r<lights> + RISE;
+        return part($!t, %r<returns>, %r<returns> + 250) if %r<returns> <= $!t < %r<returns> + LAND;
+        0e0;
+    }
+
+    #| Whether it is on its way down.
+    method !coming-down(%r --> Bool) { $!t >= %r<returns> }
 
     #| The longest a plume grows: a rocket high in the sky trails it behind.
     method !trail(--> Int) { ($!rows * TRAIL).round.Int }
@@ -366,8 +393,9 @@ my class LaunchScene {
     method !draw-the-fire(%r) {
         my %w = self!where(%r);
         my ($x, $pad, $b) = %w<x>, %w<pad>, %w<bottom>;
-        my $lit = part($!t, %r<lights>, %r<lights> + 450);
-        my $long = ($pad - $b) min self!trail;
+        my $lit = self!burn(%r);
+        # going up, the plume trails long behind; coming down, a short burn holds it up
+        my $long = ($pad - $b) min (self!coming-down(%r) ?? self!trail div 2 !! self!trail);
         for 1 .. $long -> $d {
             my $f = $d / ($long max 1);
             my ($glyph, $hex) = $f <= 0.25e0 ?? ('█', '#fff6dd') !! $f <= 0.5e0 ?? ('▓', '#ffd27a') !! $f <= 0.8e0 ?? ('▒', '#f0a040') !! ('░', '#f0a040');

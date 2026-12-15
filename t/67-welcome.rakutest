@@ -31,11 +31,11 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
     nok $before.text.contains('3 ·'), 'and nothing is counted';
 
     ok welcome-frame(600, 40, 120).text.lines.first(*.contains('3')).defined, 'rocket 3 lights as 3 is said';
-    my $three = welcome-frame(1200, 40, 120);
+    my $three = welcome-frame(1000, 40, 120);
     ok $three.text ~~ / <[▓▒█]> /, 'its plume' or diag $three.text;
     ok row-of($three, 'Claude') < row-of($before, 'Claude'), 'and it climbs first';
     is row-of($three, 'Codex'), row-of($before, 'Codex'), 'while 2 waits';
-    my $two = welcome-frame(2000, 40, 120);
+    my $two = welcome-frame(1600, 40, 120);
     ok $two.text.contains('3 · 2') && !$two.text.contains('· 1'), 'then 2 is said' or diag $two.text;
     ok row-of($two, 'Codex') < row-of($before, 'Codex'), 'and 2 climbs';
     is row-of($two, 'Gemini'), row-of($before, 'Gemini'), 'while 1 waits';
@@ -46,6 +46,16 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
     ok !$away.text.contains('▲') && !$away.text.contains('❮▣❯'), 'and all three have gone, every rocket off the screen' or diag $away.text;
     ok $away.text.contains('Your agents. Your harness.'), 'and it says what it means';
     is welcome-frame(AWAY, 40, 120).text, $away.text, 'the same moment is the same frame';
+
+    # and back: each comes down onto its pad, in the same order, slowing as it comes
+    my $first-back = welcome-frame(AWAY + 300 + LAND div 2, 40, 120);
+    ok row-of($first-back, 'Claude').defined && !row-of($first-back, 'Gemini').defined, '3 comes back first, while 1 is still away' or diag $first-back.text;
+    ok $first-back.text ~~ / <[▓▒█]> /, 'on its engine';
+    my $landed = welcome-frame(LANDED + 100, 40, 120);
+    is $landed.text.comb('▲').elems, 3, 'then all three are back';
+    is <Claude Codex Gemini>.map({ row-of($landed, $_) }), <Claude Codex Gemini>.map({ row-of($before, $_) }), 'each standing on its pad again' or diag $landed.text;
+    nok $landed.text ~~ / <[▓▒]> /, 'their engines off';
+    ok LANDED < HERO, 'before the brand comes';
     {
         temp %*ENV<COLORTERM> = 'truecolor';
         my sub crew(Canvas $cv) { $cv.grid.map({ |$_ }).grep(*[0] eq '■').map(*[1]).List }
