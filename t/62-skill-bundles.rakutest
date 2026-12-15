@@ -345,6 +345,8 @@ subtest 'a pinned skill that requires what the run is not granted is a refusal, 
     my $d = folder();
     $d.add('SKILL.md').spurt("---\nname: check-the-page\ndescription: Open a page and check what a person would see.\nmetadata:\n  requires: net.fetch\n---\n\nFetch the page and read it.\n");
     skill-from-file($h, 'check-the-page', $d);
+    is skill-needs(installed-skill($h, 'mine/check-the-page'), skill-text($h, 'mine/check-the-page'))<requires>, ('net.fetch',),
+        'the skill\'s description says what its words require, so a run is refused before it is built';
     my $never = Reader.new(:%enf);
     my %r = Runner.new(:adapters(reg-of($never))).run($bg, pinned($h), $agent, Options.new(:skills-home($h)));
     is %r<status>, STATUS-DENIED, 'requires net.fetch, not granted: denied';

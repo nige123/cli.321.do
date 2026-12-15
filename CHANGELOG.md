@@ -200,6 +200,12 @@ calling program will notice. Why a choice was made is in
 - A procedure's `shell` step that names a command and no file failed
   the run ("adapter_error"). It runs, said by its command.
 
+- A skill made with `321 skills make`, whose words name what they
+  require, was described as requiring nothing. A run named with it
+  without the grant was refused only after it was built, and one where
+  it is marked for every run was refused outright rather than left out.
+  The description now says what the words require.
+
 ## 0.22.2, 2026-12-12
 
 ### Changed

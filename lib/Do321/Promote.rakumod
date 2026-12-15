@@ -148,7 +148,7 @@ my sub keep-own(IO::Path $home, Str $name, Str $text, Str $desc, Str $purpose, %
     install-bundle($home, %m, %( @f.map({ .<path> => .<bytes> }) ));
     install-skill-doc($home, %( id => $id, name => $name, publisher => LOCAL-PUBLISHER, version => $version,
         digest => $digest, instructions => $text, description => $desc, purpose => $purpose,
-        harnesses => [], requires => [], sharing => 'private',
+        harnesses => [], requires => [ |%needs<requires> ], sharing => 'private',
         provenance => %( |%provenance, madeAt => stamp-now() ) ), :$source, bundle-digest => %m<bundleDigest>);
 }
 
