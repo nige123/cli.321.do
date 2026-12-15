@@ -257,22 +257,29 @@ sub cmd-stop(%o, @args --> Int) {
     my ($r, $err) = find-run(%w<run>);
     with $err { return usage($_) }
     my $who = who-of($r);
-    if %o<force> {
-        my %f = force-stop($r);
-        unless %f<done> { say-result(%o, $r, 'unchanged', %f<why>); return EXIT-OK }
-        my $n = @(%f<signalled> // []).elems;
-        my $what = %f<receipt> ?? 'it had already written its receipt' !! 'recorded as lost in ended.json, with what was signalled';
-        say-result(%o, $r, 'stopped by force', "{$n} process{$n == 1 ?? '' !! 'es'} signalled; $what", :signalled(%f<signalled>));
-        return EXIT-STOPPED;
-    }
+    return stop-by-force(%o, $r) if %o<force>;
     my ($id, $why) = request-stop($r, :reason("stopped with $ME stop"), :client($ME));
     with $why {
         say-result(%o, $r, 'unchanged', $why);
         return $why.starts-with('it is lost') ?? EXIT-LOST !! EXIT-OK;
     }
-    # What came of it, from the run's own log: acknowledged within five
-    # seconds, ended within forty.  A screen never says stopped before
-    # the run does.
+    wait-for-it-to-stop(%o, $r, $id);
+}
+
+#| Stop it without its host: signal what is still running of it, and say what came of that.
+sub stop-by-force(%o, RunDir $r --> Int) {
+    my %f = force-stop($r);
+    unless %f<done> { say-result(%o, $r, 'unchanged', %f<why>); return EXIT-OK }
+    my $n = @(%f<signalled> // []).elems;
+    my $what = %f<receipt> ?? 'it had already written its receipt' !! 'recorded as lost in ended.json, with what was signalled';
+    say-result(%o, $r, 'stopped by force', "{$n} process{$n == 1 ?? '' !! 'es'} signalled; $what", :signalled(%f<signalled>));
+    return EXIT-STOPPED;
+}
+
+#| What came of it, from the run's own log: acknowledged within five
+#| seconds, ended within forty.  A screen never says stopped before
+#| the run does.
+sub wait-for-it-to-stop(%o, RunDir $r, Str $id --> Int) {
     my $tail = EventTail.new(:path($r.events-file));
     my $state = RunState.new;
     my $acked = False;
@@ -285,17 +292,7 @@ sub cmd-stop(%o, @args --> Int) {
         }
         # confirmed only when the host has swept what was below it and gone
         last if ($r.receipt-file.e || $r.ended-file.e) && !$r.live-file.e;
-        if !$acked && now - $t0 > 5 {
-            wipe-line($*OUT) if $live;
-            say-result(%o, $r, 'unconfirmed', "no answer from the run in 5 seconds; it may still stop",
-                :next("$ME stop {$r.short} --force"));
-            return EXIT-LOST;
-        }
-        if now - $t0 > 45 {
-            wipe-line($*OUT) if $live;
-            say-result(%o, $r, 'stop in progress', "acknowledged, not finished after 45 seconds", :next("$ME stop {$r.short} --force"));
-            return EXIT-LOST;
-        }
+        with a-stop-that-is-taking-too-long(%o, $r, $acked, now - $t0, $live) { return $_ }
         say-live($*OUT, "  {glyph('dot')} stop {$acked ?? 'acknowledged, the run is ending' !! 'requested'}") if $live;
         sleep 0.2;
     }
@@ -303,6 +300,23 @@ sub cmd-stop(%o, @args --> Int) {
     my %l = liveness($r);
     say-result(%o, $r, %l<outcome> // 'ended', ($r.receipt<summary> // %l<why> // ''), :swept($state.swept));
     %l<outcome> eq 'stopped' ?? EXIT-STOPPED !! EXIT-OK;
+}
+
+#| A stop nobody has answered in five seconds, or not finished in forty-five: says so, and gives the exit code.
+#| Nothing, while it is still in time.
+sub a-stop-that-is-taking-too-long(%o, RunDir $r, Bool $acked, $waited, Bool $live --> Int) {
+    if !$acked && $waited > 5 {
+        wipe-line($*OUT) if $live;
+        say-result(%o, $r, 'unconfirmed', "no answer from the run in 5 seconds; it may still stop",
+            :next("$ME stop {$r.short} --force"));
+        return EXIT-LOST;
+    }
+    if $waited > 45 {
+        wipe-line($*OUT) if $live;
+        say-result(%o, $r, 'stop in progress', "acknowledged, not finished after 45 seconds", :next("$ME stop {$r.short} --force"));
+        return EXIT-LOST;
+    }
+    Int;
 }
 
 sub who-of(RunDir $r --> Str) {
