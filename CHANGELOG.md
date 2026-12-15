@@ -4,7 +4,7 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## Unreleased
+## 0.23.0, 2026-12-15
 
 ### Changed
 
@@ -27,6 +27,9 @@ calling program will notice. Why a choice was made is in
   `.321/tracks` an earlier 321 kept is carried over the first time
   anything looks at it, its links with it; ids and what each report says
   do not change. The words: `docs/terrain.md`. Why: `docs/decisions/0009-the-agents-vernacular.md`.
+- A receipt's `cost.usd` is null when its basis is `unreported`, on the
+  run and on each attempt: money nobody reported is unknown, and a zero
+  read as free. `run-receipt.v1` allows the null.
 
 ### Added
 
@@ -163,63 +166,6 @@ calling program will notice. Why a choice was made is in
   agent's context three ways (conventional, dossier, dossier after a
   sweep): docs/terrain-measurement.md has the results, the negatives,
   and a costed plan for paid runs.
-
-### Fixed
-
-- On Windows every run ended "Cannot locate symbol 'lstat'": the check
-  that a run's folder is private asked for owner and mode bits Windows
-  has no call for. There it checks what Windows can say, that the folder
-  is there, is a folder and is not a link.
-- `tools/bench.raku run --ceiling-gbp` let a `direct:claude_code` arm run
-  with no spend limit in flight: the arm passed the check that every run
-  have a limit its harness holds, but Claude Code was never told the
-  limit. It is now given `--max-budget-usd`, as 321 gives it, and the
-  result says `spendCapped`.
-
-- In Mission Control, a field holding only a new line (Alt+Enter on an
-  empty prompt), then Down, said "that went wrong" with a Raku error. It
-  names nobody, and the keys go on.
-
-- `321 upgrade to VERSION` for a release whose file does not match its
-  sha256, or a version never released, ended in a Raku error ("Odd
-  number of elements") instead of saying why. Nothing was replaced then
-  either; now it says why, and that this 321 is as it was.
-
-- A steer or clarify directive with no words in its payload, or any
-  directive or document missing a required field (or holding a number
-  where words belong), stopped whatever was reading it with a type
-  error. It is now refused, and says which field.
-
-- `321 receipt verify FILE --json` read `--json` as the receipt file and
-  said it was "not a receipt". An option it does not take is now a
-  usage error that names it.
-
-- `321 --skill NAME agent request`, for a skill not installed here,
-  ended in a backtrace. It is refused in words, with the command that
-  installs it.
-
-- In Mission Control, Enter on the list of words with the lens past its
-  end wrote a Raku warning into the screen's log. It writes nothing.
-
-- A procedure's `shell` step that names a command and no file failed
-  the run ("adapter_error"). It runs, said by its command.
-
-- A skill made with `321 skills make`, whose words name what they
-  require, was described as requiring nothing. A run named with it
-  without the grant was refused only after it was built, and one where
-  it is marked for every run was refused outright rather than left out.
-  The description now says what the words require.
-
-## 0.22.2, 2026-12-12
-
-### Changed
-
-- A receipt's `cost.usd` is null when its basis is `unreported`, on the
-  run and on each attempt: money nobody reported is unknown, and a zero
-  read as free. `run-receipt.v1` allows the null.
-
-### Added
-
 - A completion check with `observe: true` is run and recorded like any
   other, with `observe` on its result, and decides nothing: the run ends
   as it would without it, the condition it names included.
@@ -236,9 +182,45 @@ calling program will notice. Why a choice was made is in
   `error_max_turns` and `error_max_budget_usd` end an attempt as
   `turn_limit` or `spend_limit`, no longer as `harness_error`. Claude Code
   counts the turn that crosses `--max-turns`, so `reached` can be one over.
+- `321 start --package NEW --follows RECEIPT` hosts a new package as the follow-up of an earlier run, such as the next turn of one talk with an agent. The run keeps the new package's id and its own budget; the receipt says which run it follows, and on the same harness, in the same workspace, the earlier harness session is taken on. A receipt of the same package is a continuation and takes `--continue`; the two are not given together.
 
 ### Fixed
 
+- On Windows every run ended "Cannot locate symbol 'lstat'": the check
+  that a run's folder is private asked for owner and mode bits Windows
+  has no call for. There it checks what Windows can say, that the folder
+  is there, is a folder and is not a link.
+- `tools/bench.raku run --ceiling-gbp` let a `direct:claude_code` arm run
+  with no spend limit in flight: the arm passed the check that every run
+  have a limit its harness holds, but Claude Code was never told the
+  limit. It is now given `--max-budget-usd`, as 321 gives it, and the
+  result says `spendCapped`.
+- In Mission Control, a field holding only a new line (Alt+Enter on an
+  empty prompt), then Down, said "that went wrong" with a Raku error. It
+  names nobody, and the keys go on.
+- `321 upgrade to VERSION` for a release whose file does not match its
+  sha256, or a version never released, ended in a Raku error ("Odd
+  number of elements") instead of saying why. Nothing was replaced then
+  either; now it says why, and that this 321 is as it was.
+- A steer or clarify directive with no words in its payload, or any
+  directive or document missing a required field (or holding a number
+  where words belong), stopped whatever was reading it with a type
+  error. It is now refused, and says which field.
+- `321 receipt verify FILE --json` read `--json` as the receipt file and
+  said it was "not a receipt". An option it does not take is now a
+  usage error that names it.
+- `321 --skill NAME agent request`, for a skill not installed here,
+  ended in a backtrace. It is refused in words, with the command that
+  installs it.
+- In Mission Control, Enter on the list of words with the lens past its
+  end wrote a Raku warning into the screen's log. It writes nothing.
+- A procedure's `shell` step that names a command and no file failed
+  the run ("adapter_error"). It runs, said by its command.
+- A skill made with `321 skills make`, whose words name what they
+  require, was described as requiring nothing. A run named with it
+  without the grant was refused only after it was built, and one where
+  it is marked for every run was refused outright rather than left out.
+  The description now says what the words require.
 - A deployment that was approved, reached the engine, and failed is said
   as that: `executed under approval …, and it failed` (and that the engine
   rolled back, when it says so). The approval check stays matched, nothing
@@ -255,15 +237,6 @@ calling program will notice. Why a choice was made is in
 - A relative `DO_321_HOME` is made absolute when 321 starts, so the
   sandbox and every process it starts see the same home. Before, every
   check run in the sandbox failed.
-
-## 0.22.1, 2026-12-12
-
-### Added
-
-- `321 start --package NEW --follows RECEIPT` hosts a new package as the follow-up of an earlier run, such as the next turn of one talk with an agent. The run keeps the new package's id and its own budget; the receipt says which run it follows, and on the same harness, in the same workspace, the earlier harness session is taken on. A receipt of the same package is a continuation and takes `--continue`; the two are not given together.
-
-### Fixed
-
 - A run on Gemini CLI, OpenCode or Copilot CLI no longer prints the harness's own log lines under the screen. An ACP agent's standard output is the protocol, so its standard error is its log; it is still kept, and its end goes into the run's errors when the harness fails.
 - `321 --harness NAME <agent> ...` runs on that harness, as `start`, `restart`, slash commands and the advice already said; it was refused as an unknown option. `--adapter` stays the same flag.
 - The completion-check tests skip where there is no bwrap (macOS, and CI runners without it) instead of failing: Raku++ 5.12.0 allows `plan :skip-all` only in a subtest that is a sub. 0.22.0's release files were not built because of this.
