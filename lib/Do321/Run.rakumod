@@ -1846,13 +1846,9 @@ class Session is export {
         '';
     }
 
-    #| Copy the final attempt's outcome onto the receipt, aligning the
-    #| conditions to the contract by index and never reordering them.
-    method fill(Outcome $out) {
+    #| The conditions, aligned to the contract by index and never reordered.
+    method !fill-the-conditions(Outcome $out) {
         my %r := %!receipt;
-        $!final-words = $out.final-words;
-        %r<summary> = $out.summary if %r<summary> eq '';
-        %r<blockedOn> = $out.blocked-on;
         my $n = @(%!wp<completion><conditions> // []).elems;
         my @conds;
         for ^$n -> $i {
@@ -1862,6 +1858,12 @@ class Session is export {
                 !! doc('ConditionProof', met => False, proof => 'no answer was reported for this condition'));
         }
         %r<conditions> = @conds;
+    }
+
+    #| What the last attempt left as evidence: denials, errors, tool calls,
+    #| a proposal, a plan to delegate, and what the agent said it needs.
+    method !fill-the-evidence(Outcome $out) {
+        my %r := %!receipt;
         %r<evidence><denials> = [ |$out.denials ] if $out.denials;
         %r<evidence><errors> = [ |@(%r<evidence><errors> // []), |$out.errors ] if $out.errors || %r<evidence><errors>.defined;
         %r<evidence><noChange> = $out.status eq STATUS-NO-CHANGE;
@@ -1877,64 +1879,100 @@ class Session is export {
         # What the agent said it needs and was not given.  Nothing is
         # granted here: the receipt says, for each, what a person may do.
         %r<evidence><needs> = self.needs-paths($out.needs) if $out.needs;
-        if %!wp<workspace><kind> eq 'git' && %!wp<workspace><path> ne '' {
-            my @files = ($!opts.list-changed-files // &git-changed-files)(%!wp<workspace><path>);
-            %r<evidence><filesChanged> = [ |@files ] if @files;
+    }
+
+    #| The files changed in a git workspace.
+    method !fill-the-files-changed() {
+        return unless %!wp<workspace><kind> eq 'git' && %!wp<workspace><path> ne '';
+        my %r := %!receipt;
+        my @files = ($!opts.list-changed-files // &git-changed-files)(%!wp<workspace><path>);
+        %r<evidence><filesChanged> = [ |@files ] if @files;
+    }
+
+    #| what is known of each skill pinned for the run; and a folder
+    #| that changed while it ran is said, since what was read of it can
+    #| no longer be shown to be the release
+    method !fill-the-skills() {
+        return unless @!skills;
+        my %r := %!receipt;
+        %r<skills> = [ |self.skill-evidence ];
+        for @!skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk {
+            my @p = try installed-bundle-problems($!opts.skills-home, %sk<id>, %sk<version>);
+            %r<evidence><errors> = [ |@(%r<evidence><errors> // []), "the folder of the skill {%sk<id>} changed during the run: {@p.join('; ')}" ] if @p;
         }
-        # what is known of each skill pinned for the run; and a folder
-        # that changed while it ran is said, since what was read of it can
-        # no longer be shown to be the release
-        if @!skills {
-            %r<skills> = [ |self.skill-evidence ];
-            for @!skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk {
-                my @p = try installed-bundle-problems($!opts.skills-home, %sk<id>, %sk<version>);
-                %r<evidence><errors> = [ |@(%r<evidence><errors> // []), "the folder of the skill {%sk<id>} changed during the run: {@p.join('; ')}" ] if @p;
-            }
+    }
+
+    #| where the work was done, for every run that was given more than
+    #| its own directory
+    method !fill-the-resources() {
+        return unless @!resources;
+        my %r := %!receipt;
+        my @ev = @!resources.map({ resource-evidence($_, (%!resources-before{.<name>} // {}).Hash) });
+        %r<evidence><resources> = [ |@ev ];
+        for @ev.grep({ .<changedThoughReadOnly> }) -> %e {
+            %r<evidence><errors> = [ |@(%r<evidence><errors> // []), "the resource '{%e<name>}' was given to read and was changed during the run" ];
         }
-        # where the work was done, for every run that was given more than
-        # its own directory
-        if @!resources {
-            my @ev = @!resources.map({ resource-evidence($_, (%!resources-before{.<name>} // {}).Hash) });
-            %r<evidence><resources> = [ |@ev ];
-            for @ev.grep({ .<changedThoughReadOnly> }) -> %e {
-                %r<evidence><errors> = [ |@(%r<evidence><errors> // []), "the resource '{%e<name>}' was given to read and was changed during the run" ];
-            }
-        }
-        if %r<status> eq STATUS-STOPPED {
-            %r<stop> = $!dir.stop-info(&!now());
-            %r<summary> = 'stopped: ' ~ %r<stop><reason> if %r<summary> eq '' || %r<summary> eq $out.summary;
-            %r<uncertain> = [ |@(%r<uncertain> // []), 'an external action was recorded before the stop; it is not undone' ] if $out.external-action.defined;
-        }
+    }
+
+    #| A run that was stopped says who stopped it, and what cannot be undone.
+    method !fill-the-stop(Outcome $out) {
+        my %r := %!receipt;
+        return unless %r<status> eq STATUS-STOPPED;
+        %r<stop> = $!dir.stop-info(&!now());
+        %r<summary> = 'stopped: ' ~ %r<stop><reason> if %r<summary> eq '' || %r<summary> eq $out.summary;
+        %r<uncertain> = [ |@(%r<uncertain> // []), 'an external action was recorded before the stop; it is not undone' ] if $out.external-action.defined;
+    }
+
+    #| Copy the final attempt's outcome onto the receipt, aligning the
+    #| conditions to the contract by index and never reordering them.
+    method fill(Outcome $out) {
+        my %r := %!receipt;
+        $!final-words = $out.final-words;
+        %r<summary> = $out.summary if %r<summary> eq '';
+        %r<blockedOn> = $out.blocked-on;
+        self!fill-the-conditions($out);
+        self!fill-the-evidence($out);
+        self!fill-the-files-changed;
+        self!fill-the-skills;
+        self!fill-the-resources;
+        self!fill-the-stop($out);
         %r<status> = STATUS-FAILED if %r<status> eq '';
+    }
+
+    #| What governed the work is a guarantee too, and only as far as
+    #| this run saw it: enforced where actions were put to it before
+    #| they happened, advisory where the agent was only told.
+    method !say-what-governed-as-guarantees() {
+        my %r := %!receipt;
+        my %a := (%r<authority> // return);
+        for @(%r<evidence><controllers> // []) -> %c {
+            my @levels = @(%c<levels> // []);
+            next unless @levels;
+            next if @(%a<guarantees> // []).first({ .<name> eq "{%c<name>}:{%c<subject>}" });
+            my $guarded = is-in('guarded', @levels);
+            %a<guarantees> = [ |@(%a<guarantees> // []), doc('Guarantee', name => "{%c<name>}:{%c<subject>}",
+                why => 'the project states what must remain true', status => ($guarded ?? GUARANTEE-ENFORCED !! GUARANTEE-ADVISORY),
+                by => %c<name>.Str, evidence => 'observed', detail => @levels.join(', ') ~ ((%c<digest> // '') ne '' ?? " at {%c<digest>}" !! '')
+                    ~ promises-words(@(%c<promises> // []))) ];
+        }
+    }
+
+    #| A limit that ended this run was seen to hold, here: its guarantee says so.
+    method !mark-the-limit-that-held() {
+        my %r := %!receipt;
+        my %s := (%r<stop> // return);
+        return unless (%s<reason> // '') eq any(FEAT-TURN-LIMIT, FEAT-SPEND-LIMIT, FEAT-TIMEOUT);
+        for @((%r<authority> // {})<guarantees> // []) -> %g {
+            %g<evidence> = 'observed' if %g<name> eq %s<reason> && %g<status> eq GUARANTEE-ENFORCED;
+        }
     }
 
     #| Seal the receipt: directive summary, history, cost, digest.
     method finish(--> Hash) {
         my %r := %!receipt;
         $!dir.summarise(%r);
-        # What governed the work is a guarantee too, and only as far as
-        # this run saw it: enforced where actions were put to it before
-        # they happened, advisory where the agent was only told.
-        with %r<authority> -> %a {
-            for @(%r<evidence><controllers> // []) -> %c {
-                my @levels = @(%c<levels> // []);
-                next unless @levels;
-                next if @(%a<guarantees> // []).first({ .<name> eq "{%c<name>}:{%c<subject>}" });
-                my $guarded = is-in('guarded', @levels);
-                %a<guarantees> = [ |@(%a<guarantees> // []), doc('Guarantee', name => "{%c<name>}:{%c<subject>}",
-                    why => 'the project states what must remain true', status => ($guarded ?? GUARANTEE-ENFORCED !! GUARANTEE-ADVISORY),
-                    by => %c<name>.Str, evidence => 'observed', detail => @levels.join(', ') ~ ((%c<digest> // '') ne '' ?? " at {%c<digest>}" !! '')
-                        ~ promises-words(@(%c<promises> // []))) ];
-            }
-        }
-        # A limit that ended this run was seen to hold, here: its guarantee says so.
-        with %r<stop> -> %s {
-            if (%s<reason> // '') eq any(FEAT-TURN-LIMIT, FEAT-SPEND-LIMIT, FEAT-TIMEOUT) {
-                for @((%r<authority> // {})<guarantees> // []) -> %g {
-                    %g<evidence> = 'observed' if %g<name> eq %s<reason> && %g<status> eq GUARANTEE-ENFORCED;
-                }
-            }
-        }
+        self!say-what-governed-as-guarantees;
+        self!mark-the-limit-that-held;
         %r<cost> = %!spent;
         # a run that ended before any attempt used no model, and says so:
         # a zero without a basis would be unknown, not free
