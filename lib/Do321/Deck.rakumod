@@ -1340,63 +1340,105 @@ sub prompt-and-hint(Model $m, Int $cols --> List) {
     ($to, keys('[enter] send', '[↑] choose', '[esc] back', '/ a word'));
 }
 
+#| A run's conversation being laid out as screen rows, each a list of
+#| [text, style]: the run, the width, and the two columns every row
+#| begins with, the time and who spoke.
+my class Conversation {
+    has Crew $.c;
+    has Int $.w;
+    has Int $!time-w = 7;
+    has Int $!who-w;
+
+    submethod TWEAK { $!who-w = ($!c.name.chars + 1) max 4 }
+
+    method rows(:@starts --> List) {
+        my @out;
+        if $!c.state.dropped {
+            @out.push([[' ' x $!time-w, ''], [fit("· {$!c.state.dropped} earlier lines are in {$!c.rd.events-file}", $!w - $!time-w), 'dim']]);
+        }
+        for $!c.state.lines -> $l {
+            @starts.push(@out.elems);
+            @out.append(self.rows-of($l));
+        }
+        @out.append(self.rows-being-sent);
+        # a run that ended without a word from its log still says how it ended
+        if !$!c.state.lines.first(*.who eq 'end') && $!c.phase eq 'ended' | 'lost' {
+            my ($mark, $word, $tone) = crew-line($!c, 0);
+            @out.push([[' ' x $!time-w, ''], ["$mark $word", "bold+$tone"]]);
+        }
+        @out.List;
+    }
+
+    method rows-of($l --> Array) {
+        given $l.who {
+            when 'tool' | 'note' { self.rows-of-a-note($l) }
+            when 'end'           { self.rows-of-the-ending($l) }
+            default              { self.rows-of-words($l) }
+        }
+    }
+
+    #| What a tool did, or a note: quieter, under nobody's name.
+    method rows-of-a-note($l --> Array) {
+        my @rows;
+        my $t = hhmm($l.at);
+        my $mark = $l.mark;
+        my $text = "· {$l.text}";
+        my $room = $!w - $!time-w - $!who-w - (text-width($mark) + 2);
+        my @wr = wrap($text, $room max 10);
+        for @wr.kv -> $i, $part {
+            my @row = [' ' ~ pad($i ?? '' !! $t, $!time-w - 1), 'dim'], [' ' x $!who-w, ''], [pad($part, $room), $l.tone eq '' ?? 'dim' !! $l.tone];
+            @row.push([' ' ~ $mark, $l.tone || 'dim']) if $i == 0 && $mark ne '';
+            @rows.push(@row);
+        }
+        @rows;
+    }
+
+    #| How the run ended, in its own mark and tone.
+    method rows-of-the-ending($l --> Array) {
+        my @rows;
+        my $t = hhmm($l.at);
+        for wrap($l.text, $!w - $!time-w - 3).kv -> $i, $part {
+            @rows.push([[' ' ~ pad($i ?? '' !! $t, $!time-w - 1), 'dim'], [($i ?? '  ' !! (crew-line($!c, 0)[0] ~ ' ')), $l.tone], [$part, "bold+{$l.tone}"]]);
+        }
+        @rows;
+    }
+
+    #| What the agent said, or the person: the speaker's name on the first row.
+    method rows-of-words($l --> Array) {
+        my @rows;
+        my $t = hhmm($l.at);
+        my $mark = $l.mark;
+        my $who = $l.who eq 'you' ?? 'you' !! $!c.name;
+        my $room = $!w - $!time-w - $!who-w - ($mark ne '' ?? text-width($mark) + 2 !! 0);
+        my @wr = wrap($l.text, $room max 10);
+        for @wr.kv -> $i, $part {
+            my @row = [' ' ~ pad($i ?? '' !! $t, $!time-w - 1), 'dim'], [pad($i ?? '' !! $who, $!who-w), $l.who eq 'you' ?? 'bold' !! 'bold+' ~ $!c.accent];
+            if $mark ne '' && $i == 0 { @row.push([pad($part, $room), '']); @row.push(['  ' ~ $mark, $l.tone || 'dim']) }
+            else { @row.push([$part, '']) }
+            @rows.push(@row);
+        }
+        @rows;
+    }
+
+    #| What this screen sent and the host has not yet delivered, echoed at
+    #| once, and called unconfirmed when no answer comes.
+    method rows-being-sent(--> Array) {
+        my @rows;
+        for $!c.sent.kv -> $id, @v {
+            next unless @v[0] eq 'steer' && !$!c.state.controls{$id};
+            my $late = now.Num - @v[1] > ACK-TIMEOUT;
+            my $mark = $late ?? '… unconfirmed' !! '· sending';
+            my $room = $!w - $!time-w - $!who-w - text-width($mark) - 2;
+            @rows.push([[' ' x $!time-w, ''], [pad('you', $!who-w), 'bold'], [pad(fit((@v[2] // '').subst("\n", ' ', :g), $room), $room), ''], ['  ' ~ $mark, $late ?? 'wait' !! 'dim']]);
+        }
+        @rows;
+    }
+}
+
 #| A run's conversation as screen lines: each a list of [text, style].
 #| :@starts receives the first screen line of each conversation line.
 sub comms-lines(Crew $c, Int $w, Bool :$narrow = False, :@starts --> List) is export {
-    my @out;
-    my $time-w = 7;
-    my $who-w = ($c.name.chars + 1) max 4;
-    if $c.state.dropped {
-        @out.push([[' ' x $time-w, ''], [fit("· {$c.state.dropped} earlier lines are in {$c.rd.events-file}", $w - $time-w), 'dim']]);
-    }
-    for $c.state.lines -> $l {
-        @starts.push(@out.elems);
-        my $t = hhmm($l.at);
-        my $mark = $l.mark;
-        given $l.who {
-            when 'tool' | 'note' {
-                my $text = "· {$l.text}";
-                my $room = $w - $time-w - $who-w - (text-width($mark) + 2);
-                my @wr = wrap($text, $room max 10);
-                for @wr.kv -> $i, $part {
-                    my @row = [' ' ~ pad($i ?? '' !! $t, $time-w - 1), 'dim'], [' ' x $who-w, ''], [pad($part, $room), $l.tone eq '' ?? 'dim' !! $l.tone];
-                    @row.push([' ' ~ $mark, $l.tone || 'dim']) if $i == 0 && $mark ne '';
-                    @out.push(@row);
-                }
-            }
-            when 'end' {
-                for wrap($l.text, $w - $time-w - 3).kv -> $i, $part {
-                    @out.push([[' ' ~ pad($i ?? '' !! $t, $time-w - 1), 'dim'], [($i ?? '  ' !! (crew-line($c, 0)[0] ~ ' ')), $l.tone], [$part, "bold+{$l.tone}"]]);
-                }
-            }
-            default {
-                my $who = $l.who eq 'you' ?? 'you' !! $c.name;
-                my $room = $w - $time-w - $who-w - ($mark ne '' ?? text-width($mark) + 2 !! 0);
-                my @wr = wrap($l.text, $room max 10);
-                for @wr.kv -> $i, $part {
-                    my @row = [' ' ~ pad($i ?? '' !! $t, $time-w - 1), 'dim'], [pad($i ?? '' !! $who, $who-w), $l.who eq 'you' ?? 'bold' !! 'bold+' ~ $c.accent];
-                    if $mark ne '' && $i == 0 { @row.push([pad($part, $room), '']); @row.push(['  ' ~ $mark, $l.tone || 'dim']) }
-                    else { @row.push([$part, '']) }
-                    @out.push(@row);
-                }
-            }
-        }
-    }
-    # what this screen sent and the host has not yet delivered, echoed at
-    # once, and called unconfirmed when no answer comes
-    for $c.sent.kv -> $id, @v {
-        next unless @v[0] eq 'steer' && !$c.state.controls{$id};
-        my $late = now.Num - @v[1] > ACK-TIMEOUT;
-        my $mark = $late ?? '… unconfirmed' !! '· sending';
-        my $room = $w - $time-w - $who-w - text-width($mark) - 2;
-        @out.push([[' ' x $time-w, ''], [pad('you', $who-w), 'bold'], [pad(fit((@v[2] // '').subst("\n", ' ', :g), $room), $room), ''], ['  ' ~ $mark, $late ?? 'wait' !! 'dim']]);
-    }
-    # a run that ended without a word from its log still says how it ended
-    if !$c.state.lines.first(*.who eq 'end') && $c.phase eq 'ended' | 'lost' {
-        my ($mark, $word, $tone) = crew-line($c, 0);
-        @out.push([[' ' x $time-w, ''], ["$mark $word", "bold+$tone"]]);
-    }
-    @out.List;
+    Conversation.new(:$c, :$w).rows(:@starts);
 }
 
 # ------------------------------------------------------------ actions
