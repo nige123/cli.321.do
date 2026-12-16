@@ -9,6 +9,11 @@ use Do321::Deck::Demo;
 # demo writes into a home of its own; no agent runs.  Each moment is
 # asked for by its time, so the evening is read without waiting for it.
 
+if $*KERNEL.name eq 'darwin' {
+    plan :skip-all('Mission Control, and so its demo, runs on Linux for now');
+    exit 0;
+}
+
 %*ENV<LANG> = 'en_GB.UTF-8';
 my $person = %*ENV<DO_321_HOME> // '';
 my $start = now.Num;
