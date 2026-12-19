@@ -55,7 +55,8 @@ constant MACHINE   is export = 'For a program';
 
 #| The capabilities a grant can name.  The same list the protocol
 #| enforces; offered at a TAB so nobody has to remember the spelling.
-constant CAPABILITIES is export = <repo.read repo.write shell.run net.fetch files.read files.write model.text deploy.read deploy.plan deploy.invoke browser.read browser.act>;
+constant CAPABILITIES is export = <repo.read repo.write shell.run net.fetch files.read files.write model.text
+                                   deploy.read deploy.plan deploy.invoke browser.read browser.act>;
 constant NETWORKS     is export = <none provider_only open>;
 constant PLACEMENTS   is export = <client server either>;
 constant SHELLS       is export = <bash zsh fish>;
@@ -330,11 +331,17 @@ sub nearest(Str $word --> Str) is export {
 sub levenshtein(Str $a, Str $b --> Int) is export {
     my @prev = ^($b.chars + 1);
     for $a.comb.kv -> $i, $x {
-        my @cur = ($i + 1,);
-        for $b.comb.kv -> $j, $y {
-            @cur.push(($x eq $y ?? @prev[$j] !! @prev[$j] + 1) min @prev[$j + 1] + 1 min @cur[$j] + 1);
-        }
-        @prev = @cur;
+        @prev = next-row(@prev, $i, $x, $b);
     }
     @prev.tail;
+}
+
+#| One more row of the edit-distance table: how many edits each start of
+#| $b is from the first $i + 1 characters of $a, the last of which is $x.
+my sub next-row(@prev, Int $i, Str $x, Str $b --> List) {
+    my @cur = ($i + 1,);
+    for $b.comb.kv -> $j, $y {
+        @cur.push(($x eq $y ?? @prev[$j] !! @prev[$j] + 1) min @prev[$j + 1] + 1 min @cur[$j] + 1);
+    }
+    @cur.List;
 }

@@ -123,8 +123,8 @@ my class Typing {
     #| A value for the flag just typed, where that flag takes one.
     method values-of-the-flag-just-typed {
         return Nil unless @!before && @!before.tail.starts-with('--');
-        my $flag = (|global-flags(), |(@!before[0].defined ?? (command(@!before[0]) ?? command(@!before[0]).flags !! ()) !! ()))
-                   .first({ .name eq @!before.tail });
+        my @its-own = @!before[0].defined && command(@!before[0]) ?? command(@!before[0]).flags !! ();
+        my $flag = (|global-flags(), |@its-own).first({ .name eq @!before.tail });
         return Nil unless $flag.defined && $flag.takes;
         self.values-of($flag.values);
     }

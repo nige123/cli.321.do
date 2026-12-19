@@ -75,23 +75,32 @@ sub help-text(--> Str) {
     @l.join("\n") ~ "\n";
 }
 
+#| The options that take the next argument as their value, and what is
+#| said when there is none.
+my %needs-a-value =
+    '--trust'     => '--trust needs a file',
+    '--workspace' => '--workspace needs a directory',
+    '--harness'   => '--harness needs a name; 321 harness can lists them',
+    '--step'      => '--step needs a step: OPERATION/STEP';
+
 #| The options before the word, into %o; the word and what follows it, onto @rest.  Gives what is wrong
 #| with an option, or nothing.
 sub read-the-options(%o, @args, @rest --> Str) {
     my $i = 0;
     while $i < @args {
         my $a = @args[$i];
+        return %needs-a-value{$a} if %needs-a-value{$a}:exists && $i + 1 >= @args;
         given $a {
             when '--brief'     { %o<brief> = True }
             when '--json'      { %o<json> = True }
             when '--plain'     { }
             when '--force'     { %o<force> = True }
             when '--yes'       { %o<yes> = True }
-            when '--trust'     { return '--trust needs a file' if $i + 1 >= @args; %o<trust> = @args[++$i] }
-            when '--workspace' { return '--workspace needs a directory' if $i + 1 >= @args; %o<workspace> = @args[++$i] }
-            when '--harness'   { return '--harness needs a name; 321 harness can lists them' if $i + 1 >= @args; %o<harness> = @args[++$i] }
+            when '--trust'     { %o<trust> = @args[++$i] }
+            when '--workspace' { %o<workspace> = @args[++$i] }
+            when '--harness'   { %o<harness> = @args[++$i] }
             when '--isolate'   { %o<isolate> = True }
-            when '--step'      { return '--step needs a step: OPERATION/STEP' if $i + 1 >= @args; %o<step> = @args[++$i] }
+            when '--step'      { %o<step> = @args[++$i] }
             default            { @rest.append(@args[$i .. *]); last }
         }
         $i++;
@@ -130,15 +139,25 @@ sub mc-with-no-word(%o, @argv --> Int) {
 sub cmd-tui(%o, @rest, @argv --> Int) {
     my $welcome = (@rest[1] // '') eq 'welcome';
     my $demo = (@rest[1] // '') eq 'demo';
-    return usage("'321 tui {@rest[1]}' is not a form of it: 321 tui, 321 tui welcome or 321 tui demo") if @rest > 1 && !(($welcome || $demo) && @rest == 2);
+    return usage("'321 tui {@rest[1]}' is not a form of it: 321 tui, 321 tui welcome or 321 tui demo")
+        if @rest > 1 && !(($welcome || $demo) && @rest == 2);
     return cmd-runs(%o) if %o<json> || %o<brief>;
     return usage('Mission Control runs on Linux for now; 321 tui --brief lists the runs') unless screen-supported();
-    return screen-allowed(@argv) ?? run-deck(:$welcome, :$demo) !! usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
+    return run-deck(:$welcome, :$demo) if screen-allowed(@argv);
+    usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
 }
 
 #| Run Mission Control's command line; returns the exit code.
 sub mc-main(@argv --> Int) is export {
-    my %o = brief => records-asked(), json => False, trust => '', workspace => '', force => False, yes => False, harness => '', isolate => False;
+    my %o =
+        brief     => records-asked(),
+        json      => False,
+        trust     => '',
+        workspace => '',
+        force     => False,
+        yes       => False,
+        harness   => '',
+        isolate   => False;
     my @rest;
     with read-the-options(%o, @argv, @rest) { return usage($_) }
     take-the-pipe-forms-after-the-word(%o, @rest);
@@ -179,34 +198,59 @@ sub cmd-start(%o, @args --> Int) {
     dress(False) if %o<json> || %o<brief>;
     my $ws = %w<workspace> ne '' ?? %w<workspace> !! %o<workspace>;
     my $harness = %w<harness> ne '' ?? %w<harness> !! %o<harness>;
-    # a package something else issued is hosted as it stands; an agent
-    # and a request are built into one here
-    my ($r, $err) = %w<package> ne ''
-        ?? launch-package(%w<package>.IO, :workspace($ws), :continue(%w<continue>), :follows(%w<follows>), :signature(%w<signature> // ''), :$harness)
-        !! launch-run(%w<agent>, %w<words>, :workspace($ws), :via('321 start'), :$harness, :isolate(%w<isolate> || %o<isolate>), with => @(%w<with> // []).List, grant => @(%w<grant> // []).List,
-            step => (%w<step> || %o<step> // ''), recall => @(%w<recall> // []).List, lease => @(%w<lease> // []).List,
-            schema => (%w<schema> // ''));
+    my ($r, $err) = launch-what-was-asked(%w, %o, $ws, $harness);
     with $err { note "$ME: $err"; return $r.defined ?? EXIT-INTERNAL !! 5 }
     say-started(%o, $r, 'start');
 }
 
+#| A package something else issued is hosted as it stands; an agent and a
+#| request are built into one here.  Gives the run and what went wrong.
+my sub launch-what-was-asked(%w, %o, $ws, $harness) {
+    if %w<package> ne '' {
+        return launch-package(%w<package>.IO,
+            workspace => $ws,
+            continue  => %w<continue>,
+            follows   => %w<follows>,
+            signature => (%w<signature> // ''),
+            :$harness,
+        );
+    }
+    launch-run(%w<agent>, %w<words>,
+        workspace => $ws,
+        via       => '321 start',
+        :$harness,
+        isolate   => (%w<isolate> || %o<isolate>),
+        with      => @(%w<with> // []).List,
+        grant     => @(%w<grant> // []).List,
+        step      => (%w<step> || %o<step> // ''),
+        recall    => @(%w<recall> // []).List,
+        lease     => @(%w<lease> // []).List,
+        schema    => (%w<schema> // ''),
+    );
+}
+
 sub say-started(%o, RunDir $r, Str $word --> Int) {
-    if %o<json> { say encode-json(%( runId => $r.id, dir => $r.dir.Str, phase => 'starting' )); return EXIT-OK }
+    if %o<json> {
+        say encode-json(%(
+            runId => $r.id,
+            dir   => $r.dir.Str,
+            phase => 'starting',
+        ));
+        return EXIT-OK;
+    }
     if %o<brief> { say record-line($r.id, 'starting', $r.dir.Str); return EXIT-OK }
     my %run = $r.run;
     say title($word, "{%run<agent><displayName>} {$r.short}, {%run<agent><byline>}");
     say '';
     .say for row-lines('asked:', %run<request>);
-    if %run<continues> ~~ Associative { .say for row-lines('again of:', "{%run<continues><runId>}, whose receipt is unchanged") }
+    if %run<continues> ~~ Associative {
+        .say for row-lines('again of:', "{%run<continues><runId>}, whose receipt is unchanged");
+    }
     .say for row-lines('run:', "{$r.id}, keeps going when you close this terminal");
     my $asked = (%run<harness> // {})<requested> // '';
-    .say for row-lines('harness:', $asked ne '' ?? harness-name($asked) !! 'the first one able to enforce what the agent needs');
-    my %iso = (%run<isolation> // {}).Hash;
-    if %iso {
-        .say for row-lines('workspace:', "a worktree of {%iso<of>} at {%iso<base>.substr(0, 7)}, in {%iso<path>}");
-        .say for row-lines('', 'changes not yet committed there are not in it; the run never commits');
-    }
-    else { .say for row-lines('workspace:', %run<workspace> ne '' ?? "{%run<workspace>}; you commit, the agent only edits" !! 'none') }
+    my $harness = $asked ne '' ?? harness-name($asked) !! 'the first one able to enforce what the agent needs';
+    .say for row-lines('harness:', $harness);
+    say-where-it-works(%run);
     # said from the same evidence its host waits on
     my @behind = ahead-of($r);
     if @behind {
@@ -216,6 +260,18 @@ sub say-started(%o, RunDir $r, Str $word --> Int) {
     say '';
     say next-text('watch it, steer it or stop it', "$ME attach {$r.short}");
     EXIT-OK;
+}
+
+#| Where the run works: a worktree of its own, or the workspace as it stands.
+my sub say-where-it-works(%run) {
+    my %iso = (%run<isolation> // {}).Hash;
+    unless %iso {
+        my $workspace = %run<workspace> ne '' ?? "{%run<workspace>}; you commit, the agent only edits" !! 'none';
+        .say for row-lines('workspace:', $workspace);
+        return;
+    }
+    .say for row-lines('workspace:', "a worktree of {%iso<of>} at {%iso<base>.substr(0, 7)}, in {%iso<path>}");
+    .say for row-lines('', 'changes not yet committed there are not in it; the run never commits');
 }
 
 # ---------------------------------------------------------------- restart
@@ -229,7 +285,11 @@ sub cmd-restart(%o, @args --> Int) {
     %o<yes> ||= %w<yes>;
     my ($old, $err) = find-run(%w<run>);
     with $err { return usage($_) }
-    with restart-refusal($old) { note "$ME: {who-of($old)}: $_"; note next-text('stop it', "$ME stop {$old.short}"); return EXIT-USAGE }
+    with restart-refusal($old) {
+        note "$ME: {who-of($old)}: $_";
+        note next-text('stop it', "$ME stop {$old.short}");
+        return EXIT-USAGE;
+    }
     my $h = '';
     if %o<harness> ne '' {
         my ($name, $why) = check-harness(%o<harness>);
@@ -273,8 +333,11 @@ sub stop-by-force(%o, RunDir $r --> Int) {
     my %f = force-stop($r);
     unless %f<done> { say-result(%o, $r, 'unchanged', %f<why>); return EXIT-OK }
     my $n = @(%f<signalled> // []).elems;
-    my $what = %f<receipt> ?? 'it had already written its receipt' !! 'recorded as lost in ended.json, with what was signalled';
-    say-result(%o, $r, 'stopped by force', "{$n} process{$n == 1 ?? '' !! 'es'} signalled; $what", :signalled(%f<signalled>));
+    my $what = %f<receipt>
+        ?? 'it had already written its receipt'
+        !! 'recorded as lost in ended.json, with what was signalled';
+    my $signalled = "{$n} process{$n == 1 ?? '' !! 'es'} signalled";
+    say-result(%o, $r, 'stopped by force', "$signalled; $what", :signalled(%f<signalled>));
     return EXIT-STOPPED;
 }
 
@@ -288,20 +351,29 @@ sub wait-for-it-to-stop(%o, RunDir $r, Str $id --> Int) {
     my $t0 = now;
     my $live = pretty-on() && !%o<brief> && !%o<json>;
     loop {
-        for $tail.poll -> %e {
-            fold-event($state, %e);
-            $acked = True if %e<kind> eq 'directive_delivered' && (%e<payload><directiveId> // '') eq $id;
-        }
+        $acked = True if fold-the-new-events($tail, $state, $id);
         # confirmed only when the host has swept what was below it and gone
         last if ($r.receipt-file.e || $r.ended-file.e) && !$r.live-file.e;
         with a-stop-that-is-taking-too-long(%o, $r, $acked, now - $t0, $live) { return $_ }
-        say-live($*OUT, "  {glyph('dot')} stop {$acked ?? 'acknowledged, the run is ending' !! 'requested'}") if $live;
+        my $stop = $acked ?? 'acknowledged, the run is ending' !! 'requested';
+        say-live($*OUT, "  {glyph('dot')} stop $stop") if $live;
         sleep 0.2;
     }
     wipe-line($*OUT) if $live;
     my %l = liveness($r);
     say-result(%o, $r, %l<outcome> // 'ended', ($r.receipt<summary> // %l<why> // ''), :swept($state.swept));
     %l<outcome> eq 'stopped' ?? EXIT-STOPPED !! EXIT-OK;
+}
+
+#| Fold what the run has logged since the last look into its state.  True
+#| when the run says in it that the stop directive $id was delivered.
+my sub fold-the-new-events($tail, $state, Str $id --> Bool) {
+    my $delivered = False;
+    for $tail.poll -> %e {
+        fold-event($state, %e);
+        $delivered = True if %e<kind> eq 'directive_delivered' && (%e<payload><directiveId> // '') eq $id;
+    }
+    $delivered;
 }
 
 #| A stop nobody has answered in five seconds, or not finished in forty-five: says so, and gives the exit code.
@@ -315,7 +387,8 @@ sub a-stop-that-is-taking-too-long(%o, RunDir $r, Bool $acked, $waited, Bool $li
     }
     if $waited > 45 {
         wipe-line($*OUT) if $live;
-        say-result(%o, $r, 'stop in progress', "acknowledged, not finished after 45 seconds", :next("$ME stop {$r.short} --force"));
+        say-result(%o, $r, 'stop in progress', "acknowledged, not finished after 45 seconds",
+            :next("$ME stop {$r.short} --force"));
         return EXIT-LOST;
     }
     Int;
@@ -328,7 +401,13 @@ sub who-of(RunDir $r --> Str) {
 
 sub say-result(%o, RunDir $r, Str $word, Str $detail, :@signalled, :@swept, Str :$next, Str :$verb = 'stop') {
     if %o<json> {
-        say encode-json(%( runId => $r.id, result => $word, detail => $detail, signalled => @signalled, swept => @swept ));
+        say encode-json(%(
+            runId     => $r.id,
+            result    => $word,
+            detail    => $detail,
+            signalled => @signalled,
+            swept     => @swept,
+        ));
         return;
     }
     if %o<brief> { say record-line($r.id, $word, $detail); return }
@@ -355,7 +434,8 @@ sub cmd-control(%o, Str $kind, @args --> Int) {
     with $err { return usage($_) }
     my %l = liveness($r);
     unless %l<phase> eq 'running' | 'held' | 'starting' | 'queued' {
-        say-result(%o, $r, 'unchanged', "it has {%l<phase> eq 'lost' ?? 'been lost' !! 'ended'}; nothing was sent", :verb($kind));
+        my $gone = %l<phase> eq 'lost' ?? 'been lost' !! 'ended';
+        say-result(%o, $r, 'unchanged', "it has $gone; nothing was sent", :verb($kind));
         return %l<phase> eq 'lost' ?? EXIT-LOST !! EXIT-OK;
     }
     my $id = try send-directive($r, $kind, :text(%w<words>), :reason("$kind with $ME $kind"), :client($ME));
@@ -369,11 +449,7 @@ sub cmd-control(%o, Str $kind, @args --> Int) {
     my $t0 = now;
     my $word = '';
     until $word ne '' || now - $t0 > 5 {
-        for $tail.poll -> %e {
-            next unless (%e<payload><directiveId> // '') eq $id;
-            $word = 'delivered' if %e<kind> eq 'directive_delivered';
-            $word = 'refused: ' ~ (%e<payload><reason> // '') if %e<kind> eq 'directive_refused';
-        }
+        $word = its-word-on($id, $tail.poll);
         sleep 0.2 if $word eq '';
     }
     my $detail = $word eq '' ?? 'not taken in 5 seconds; it waits in the inbox'
@@ -386,6 +462,18 @@ sub cmd-control(%o, Str $kind, @args --> Int) {
     $word.starts-with('refused') ?? EXIT-USAGE !! EXIT-OK;
 }
 
+#| What the run last said of directive $id among these events: 'delivered',
+#| 'refused: why', or '' when they say nothing of it.
+my sub its-word-on($id, @events --> Str) {
+    my $word = '';
+    for @events -> %e {
+        next unless (%e<payload><directiveId> // '') eq $id;
+        $word = 'delivered' if %e<kind> eq 'directive_delivered';
+        $word = 'refused: ' ~ (%e<payload><reason> // '') if %e<kind> eq 'directive_refused';
+    }
+    $word;
+}
+
 sub cmd-attach(%o, @args --> Int) {
     my %w = parse-run-words('attach', @args);
     with %w<error> { return usage($_) }
@@ -393,12 +481,24 @@ sub cmd-attach(%o, @args --> Int) {
     with $err { return usage($_) }
     my %l = liveness($r);
     # a lost run answers lost, with its basis, before anything else
-    if !screen-allowed(@*ARGS) || %o<brief> || %o<json> {
-        if %o<json> { say encode-json(%( runId => $r.id, phase => %l<phase>, outcome => %l<outcome> // '', why => %l<why> )) }
-        else { say record-line($r.id, %l<phase>, %l<outcome> // '', %l<why>) }
-        return %l<phase> eq 'lost' || (%l<outcome> // '') eq 'lost' ?? EXIT-LOST !! EXIT-OK;
-    }
+    return say-where-it-stands(%o, $r, %l) if !screen-allowed(@*ARGS) || %o<brief> || %o<json>;
     run-deck(:focus($r.id));
+}
+
+#| In a pipe, the run's phase as one record; a lost run exits as lost.
+my sub say-where-it-stands(%o, RunDir $r, %l --> Int) {
+    if %o<json> {
+        say encode-json(%(
+            runId   => $r.id,
+            phase   => %l<phase>,
+            outcome => %l<outcome> // '',
+            why     => %l<why>,
+        ));
+    }
+    else {
+        say record-line($r.id, %l<phase>, %l<outcome> // '', %l<why>);
+    }
+    %l<phase> eq 'lost' || (%l<outcome> // '') eq 'lost' ?? EXIT-LOST !! EXIT-OK;
 }
 
 # ---------------------------------------------------------------- runs
@@ -413,10 +513,15 @@ sub cmd-runs(%o --> Int) {
         # a run started elsewhere has no run.json: its package and receipt say who and what
         my %wp = %run ?? %() !! ((read-json-file($r.package-file, :group-ok) // {}).Hash);
         my %rc = %run ?? %() !! $r.receipt;
-        @rows.push(%( runId => $r.id, phase => %l<phase>, outcome => %l<outcome> // '',
-                      agent => %run<agent><id> // (%rc<agent> // {})<id> // '',
-                      harness => ((%run<harness> // {})<requested> || (%rc<harness> // {})<adapter> // ''),
-                      request => %run<request> // %wp<objective> // '', why => %l<why> // '' ));
+        @rows.push(%(
+            runId   => $r.id,
+            phase   => %l<phase>,
+            outcome => %l<outcome> // '',
+            agent   => %run<agent><id> // (%rc<agent> // {})<id> // '',
+            harness => ((%run<harness> // {})<requested> || (%rc<harness> // {})<adapter> // ''),
+            request => %run<request> // %wp<objective> // '',
+            why     => %l<why> // '',
+        ));
     }
     if %o<json> { say encode-json(%( runs => @rows )); return EXIT-OK }
     say record-line(.<runId>, .<phase>, .<outcome>, .<agent>, .<harness>, .<request>) for @rows;
@@ -438,18 +543,24 @@ sub cmd-harnesses(%o --> Int) {
     my $ready = @h.grep(*<ready>).elems;
     say title('harness can', "{$ready} of {+@h} ready");
     say '';
-    for @h -> %h {
-        my $state = %h<ready> ?? "ready, {%h<version>}" !! %h<available> ?? "installed ({%h<version>}); this 321 does not drive it yet" !! "not here: {%h<reason>}";
-        .say for row-lines(%h<display> ~ ':', (%h<standing> eq 'supported' ?? '' !! "{%h<standing>}; ") ~ $state);
-        if %h<available> {
-            .say for row-lines('  enforces:', %h<enforces>.join(', '));
-            .say for row-lines('  cannot:', %h<cannot>.join(', ') || 'nothing it is asked for');
-            for (%h<native> // {}).sort(*.key) -> $n { .say for row-lines('  its own:', native-words($n.key, $n.value)) }
-        }
-    }
+    say-a-harness($_) for @h;
     say '';
-    say next-text('run an agent on one', "$ME start --harness {(@h.first(*<ready>) // @h[0] // {})<name> // 'NAME'} <agent> <request...>");
+    my $first = (@h.first(*<ready>) // @h[0] // {})<name> // 'NAME';
+    say next-text('run an agent on one', "$ME start --harness $first <agent> <request...>");
     EXIT-OK;
+}
+
+#| One harness: whether it is here and driven, and what it enforces.
+my sub say-a-harness(%h) {
+    my $state = %h<ready>     ?? "ready, {%h<version>}"
+             !! %h<available> ?? "installed ({%h<version>}); this 321 does not drive it yet"
+             !!                  "not here: {%h<reason>}";
+    my $standing = %h<standing> eq 'supported' ?? '' !! "{%h<standing>}; ";
+    .say for row-lines(%h<display> ~ ':', $standing ~ $state);
+    return unless %h<available>;
+    .say for row-lines('  enforces:', %h<enforces>.join(', '));
+    .say for row-lines('  cannot:', %h<cannot>.join(', ') || 'nothing it is asked for');
+    for (%h<native> // {}).sort(*.key) -> $n { .say for row-lines('  its own:', native-words($n.key, $n.value)) }
 }
 
 # ---------------------------------------------------------------- orchestration
@@ -461,9 +572,21 @@ sub cmd-orchestrate(%o, Str $agent, @words --> Int) {
     my $objective = @words.join(' ').trim;
     return usage("what should $agent see done? Give it after the name") if $objective eq '';
     my $ws = %o<workspace> ne '' ?? %o<workspace> !! $*CWD.Str;
-    my ($o, $err) = start-orchestration($agent, $objective, workspace => $ws, trust-path => (%*ENV<DO_321_TRUST> // ''), via => '321', step => (%o<step> // ''));
+    my ($o, $err) = start-orchestration($agent, $objective,
+        workspace  => $ws,
+        trust-path => (%*ENV<DO_321_TRUST> // ''),
+        via        => '321',
+        step       => (%o<step> // ''),
+    );
     with $err { note "$ME: $err"; return EXIT-INTERNAL }
-    if %o<json> { say encode-json(%( orchestrationId => $o.id, dir => $o.dir.Str, phase => 'planning' )); return EXIT-OK }
+    if %o<json> {
+        say encode-json(%(
+            orchestrationId => $o.id,
+            dir             => $o.dir.Str,
+            phase           => 'planning',
+        ));
+        return EXIT-OK;
+    }
     if %o<brief> { say record-line($o.id, 'planning', $o.dir.Str); return EXIT-OK }
     say title($agent, $objective);
     say '';
@@ -479,22 +602,12 @@ sub follow(Orch $o --> Int) {
     my $planned = False;
     loop {
         my %st = $o.state;
-        if !$planned && %st<plan> {
-            $planned = True;
-            say "  plan: {%st<plan>.elems} unit{%st<plan>.elems == 1 ?? '' !! 's'}";
-            for @(%st<plan>) -> %u {
-                my @w = waits-for-words(%u);
-                say sprintf('    %-12s %-8s%s', %u<id>, %u<agent>, @w ?? "  after {@w.join(', ')}" !! '');
-            }
-        }
+        if !$planned && %st<plan> { $planned = True; say-the-plan(@(%st<plan>)) }
         my @n = @(%st<notes> // []);
         say "  {.<text>}" for @n[$seen .. *];
         $seen = @n.elems;
         last if $o.receipt-file.e;
-        if orchestration-phase($o) eq 'lost' {
-            note "$ME: its host is gone; $ME orchestration resume {$o.short} starts it again";
-            return EXIT-INTERNAL;
-        }
+        return say-its-host-is-gone($o) if orchestration-phase($o) eq 'lost';
         sleep 0.5;
     }
     my %r = $o.receipt;
@@ -503,29 +616,61 @@ sub follow(Orch $o --> Int) {
     %r<status> eq 'completed' ?? EXIT-OK !! %r<status> eq 'stopped' ?? EXIT-STOPPED !! 5;
 }
 
+#| The plan, once the agent has made it: each unit, its agent, and what it waits for.
+my sub say-the-plan(@plan) {
+    say "  plan: {@plan.elems} unit{@plan.elems == 1 ?? '' !! 's'}";
+    for @plan -> %u {
+        my @w = waits-for-words(%u);
+        say sprintf('    %-12s %-8s%s', %u<id>, %u<agent>, @w ?? "  after {@w.join(', ')}" !! '');
+    }
+}
+
+my sub say-its-host-is-gone(Orch $o --> Int) {
+    note "$ME: its host is gone; $ME orchestration resume {$o.short} starts it again";
+    EXIT-INTERNAL;
+}
+
 sub waits-for-words(%u --> List) { (|@(%u<after> // []), |(%u<reviews> ?? ("reviews {%u<reviews>}",) !! ())).List }
 
+#| The mark a unit's status is drawn with.
 sub mark(Str $status --> Str) {
-    %( done => '✓', failed => '✗', skipped => '-', 'not started' => '○', running => '◒', waiting => '○' ){$status} // '?'
+    my %mark =
+        done          => '✓',
+        failed        => '✗',
+        skipped       => '-',
+        'not started' => '○',
+        running       => '◒',
+        waiting       => '○';
+    %mark{$status} // '?';
 }
 
 sub show-receipt(Orch $o, %r --> List) {
     my @l;
     @l.push: |row-lines('result:', "{%r<status>}, {%r<summary>}");
-    for @(%r<units> // []) -> %u {
-        my $a = (%u<attempts> // []).elems;
-        my $run = $a ?? %u<attempts>[*-1]<runId>.substr(*-3) !! '';
-        @l.push: sprintf('  %s %-12s %-8s %s%s', mark(%u<status>), %u<id>, %u<agent>, %u<status>,
-                         ($run ne '' ?? "  run $run" ~ ($a > 1 ?? ", attempt $a" !! '') !! '') ~ ((%u<why> // '') ne '' ?? "  ({%u<why>})" !! ''));
-    }
+    @l.push: unit-line($_) for @(%r<units> // []);
     my %c = %r<cost> // {};
     @l.push: '';
-    @l.push: |row-lines('cost:', (%c<unreported> // 0) == (%c<runs> // 0) ?? 'not reported by any harness'
-        !! sprintf('$%.2f across %d runs', %c<usd> // 0, %c<runs> // 0) ~ ((%c<unreported> // 0) ?? ", {%c<unreported>} not reported" !! ''));
+    @l.push: |row-lines('cost:', what-it-cost(%c));
     @l.push: |row-lines('established:', $_) for @(%r<established> // []).head(4);
     @l.push: |row-lines('not established:', $_) for @(%r<notEstablished> // []).head(4);
     @l.push: |row-lines('receipt:', $o.receipt-file.Str);
     @l.List;
+}
+
+#| One unit of the receipt: its mark, its agent, its status, and its last run.
+my sub unit-line(%u --> Str) {
+    my $a = (%u<attempts> // []).elems;
+    my $run = $a ?? %u<attempts>[*-1]<runId>.substr(*-3) !! '';
+    my $its-run = $run ne '' ?? "  run $run" ~ ($a > 1 ?? ", attempt $a" !! '') !! '';
+    my $why = (%u<why> // '') ne '' ?? "  ({%u<why>})" !! '';
+    sprintf('  %s %-12s %-8s %s%s', mark(%u<status>), %u<id>, %u<agent>, %u<status>, $its-run ~ $why);
+}
+
+#| What the runs cost, as far as their harnesses reported it.
+my sub what-it-cost(%c --> Str) {
+    return 'not reported by any harness' if (%c<unreported> // 0) == (%c<runs> // 0);
+    my $unreported = (%c<unreported> // 0) ?? ", {%c<unreported>} not reported" !! '';
+    sprintf('$%.2f across %d runs', %c<usd> // 0, %c<runs> // 0) ~ $unreported;
 }
 
 sub cmd-orchestration(%o, @args --> Int) {
@@ -544,20 +689,39 @@ sub cmd-orchestration(%o, @args --> Int) {
 sub list-orchestrations(%o --> Int) {
     my @all = all-orchestrations();
     if %o<json> {
-        say encode-json(%( schema => '321.orchestrations.v1', orchestrations => [ @all.map({ %( id => .id, phase => orchestration-phase($_),
-            status => (.receipt<status> // Nil), agent => (.record<agent> // ''), objective => (.record<objective> // '') ) }) ] ));
+        my @records = @all.map({ orchestration-record($_) });
+        say encode-json(%( schema => '321.orchestrations.v1', orchestrations => [ @records ] ));
         return EXIT-OK;
     }
-    if %o<brief> { say record-line(.id, orchestration-phase($_), (.receipt<status> // ''), (.record<agent> // ''), (.record<objective> // '')) for @all; return EXIT-OK }
+    if %o<brief> {
+        say record-line(.id, orchestration-phase($_), (.receipt<status> // ''), (.record<agent> // ''),
+            (.record<objective> // '')) for @all;
+        return EXIT-OK;
+    }
     say title('orchestration', @all ?? "{@all.elems} here" !! 'none yet');
     say '';
     for @all.head(20) -> $o {
         my $p = orchestration-phase($o);
-        say sprintf('  %s  %-10s %-6s %s', $o.short, $p eq 'ended' ?? ($o.receipt<status> // 'ended') !! $p, ($o.record<agent> // ''), ($o.record<objective> // '').substr(0, 60));
+        my $status = $p eq 'ended' ?? ($o.receipt<status> // 'ended') !! $p;
+        say sprintf('  %s  %-10s %-6s %s', $o.short, $status, ($o.record<agent> // ''),
+            ($o.record<objective> // '').substr(0, 60));
     }
     say '' if @all;
-    say next-text(@all ?? 'read one' !! 'start one with an agent that delegates', @all ?? "$ME orchestration show {@all[0].short}" !! "$ME n1on <what should be done>");
+    say @all
+        ?? next-text('read one', "$ME orchestration show {@all[0].short}")
+        !! next-text('start one with an agent that delegates', "$ME n1on <what should be done>");
     return EXIT-OK;
+}
+
+#| One orchestration as a record of the JSON list.
+my sub orchestration-record($o --> Hash) {
+    %(
+        id        => $o.id,
+        phase     => orchestration-phase($o),
+        status    => ($o.receipt<status> // Nil),
+        agent     => ($o.record<agent> // ''),
+        objective => ($o.record<objective> // ''),
+    );
 }
 
 #| A word that names one orchestration: show it, follow it, stop it or carry it on.
@@ -588,12 +752,18 @@ sub resume-an-orchestration($o --> Int) {
 
 #| Its receipt, where it has ended; else where it is now, and each unit of its plan.
 sub show-an-orchestration(%o, $o --> Int) {
-    if %o<json> { say encode-json($o.receipt-file.e ?? $o.receipt !! %( state => $o.state, record => $o.record )); return EXIT-OK }
+    if %o<json> {
+        say encode-json($o.receipt-file.e ?? $o.receipt !! %( state => $o.state, record => $o.record ));
+        return EXIT-OK;
+    }
     say title('orchestration', "{$o.short}, {$o.record<objective> // ''}");
     say '';
     if $o.receipt-file.e { .say for show-receipt($o, $o.receipt); return EXIT-OK }
     my %st = $o.state;
-    .say for row-lines('now:', orchestration-phase($o) eq 'lost' ?? "its host is gone; $ME orchestration resume {$o.short}" !! (%st<phase> // 'planning'));
+    my $now = orchestration-phase($o) eq 'lost'
+        ?? "its host is gone; $ME orchestration resume {$o.short}"
+        !! (%st<phase> // 'planning');
+    .say for row-lines('now:', $now);
     for @(%st<plan> // []) -> %u {
         my %s = (%st<units> // {}){%u<id>} // {};
         say sprintf('  %s %-12s %-8s %s', mark(%s<status> // 'waiting'), %u<id>, %u<agent>, %s<status> // 'waiting');

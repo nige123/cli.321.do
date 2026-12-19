@@ -98,14 +98,12 @@ class LineSource is export {
         my $s = '';
         loop {
             my $c = $!handle.getc;
-            without $c {
-                $!eof = True;
-                return Str if $s eq '';
-                last;
-            }
+            without $c { $!eof = True; last }
             last if $c eq "\n";
             $s ~= $c;
         }
+        # the handle ended with nothing after the last newline: no line
+        return Str if $!eof && $s eq '';
         $!line++;
         $s.chomp;
     }
@@ -118,41 +116,55 @@ sub trace(Str $what) is export {
 }
 
 sub protocol-error(Str $code, Str $message, Int :$line --> Hash) {
-    doc('ProtocolError', schema => SCHEMA-PROTOCOL-ERROR, code => $code, message => $message, |($line.defined ?? (line => $line) !! ()));
+    doc('ProtocolError',
+        schema  => SCHEMA-PROTOCOL-ERROR,
+        code    => $code,
+        message => $message,
+        |($line.defined ?? (line => $line) !! ()),
+    );
+}
+
+#| The schema a frame names, or '' when it names none a string can say.
+my sub schema-named-in($data --> Str) {
+    my $schema = $data ~~ Associative ?? ($data<schema> // '') !! '';
+    $schema ~~ Str ?? $schema !! '';
 }
 
 #| Read the WorkPackage from the configured source.  With "-" it consumes
 #| the first frame of stdin.  Returns (package, raw bytes, error or Any).
 sub load-package(WireOptions $opts --> List) is export {
-    my $raw;
-    my $line = 0;
-    if $opts.package-source eq '-' || $opts.package-source eq '' {
-        loop {
-            my $l = $opts.stdin.next;
-            if !$l.defined {
-                return (Any, Any, protocol-error('no_package', 'stdin closed before a work package arrived'));
-            }
-            $line = $opts.stdin.line;
-            next if $l.trim eq '';
-            $raw = $l.encode('utf-8');
-            last;
-        }
-    }
-    else {
-        $raw = try $opts.package-source.IO.slurp(:bin);
-        return (Any, Any, protocol-error('package_unreadable', $!.message)) if $!;
-    }
+    my ($raw, $line, $unreadable) = read-the-package-bytes($opts);
+    return (Any, Any, $unreadable) if $unreadable.defined;
     my $data = try parse-json-bytes($raw);
     return (Any, Any, protocol-error('malformed_json', $!.message, :$line)) if $!;
-    my $schema = $data ~~ Associative ?? ($data<schema> // '') !! '';
-    $schema = '' unless $schema ~~ Str;
-    if $schema ne SCHEMA-WORK-PACKAGE {
-        return (Any, Any, protocol-error('not_a_work_package', "expected schema \"{SCHEMA-WORK-PACKAGE}\", got \"$schema\"", :$line));
-    }
+    my $schema = schema-named-in($data);
+    my $expected = "expected schema \"{SCHEMA-WORK-PACKAGE}\", got \"$schema\"";
+    return (Any, Any, protocol-error('not_a_work_package', $expected, :$line)) if $schema ne SCHEMA-WORK-PACKAGE;
     my $wp = try load('WorkPackage', $data);
     return (Any, Any, protocol-error('malformed_package', $!.message, :$line)) if $!;
-    return (Any, Any, protocol-error('unidentified_package', 'the work package has no packageId', :$line)) if $wp<packageId> eq '';
+    return (Any, Any, protocol-error('unidentified_package', 'the work package has no packageId', :$line))
+        if $wp<packageId> eq '';
     ($wp, $raw, Any);
+}
+
+#| The package's bytes, from its file or as the first frame of stdin.
+#| Returns (raw bytes, the stdin line they came on or 0, error or Any).
+my sub read-the-package-bytes(WireOptions $opts --> List) {
+    my $source = $opts.package-source;
+    return first-frame-of-stdin($opts.stdin) if $source eq '-' || $source eq '';
+    my $raw = try $source.IO.slurp(:bin);
+    return (Any, 0, protocol-error('package_unreadable', $!.message)) if $!;
+    ($raw, 0, Any);
+}
+
+#| The first line of stdin that is not blank, as bytes, with its line number.
+my sub first-frame-of-stdin($stdin --> List) {
+    loop {
+        my $l = $stdin.next;
+        return (Any, 0, protocol-error('no_package', 'stdin closed before a work package arrived')) unless $l.defined;
+        next if $l.trim eq '';
+        return ($l.encode('utf-8'), $stdin.line, Any);
+    }
 }
 
 #| Serialises frames to stdout with a bounded buffer.  Implements the
@@ -192,12 +204,14 @@ class Writer does CoalescingSink is export {
     method emit(%e) {
         return if $!mu.protect({ $!closed });
         my %frame = type => 'RunEvent', doc => %e;
-        if is-in(%e<kind>, [EVENT-PROGRESS, EVENT-TOOL-CALL, EVENT-TOOL-RESULT, EVENT-COST]) {
-            unless $!box.try-send(%frame) {
-                trace('writer: buffer full, coalescing') if $!mu.protect({ $!dropped++ }) == 0;
-            }
+        unless is-in(%e<kind>, [EVENT-PROGRESS, EVENT-TOOL-CALL, EVENT-TOOL-RESULT, EVENT-COST]) {
+            $!box.send(%frame);
+            return;
         }
-        else { $!box.send(%frame) }
+        # progress-class: dropped and counted when the reader is behind;
+        # the first drop is traced
+        return if $!box.try-send(%frame);
+        trace('writer: buffer full, coalescing') if $!mu.protect({ $!dropped++ }) == 0;
     }
 
     method coalesced(--> Int) { $!mu.protect({ $!dropped }) }
@@ -249,27 +263,44 @@ sub read-directives(Cancel $ctx, LineSource $src, Mailbox $ch, Writer $out) {
         my $l = $src.next;
         last without $l;
         next if $l.trim eq '';
-        my $line = $src.line;
-        my $data = try parse-json($l);
-        if $! { $out.frame('ProtocolError', protocol-error('malformed_directive', $!.message, :$line)); next }
-        my $schema = $data ~~ Associative ?? ($data<schema> // '') !! '';
-        $schema = '' unless $schema ~~ Str;
-        if $schema ne SCHEMA-WORK-DIRECTIVE {
-            $out.frame('ProtocolError', protocol-error('unexpected_frame', "expected \"{SCHEMA-WORK-DIRECTIVE}\" after the package, got \"$schema\"", :$line));
-            next;
-        }
-        my $d = try load('WorkDirective', $data);
-        if $! { $out.frame('ProtocolError', protocol-error('malformed_directive', $!.message, :$line)); next }
+        my $d = directive-from($l, $src.line, $out);
+        next without $d;
         trace('reader: directive ' ~ $d<directiveId> ~ ' ' ~ $d<kind>);
         $ch.send($d, :cancel($ctx));
     }
 }
 
+#| One stdin line as a WorkDirective, or Nil when it is not one; the
+#| protocol-error frame saying why has gone out by then.
+my sub directive-from(Str $l, Int $line, Writer $out) {
+    my $data = try parse-json($l);
+    return refuse-the-line($out, 'malformed_directive', $!.message, $line) if $!;
+    my $schema = schema-named-in($data);
+    my $expected = "expected \"{SCHEMA-WORK-DIRECTIVE}\" after the package, got \"$schema\"";
+    return refuse-the-line($out, 'unexpected_frame', $expected, $line) if $schema ne SCHEMA-WORK-DIRECTIVE;
+    my $d = try load('WorkDirective', $data);
+    return refuse-the-line($out, 'malformed_directive', $!.message, $line) if $!;
+    $d;
+}
+
+#| Answer a line that is not a directive with a protocol-error frame.
+my sub refuse-the-line(Writer $out, Str $code, Str $message, Int $line) {
+    $out.frame('ProtocolError', protocol-error($code, $message, :$line));
+    Nil;
+}
+
 #| A stop directive from issuer "signal".
 sub signal-directive(Str $package-id, Str $sig --> Hash) is export {
-    my %d = doc('WorkDirective', schema => SCHEMA-WORK-DIRECTIVE, directiveId => 'signal-' ~ new-ulid(), packageId => $package-id,
-        seq => 1 +< 30, issuer => { kind => 'signal', id => $sig }, issuedAt => now-stamp(), kind => DIRECTIVE-STOP,
-        payload => { reason => "signal $sig" });
+    my %d = doc('WorkDirective',
+        schema      => SCHEMA-WORK-DIRECTIVE,
+        directiveId => 'signal-' ~ new-ulid(),
+        packageId   => $package-id,
+        seq         => 1 +< 30,
+        issuer      => { kind => 'signal', id => $sig },
+        issuedAt    => now-stamp(),
+        kind        => DIRECTIVE-STOP,
+        payload     => { reason => "signal $sig" },
+    );
     %d<digest> = directive-digest(%d);
     %d;
 }
@@ -291,14 +322,30 @@ sub serve(Cancel $ctx, WireOptions $opts --> Int) is export {
     start { read-directives($run-ctx, $src, $directives, $out) }
     my Mailbox $signals = $opts.signals ?? signals-as-directives($wp<packageId>) !! Mailbox;
 
-    my %run-opts = directives => $directives, signals => $signals, sink => $out, run-id => $opts.run-id, history-dir => $opts.history-dir,
-        adapter => $opts.adapter, package-raw => $raw, stop-first => $opts.stop-first;
-    with read-what-it-rests-on($opts, %run-opts) -> $unreadable { $out.frame('ProtocolError', $unreadable); return EXIT-MALFORMED }
+    my %run-opts =
+        directives  => $directives,
+        signals     => $signals,
+        sink        => $out,
+        run-id      => $opts.run-id,
+        history-dir => $opts.history-dir,
+        adapter     => $opts.adapter,
+        package-raw => $raw,
+        stop-first  => $opts.stop-first;
+    with read-what-it-rests-on($opts, %run-opts) -> $unreadable {
+        $out.frame('ProtocolError', $unreadable);
+        return EXIT-MALFORMED;
+    }
     %run-opts<policy> = $opts.trust.policy with $opts.trust;
     find-its-resources($opts, $wp, %run-opts) if $opts.home ne '';
 
     my %receipt = receipt-of-the-run($opts, $wp, $run-ctx, %run-opts);
     $run-ctx.cancel;
+    hand-back-the-receipt($opts, $out, $wp, %receipt);
+}
+
+#| Sign the receipt, leave it wherever it is looked for, and write it as
+#| the last frame on stdout.  Gives the exit code its status means.
+my sub hand-back-the-receipt(WireOptions $opts, Writer $out, $wp, %receipt is copy --> Int) {
     %receipt = sign-receipt-if-keyed(%receipt, the-home($opts));
     trace('serve: run ended ' ~ %receipt<status>);
     # A run compiled for a step leaves its report there, whoever hosts it,
@@ -366,13 +413,20 @@ my sub read-what-it-rests-on(WireOptions $opts, %run-opts) {
 #| a package issued elsewhere was told is its issuer's to know, and
 #| nothing is learnt from it here.
 my sub find-its-resources(WireOptions $opts, $wp, %run-opts) {
-    my ($found, $absent) = resolve-resources($opts.home.IO, @(($wp<resources> // [])), at => read-run-resources($opts.history-dir));
+    my ($found, $absent) = resolve-resources(
+        $opts.home.IO,
+        @(($wp<resources> // [])),
+        at => read-run-resources($opts.history-dir),
+    );
     %run-opts<resources> = @$found;
     %run-opts<resource-problems> = @$absent;
     # and where the skill releases a package may pin are kept
     %run-opts<skills-home> = $opts.home.IO;
-    try record-place($opts.home.IO, ($opts.run-id ne '' ?? $opts.run-id !! ($wp<packageId> // '').Str), agent => (($wp<agent> // {})<id> // '').Str,
-        workspace => (($wp<workspace> // {})<path> // '').Str);
+    my $run-id = $opts.run-id ne '' ?? $opts.run-id !! ($wp<packageId> // '').Str;
+    try record-place($opts.home.IO, $run-id,
+        agent     => (($wp<agent> // {})<id> // '').Str,
+        workspace => (($wp<workspace> // {})<path> // '').Str,
+    );
 }
 
 #| The receipt of the run.  The agent is loaded, what the project pins
@@ -388,11 +442,13 @@ my sub receipt-of-the-run(WireOptions $opts, $wp, $run-ctx, %run-opts) {
 
     # what the project pins is checked first: a run on another version is refused, and told why
     my @differs = package-pin-problems($opts.home.IO, $agent, %$wp);
-    return $opts.runner.deny($wp, 'the run could not be planned',
-        [@differs.join('; ') ~ '. To fix: pin that version here, or change .321/pins.json with the team'], $run-options) if @differs;
+    my $to-fix = '. To fix: pin that version here, or change .321/pins.json with the team';
+    return $opts.runner.deny($wp, 'the run could not be planned', [@differs.join('; ') ~ $to-fix], $run-options)
+        if @differs;
     my $want = try want-for($opts.home.IO, $agent, %$wp, $opts.asked // Asked.new);
     return $opts.runner.deny($wp, 'the run could not be planned', [$!.message], $run-options) if $!;
-    $opts.runner.run($run-ctx, $wp, $agent, Options.new(|%run-opts, :$want, :models(models-here($opts.home.IO))));
+    my $planned = Options.new(|%run-opts, :$want, :models(models-here($opts.home.IO)));
+    $opts.runner.run($run-ctx, $wp, $agent, $planned);
 }
 
 my sub write-the-receipt-file(WireOptions $opts, %receipt) {

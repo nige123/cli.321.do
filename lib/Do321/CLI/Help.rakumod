@@ -337,7 +337,9 @@ sub help-index(%ctx = %() --> Str) is export {
 #| tool calls are left to '321 help machine'.
 sub help-more(%ctx = %() --> Str) is export {
     my @l = '', "{icon()} 321 help more: runs, trust, deploying, harnesses, the tool", '';
-    for topics().map(*.group).unique.grep({ $_ ne EVERY-DAY && $_ ne RUNS && $_ ne HOLD && $_ ne MACHINE && $_ ne LEARN }) -> $g {
+    # the groups the other screens show are left to them
+    my @groups = topics().map(*.group).unique;
+    for @groups.grep({ $_ ne EVERY-DAY && $_ ne RUNS && $_ ne HOLD && $_ ne MACHINE && $_ ne LEARN }) -> $g {
         @l.push: $g;
         # help itself is the screen being read, and the line under says how to ask
         @l.push: listing($_, 28, %ctx) for topics().grep({ .group eq $g && .name ne 'help' });
@@ -347,7 +349,8 @@ sub help-more(%ctx = %() --> Str) is export {
     @l.push: '321 help learning   cost and savings, outcomes, lessons, skills';
     @l.push: '321 help machine    the commands a tool calls';
     @l.push: '';
-    @l.push: 'Highlights appear only on a terminal: NO_COLOR, --plain or DO_321_COLOR=0 turns them off, DO_321_COLOR=1 keeps them; --json and --brief are for tools.';
+    @l.push: 'Highlights appear only on a terminal: NO_COLOR, --plain or DO_321_COLOR=0 turns them off, '
+        ~ 'DO_321_COLOR=1 keeps them; --json and --brief are for tools.';
     @l.push: '';
     own(@l.join("\n") ~ "\n", %ctx);
 }
@@ -395,14 +398,20 @@ sub help-topic(Topic $t, %ctx = %() --> Str) is export {
 sub distance(Str $a, Str $b --> Int) {
     my @prev = 0 .. $b.chars;
     for 1 .. $a.chars -> $i {
-        my @row = $i;
-        for 1 .. $b.chars -> $j {
-            my $cost = $a.substr($i - 1, 1) eq $b.substr($j - 1, 1) ?? 0 !! 1;
-            @row.push: min(@prev[$j] + 1, @row[$j - 1] + 1, @prev[$j - 1] + $cost);
-        }
-        @prev = @row;
+        @prev = next-row-of-letters(@prev, $i, $a.substr($i - 1, 1), $b);
     }
     @prev[*-1];
+}
+
+#| One more row of the table: how many letters apart each start of $b is
+#| from the first $i letters of $a, the last of which is $letter.
+my sub next-row-of-letters(@prev, Int $i, Str $letter, Str $b --> List) {
+    my @row = $i;
+    for 1 .. $b.chars -> $j {
+        my $cost = $letter eq $b.substr($j - 1, 1) ?? 0 !! 1;
+        @row.push: min(@prev[$j] + 1, @row[$j - 1] + 1, @prev[$j - 1] + $cost);
+    }
+    @row.List;
 }
 
 #| Help for what was asked: nothing (the first screen), 'more', 'machine',
@@ -442,7 +451,8 @@ sub help-for(@words, %ctx = %() --> List) is export {
 #| their agent alias, their request, the service and target the tool saw.
 #| It never claims more than the receipt shows: a plan stays a plan, and
 #| execution that is not enabled here is said to be not enabled here.
-sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Bool :$dp-bound = False, Str :$dp-execute = '' --> Str) is export {
+sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Bool :$dp-bound = False,
+                   Str :$dp-execute = '' --> Str) is export {
     given %r<status> // '' {
         when 'completed' | 'no_change' { return next-after-it-is-done(%r, $_, :$prefix, :$workspace, :$dp-execute) }
         when 'blocked' { return next-after-it-is-blocked(%r, :$invocation) }
@@ -458,14 +468,16 @@ sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Boo
 sub next-after-it-is-done(%r, Str $status, Str :$prefix, Str :$workspace, Str :$dp-execute --> Str) {
     my @files = @(%r<evidence><filesChanged> // []);
     if @files && $workspace ne '' {
-        return next-text('review the changes, then commit them yourself; 321 never commits', "git -C $workspace diff");
+        return next-text('review the changes, then commit them yourself; 321 never commits',
+            "git -C $workspace diff");
     }
     with next-for-a-deployment(%r, $status, :$prefix, :$dp-execute) { return $_ }
     my @calls = @(%r<evidence><toolCalls> // []);
     with @calls.first({ .<tool> eq 'dp' && .<op> eq 'status' && .<ok> }) -> %st {
         # both already named: the plan for that very service is one word away
         my ($svc, $tgt) = ((%st<params> // {})<service> // '', (%st<params> // {})<target> // '');
-        return next-text("an exact plan for $svc on $tgt, when you want one", "$prefix plan $svc $tgt") if $svc ne '' && $tgt ne '';
+        return next-text("an exact plan for $svc on $tgt, when you want one", "$prefix plan $svc $tgt")
+            if $svc ne '' && $tgt ne '';
         return next-text('name a service and a target to get an exact plan', "$prefix plan <service> <target>");
     }
     return next-text('ask the next thing the same way', "$prefix <request...>");
@@ -477,19 +489,23 @@ sub next-for-a-deployment(%r, Str $status, Str :$prefix, Str :$dp-execute --> St
     my %p = (%r<evidence><proposal> // {}).Hash;
     my ($service, $target) = ((%p<service> // ''), (%p<target> // ''));
     my @allowed = $dp-execute.split(',').map(*.trim).grep(* ne '');
-    my $deployed = %r<evidence><externalAction>.defined && (%r<evidence><externalAction><outcome> // '') ne 'failed';
+    my $action = %r<evidence><externalAction>;
+    my $deployed = $action.defined && ($action<outcome> // '') ne 'failed';
     if $deployed && $service ne '' {
         return next-text('check it is serving as you expect', "$prefix status $service $target");
     }
     my $at = (%p<observed> // {})<deployedRevision> // '';
     my $want = (%p<revision> // {})<sha> // '';
     if $status eq 'no_change' && $service ne '' && $want ne '' && $at eq $want {
-        return next-text("$service is serving $target at that revision already; see it for yourself", "$prefix status $service $target");
+        return next-text("$service is serving $target at that revision already; see it for yourself",
+            "$prefix status $service $target");
     }
     if %p && %p<status> eq 'planned' && $service ne '' {
         return $target ∈ @allowed
-            ?? next-text('if this plan is what you want deployed, type the go; typing it is your approval', "$prefix go $service $target")
-            !! next-text("nothing will deploy from here: $target is not in DP_EXECUTE on this machine", "DP_EXECUTE=$target $prefix go $service $target");
+            ?? next-text('if this plan is what you want deployed, type the go; typing it is your approval',
+                         "$prefix go $service $target")
+            !! next-text("nothing will deploy from here: $target is not in DP_EXECUTE on this machine",
+                         "DP_EXECUTE=$target $prefix go $service $target");
     }
     Str;
 }
@@ -502,7 +518,8 @@ sub next-after-it-is-blocked(%r, Str :$invocation --> Str) {
     my $not-performed = so @calls.grep({ (.<unavailable> // '') ne '' });
     if $not-performed {
         return $target ne ''
-            ?? next-text("nothing was deployed: executing on $target is not enabled on this machine (DP_EXECUTE)", "DP_EXECUTE=$target $invocation")
+            ?? next-text("nothing was deployed: executing on $target is not enabled on this machine (DP_EXECUTE)",
+                         "DP_EXECUTE=$target $invocation")
             !! next-text('nothing was performed: that step is not enabled on this machine', '321 help deploy');
     }
     # it said what it needs: a person may run it again with that
@@ -511,7 +528,9 @@ sub next-after-it-is-blocked(%r, Str :$invocation --> Str) {
     my @s = @($n<skills> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
     if (@g || @s) && $invocation.starts-with('321 ') {
         my $flags = (|@g.map({ "--grant $_" }), |@s.map({ "--skill $_" })).join(' ');
-        return next-text("run it again with what it needs, if you grant it: {(|@g, |@s).join(', ')}", "321 $flags {$invocation.substr(4)}");
+        my $needs = (|@g, |@s).join(', ');
+        return next-text("run it again with what it needs, if you grant it: $needs",
+            "321 $flags {$invocation.substr(4)}");
     }
     my $q = (%r<blockedOn> // '').Str;
     return next-text("answer it in a new request: $q", "$invocation <answer>") if $q ne '';
@@ -529,15 +548,25 @@ sub next-after-it-failed(%r, Str :$invocation --> Str) {
 sub next-after-it-is-denied(%r, Str :$invocation --> Str) {
     my @why = @((%r<denied> // {})<details> // []);
     # what each harness lacks, from its own line: never from the list of what is required
-    my @lack = @why.map({ / ^ \s* (\S+?) ':' \s+ 'cannot enforce' \s+ (<-[(]>+) / ?? $1.Str.split(/',' \s*/).map(*.trim).grep(*.chars).Slip !! Empty }).unique;
+    my @lack = @why.map({ what-it-cannot-enforce($_) }).unique;
     if @lack && @lack.all eq 'spend_limit' {
-        return next-text('a spend limit is set and no harness here can hold it: run it where one can (321 doctor says which enforce spend_limit), or set no limit for this run in a trust file of its own',
+        return next-text('a spend limit is set and no harness here can hold it: run it where one can '
+            ~ '(321 doctor says which enforce spend_limit), or set no limit for this run in a trust file of its own',
             '321 doctor');
     }
     if @lack && @lack.all eq 'network_deny' && $invocation.starts-with('321 ') {
-        return next-text('grant the run its own network; shell.run never implies it (321 trust network open makes it standing)',
+        return next-text(
+            'grant the run its own network; shell.run never implies it (321 trust network open makes it standing)',
             $invocation.subst(/ ^ '321 ' /, '321 --network open '));
     }
-    return next-text("no harness here can enforce {@lack.join(', ')}: see what each enforces against what the package needs", '321 doctor') if @lack;
+    my $lacks = "no harness here can enforce {@lack.join(', ')}: see what each enforces against what the package needs";
+    return next-text($lacks, '321 doctor') if @lack;
     return next-text('see what this machine enforces against what the package needs', '321 doctor');
+}
+
+#| What one harness's line of a denial says it cannot enforce, word by
+#| word; nothing when the line does not say so.
+my sub what-it-cannot-enforce($line) {
+    return Empty unless $line ~~ / ^ \s* (\S+?) ':' \s+ 'cannot enforce' \s+ (<-[(]>+) /;
+    $1.Str.split(/',' \s*/).map(*.trim).grep(*.chars).Slip;
 }

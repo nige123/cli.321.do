@@ -28,10 +28,19 @@ sub releases-base(--> Str) is export { (%*ENV<DO_321_RELEASES> || RELEASES).subs
 #| The released file for a system, or '' where none is published.
 sub asset-name(Str :$kernel = $*KERNEL.name, Str :$arch = $*KERNEL.arch --> Str) is export {
     given $kernel.lc {
-        when 'linux'  { $arch eq 'x86_64' | 'amd64' ?? '321-linux-x86_64' !! $arch eq 'aarch64' | 'arm64' ?? '321-linux-aarch64' !! '' }
+        when 'linux'  { linux-asset-name($arch) }
         when 'darwin' { '321-macos-universal' }
         when / ^ 'win' | 'mingw' | 'mswin' / { '321-windows-x64.exe' }
         default { '' }
+    }
+}
+
+#| The released Linux file for a processor, or '' where none is published.
+my sub linux-asset-name(Str $arch --> Str) {
+    given $arch {
+        when 'x86_64' | 'amd64'  { '321-linux-x86_64' }
+        when 'aarch64' | 'arm64' { '321-linux-aarch64' }
+        default                  { '' }
     }
 }
 
@@ -55,19 +64,29 @@ sub version-word(Str $v --> Bool) is export { so $v ~~ / ^ 'v'? \d+ [ '.' \d+ ] 
 #| bring that up to date) or 'source' (run through the interpreter).
 #| command is what a person types to reach it; file is what that is.
 sub installed(IO::Path :$exe = $*EXECUTABLE.IO --> Hash) is export {
-    return %( kind => 'source', command => $*PROGRAM.absolute, file => $*PROGRAM.absolute ) if $exe.basename eq 'rakupp' | 'raku' | 'rakudo';
+    if $exe.basename eq 'rakupp' | 'raku' | 'rakudo' {
+        return %(
+            kind    => 'source',
+            command => $*PROGRAM.absolute,
+            file    => $*PROGRAM.absolute,
+        );
+    }
     my $self = '/proc/self/exe'.IO;
-    my $file = $exe.Str.contains('/') ?? $exe.absolute.IO !! ($self.e ?? $self !! (on-path($exe.basename) // $exe.absolute.IO));
+    my $file = $exe.Str.contains('/') ?? $exe.absolute.IO
+            !! $self.e                ?? $self
+            !!                           (on-path($exe.basename) // $exe.absolute.IO);
     $file = (try $file.resolve) // $file;
     my $typed = on-path('321');
     my $command = $typed.defined && ((try $typed.resolve) // $typed).Str eq $file.Str ?? $typed !! $file;
     my $root = $file.parent.parent;
-    my $kind = $file.parent.basename eq 'dist' && $root.add('bin/321').f && $root.add('lib/Do321').d ?? 'checkout' !! 'binary';
+    my $built-in-its-checkout = $file.parent.basename eq 'dist' && $root.add('bin/321').f && $root.add('lib/Do321').d;
+    my $kind = $built-in-its-checkout ?? 'checkout' !! 'binary';
     %( :$kind, command => $command.Str, file => $file.Str );
 }
 
 my sub curl(*@args --> List) {
-    my $p = try run 'curl', '--silent', '--show-error', '--fail', '--location', '--proto', '=https', '--max-time', '300', |@args, :out, :err;
+    my @curl = 'curl', '--silent', '--show-error', '--fail', '--location', '--proto', '=https', '--max-time', '300';
+    my $p = try run |@curl, |@args, :out, :err;
     fail-with('curl is needed to fetch a release, and is not on this machine') without $p;
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close).trim;
@@ -86,7 +105,8 @@ sub latest-version(--> Str) is export {
     }
     my ($rc, $out, $err) = curl('--output', '/dev/null', '--write-out', '%{url_effective}', "$base/latest");
     fail-with("the releases could not be reached" ~ ($err ne '' ?? " ($err)" !! '')) if $rc != 0;
-    fail-with("the releases did not name a latest version ($out)") unless $out ~~ / '/tag/v' $<v>=[ \d+ [ '.' \d+ ]+ ] $ /;
+    fail-with("the releases did not name a latest version ($out)")
+        unless $out ~~ / '/tag/v' $<v>=[ \d+ [ '.' \d+ ]+ ] $ /;
     ~$<v>;
 }
 
@@ -135,7 +155,13 @@ sub upgrade-to(Str $version, Str $current, %inst --> Hash) is export {
     my ($now, $kept) = $command.l
         ?? move-the-link($tmp, :$version, :$current, :$command, :$file)
         !! take-the-place-of($file, $tmp, :$current);
-    %( :$version, path => $command.Str, file => $now.Str, kept => $kept.Str, sha256 => $got );
+    %(
+        :$version,
+        path   => $command.Str,
+        file   => $now.Str,
+        kept   => $kept.Str,
+        sha256 => $got,
+    );
 }
 
 #| Fetch the release's file and the sha256 published beside it, and say
@@ -144,9 +170,11 @@ my sub fetch-and-check(Str $version, Str $name, IO::Path $tmp, IO::Path $sum -->
     fetch($version, $name, $tmp);
     fetch($version, "$name.sha256", $sum);
     my $said = ($sum.slurp.lc ~~ / (<[0..9a..f]> ** 64) /) ?? ~$0 !! '';
-    fail-with("release $version publishes no sha256 for $name, so the file was not checked and nothing was changed") if $said eq '';
+    fail-with("release $version publishes no sha256 for $name, so the file was not checked and nothing was changed")
+        if $said eq '';
     my $got = file-sha256($tmp);
-    fail-with("the file fetched is not the one release $version published (sha256 $got, not $said); nothing was changed") if $got ne $said;
+    fail-with("the file fetched is not the one release $version published (sha256 $got, not $said); "
+        ~ 'nothing was changed') if $got ne $said;
     $got;
 }
 
@@ -156,7 +184,8 @@ my sub check-it-runs-as(Str $version, IO::Path $tmp) {
     my $p = try run $tmp.Str, 'version', :out, :err;
     my $answer = $p.defined ?? $p.out.slurp(:close).trim !! '';
     $p.err.slurp(:close) with $p;
-    fail-with("the file fetched does not run here as 321 $version (it said '{$answer}'); nothing was changed") unless $answer eq "321 $version";
+    fail-with("the file fetched does not run here as 321 $version (it said '{$answer}'); nothing was changed")
+        unless $answer eq "321 $version";
 }
 
 #| Versions side by side, the command a link to one: the new one stands
@@ -170,7 +199,8 @@ my sub move-the-link(IO::Path $tmp, Str :$version, Str :$current, IO::Path :$com
     try $link.unlink;
     my $ln = run 'ln', '-s', ($command.parent.Str eq $dir.Str ?? $now.basename !! $now.Str), $link.Str, :err;
     $ln.err.slurp(:close);
-    fail-with("the link $command could not be moved to $now; it still runs $current") unless $ln.exitcode == 0 && $link.rename($command);
+    fail-with("the link $command could not be moved to $now; it still runs $current")
+        unless $ln.exitcode == 0 && $link.rename($command);
     ($now, $file);
 }
 

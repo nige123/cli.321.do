@@ -40,18 +40,43 @@ constant NATIVE is export = (
 #| The agent commands 321 brings.  None names an agent: the one the lens
 #| is on, the one named with @, or the only one configured does it.
 constant BUILTIN = (
-    %( name => 'review', description => 'review the changes for defects, risks and missing tests', hint => '[path or focus]',
-       requires => ['repo.read'],
-       body => "Review the changes in \$ARGUMENTS.\n\nIf nothing is named, review what has changed since the last commit. Look for defects, security concerns, maintainability problems and missing tests. Say what you found, where, and what you would do about each; change nothing." ),
-    %( name => 'test', description => 'run the tests, and find out why any fail', hint => '[path or test name]',
-       requires => ['repo.read', 'shell.run'],
-       body => "Run the tests for \$ARGUMENTS.\n\nIf nothing is named, run the project's own test suite. For each failure, find the cause and say it with the evidence. Change nothing unless asked." ),
-    %( name => 'security', description => 'a security review: what could be abused, and how', hint => '[path or area]',
-       requires => ['repo.read'],
-       body => "Do a security review of \$ARGUMENTS.\n\nIf nothing is named, review the repository. Look for injection, secrets in code, unsafe input handling, missing authorisation and dependency risks. Rank what you find by how it could be abused; change nothing." ),
-    %( name => 'explain', description => 'explain unfamiliar code, plainly', hint => '<path or name>',
-       requires => ['repo.read'],
-       body => "Explain \$ARGUMENTS: what it is for, how it works, and what to read next. Plain words; change nothing." ),
+    %(
+        name        => 'review',
+        description => 'review the changes for defects, risks and missing tests',
+        hint        => '[path or focus]',
+        requires    => ['repo.read'],
+        body        => "Review the changes in \$ARGUMENTS.\n\n"
+                     ~ "If nothing is named, review what has changed since the last commit. Look for defects, "
+                     ~ "security concerns, maintainability problems and missing tests. Say what you found, where, "
+                     ~ "and what you would do about each; change nothing.",
+    ),
+    %(
+        name        => 'test',
+        description => 'run the tests, and find out why any fail',
+        hint        => '[path or test name]',
+        requires    => ['repo.read', 'shell.run'],
+        body        => "Run the tests for \$ARGUMENTS.\n\n"
+                     ~ "If nothing is named, run the project's own test suite. For each failure, find the cause "
+                     ~ "and say it with the evidence. Change nothing unless asked.",
+    ),
+    %(
+        name        => 'security',
+        description => 'a security review: what could be abused, and how',
+        hint        => '[path or area]',
+        requires    => ['repo.read'],
+        body        => "Do a security review of \$ARGUMENTS.\n\n"
+                     ~ "If nothing is named, review the repository. Look for injection, secrets in code, unsafe "
+                     ~ "input handling, missing authorisation and dependency risks. Rank what you find by how it "
+                     ~ "could be abused; change nothing.",
+    ),
+    %(
+        name        => 'explain',
+        description => 'explain unfamiliar code, plainly',
+        hint        => '<path or name>',
+        requires    => ['repo.read'],
+        body        => "Explain \$ARGUMENTS: what it is for, how it works, and what to read next. "
+                     ~ "Plain words; change nothing.",
+    ),
 ).List;
 
 class SlashCommand is export {
@@ -76,30 +101,51 @@ class SlashCommand is export {
 
 constant FIELDS = <name description argument-hint agent skills requires invocation context>;
 
+#| A command's frontmatter as it is read, a line at a time: the fields so
+#| far, and the key whose '- item' lines are being gathered, if any.
+my class FrontmatterReader {
+    has %.fields;
+    has Str $!list = '';
+
+    #| Take one line of the frontmatter.  Gives what is wrong with it, or nothing.
+    method take(Str $l --> Str) {
+        return Str if $l.trim eq '' || $l.trim.starts-with('#');
+        if $l ~~ /^ \s+ '-' \s+ (.+) $/ { return self!take-an-item(~$0) }
+        return "this line is not 'key: value': {$l.trim}" unless $l ~~ /^ (<[a..z]> <[a..z-]>*) ':' \s* (.*) $/;
+        self!take-a-field(~$0, (~$1).trim);
+    }
+
+    #| '- item': one more of the list being gathered.
+    method !take-an-item(Str $item --> Str) {
+        return "'- $item' belongs to no key" if $!list eq '';
+        %!fields{$!list}.push(unquote($item));
+        Str;
+    }
+
+    #| 'key: value'; a key with no value starts a list of '- item' lines.
+    method !take-a-field(Str $k, Str $v --> Str) {
+        return "'$k' is given twice" if %!fields{$k}:exists;
+        if $v eq '' { %!fields{$k} = []; $!list = $k; return Str }
+        $!list = '';
+        %!fields{$k} = $v ~~ /^ '[' (.*) ']' $/
+            ?? (~$0).split(',').map({ unquote(.trim) }).grep(* ne '').Array
+            !! unquote($v);
+        Str;
+    }
+}
+
 #| The frontmatter of a command: 'key: value', a list as '[a, b]' or as
 #| lines of '- item'.  Returns (hash, body) or (Nil, reason).
 sub parse-command(Str $text --> List) is export {
     return (%(), $text.trim) unless $text.starts-with('---');
     my $end = $text.index("\n---", 3);
     return (Nil, 'the frontmatter is not closed with ---') without $end;
-    my %h;
-    my $list = '';
+    my $reader = FrontmatterReader.new;
     for $text.substr(3, $end - 3).lines -> $l {
-        next if $l.trim eq '' || $l.trim.starts-with('#');
-        if $l ~~ /^ \s+ '-' \s+ (.+) $/ {
-            return (Nil, "'- {~$0}' belongs to no key") if $list eq '';
-            %h{$list}.push(unquote(~$0));
-            next;
-        }
-        return (Nil, "this line is not 'key: value': {$l.trim}") unless $l ~~ /^ (<[a..z]> <[a..z-]>*) ':' \s* (.*) $/;
-        my ($k, $v) = ~$0, (~$1).trim;
-        return (Nil, "'$k' is given twice") if %h{$k}:exists;
-        if $v eq '' { %h{$k} = []; $list = $k; next }
-        $list = '';
-        %h{$k} = $v ~~ /^ '[' (.*) ']' $/ ?? (~$0).split(',').map({ unquote(.trim) }).grep(* ne '').Array !! unquote($v);
+        with $reader.take($l) -> $wrong { return (Nil, $wrong) }
     }
     my $body = $text.substr($end + 4).subst(/^ \N* \n/, '').trim;
-    (%h, $body);
+    ($reader.fields, $body);
 }
 
 my sub unquote(Str $s --> Str) { $s ~~ /^ <['"]> (.*) <['"]> $/ ?? ~$0 !! $s }
@@ -113,7 +159,8 @@ sub command-problems(Str $text, Str :$file = '' --> List) is export {
     my @extra = %h.keys.grep({ $_ ∉ FIELDS }).sort;
     @p.push("'{@extra.join("', '")}' is not a field of a command; the fields are {FIELDS.join(', ')}") if @extra;
     my $name = (%h<name> // ($file ne '' ?? $file.IO.basename.subst(/ '.md' $/, '') !! '')).Str;
-    @p.push("the name '$name' is not lower-case letters, digits and hyphens, at most 32") unless $name ~~ /^ <[a..z]> <[a..z0..9-]> ** 0..31 $/;
+    @p.push("the name '$name' is not lower-case letters, digits and hyphens, at most 32")
+        unless $name ~~ /^ <[a..z]> <[a..z0..9-]> ** 0..31 $/;
     @p.push('it has no description, so nobody would know what it does') if (%h<description> // '').Str.trim eq '';
     for <skills requires> -> $k {
         @p.push("'$k' is a list") if (%h{$k}:exists) && %h{$k} !~~ Positional;
@@ -139,12 +186,21 @@ sub load-command(IO::Path $f, Str $scope --> List) is export {
     return (SlashCommand, @p.join('; ')) if @p;
     my ($h, $body) = parse-command($text);
     my %h = $h.Hash;
-    (SlashCommand.new(
-        name => (%h<name> // $f.basename.subst(/ '.md' $/, '')).Str, kind => 'agent', :$scope,
-        description => %h<description>.Str, hint => (%h<argument-hint> // '').Str, agent => (%h<agent> // '').Str,
-        skills => @(%h<skills> // []), requires => @(%h<requires> // []),
-        invocation => (%h<invocation> // 'user').Str, context => (%h<context> // 'current').Str,
-        :$body, path => $f.Str), Nil);
+    my $command = SlashCommand.new(
+        name        => (%h<name> // $f.basename.subst(/ '.md' $/, '')).Str,
+        kind        => 'agent',
+        :$scope,
+        description => %h<description>.Str,
+        hint        => (%h<argument-hint> // '').Str,
+        agent       => (%h<agent> // '').Str,
+        skills      => @(%h<skills> // []),
+        requires    => @(%h<requires> // []),
+        invocation  => (%h<invocation> // 'user').Str,
+        context     => (%h<context> // 'current').Str,
+        :$body,
+        path        => $f.Str,
+    );
+    ($command, Nil);
 }
 
 #| The repository a directory is in, by its .git, or Nil.
@@ -171,39 +227,85 @@ sub personal-commands-dir(IO::Path $home --> IO::Path) is export { $home.add('co
 sub all-commands(IO::Path :$home!, IO::Path :$from = $*CWD, :@run-words --> List) is export {
     my @c;
     my @bad;
-    @c.push(SlashCommand.new(name => .<name>, kind => 'native', scope => 'native', description => .<what>,
-        hint => (.<hint> // ''), argv => @(.<argv>))) for NATIVE;
-    for @run-words -> $w {
-        next if @c.first({ .name eq $w.name });
-        @c.push(SlashCommand.new(name => $w.name, kind => 'native', scope => 'native', description => $w.what, hint => $w.usage));
-    }
+    add-the-native-words(@c, @run-words);
     for (project => project-commands-dir($from), personal => personal-commands-dir($home)) -> $p {
         my $d = $p.value // next;
         next unless $d.d;
-        for $d.dir(test => / '.md' $ /).sort -> $f {
-            my ($cmd, $why) = load-command($f, $p.key);
-            with $why { @bad.push(($f.Str, $why)); next }
-            @c.push($cmd);
-        }
+        load-the-commands-in($d, $p.key, @c, @bad);
     }
-    @c.push(SlashCommand.new(name => .<name>, kind => 'agent', scope => 'builtin', description => .<description>,
-        hint => .<hint>, requires => @(.<requires>), body => .<body>)) for BUILTIN;
-    # an installed skill is asked for by its own name: the agent is given
-    # the skill, and what the skill requires is asked for as grants
-    for installed-skills($home) -> %s {
-        my $id = (%s<id> // '').Str;
-        next unless $id.contains('/');
-        my $n = $id.split('/')[1].lc;
-        next unless $n ~~ /^ <[a..z]> <[a..z0..9-]> ** 0..31 $/;
-        my %need = skill-needs(%s, skill-text($home, $id));
-        @c.push(SlashCommand.new(name => $n, kind => 'agent', scope => 'skill', description => (%s<description> // "use the skill $id").Str.lines.head // '',
-            hint => '[what to do with it]', skills => [$id], requires => @(%need<requires>),
-            body => "Use the skill $id for this: \$ARGUMENTS"));
-    }
+    add-the-builtin-commands(@c);
+    for installed-skills($home) -> %s { @c.push($_) with command-for-skill(%s, $home) }
     # the first of a name is the one a bare /name means
     my %seen;
     for @c -> $c { $c.shadowed = True if %seen{$c.name}++ }
     (@c.List, @bad.List);
+}
+
+#| 321's own words onto @c, then the run words of Mission Control that
+#| are not among them.
+my sub add-the-native-words(@c, @run-words) {
+    @c.push(SlashCommand.new(
+        name        => .<name>,
+        kind        => 'native',
+        scope       => 'native',
+        description => .<what>,
+        hint        => (.<hint> // ''),
+        argv        => @(.<argv>),
+    )) for NATIVE;
+    for @run-words -> $w {
+        next if @c.first({ .name eq $w.name });
+        @c.push(SlashCommand.new(
+            name        => $w.name,
+            kind        => 'native',
+            scope       => 'native',
+            description => $w.what,
+            hint        => $w.usage,
+        ));
+    }
+}
+
+#| The command files in one directory onto @c; those that cannot be read
+#| as a command go onto @bad as (path, reason).
+my sub load-the-commands-in(IO::Path $d, Str $scope, @c, @bad) {
+    for $d.dir(test => / '.md' $ /).sort -> $f {
+        my ($cmd, $why) = load-command($f, $scope);
+        with $why { @bad.push(($f.Str, $why)); next }
+        @c.push($cmd);
+    }
+}
+
+#| The agent commands 321 brings, onto @c.
+my sub add-the-builtin-commands(@c) {
+    @c.push(SlashCommand.new(
+        name        => .<name>,
+        kind        => 'agent',
+        scope       => 'builtin',
+        description => .<description>,
+        hint        => .<hint>,
+        requires    => @(.<requires>),
+        body        => .<body>,
+    )) for BUILTIN;
+}
+
+#| An installed skill is asked for by its own name: the agent is given the
+#| skill, and what the skill requires is asked for as grants.  Nil when
+#| the skill's name cannot be a command's.
+my sub command-for-skill(%s, IO::Path $home) {
+    my $id = (%s<id> // '').Str;
+    return Nil unless $id.contains('/');
+    my $n = $id.split('/')[1].lc;
+    return Nil unless $n ~~ /^ <[a..z]> <[a..z0..9-]> ** 0..31 $/;
+    my %need = skill-needs(%s, skill-text($home, $id));
+    SlashCommand.new(
+        name        => $n,
+        kind        => 'agent',
+        scope       => 'skill',
+        description => (%s<description> // "use the skill $id").Str.lines.head // '',
+        hint        => '[what to do with it]',
+        skills      => [$id],
+        requires    => @(%need<requires>),
+        body        => "Use the skill $id for this: \$ARGUMENTS",
+    );
 }
 
 #| The commands a typed word could mean, best first: the name itself,
@@ -222,7 +324,8 @@ sub find-commands(@all, Str $typed --> List) is export {
         for $w.comb -> $ch { $i = ($n.index($ch, $i) // return Inf) + 1 }
         3;
     }
-    @pool.map({ ($_, score($_)) }).grep(*[1] < Inf).sort({ $^a[1] <=> $^b[1] || $^a[0].name cmp $^b[0].name }).map(*[0]).List;
+    my @scored = @pool.map({ ($_, score($_)) }).grep(*[1] < Inf);
+    @scored.sort({ $^a[1] <=> $^b[1] || $^a[0].name cmp $^b[0].name }).map(*[0]).List;
 }
 
 #| The command a typed word names exactly: 'review' or 'project:review'.
@@ -280,14 +383,12 @@ sub agent-for(SlashCommand $c, Str $asked, Str $here, @agents --> List) is expor
 #| changes nothing.
 sub native-argv(SlashCommand $c, Str $rest --> List) is export {
     my @w = $rest.words;
-    if $c.name eq 'skills' {
-        given @w[0] // 'list' {
-            when 'list'    { return ('skills',) }
-            when 'search'  { return ('skills', 'available', |@w[1 .. *]) }
-            when 'show'    { return ('skills', 'show', |@w[1 .. *]) }
-            when 'improve' { return ('skills', 'draft', |@w[1 .. *]) }
-            default        { return ('skills', |@w) }
-        }
+    return (|$c.argv, |@w).List unless $c.name eq 'skills';
+    given @w[0] // 'list' {
+        when 'list'    { return ('skills',) }
+        when 'search'  { return ('skills', 'available', |@w[1 .. *]) }
+        when 'show'    { return ('skills', 'show', |@w[1 .. *]) }
+        when 'improve' { return ('skills', 'draft', |@w[1 .. *]) }
+        default        { return ('skills', |@w) }
     }
-    (|$c.argv, |@w).List;
 }
