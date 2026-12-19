@@ -37,32 +37,67 @@ sub terrain-places(IO::Path $home, @runs = () --> List) is export {
 #| A step's state, as the screen marks it, from evidence only.
 sub step-state(Str $place, %t, %s, @pending, %runs --> Hash) is export {
     with @pending.first({ .<step> eq %s<address> }) -> %p {
-        my %r = %runs{%p<packageId>} // %();
-        return %( state => 'running', word => 'in hand', mark => '▣', tone => 'now', run => %p<packageId>,
-                  who => (%r<agent><name> // ''), harness => ((%r<harness> // {})<requested> // '') );
+        return in-hand-state(%p, %runs);
     }
     if %s<run> {
-        my %b = standing($place, %t, %s);
-        given %b<state> {
-            when 'due'     { return %( state => 'due', word => 'due', mark => '□', tone => 'wait', why => %b<why> ) }
-            when 'waiting' { return %( state => 'scheduled', word => 'scheduled', mark => '◷', tone => 'dim', why => %b<why> ) }
-            when 'blocked' { return %( state => 'blocked', word => 'waits on a step', mark => '◫', tone => 'wait', why => %b<why> ) }
-            when 'held'    { return %( state => 'held', word => 'held', mark => '◫', tone => 'wait', why => %b<why> ) }
-        }
+        my %scheduled = scheduled-state(standing($place, %t, %s));
+        return %scheduled if %scheduled;
     }
     my @tr = reports($place, %t<name>, %s<n>.Int);
-    return %( state => 'open', word => 'no report yet', mark => '□', tone => 'dim' ) unless @tr;
-    my $st = @tr.tail<status>;
+    return shown-as('open', 'no report yet', '□', 'dim') unless @tr;
     # what it last said, so a step that waits on the person says what it asks
-    my %said = said => (@tr.tail<blocked_on> || @tr.tail<blockedOn> || @tr.tail<headline> // ''), report => @tr.tail<address>;
-    %(|%said, |do given $st {
-        when 'completed' | 'done' { %( state => 'done', word => 'done', mark => '■', tone => 'ok', reports => @tr.elems ) }
-        when 'no_change'          { %( state => 'done', word => 'no change', mark => '▪', tone => 'ok', reports => @tr.elems ) }
-        when 'blocked'            { %( state => 'waits', word => 'waits on you', mark => '◧', tone => 'wait', reports => @tr.elems ) }
-        when 'failed' | 'interrupted' | 'abandoned' | 'lost' { %( state => 'bad', word => $st, mark => '⊠', tone => 'bad', reports => @tr.elems ) }
-        when 'stopped'            { %( state => 'stopped', word => 'stopped', mark => '⊟', tone => 'dim', reports => @tr.elems ) }
-        default                   { %( state => 'recorded', word => $st, mark => '■', tone => 'dim', reports => @tr.elems ) }
-    })
+    my %said =
+        said   => (@tr.tail<blocked_on> || @tr.tail<blockedOn> || @tr.tail<headline> // ''),
+        report => @tr.tail<address>;
+    %(|%said, |reported-state(@tr.tail<status>), reports => @tr.elems)
+}
+
+#| A state as the screen shows it: its name, its word, its mark and its tone.
+my sub shown-as($state, $word, $mark, $tone --> Hash) {
+    %(
+        :$state,
+        :$word,
+        :$mark,
+        :$tone,
+    );
+}
+
+#| A step an action is in hand on: the run that has it, and who.
+my sub in-hand-state(%p, %runs --> Hash) {
+    my %r = %runs{%p<packageId>} // %();
+    %(
+        |shown-as('running', 'in hand', '▣', 'now'),
+        run     => %p<packageId>,
+        who     => (%r<agent><name> // ''),
+        harness => ((%r<harness> // {})<requested> // ''),
+    );
+}
+
+#| A scheduled step's standing, and why; empty where the schedule has
+#| nothing to say and its reports decide.
+my sub scheduled-state(%b --> Hash) {
+    my %shown = do given %b<state> {
+        when 'due'     { shown-as('due',       'due',             '□', 'wait') }
+        when 'waiting' { shown-as('scheduled', 'scheduled',       '◷', 'dim')  }
+        when 'blocked' { shown-as('blocked',   'waits on a step', '◫', 'wait') }
+        when 'held'    { shown-as('held',      'held',            '◫', 'wait') }
+        default        { return %() }
+    };
+    %(|%shown, why => %b<why>);
+}
+
+#| A step's state from the status of its latest report.
+my sub reported-state($status --> Hash) {
+    given $status {
+        when 'completed' | 'done' { return shown-as('done',     'done',         '■', 'ok')   }
+        when 'no_change'          { return shown-as('done',     'no change',    '▪', 'ok')   }
+        when 'blocked'            { return shown-as('waits',    'waits on you', '◧', 'wait') }
+        when 'failed' | 'interrupted' | 'abandoned' | 'lost' {
+            return shown-as('bad', $status, '⊠', 'bad');
+        }
+        when 'stopped'            { return shown-as('stopped',  'stopped',      '⊟', 'dim')  }
+        default                   { return shown-as('recorded', $status,        '■', 'dim')  }
+    }
 }
 
 class TerrainView is export {
@@ -85,29 +120,29 @@ class TerrainView is export {
         my @places = terrain-places($!home, @runs);
         my @r;
         for @places -> $p {
-            @r.push(%( kind => 'place', place => $p, name => $p.IO.basename )) if @places > 1;
-            my @pend = pending($p);
-            for operations($p).sort({ (.<kind> eq 'personal' ?? 0 !! 1), .<name> }) -> %t {
-                my @s = steps($p, %t<name>);
-                my %d = latest-digest($p, %t<name>) // %();
-                @r.push(%( kind => 'operation', place => $p, operation => %t, steps => @s.elems, digest => (%d<address> // '') ));
-                for @s -> %s {
-                    @r.push(%( kind => 'step', place => $p, operation => %t, step => %s, address => %s<address>,
-                               |step-state($p, %t, %s, @pend, %runs) ));
-                }
-            }
+            @r.push(place-row($p)) if @places > 1;
+            @r.append(rows-of-a-place($p, %runs));
         }
         @!rows = @r;
-        my $at = $keep ne '' ?? @r.first({ .<kind> eq 'step' && .<address> eq $keep && .<place> eq $keep-place }, :k) !! Nil;
+        my $at = $keep ne ''
+            ?? @r.first({ .<kind> eq 'step' && .<address> eq $keep && .<place> eq $keep-place }, :k)
+            !! Nil;
         # first sight: what needs the person, then what is in hand
-        $!sel = $at // (@r.first({ .<kind> eq 'step' && .<state> eq any(NEEDS-YOU) }, :k)
-                     // @r.first({ .<kind> eq 'step' && .<state> eq 'running' }, :k) // @r.first(*<kind> eq 'step', :k) // -1);
+        $!sel = $at
+            // @r.first({ .<kind> eq 'step' && .<state> eq any(NEEDS-YOU) }, :k)
+            // @r.first({ .<kind> eq 'step' && .<state> eq 'running' }, :k)
+            // @r.first(*<kind> eq 'step', :k)
+            // -1;
     }
 
     #| The steps in sight, counted the way a person asks: what is done,
     #| what is in hand, what comes next, and what needs them.
     method glance(--> Hash) {
-        my %g = done => 0, now => 0, next => 0, you => 0;
+        my %g =
+            done => 0,
+            now  => 0,
+            next => 0,
+            you  => 0;
         for self.steps -> %s {
             given %s<state> {
                 when 'done'          { %g<done>++ }
@@ -134,12 +169,67 @@ class TerrainView is export {
     method dossier(--> Hash) {
         my %s = self.selected // return %();
         return %() unless %s<kind> eq 'step';
-        if (%!dossier<address> // '') ne %s<address> || (%!dossier<place> // '') ne %s<place> || now.Num - (%!dossier<at> // 0) > REFRESH {
-            %!dossier = address => %s<address>, place => %s<place>, at => now.Num,
-                        h => (try need-to-know(%s<place>, %s<address>)) // %( error => 'its dossier could not be read' );
+        if self!dossier-is-stale(%s) {
+            %!dossier =
+                address => %s<address>,
+                place   => %s<place>,
+                at      => now.Num,
+                h       => (try need-to-know(%s<place>, %s<address>)) // %( error => 'its dossier could not be read' );
         }
         %!dossier<h>;
     }
+
+    #| Whether the dossier kept is another step's, or has grown old.
+    method !dossier-is-stale(%s --> Bool) {
+        (%!dossier<address> // '') ne %s<address>
+            || (%!dossier<place> // '') ne %s<place>
+            || now.Num - (%!dossier<at> // 0) > REFRESH;
+    }
+}
+
+#| A place's own row, over its operations, where more than one is in sight.
+my sub place-row($p --> Hash) {
+    %(
+        kind  => 'place',
+        place => $p,
+        name  => $p.IO.basename,
+    );
+}
+
+#| A place's rows: each operation, the personal ones first, and under it
+#| its steps.
+my sub rows-of-a-place($p, %runs --> List) {
+    my @pend = pending($p);
+    my @r;
+    for operations($p).sort({ (.<kind> eq 'personal' ?? 0 !! 1), .<name> }) -> %t {
+        @r.append(rows-of-an-operation($p, %t, @pend, %runs));
+    }
+    @r.List;
+}
+
+#| An operation's row, and a row for each of its steps with where it stands.
+my sub rows-of-an-operation($p, %t, @pend, %runs --> List) {
+    my @s = steps($p, %t<name>);
+    my %d = latest-digest($p, %t<name>) // %();
+    my @r;
+    @r.push(%(
+        kind      => 'operation',
+        place     => $p,
+        operation => %t,
+        steps     => @s.elems,
+        digest    => (%d<address> // ''),
+    ));
+    for @s -> %s {
+        @r.push(%(
+            kind      => 'step',
+            place     => $p,
+            operation => %t,
+            step      => %s,
+            address   => %s<address>,
+            |step-state($p, %t, %s, @pend, %runs),
+        ));
+    }
+    @r.List;
 }
 
 my sub short(Str $a --> Str) { $a.subst(/^ 'local/operation/' /, '') }
@@ -158,16 +248,22 @@ sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, B
     draw-rows($cv, $v, $top, $list-bottom, $lw, :$nav);
     # the dossier
     my ($hx, $hy, $hw) = $wide ?? ($lw + 2, $top, $cols - $lw - 3) !! (1, $list-bottom + 1, $cols - 2);
-    if $wide { for $top ..^ $bottom -> $r { $cv.put($r, $lw, '│', $nav ?? 'now' !! 'rule') } }
+    if $wide { $cv.put($_, $lw, '│', $nav ?? 'now' !! 'rule') for $top ..^ $bottom }
     else { $cv.put($list-bottom, 0, '─' x $cols, 'rule') }
     draw-dossier($cv, $v, $hy, $bottom, $hx, $hw);
 }
 
 #| With no operation yet, the screen says how to begin one.
 my sub draw-how-to-begin(Canvas $cv, Int $top, Int $cols) {
-    $cv.put($top + 1, 2, 'No operations here yet.  A step is where agents leave what they found, for the next to build on:', 'dim', :max($cols - 3));
-    $cv.put($top + 2, 4, '321 operations new NAME   then   321 operations step NAME "what it is for"', '', :max($cols - 5));
-    $cv.put($top + 3, 4, '321 --step NAME/1 <agent> <request...>   runs on it, told its dossier', 'dim', :max($cols - 5));
+    $cv.put($top + 1, 2,
+        'No operations here yet.  A step is where agents leave what they found, for the next to build on:',
+        'dim', :max($cols - 3));
+    $cv.put($top + 2, 4,
+        '321 operations new NAME   then   321 operations step NAME "what it is for"',
+        '', :max($cols - 5));
+    $cv.put($top + 3, 4,
+        '321 --step NAME/1 <agent> <request...>   runs on it, told its dossier',
+        'dim', :max($cols - 5));
 }
 
 #| At a glance: done, in hand, next, and what needs the person.
@@ -175,7 +271,8 @@ my sub draw-glance(Canvas $cv, %g, Int $top, Int $lw) {
     my $gx = $cv.put($top, 1, "■ {%g<done>} done", 'ok');
     $gx = $cv.put($top, $gx + 2, "▣ {%g<now>} in hand", %g<now> ?? 'now' !! 'dim');
     $gx = $cv.put($top, $gx + 2, "□ {%g<next>} next", 'dim');
-    $cv.put($top, $gx + 2, %g<you> ?? "◧ {%g<you>} {%g<you> == 1 ?? 'needs' !! 'need'} you" !! 'nothing needs you', %g<you> ?? 'bold+wait' !! 'ok', :max($lw - $gx - 3));
+    my $you = %g<you> ?? "◧ {%g<you>} {%g<you> == 1 ?? 'needs' !! 'need'} you" !! 'nothing needs you';
+    $cv.put($top, $gx + 2, $you, %g<you> ?? 'bold+wait' !! 'ok', :max($lw - $gx - 3));
 }
 
 #| The list, scrolled to keep the lens in sight.  Past the room, the last
@@ -203,7 +300,9 @@ my sub draw-operation-row(Canvas $cv, Int $y, %r, Int $lw) {
     my %t = %r<operation>;
     my $c = $cv.put($y, 1, %t<kind> eq 'personal' ?? '◇ ' !! '◆ ', %t<kind> eq 'personal' ?? 'now' !! 'brand');
     $c = $cv.put($y, $c, %t<name>, 'bold', :max($lw - $c - 1));
-    my $what = %t<kind> eq 'personal' ?? ((%t<agent> // '') eq %t<name> ?? 'personal' !! "{%t<agent>}'s own") !! (%t<title> || '');
+    my $what = %t<kind> eq 'personal'
+        ?? ((%t<agent> // '') eq %t<name> ?? 'personal' !! "{%t<agent>}'s own")
+        !! (%t<title> || '');
     $what ~= ($what ne '' ?? ' · ' !! '') ~ short(%r<digest>) if %r<digest>;
     $cv.put($y, $c + 1, $what, 'dim', :max($lw - $c - 2)) if $what ne '';
 }
@@ -263,7 +362,10 @@ my sub write-centre(Pen $pen, %s, %h) {
     my ($cv, $x, $w, $y) = $pen.cv, $pen.x, $pen.w, $pen.y;
     my $c = $cv.put($y, $x, '◈ ', 'ok');
     $c = $cv.put($y, $c, 'IZ4', 'bold+ok');
-    $cv.put($y, $c + 2, %h<core><iz4><file> ?? 'the project\'s promises, told whole on every run' !! 'no IZ4 in this place: the foundation alone', 'dim', :max($x + $w - $c - 2));
+    my $promises = %h<core><iz4><file>
+        ?? 'the project\'s promises, told whole on every run'
+        !! 'no IZ4 in this place: the foundation alone';
+    $cv.put($y, $c + 2, $promises, 'dim', :max($x + $w - $c - 2));
     $pen.down;
     $pen.line("for   {%s<step><objective>}", 'bold');
     $pen.line("on    {short(%h<core><operation>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
@@ -274,7 +376,9 @@ my sub write-centre(Pen $pen, %s, %h) {
 my sub write-done(Pen $pen, %h) {
     my @d = @(%h<done>);
     my $nd = @d.grep({ .<kind> }).elems;
-    $pen.line("DONE  {@d.elems - $nd} of {%h<considered>} reports" ~ ($nd ?? " and {$nd == 1 ?? 'a digest' !! "$nd digests"}" !! '') ~ " · {%h<tokens>} tokens, an estimate", 'ok');
+    my $digests = $nd ?? " and {$nd == 1 ?? 'a digest' !! "$nd digests"}" !! '';
+    my $reports = "DONE  {@d.elems - $nd} of {%h<considered>} reports";
+    $pen.line($reports ~ $digests ~ " · {%h<tokens>} tokens, an estimate", 'ok');
     write-done-item($pen, $_) for @d.head(6);
     $pen.line("  … {@d.elems - 6} more", 'dim') if @d > 6;
     $pen.line('  nothing earlier bears on it', 'dim') unless @d;
@@ -293,8 +397,13 @@ my sub write-done-item(Pen $pen, %d) {
 #| NOW: the action in hand on it, and what else is in flight here.
 my sub write-now(Pen $pen, %s, %h) {
     $pen.line('NOW', 'now');
-    if %s<state> eq 'running' { $pen.line("  ▣ {%s<who> || 'a run'} {(%s<run> // '').substr(*-3)}" ~ (%s<harness> ?? " on {%s<harness>}" !! '') ~ ', in hand', 'now') }
-    else { $pen.line("  {%s<mark>} {%s<word>}" ~ (%s<why> ?? ": {%s<why>}" !! ''), %s<tone> eq 'dim' ?? 'dim' !! %s<tone>) }
+    if %s<state> eq 'running' {
+        my $on = %s<harness> ?? " on {%s<harness>}" !! '';
+        $pen.line("  ▣ {%s<who> || 'a run'} {(%s<run> // '').substr(*-3)}" ~ $on ~ ', in hand', 'now');
+    }
+    else {
+        $pen.line("  {%s<mark>} {%s<word>}" ~ (%s<why> ?? ": {%s<why>}" !! ''), %s<tone> eq 'dim' ?? 'dim' !! %s<tone>);
+    }
     # what needs the person, in the step's own last words, and where they are
     if %s<state> eq any(NEEDS-YOU) && %s<said> {
         $pen.line("    {%s<state> eq 'waits' ?? 'asks' !! 'said'}: {%s<said>}", 'bold');
@@ -318,8 +427,15 @@ my sub write-left-out(Pen $pen, @o) {
     return unless @o && $pen.y < $pen.bottom - 1;
     $pen.down;
     my %by;
-    %by{.<why>.starts-with('in the digest') ?? 'in a digest' !! .<why>.starts-with('superseded') ?? 'superseded' !! 'over the budget'}++ for @o;
+    %by{left-out-because(.<why>)}++ for @o;
     $pen.line("left out {@o.elems}: {%by.sort.map({ "{.value} {.key}" }).join(', ')}", 'dim');
+}
+
+#| Why a thing was left out of a dossier, in the screen's words.
+my sub left-out-because($why --> Str) {
+    return 'in a digest' if $why.starts-with('in the digest');
+    return 'superseded'  if $why.starts-with('superseded');
+    'over the budget';
 }
 
 #| Where the lens is, said as the command that shows it in full.

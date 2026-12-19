@@ -92,7 +92,11 @@ class Crew is export {
     }
     #| The orchestration this run is part of, and its part: Nil for a run
     #| started on its own.
-    method orchestration { %!run<orchestration> ~~ Associative && (%!run<orchestration><id> // '') ne '' ?? %!run<orchestration> !! Nil }
+    method orchestration {
+        return Nil unless %!run<orchestration> ~~ Associative;
+        return Nil if (%!run<orchestration><id> // '') eq '';
+        %!run<orchestration>;
+    }
     #| What it is grouped under in a list: its orchestration, or itself.
     method group(--> Str) {
         with self.orchestration { .<id> }
@@ -148,5 +152,6 @@ sub met(Crew $c --> Str) is export {
     return '' without $from;
     my $to = $c.state.ended-at ne '' ?? (try DateTime.new($c.state.ended-at).Instant) // now !! now;
     my $s = ($to - $from.Instant).Int max 0;
-    $s >= 3600 ?? sprintf('%d:%02d:%02d', $s div 3600, ($s div 60) % 60, $s % 60) !! sprintf('%d:%02d', $s div 60, $s % 60);
+    return sprintf('%d:%02d:%02d', $s div 3600, ($s div 60) % 60, $s % 60) if $s >= 3600;
+    sprintf('%d:%02d', $s div 60, $s % 60);
 }

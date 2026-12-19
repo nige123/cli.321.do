@@ -12,7 +12,9 @@ use Do321::Deck::Flow::Board;
 #| Where the lens is in the flow, as a place name: a run's id,
 #| 'agent:NAME' or 'harness:NAME'; '' where it is on nothing.
 sub flow-here(Model $m --> Str) is export {
-    $m.on-agent ne '' ?? "agent:{$m.on-agent}" !! $m.on-harness ne '' ?? "harness:{$m.on-harness}" !! ($m.selected.defined ?? $m.selected.id !! '');
+    return "agent:{$m.on-agent}"     if $m.on-agent ne '';
+    return "harness:{$m.on-harness}" if $m.on-harness ne '';
+    $m.selected.defined ?? $m.selected.id !! '';
 }
 
 #| Where the arrows go in the flow from where the lens is: a place name,
@@ -26,7 +28,9 @@ sub flow-step(Model $m, Str $way --> Str) is export {
     my ($y, $x) = @(%at{$here} // return '');
     my @done = %l<done>.map(*.id);
     if $way eq 'left' | 'right' {
-        my @row = %at.keys.grep({ $_ ne $here && %at{$_}[0] == $y && ($way eq 'left' ?? %at{$_}[1] < $x !! %at{$_}[1] > $x) });
+        my @row = %at.keys.grep({
+            $_ ne $here && %at{$_}[0] == $y && ($way eq 'left' ?? %at{$_}[1] < $x !! %at{$_}[1] > $x)
+        });
         return @row.min({ abs(%at{$_}[1] - $x) }) if @row;
         # in the pile, past the end of a row is the next in time
         my $i = @done.first({ $_ eq $here }, :k);
@@ -121,9 +125,16 @@ my class FlowDrawing {
 
     #| The screen row of a row of the layout, or -1 where the pile's
     #| window does not reach it.
-    method on-screen(Int $r --> Int) { $r < %!l<pile> ?? $!top + $r !! $r > $!last || $r < %!l<pile> + $!skip ?? -1 !! $!top + $r - $!skip }
+    method on-screen(Int $r --> Int) {
+        return $!top + $r if $r < %!l<pile>;
+        return -1 if $r > $!last || $r < %!l<pile> + $!skip;
+        $!top + $r - $!skip;
+    }
 
-    method lens(Int $y, Int $x, Int $wide = 1) { $!cv.put($y, $x - 1, '❮', $!br); $!cv.put($y, $x + $wide, '❯', $!br) }
+    method lens(Int $y, Int $x, Int $wide = 1) {
+        $!cv.put($y, $x - 1, '❮', $!br);
+        $!cv.put($y, $x + $wide, '❯', $!br);
+    }
 
     method draw-an-agent(%i, Int $y, Int $x) {
         my $who = $!m.crew.first({ .name eq %i<name> });
@@ -133,7 +144,9 @@ my class FlowDrawing {
         $!cv.put($y, $x, '■', $quiet ?? 'dim' !! $on ?? "bold+$hue" !! $hue);
         # the lens closes about the agent, its mark and its name
         self.lens($y, $x, 2 + %i<name>.chars) if $on;
-        my $k = $!cv.put($y, $x + 2, %i<name>, $quiet ?? 'dim' !! ($on || ($!sc.defined && $!sc.name eq %i<name> && $!here eq $!sc.id) ?? 'bold+' !! '') ~ $hue);
+        # its name is bold too while the lens is on one of its runs
+        my $on-its-run = $!sc.defined && $!sc.name eq %i<name> && $!here eq $!sc.id;
+        my $k = $!cv.put($y, $x + 2, %i<name>, $quiet ?? 'dim' !! ($on || $on-its-run ?? 'bold+' !! '') ~ $hue);
         $!cv.put($y, $k + 2, %i<count>, 'dim') if %i<count>;
     }
 
@@ -150,7 +163,8 @@ my class FlowDrawing {
     #| what did not happen keep their own tones.
     method draw-a-run($c, Int $y, Int $x) {
         my ($mark, $tone, $zone) = track-mark($c, $!m.tick, :answered(%!zone{$c.id} eq 'done'));
-        my $hue = $tone eq 'bad' || $mark eq '◧' || $zone eq 'next' ?? $tone !! ($c.accent eq 'wait' ?? 'now' !! $c.accent);
+        my $hue = $c.accent eq 'wait' ?? 'now' !! $c.accent;
+        $hue = $tone if $tone eq 'bad' || $mark eq '◧' || $zone eq 'next';
         my $on = $!here eq $c.id;
         $!cv.put($y, $x, $mark, $on ?? 'bold+' ~ (lens-light($c, $!m.clock) || $hue) !! $hue);
         self.lens($y, $x) if $on;

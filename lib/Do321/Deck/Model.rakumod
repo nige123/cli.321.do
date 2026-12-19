@@ -42,7 +42,9 @@ class Model is export {
     has Bool $.evidence is rw = False;    # on tracklines: the run's evidence beside its conversation, when asked for
     has Bool $.help is rw = False;        # the words and keys of this screen, over the work, until a key is pressed
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
-    has Str $.layout is rw = 'table';     # table | lines | flow | mind: a row a run, a trackline an agent, the flow, or the operations and their dossiers
+    # table | lines | flow | mind: a row a run, a trackline an agent, the
+    # flow, or the operations and their dossiers
+    has Str $.layout is rw = 'table';
     has $.terrain is rw;                     # the operations view, when it has been opened (Do321::Deck::Terrain)
     has Str $.on-agent is rw = '';        # in the flow: the lens on an agent, not a run
     has Str $.on-harness is rw = '';      # in the flow: the lens on a harness
@@ -50,7 +52,9 @@ class Model is export {
     has Int $.pick is rw = 0;             # in the palette: the command the lens is on, 0 nearest the prompt
     has $.sheet is rw;                    # a native command's answer, over the work until a key is pressed
     has $.sheet-job is rw;                # [title, Promise] while it is read
-    has @.harnesses is rw;                # the harnesses here: %( adapter, display, version, available ), found once, off the screen's thread
+    # the harnesses here: %( adapter, display, version, available ), found
+    # once, off the screen's thread
+    has @.harnesses is rw;
     has @!work;                           # the runs of the last 30 days, as their receipts say
     has Num $!work-at = 0e0;
     #| The record of the last 30 days, read again at most every half
@@ -82,27 +86,47 @@ class Model is export {
     #| them, or, on tracklines, agent by agent and oldest first along
     #| each line, so the arrows move through time and the lines hold still.
     method ordered(@runs --> List) {
-        if $!layout eq 'flow' {
-            # the flow is walked as it reads: top to bottom, left to right
-            my %at = flow-layout(self, @runs, $!board-w)<at>;
-            return @runs.sort({ (%at{$^a.id} // (9999, 0))[0] <=> (%at{$^b.id} // (9999, 0))[0] || (%at{$^a.id} // (0, 0))[1] <=> (%at{$^b.id} // (0, 0))[1] }).List;
-        }
-        # the runs of one orchestration together, its plan first, so they
-        # read as a tree; everything else as it came
-        unless $!layout eq 'lines' {
-            my (@order, %in);
-            for @runs { my $g = .group; @order.push($g) unless %in{$g}:exists; %in{$g}.push($_) }
-            return @order.map({ |%in{$_}.sort(*.id) }).List;
-        }
+        return self!as-the-flow-reads(@runs) if $!layout eq 'flow';
+        return self!as-a-tree(@runs) unless $!layout eq 'lines';
+        self!along-the-tracklines(@runs);
+    }
+
+    #| The flow is walked as it reads: top to bottom, left to right.
+    method !as-the-flow-reads(@runs --> List) {
+        my %at = flow-layout(self, @runs, $!board-w)<at>;
+        @runs.sort({
+            (%at{$^a.id} // (9999, 0))[0] <=> (%at{$^b.id} // (9999, 0))[0]
+                || (%at{$^a.id} // (0, 0))[1] <=> (%at{$^b.id} // (0, 0))[1]
+        }).List;
+    }
+
+    #| The runs of one orchestration together, its plan first, so they
+    #| read as a tree; everything else as it came.
+    method !as-a-tree(@runs --> List) {
+        my (@order, %in);
+        for @runs { my $g = .group; @order.push($g) unless %in{$g}:exists; %in{$g}.push($_) }
+        @order.map({ |%in{$_}.sort(*.id) }).List;
+    }
+
+    #| Agent by agent, and along each agent's line done, then now, then next.
+    method !along-the-tracklines(@runs --> List) {
         my %z = self.zones;
-        my %rank = done => 0, now => 1, next => 2;
+        my %rank =
+            done => 0,
+            now  => 1,
+            next => 2;
         @runs.sort({ $^a.name cmp $^b.name || %rank{%z{$^a.id}} <=> %rank{%z{$^b.id}} || $^a.id cmp $^b.id }).List;
     }
     #| Where each run sits on its agent's trackline: done, now or next.  A
     #| run that waits on a person is still now, until another run goes on
     #| from it: then it has been answered, and is done.
     method zones(--> Hash) {
-        my %answered = @!crew.map({ |(((.run<continues> // {})<runId> // '') => True, ((.run<follows> // {})<runId> // '') => True) });
+        my %answered = @!crew.map({
+            |(
+                ((.run<continues> // {})<runId> // '') => True,
+                ((.run<follows> // {})<runId> // '')   => True,
+            )
+        });
         %( @!crew.map({ .id => track-zone($_, :answered(%answered{.id}.so)) }) );
     }
     method selected(--> Crew) { self.visible[$!sel] // Crew }

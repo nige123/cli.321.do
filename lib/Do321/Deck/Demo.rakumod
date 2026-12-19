@@ -18,13 +18,34 @@ use Do321::Run::Dir;
 #| The reindeer, their colours and the words each is known by.  Hal
 #| leads, and lights the way.
 my constant %REINDEER =
-    hal    => %( color => '#ff4d4d', byline => 'reads the route, lights the way' ),
-    dasher => %( color => '#e8b04b', byline => 'the dashing deliverer' ),
-    dancer => %( color => '#c678dd', byline => 'double-checks the list' ),
-    vixen  => %( color => '#56b6c2', byline => 'wraps with vim' ),
-    comet  => %( color => '#98c379', byline => 'covers the far side of the world' ),
-    cupid  => %( color => '#ff7eb6', byline => 'cares for every chimney' ),
-    donner => %( color => '#d19a66', byline => 'does the north' );
+    hal    => %(
+        color  => '#ff4d4d',
+        byline => 'reads the route, lights the way',
+    ),
+    dasher => %(
+        color  => '#e8b04b',
+        byline => 'the dashing deliverer',
+    ),
+    dancer => %(
+        color  => '#c678dd',
+        byline => 'double-checks the list',
+    ),
+    vixen  => %(
+        color  => '#56b6c2',
+        byline => 'wraps with vim',
+    ),
+    comet  => %(
+        color  => '#98c379',
+        byline => 'covers the far side of the world',
+    ),
+    cupid  => %(
+        color  => '#ff7eb6',
+        byline => 'cares for every chimney',
+    ),
+    donner => %(
+        color  => '#d19a66',
+        byline => 'does the north',
+    );
 
 #| The six the welcome names at the rockets' windows.
 my constant @CREW = <comet cupid dancer dasher hal vixen>;
@@ -33,42 +54,95 @@ my constant @CREW = <comet cupid dancer dasher hal vixen>;
 #| Mission Control shows; before that is the evening so far) and what it
 #| does after, as [seconds from its start, what, words].
 my constant @EVENING =
-    %( agent => 'dancer', end => 'NCE', harness => 'claude_code', begins => -2400,
-       request => 'check the naughty and nice list twice',
-       steps => (( 100, 'read', 'nice-list.csv'), (400, 'say', 'checked once; checking it twice'),
-                 ( 550, 'completed', 'checked twice: 1.9 billion nice, 3 naughty (all on appeal)')) ),
-    %( agent => 'cupid', end => 'TKY', harness => 'codex', begins => -2000,
-       request => 'deliver presents to Tokyo',
-       steps => (( 500, 'say', 'over Shibuya, rooftops all lit'),
-                 ( 750, 'completed', 'delivered: 2.1 million presents under 2.1 million trees')) ),
-    %( agent => 'comet', end => 'SYD', harness => 'gemini', begins => -1100,
-       request => 'deliver presents to Sydney',
-       steps => (( 300, 'say', 'over the Harbour Bridge'),
-                 ( 450, 'blocked', 'no chimney at 42 Wallaby Way: which way in?')) ),
-    %( agent => 'dasher', end => 'WC2', harness => 'claude_code', begins => -900,
-       request => 'deliver presents to London',
-       steps => ((  50, 'read', 'chimneys/london.json'), (780, 'say', 'over Hampstead: 1,206 chimneys to go'),
-                 ( 906, 'say', 'over Camden: 412 chimneys to go'),
-                 ( 914, 'completed', 'delivered: 8.9 million stockings filled in London')) ),
-    %( agent => 'vixen', end => 'WRP', harness => 'codex', begins => -700,
-       request => 'wrap the last 4,000 presents',
-       steps => (( 400, 'edit', 'presents.csv'), (610, 'say', 'wrapped 3,412 of 4,000'),
-                 ( 708, 'say', 'wrapped 3,780 of 4,000'), (718, 'say', 'wrapped 4,000 of 4,000: bows on'),
-                 ( 721, 'completed', 'all 4,000 wrapped, bows on')) ),
-    %( agent => 'donner', end => 'KEF', harness => 'gemini', begins => -400,
-       request => 'deliver presents to Reykjavik',
-       steps => (( 340, 'say', 'loading the sleigh'), (418, 'say', 'over Hallgrímskirkja: 96,000 stockings to go'),
-                 ( 430, 'completed', 'delivered: every stocking in Reykjavik')) );
+    %(
+        agent   => 'dancer',
+        end     => 'NCE',
+        harness => 'claude_code',
+        begins  => -2400,
+        request => 'check the naughty and nice list twice',
+        steps   => (
+            (100, 'read',      'nice-list.csv'),
+            (400, 'say',       'checked once; checking it twice'),
+            (550, 'completed', 'checked twice: 1.9 billion nice, 3 naughty (all on appeal)'),
+        ),
+    ),
+    %(
+        agent   => 'cupid',
+        end     => 'TKY',
+        harness => 'codex',
+        begins  => -2000,
+        request => 'deliver presents to Tokyo',
+        steps   => (
+            (500, 'say',       'over Shibuya, rooftops all lit'),
+            (750, 'completed', 'delivered: 2.1 million presents under 2.1 million trees'),
+        ),
+    ),
+    %(
+        agent   => 'comet',
+        end     => 'SYD',
+        harness => 'gemini',
+        begins  => -1100,
+        request => 'deliver presents to Sydney',
+        steps   => (
+            (300, 'say',     'over the Harbour Bridge'),
+            (450, 'blocked', 'no chimney at 42 Wallaby Way: which way in?'),
+        ),
+    ),
+    %(
+        agent   => 'dasher',
+        end     => 'WC2',
+        harness => 'claude_code',
+        begins  => -900,
+        request => 'deliver presents to London',
+        steps   => (
+            ( 50, 'read',      'chimneys/london.json'),
+            (780, 'say',       'over Hampstead: 1,206 chimneys to go'),
+            (906, 'say',       'over Camden: 412 chimneys to go'),
+            (914, 'completed', 'delivered: 8.9 million stockings filled in London'),
+        ),
+    ),
+    %(
+        agent   => 'vixen',
+        end     => 'WRP',
+        harness => 'codex',
+        begins  => -700,
+        request => 'wrap the last 4,000 presents',
+        steps   => (
+            (400, 'edit',      'presents.csv'),
+            (610, 'say',       'wrapped 3,412 of 4,000'),
+            (708, 'say',       'wrapped 3,780 of 4,000'),
+            (718, 'say',       'wrapped 4,000 of 4,000: bows on'),
+            (721, 'completed', 'all 4,000 wrapped, bows on'),
+        ),
+    ),
+    %(
+        agent   => 'donner',
+        end     => 'KEF',
+        harness => 'gemini',
+        begins  => -400,
+        request => 'deliver presents to Reykjavik',
+        steps   => (
+            (340, 'say',       'loading the sleigh'),
+            (418, 'say',       'over Hallgrímskirkja: 96,000 stockings to go'),
+            (430, 'completed', 'delivered: every stocking in Reykjavik'),
+        ),
+    );
 
 #| What a mission the person starts does: Hal's, Comet's answer, and any other.
 my constant @HAL =
-    (2, 'say', 'nose on full beam'), (4, 'read', 'fog-map.json'), (7, 'say', 'the fog is lifting over Rovaniemi'),
-    (10, 'say', 'every sleigh is through the fog'), (12, 'completed', 'lit the way: every sleigh home before dawn');
+    (2,  'say',       'nose on full beam'),
+    (4,  'read',      'fog-map.json'),
+    (7,  'say',       'the fog is lifting over Rovaniemi'),
+    (10, 'say',       'every sleigh is through the fog'),
+    (12, 'completed', 'lit the way: every sleigh home before dawn');
 my constant @COMET-ANSWERED =
-    (2, 'say', 'in by the front door'), (5, 'say', 'carrots on the step, presents under the tree'),
-    (7, 'completed', 'delivered to Sydney: front door, carrots on the step');
+    (2,  'say',       'in by the front door'),
+    (5,  'say',       'carrots on the step, presents under the tree'),
+    (7,  'completed', 'delivered to Sydney: front door, carrots on the step');
 my constant @ANY-OTHER =
-    (2, 'say', 'loading the sleigh'), (5, 'say', 'over the rooftops'), (8, 'completed', 'done, with a jingle');
+    (2,  'say',       'loading the sleigh'),
+    (5,  'say',       'over the rooftops'),
+    (8,  'completed', 'done, with a jingle');
 
 #| The welcome plays first: the evening goes on once Mission Control shows.
 constant WELCOME-SECONDS = 13.1e0;
@@ -101,8 +175,14 @@ class Demo is export {
         %*ENV<DO_321_TRUST> = $!home.add('trust.json').Str;
         %*ENV<DO_321_TUI_LOG> = $!home.add('logs').add('tui.log').Str;
         write-atomic($!home.add('trust.json'), encode-json(%( aliases => %( @CREW.map({ $_ => "north.pole/$_" }) ) )));
-        write-atomic($!home.add('registry').add('agents.json'), encode-json(%( agents => [
-            %REINDEER.sort(*.key).map({ %( id => "north.pole/{.key}", name => .key, color => .value<color> ) }) ] )));
+        my @agents = %REINDEER.sort(*.key).map({
+            %(
+                id    => "north.pole/{.key}",
+                name  => .key,
+                color => .value<color>,
+            )
+        });
+        write-atomic($!home.add('registry').add('agents.json'), encode-json(%( agents => [ @agents ] )));
     }
 
     #| Write everything whose time has come.  True when anything was, so
@@ -125,8 +205,15 @@ class Demo is export {
     method launch(Str $agent, Str $request, RunDir :$follows, *% --> List) {
         my $name = $agent.lc;
         my $answers = so $follows;
-        my $id = self!begin(%( agent => $name, end => ends-in($name, $answers), harness => ($name eq 'comet' ?? 'gemini' !! 'claude_code'),
-            begins => now.Num - $!shows, :$request, steps => what-it-does($name, $answers), follows => ($follows ?? $follows.id !! '') ));
+        my $id = self!begin(%(
+            agent   => $name,
+            end     => ends-in($name, $answers),
+            harness => ($name eq 'comet' ?? 'gemini' !! 'claude_code'),
+            begins  => now.Num - $!shows,
+            :$request,
+            steps   => what-it-does($name, $answers),
+            follows => ($follows ?? $follows.id !! ''),
+        ));
         self.play;
         (RunDir.new(dir => %!mission{$id}<dir>), Nil);
     }
@@ -151,21 +238,52 @@ class Demo is export {
         my $dir = $!home.add('runs').add($id);
         private-dir($_) for $dir, $dir.add('inbox');
         %!mission{$id} = %( :$dir, seq => 0, host => stand-in-host() );
-        my %agent = name => %m<agent>, displayName => %m<agent>.tc,
-            byline => (%REINDEER{%m<agent>}<byline> // ''), color => (%REINDEER{%m<agent>}<color> // '');
-        my %run = schema => '321-run/1', runId => $id, agent => %agent, request => %m<request>,
-            launchedAt => iso($at), workspace => '/north-pole/sleigh';
+        my %agent =
+            name        => %m<agent>,
+            displayName => %m<agent>.tc,
+            byline      => (%REINDEER{%m<agent>}<byline> // ''),
+            color       => (%REINDEER{%m<agent>}<color> // '');
+        my %run =
+            schema     => '321-run/1',
+            runId      => $id,
+            agent      => %agent,
+            request    => %m<request>,
+            launchedAt => iso($at),
+            workspace  => '/north-pole/sleigh';
         %run<follows> = %( runId => %m<follows> ) if %m<follows>;
         write-atomic($dir.add('run.json'), encode-json(%run));
         write-atomic($dir.add('host.json'), encode-json(self!host-of($id)));
-        @!due.push: %( :$at, mission => $id, what => 'begin', words => %m<request>, harness => %m<harness> );
-        @!due.push: %( at => $at + .[0], mission => $id, what => .[1], words => .[2] ) for @(%m<steps>);
+        self!plan-the-mission($id, $at, %m);
         $id;
+    }
+
+    #| What the mission will do, each at its time in the evening: it
+    #| begins, then each of its steps.
+    method !plan-the-mission(Str $id, $at, %m) {
+        @!due.push: %(
+            :$at,
+            mission => $id,
+            what    => 'begin',
+            words   => %m<request>,
+            harness => %m<harness>,
+        );
+        for @(%m<steps>) {
+            @!due.push: %(
+                at      => $at + .[0],
+                mission => $id,
+                what    => .[1],
+                words   => .[2],
+            );
+        }
     }
 
     method !host-of(Str $id --> Hash) {
         my $pid = %!mission{$id}<host>;
-        %( pid => $pid, startTicks => ((proc-stat($pid) // {})<start> // 0), bootId => boot-id() );
+        %(
+            pid        => $pid,
+            startTicks => ((proc-stat($pid) // {})<start> // 0),
+            bootId     => boot-id(),
+        );
     }
 
     method !happen(%e) {

@@ -40,6 +40,34 @@ my class Board {
 
     method place(Str $name, Int $r, Int $c, Str $part) { %!at{$name} = ($r, $c); %!part{$name} = $part }
 
+    #| Words on the board: a part's label, or text in its place.
+    method !write(Str $kind, Int $r, Int $c, Str $text, Str $style) {
+        @!items.push(%(
+            :$r,
+            :$c,
+            :$kind,
+            :$text,
+            :$style,
+        ));
+    }
+
+    #| A run on the board, placed so the arrows find it.
+    method !put-run($run, Int $r, Int $c, Str $part) {
+        self.place($run.id, $r, $c, $part);
+        @!items.push(%(
+            :$r,
+            :$c,
+            kind => 'run',
+            :$run,
+        ));
+    }
+
+    #| Runs side by side along the row being laid, a step apart.
+    method !put-runs-in-a-row(@these, Int $from, Str $part) {
+        my $k = $from;
+        for @these -> $run { self!put-run($run, $!r, $k, $part); $k += STEP }
+    }
+
     #| A group that would run past the right edge starts a new row.
     method wrap-before(Int $c, Int $wide --> Int) {
         return $c unless $c + $wide > $!right && $c > $!x0 + 1;
@@ -59,18 +87,17 @@ my class Board {
 
     #| What is coming in: work waiting its turn, by where it came from.
     method lay-what-is-coming-in {
-        @!items.push(%( r => 0, c => 0, kind => 'label', text => 'INCOMING', style => 'wait' ));
+        self!write('label', 0, 0, 'INCOMING', 'wait');
         my @next = @!runs.grep({ %!zone{.id} eq 'next' }).sort(*.id);
-        unless @next { @!items.push(%( r => $!r, c => $!x0 + 1, kind => 'text', text => 'nothing waiting', style => 'dim' )); return }
+        unless @next { self!write('text', $!r, $!x0 + 1, 'nothing waiting', 'dim'); return }
         my %from;
         %from{.origin || 'here'}.push($_) for @next;
         my $c = $!x0 + 1;
         for %from.keys.sort -> $src {
             my $sw = $src.chars + 1 + STEP * %from{$src}.elems + 2;
             $c = self.wrap-before($c, $sw);
-            @!items.push(%( r => $!r, :$c, kind => 'text', text => $src, style => 'dim' ));
-            my $k = $c + $src.chars + 2;
-            for %from{$src}.list -> $q { self.place($q.id, $!r, $k, 'incoming'); @!items.push(%( r => $!r, c => $k, kind => 'run', run => $q )); $k += STEP }
+            self!write('text', $!r, $c, $src, 'dim');
+            self!put-runs-in-a-row(%from{$src}.list, $c + $src.chars + 2, 'incoming');
             $c += $sw + 2;
         }
     }
@@ -80,14 +107,21 @@ my class Board {
     method lay-the-agents {
         my @names = $!m.crew.map(*.name).unique.sort;
         my $c = $!x0 + 1;
-        @!items.push(%( r => $!r, c => 0, kind => 'label', text => 'AGENTS', style => 'dim' ));
+        self!write('label', $!r, 0, 'AGENTS', 'dim');
         for @names -> $n {
             my $held = @!runs.grep({ .name eq $n && %!zone{.id} eq 'now' }).elems;
             my $count = $held > 1 ?? "×$held" !! '';
             my $wide = 2 + $n.chars + ($count ?? $count.chars + 2 !! 0) + 4;
             $c = self.wrap-before($c, $wide);
             self.place("agent:$n", $!r, $c, 'agents');
-            @!items.push(%( r => $!r, :$c, kind => 'agent', name => $n, :$count, :$held ));
+            @!items.push(%(
+                r    => $!r,
+                :$c,
+                kind => 'agent',
+                name => $n,
+                :$count,
+                :$held,
+            ));
             $c += $wide;
         }
     }
@@ -95,20 +129,28 @@ my class Board {
     #| The neck: every harness that is here, and any a run is on, each
     #| with its runs at work; one quiet with nothing on it.
     method lay-the-neck {
-        @!items.push(%( r => $!r, c => 0, kind => 'label', text => 'AT WORK', style => 'now' ));
+        self!write('label', $!r, 0, 'AT WORK', 'now');
         my %on;
         %on{$_} = [] for $!m.harnesses.grep(*.<available>).map(*.<display>);
-        for @!runs.grep({ %!zone{.id} eq 'now' }) -> $cr { %on{$cr.harness ne '' ?? harness-name($cr.harness) !! 'starting'}.push($cr) }
+        for @!runs.grep({ %!zone{.id} eq 'now' }) -> $cr {
+            my $harness = $cr.harness ne '' ?? harness-name($cr.harness) !! 'starting';
+            %on{$harness}.push($cr);
+        }
         my @groups = %on.keys.sort({ -%on{$_}.elems, $_ }).map({ %( name => $_, runs => %on{$_}.sort(*.id).List ) });
-        unless @groups { @!items.push(%( r => $!r, c => $!x0 + 1, kind => 'text', text => 'nothing at work', style => 'dim' )); return }
+        unless @groups { self!write('text', $!r, $!x0 + 1, 'nothing at work', 'dim'); return }
         my $c = $!x0 + 1;
         for @groups -> %g {
             my $gw = %g<name>.chars + 2 + STEP * %g<runs>.elems + 1;
             $c = self.wrap-before($c, $gw);
             self.place("harness:{%g<name>}", $!r, $c, 'harnesses');
-            @!items.push(%( r => $!r, :$c, kind => 'harness', name => %g<name>, runs => %g<runs> ));
-            my $k = $c + %g<name>.chars + 3;
-            for %g<runs>.list -> $cr { self.place($cr.id, $!r, $k, 'harnesses'); @!items.push(%( r => $!r, c => $k, kind => 'run', run => $cr )); $k += STEP }
+            @!items.push(%(
+                r    => $!r,
+                :$c,
+                kind => 'harness',
+                name => %g<name>,
+                runs => %g<runs>,
+            ));
+            self!put-runs-in-a-row(%g<runs>.list, $c + %g<name>.chars + 3, 'harnesses');
             $c += $gw + 3;
         }
     }
@@ -117,16 +159,23 @@ my class Board {
     #| board is whole, and is handed back.
     method lay-the-pile(--> Hash) {
         my $pile = $!r;
-        @!items.push(%( r => $!r, c => 0, kind => 'label', text => 'DONE', style => 'ok' ));
+        self!write('label', $!r, 0, 'DONE', 'ok');
         my $per = (($!right - $!x0 - 1) div STEP) max 4;
         my @done = @!runs.grep({ %!zone{.id} eq 'done' }).sort({ $^b.id cmp $^a.id });
         for @done.kv -> $i, $cr {
             my ($pr, $pc) = $pile + $i div $per, $!x0 + 1 + STEP * ($i % $per);
-            self.place($cr.id, $pr, $pc, 'done');
-            @!items.push(%( r => $pr, c => $pc, kind => 'run', run => $cr ));
+            self!put-run($cr, $pr, $pc, 'done');
         }
-        @!items.push(%( r => $pile, c => $!x0 + 1, kind => 'text', text => 'nothing yet', style => 'dim' )) unless @done;
-        %( at => %!at, part => %!part, items => @!items, :$pile, :$per, done => @done.List, rows => $pile + ((@done.elems - 1) div $per max 0) + 1 );
+        self!write('text', $pile, $!x0 + 1, 'nothing yet', 'dim') unless @done;
+        %(
+            at    => %!at,
+            part  => %!part,
+            items => @!items,
+            :$pile,
+            :$per,
+            done  => @done.List,
+            rows  => $pile + ((@done.elems - 1) div $per max 0) + 1,
+        );
     }
 }
 

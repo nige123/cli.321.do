@@ -40,7 +40,9 @@ class TUILog is export {
         $!mu.protect({
             try {
                 # a backtrace keeps its lines, indented under the one that has the time
-                .say(DateTime.now(:timezone(0)).Str.substr(0, 23) ~ " [{$*PID}] " ~ $what.trim-trailing.subst("\n", "\n    ", :g)) with $!fh;
+                .say(DateTime.now(:timezone(0)).Str.substr(0, 23)
+                     ~ " [{$*PID}] "
+                     ~ $what.trim-trailing.subst("\n", "\n    ", :g)) with $!fh;
                 .flush with $!fh;
             }
         });

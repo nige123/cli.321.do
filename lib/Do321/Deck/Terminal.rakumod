@@ -69,23 +69,49 @@ sub pad(Str $s, Int $w --> Str) is export {
 sub wrap(Str $text, Int $w --> List) is export {
     return ('',) if $text eq '';
     my @out;
-    for $text.split("\n") -> $para {
-        my $line = '';
-        for $para.words -> $word is copy {
-            while text-width($word) > $w {
-                if $line ne '' { @out.push($line); $line = '' }
-                my $part = '';
-                for $word.comb -> $c { last if text-width($part ~ $c) > $w; $part ~= $c }
-                @out.push($part);
-                $word = $word.substr($part.chars);
-            }
-            if $line eq '' { $line = $word }
-            elsif text-width($line) + 1 + text-width($word) <= $w { $line ~= " $word" }
-            else { @out.push($line); $line = $word }
-        }
-        @out.push($line);
-    }
+    @out.append(wrap-a-paragraph($_, $w)) for $text.split("\n");
     @out.List;
+}
+
+#| One paragraph's lines: each word joins the line if it fits.  A word
+#| wider than the whole width takes lines of its own, all but its last
+#| piece, and that piece starts the next line.
+my sub wrap-a-paragraph(Str $para, Int $w --> List) {
+    my @out;
+    my $line = '';
+    for $para.words -> $whole-word {
+        my @pieces = broken-to-fit($whole-word, $w);
+        my $word = @pieces.pop;
+        if @pieces { @out.push($line) if $line ne ''; @out.append(@pieces); $line = '' }
+        if $line eq '' { $line = $word }
+        elsif text-width($line) + 1 + text-width($word) <= $w { $line ~= " $word" }
+        else { @out.push($line); $line = $word }
+    }
+    @out.push($line);
+    @out.List;
+}
+
+#| A word as pieces no wider than a width; a word that fits is one piece.
+my sub broken-to-fit(Str $word, Int $w --> List) {
+    my @pieces;
+    my $rest = $word;
+    while text-width($rest) > $w {
+        my $part = the-part-that-fits($rest, $w);
+        @pieces.push($part);
+        $rest = $rest.substr($part.chars);
+    }
+    @pieces.push($rest);
+    @pieces.List;
+}
+
+#| As much of the front of a word as fits in a width.
+my sub the-part-that-fits(Str $word, Int $w --> Str) {
+    my $part = '';
+    for $word.comb -> $c {
+        last if text-width($part ~ $c) > $w;
+        $part ~= $c;
+    }
+    $part;
 }
 
 # ------------------------------------------------------------ styles
@@ -197,8 +223,22 @@ sub decode-keys(Blob $b --> List) is export { KeyReading.new(:$b).keys-and-rest 
 
 #| The keys a control sequence names: by its last letter, and for one
 #| that ends in ~, by its number.
-my constant %KEY-BY-LETTER = A => 'up', B => 'down', C => 'right', D => 'left', H => 'home', F => 'end', Z => 'shift-tab';
-my constant %KEY-BY-NUMBER = '5' => 'pgup', '6' => 'pgdn', '3' => 'delete', '1' => 'home', '7' => 'home', '4' => 'end', '8' => 'end';
+my constant %KEY-BY-LETTER =
+    A => 'up',
+    B => 'down',
+    C => 'right',
+    D => 'left',
+    H => 'home',
+    F => 'end',
+    Z => 'shift-tab';
+my constant %KEY-BY-NUMBER =
+    '5' => 'pgup',
+    '6' => 'pgdn',
+    '3' => 'delete',
+    '1' => 'home',
+    '7' => 'home',
+    '4' => 'end',
+    '8' => 'end';
 
 #| Bytes being read as keys: how far the reading has got, the keys so
 #| far, and whether what is left is cut short (the start of a sequence
@@ -348,7 +388,9 @@ class Terminal is export {
             my $buf = Buf.allocate(4096);
             # one struct pollfd: fd 0, events POLLIN
             my $fds = Buf.new;
-            $fds.write-int32(0, 0, LittleEndian); $fds.write-int16(4, 1, LittleEndian); $fds.write-int16(6, 0, LittleEndian);
+            $fds.write-int32(0, 0, LittleEndian);
+            $fds.write-int16(4, 1, LittleEndian);
+            $fds.write-int16(6, 0, LittleEndian);
             while $!reading {
                 my $ready = c-poll($fds, 1, 100);
                 next if $ready == 0;

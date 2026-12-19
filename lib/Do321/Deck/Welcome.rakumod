@@ -35,7 +35,8 @@ constant PROMISE is export = HERO + 850;    # its strapline
 constant NAMED is export = HERO + 1200;     # the person, by name
 constant BEAT is export = 2200;       # the heartbeat of the grown mark: one slow cycle of light
 constant SHRINK is export = GROWN + 2 * BEAT;   # two beats, then the brand goes small again
-constant ARRIVE is export = SHRINK + 400;       # from here Mission Control is drawn, and the mark goes to its place on it
+# from here Mission Control is drawn, and the mark goes to its place on it
+constant ARRIVE is export = SHRINK + 400;
 constant WELCOME-END is export = ARRIVE + 700;
 constant STILL-END is export = 2500;  # with motion turned down: the brand alone, this long
 
@@ -54,17 +55,51 @@ sub welcome-motion(--> Bool) is export { (%*ENV<DO_321_MOTION> // '1') ne '0' }
 
 #| Whether this terminal is taken to show more than ASCII.
 sub welcome-unicode(--> Bool) is export {
-    so ((%*ENV<LC_ALL> // %*ENV<LC_CTYPE> // %*ENV<LANG> // '') ~~ /:i 'utf' '-'? '8'/) || (%*ENV<WT_SESSION> // '') ne '';
+    my $locale = %*ENV<LC_ALL> // %*ENV<LC_CTYPE> // %*ENV<LANG> // '';
+    so ($locale ~~ /:i 'utf' '-'? '8'/) || (%*ENV<WT_SESSION> // '') ne '';
 }
 
-my sub ease(Num() $p --> Num) { my $q = ($p max 0e0) min 1e0; $q < 0.5e0 ?? 2e0 * $q * $q !! 1e0 - (-2e0 * $q + 2e0) ** 2 / 2e0 }
+my sub ease(Num() $p --> Num) {
+    my $q = ($p max 0e0) min 1e0;
+    $q < 0.5e0 ?? 2e0 * $q * $q !! 1e0 - (-2e0 * $q + 2e0) ** 2 / 2e0;
+}
 my sub lerp(Num() $a, Num() $b, Num() $p --> Int) { ($a + ($b - $a) * $p).round.Int }
 my sub part(Int $ms, Int $from, Int $to --> Num) { ((($ms - $from) / ($to - $from)).Num max 0e0) min 1e0 }
 
-my %ASCII = '❮' => '<', '❯' => '>', '▣' => '#', '■' => '#', '·' => '.', '░' => ' ', '▪' => '*', '◧' => '?', '◆' => '@', '×' => 'x', '▏' => '|',
-    '█' => '#', '▀' => '"', '▄' => '_', '▌' => '#', '▐' => '#', '▛' => '#', '▜' => '#', '▙' => '#', '▟' => '#',
-    '▚' => '#', '▞' => '#', '▘' => "'", '▝' => "'", '▖' => '.', '▗' => '.',
-    '•' => '*', '▲' => '^', '◢' => '/', '◣' => '\\', '▓' => '#', '▒' => ':', '─' => '-';
+my %ASCII =
+    '❮' => '<',
+    '❯' => '>',
+    '▣' => '#',
+    '■' => '#',
+    '·' => '.',
+    '░' => ' ',
+    '▪' => '*',
+    '◧' => '?',
+    '◆' => '@',
+    '×' => 'x',
+    '▏' => '|',
+    '█' => '#',
+    '▀' => '"',
+    '▄' => '_',
+    '▌' => '#',
+    '▐' => '#',
+    '▛' => '#',
+    '▜' => '#',
+    '▙' => '#',
+    '▟' => '#',
+    '▚' => '#',
+    '▞' => '#',
+    '▘' => "'",
+    '▝' => "'",
+    '▖' => '.',
+    '▗' => '.',
+    '•' => '*',
+    '▲' => '^',
+    '◢' => '/',
+    '◣' => '\\',
+    '▓' => '#',
+    '▒' => ':',
+    '─' => '-';
 my sub glyphs(Str $s, Bool $ascii --> Str) { $ascii ?? $s.comb.map({ %ASCII{$_} // $_ }).join !! $s }
 
 #| The large mark, ❮▣❯, h cells high, drawn as shapes rather than steps:
@@ -85,7 +120,18 @@ my sub hero-geometry(Int $h --> Hash) {
     my $w = (2 * ($tip + $a + $sc / 2 + $g + $R)).ceiling;
     my $cx = $w / 2;                     # on the middle of the cells, so the brackets are each other's mirror
     $tip = $cx - $R - $g - $sc / 2 - $a;
-    %( :$R, :$sc, :$b, :$a, :$tip, :$cx, cy => $h.Num, ring => ($R * 0.17e0) max 0.6e0, core => $R * 0.46e0, :$w );
+    %(
+        :$R,
+        :$sc,
+        :$b,
+        :$a,
+        :$tip,
+        :$cx,
+        cy   => $h.Num,
+        ring => ($R * 0.17e0) max 0.6e0,
+        core => $R * 0.46e0,
+        :$w,
+    );
 }
 
 my sub hero-width(Int $h --> Int) { hero-geometry($h)<w> }
@@ -123,7 +169,8 @@ my class MarkAtAHeight {
     method shape(Num $x, Num $y --> Str) {
         my $lx = $x <= $!cx ?? $x !! 2 * $!cx - $x;      # the brackets are each other's mirror
         if $lx < $!tip + $!a + $!sc {
-            my $d = to-segment($lx, $y, $!tip, $!cy, $!tip + $!a, $!cy - $!b) min to-segment($lx, $y, $!tip, $!cy, $!tip + $!a, $!cy + $!b);
+            my $d = to-segment($lx, $y, $!tip, $!cy, $!tip + $!a, $!cy - $!b)
+                min to-segment($lx, $y, $!tip, $!cy, $!tip + $!a, $!cy + $!b);
             return $d <= $!sc / 2 ?? 'B' !! '';
         }
         # the square focus: how far from the middle, the larger of across and down
@@ -195,7 +242,10 @@ my sub lit-blue(Num() $k, Num() $f = 0.5e0, Num() $gain = 1e0 --> Str) {
 #| Each part answers it as much as it holds the energy: the core most,
 #| the ring less, the brackets least.
 sub heartbeat(Int $ms --> Num) is export { (1e0 - cos(2e0 * pi * ($ms % BEAT) / BEAT)) / 2e0 }
-my constant %GAIN = C => (0.55e0, 0.45e0), S => (0.8e0, 0.2e0), B => (0.9e0, 0.1e0);
+my constant %GAIN =
+    C => (0.55e0, 0.45e0),
+    S => (0.8e0, 0.2e0),
+    B => (0.9e0, 0.1e0);
 my sub gain(Str $part, Num $beat --> Num) { my ($rest, $swell) = @(%GAIN{$part} // (1e0, 0e0)); $rest + $swell * $beat }
 
 #| How large the brand can be drawn here (cells high), 0 where the screen is too small for it.
@@ -231,9 +281,33 @@ my constant BACK = AWAY + 300;             # the first comes back, once the sky 
 #| screen), when it lights, when it comes back, and how many cells wide
 #| it is.
 my constant @ROCKETS =
-    %( number => 3, harness => 'Claude Code', across => 0.617e0, pad => 0.80e0,  lights => 500,  returns => BACK,       wide => 9 ),
-    %( number => 2, harness => 'Codex',       across => 0.767e0, pad => 0.68e0,  lights => 1100, returns => BACK + 400, wide => 9 ),
-    %( number => 1, harness => 'Gemini',      across => 0.908e0, pad => 0.585e0, lights => 1700, returns => BACK + 800, wide => 7 );
+    %(
+        number  => 3,
+        harness => 'Claude Code',
+        across  => 0.617e0,
+        pad     => 0.80e0,
+        lights  => 500,
+        returns => BACK,
+        wide    => 9,
+    ),
+    %(
+        number  => 2,
+        harness => 'Codex',
+        across  => 0.767e0,
+        pad     => 0.68e0,
+        lights  => 1100,
+        returns => BACK + 400,
+        wide    => 9,
+    ),
+    %(
+        number  => 1,
+        harness => 'Gemini',
+        across  => 0.908e0,
+        pad     => 0.585e0,
+        lights  => 1700,
+        returns => BACK + 800,
+        wide    => 7,
+    );
 constant LANDED is export = BACK + 800 + LAND;   # the last is down on its pad
 my constant SAID-DO = 1700 + 900;          # when the count says do
 my constant CREW = 6;                      # the agents in the window: the same six in every rocket
@@ -336,7 +410,8 @@ my class LaunchScene {
         # the sea: a few waves catch the light, fewer further out
         for ^($!cols * ($!rows - $!horizon) div 30) {
             my $y = $!horizon + 1 + next-of($!rows - $!horizon - 1);
-            &!put($y, next-of($!cols), '~', self!tone('#7aa7f0', 0.10e0 + 0.12e0 * ($y - $!horizon) / ($!rows - $!horizon)));
+            my $catch = 0.10e0 + 0.12e0 * ($y - $!horizon) / ($!rows - $!horizon);
+            &!put($y, next-of($!cols), '~', self!tone('#7aa7f0', $catch));
         }
     }
 
@@ -385,7 +460,8 @@ my class LaunchScene {
         my %w = self!where(%r);
         &!put(%w<pad>, %w<x> - 3, '▀' x 7, self!tone('#5a6478'));
         # a name that would not fit down its side is written on the water under its pad
-        &!put(%w<pad> + 1, %w<x> - %r<harness>.chars div 2, %r<harness>, self!tone('#c9d3e0', 0.8e0)) if !%w<named> && %w<pad> + 1 < $!rows;
+        return if %w<named> || %w<pad> + 1 >= $!rows;
+        &!put(%w<pad> + 1, %w<x> - %r<harness>.chars div 2, %r<harness>, self!tone('#c9d3e0', 0.8e0));
     }
 
     #| Once lit: the plume from the engine down to the pad, the smoke
@@ -398,7 +474,7 @@ my class LaunchScene {
         my $long = ($pad - $b) min (self!coming-down(%r) ?? self!trail div 2 !! self!trail);
         for 1 .. $long -> $d {
             my $f = $d / ($long max 1);
-            my ($glyph, $hex) = $f <= 0.25e0 ?? ('█', '#fff6dd') !! $f <= 0.5e0 ?? ('▓', '#ffd27a') !! $f <= 0.8e0 ?? ('▒', '#f0a040') !! ('░', '#f0a040');
+            my ($glyph, $hex) = self!plume-at($f);
             my $wide = $d <= 1 || $f <= 0.3e0 ?? 1 !! 0;
             &!put($b + $d, $x - $wide, $glyph x (2 * $wide + 1), self!tone($hex, $lit * (1e0 - 0.4e0 * $f)));
         }
@@ -410,14 +486,26 @@ my class LaunchScene {
             my $d = $y - $pad;
             next unless $d %% 2;
             my $half = ($d div 3) + ($y + $x) % 2;
-            &!put($y, $x - $half, '─' x (2 * $half + 1), self!tone('#f0b35a', $lit * 0.55e0 * (1e0 - $d / ($!rows - $pad))));
+            my $fade = $lit * 0.55e0 * (1e0 - $d / ($!rows - $pad));
+            &!put($y, $x - $half, '─' x (2 * $half + 1), self!tone('#f0b35a', $fade));
         }
+    }
+
+    #| The plume $f of the way down from the engine: white hot at the
+    #| engine, cooling to orange and thinning to smoke at its end.
+    method !plume-at($f --> List) {
+        return ('█', '#fff6dd') if $f <= 0.25e0;
+        return ('▓', '#ffd27a') if $f <= 0.5e0;
+        return ('▒', '#f0a040') if $f <= 0.8e0;
+        ('░', '#f0a040');
     }
 
     #| The colour of the body across it, light at the left, shaded at the right, as the site's.
     method !body-at(Int $dx, Int $half --> Str) {
         my $p = ($dx + $half) / (2 * $half);
-        my $hex = $p <= 0.45e0 ?? between('#9fb9e6', '#e6e3da', $p / 0.45e0) !! between('#e6e3da', '#b8b4aa', ($p - 0.45e0) / 0.55e0);
+        my $hex = $p <= 0.45e0
+            ?? between('#9fb9e6', '#e6e3da', $p / 0.45e0)
+            !! between('#e6e3da', '#b8b4aa', ($p - 0.45e0) / 0.55e0);
         $dx > 0 ?? between($hex, '#000000', 0.22e0) !! $hex;
     }
 
@@ -472,7 +560,9 @@ my class LaunchScene {
         for -$half .. $half -> $dx {
             my $end = $sloped && $dx.abs == $half;
             my $glyph = $end ?? ($dx < 0 ?? '◢' !! '◣') !! $!deep ?? ' ' !! '█';
-            my $style = !$!deep ?? '' !! $end ?? self!tone(self!body-at($dx, $half)) !! 'on' ~ self!tone(self!body-at($dx, $half));
+            my $style = !$!deep ?? ''
+                     !! $end    ?? self!tone(self!body-at($dx, $half))
+                     !!            'on' ~ self!tone(self!body-at($dx, $half));
             &!put($y, $x + $dx, $glyph, $style);
         }
     }
@@ -534,13 +624,18 @@ my class LaunchScene {
 
 #| The frame of the welcome at $ms.  $still draws the brand alone.
 #| $name, where known, is the person's, said in the welcome.
-sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (), Bool :$still = False, Bool :$ascii = !welcome-unicode() --> Canvas) is export {
+sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (), Bool :$still = False,
+                  Bool :$ascii = !welcome-unicode() --> Canvas) is export {
     my $cv = Canvas.new(:$rows, :$cols);
     my ($y0, $x0) = ($rows div 2, $cols div 2);
     my sub put(Int $r, Int $c, Str $s, Str $style = '') { $cv.put($r, $c, glyphs($s, $ascii), $style) if $c >= 0 }
     my sub centre(Int $r, Str $s, Str $style = '') { put($r, (($cols - $s.chars) div 2) max 0, $s, $style) }
     my $t = $still ?? ARRIVE - 1 !! $ms;
-    my sub held(Int $y) { put($y, $x0 - 1, '❮', 'now+bold'); put($y, $x0, '▣', 'now'); put($y, $x0 + 1, '❯', 'now+bold') }
+    my sub held(Int $y) {
+        put($y, $x0 - 1, '❮', 'now+bold');
+        put($y, $x0, '▣', 'now');
+        put($y, $x0 + 1, '❯', 'now+bold');
+    }
 
     if $t < HERO {
         launch($t, $rows, $cols, &put, &centre, @agents);
@@ -576,14 +671,16 @@ sub draw-the-mark-large($h, $full, $top, $beat, $cols, &put) {
 
 sub draw-a-row-of-the-mark($y, $left, $up, @cells, Bool $at-full, $beat, &put) {
     for @cells.kv -> $x, ($ch, $k, $part) {
-        if $part eq 'G' {
-            # the glow about the core: shaded, and only near the height of a beat
-            put($y, $left + $x, '░', lit-blue(1e0, $up, 0.2e0 + 0.25e0 * $beat)) if $beat > 0.4e0 && colour-depth() >= 8;
-            next;
-        }
+        if $part eq 'G' { draw-the-glow($y, $left + $x, $up, $beat, &put); next }
         next if $ch eq ' ';
         put($y, $left + $x, $ch, lit-blue($k, $up, $at-full ?? gain($part, $beat) !! 1e0));
     }
+}
+
+#| The glow about the core: shaded, and only near the height of a beat.
+my sub draw-the-glow($y, $x, $up, $beat, &put) {
+    return unless $beat > 0.4e0 && colour-depth() >= 8;
+    put($y, $x, '░', lit-blue(1e0, $up, 0.2e0 + 0.25e0 * $beat));
 }
 
 #| Under the mark: its name, then its promise and what it learns, then the person welcomed by name.
@@ -599,13 +696,7 @@ sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
 #| the mark in the header where no run is lit, and is that at the end.
 sub welcome-arrive(Canvas $cv, Int $ms --> Canvas) is export {
     return $cv if $ms >= WELCOME-END;
-    my ($ty, $tx) = (-1, -1);
-    for 2 ..^ $cv.rows -> $r {
-        my $line = $cv.line($r);
-        with $line.index('❮') -> $i {
-            if $line.substr($i + 2, 1) eq '❯' { ($ty, $tx) = ($r, $i); last }
-        }
-    }
+    my ($ty, $tx) = where-the-lens-is($cv);
     ($ty, $tx) = (0, 0) if $ty < 0 && $cv.line(0).starts-with('❮▣❯');
     return $cv if $ty < 0;
     my $mid = $cv.grid[$ty][$tx + 1];
@@ -617,6 +708,18 @@ sub welcome-arrive(Canvas $cv, Int $ms --> Canvas) is export {
     $cv.put($y, $x + 1, $mark, $tone);
     $cv.put($y, $x + 2, '❯', 'now+bold');
     $cv;
+}
+
+#| Where the lens is drawn on Mission Control, under its header: the
+#| first ❮ with its ❯ two cells on; (-1, -1) where there is none.
+my sub where-the-lens-is(Canvas $cv --> List) {
+    for 2 ..^ $cv.rows -> $r {
+        my $line = $cv.line($r);
+        my $i = $line.index('❮');
+        next without $i;
+        return ($r, $i) if $line.substr($i + 2, 1) eq '❯';
+    }
+    (-1, -1);
 }
 
 #| The welcome as it is being shown: when it began, whether it is still
@@ -681,7 +784,9 @@ sub welcome-agents(IO::Path $home --> List) is export {
     my @reg = $reg ~~ Associative ?? @($reg<agents> // []).grep(Associative) !! ();
     my %hue = @reg.map({ (.<id> // '').Str => (.<color> // '').Str });
     my $trust = doc($home.add('trust.json'));
-    my @named = $trust ~~ Associative ?? ($trust<aliases> // {}).sort(*.key).map({ %( name => .key.Str, id => .value.Str ) }) !! ();
+    my @named = $trust ~~ Associative
+        ?? ($trust<aliases> // {}).sort(*.key).map({ %( name => .key.Str, id => .value.Str ) })
+        !! ();
     my @all = |@named, |@reg.map({ %( name => (.<name> // '').Str, id => (.<id> // '').Str ) });
     my %seen;
     my @out;

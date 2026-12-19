@@ -40,32 +40,45 @@ sub crew-line(Crew $c, Int $tick, Bool :$narrow = False --> List) is export {
     given $c.phase {
         when 'starting' { return ('·', 'starting', 'dim') }
         # waiting its turn: nothing has run, and the word says behind whom
-        when 'queued'   { return ('▫', ($s.activity.starts-with('queued') ?? $s.activity !! 'queued') ~ ($ctl ne '' ?? " · $ctl" !! ''), 'dim') }
-        when 'running' {
-            # a host whose heartbeat stopped is said so; liveness still decides lost
-            my $hb = $c.heartbeat-age;
-            return ('◌', "no heartbeat for {$hb}s", 'wait') if $hb > HEARTBEAT-STALE && ($c.live<phase> // '') eq 'running';
-            my $word = $quiet > QUIET-WARN ?? "quiet for {ago($s.last-at)}" !! $s.activity;
-            $word ~= " · $ctl" if $ctl ne '';
-            return ('◉', $word, $ctl.contains('unconfirmed') || $quiet > QUIET-WARN ?? 'wait' !! 'now');
+        when 'queued' {
+            my $word = $s.activity.starts-with('queued') ?? $s.activity !! 'queued';
+            return ('▫', $word ~ ($ctl ne '' ?? " · $ctl" !! ''), 'dim');
         }
+        when 'running'  { return running-line($c, $quiet, $ctl) }
         when 'held'     { return ('‖', 'held' ~ ($ctl ne '' ?? " · $ctl" !! ''), 'wait') }
         when 'stopping' { return ('◉', 'stopping' ~ (motion() ?? '·' x (1 + $tick % 3) !! ''), 'wait') }
         when 'lost'     { return ('✗', 'lost: ' ~ ($c.live<why> // 'host gone'), 'bad') }
-        when 'ended' {
-            my $o = $c.outcome;
-            my $when = $s.ended-at ne '' ?? " {ago($s.ended-at)} ago" !! '';
-            given $o {
-                when 'done'      { return ('✓', "done$when", 'ok') }
-                when 'no_change' { return ('✓', "no change$when", 'ok') }
-                when 'blocked'   { return ('?', 'waits on you' ~ ($narrow ?? '' !! ": {$s.summary}"), 'wait') }
-                when 'stopped'   { return ('■', "stopped$when", 'dim') }
-                when 'lost'      { return ('✗', 'lost: ' ~ ($c.live<why> // ''), 'bad') }
-                default          { return ('✗', "$o$when", 'bad') }
-            }
-        }
+        when 'ended'    { return ended-line($c, :$narrow) }
     }
     ('?', $c.phase, 'dim');
+}
+
+#| A run at work: its activity, unless it has gone quiet or its host's
+#| heartbeat has stopped.
+my sub running-line(Crew $c, $quiet, Str $ctl --> List) {
+    my $s = $c.state;
+    # a host whose heartbeat stopped is said so; liveness still decides lost
+    my $hb = $c.heartbeat-age;
+    return ('◌', "no heartbeat for {$hb}s", 'wait')
+        if $hb > HEARTBEAT-STALE && ($c.live<phase> // '') eq 'running';
+    my $word = $quiet > QUIET-WARN ?? "quiet for {ago($s.last-at)}" !! $s.activity;
+    $word ~= " · $ctl" if $ctl ne '';
+    ('◉', $word, $ctl.contains('unconfirmed') || $quiet > QUIET-WARN ?? 'wait' !! 'now');
+}
+
+#| A run that has ended: how it ended, and how long ago.
+my sub ended-line(Crew $c, Bool :$narrow --> List) {
+    my $s = $c.state;
+    my $o = $c.outcome;
+    my $when = $s.ended-at ne '' ?? " {ago($s.ended-at)} ago" !! '';
+    given $o {
+        when 'done'      { return ('✓', "done$when", 'ok') }
+        when 'no_change' { return ('✓', "no change$when", 'ok') }
+        when 'blocked'   { return ('?', 'waits on you' ~ ($narrow ?? '' !! ": {$s.summary}"), 'wait') }
+        when 'stopped'   { return ('■', "stopped$when", 'dim') }
+        when 'lost'      { return ('✗', 'lost: ' ~ ($c.live<why> // ''), 'bad') }
+        default          { return ('✗', "$o$when", 'bad') }
+    }
 }
 
 #| The light of the mark the lens is on, read from the run's own state
@@ -118,25 +131,34 @@ sub track-mark(Crew $c, Int $tick, Bool :$answered = False --> List) is export {
     # the shape says the state; the colour says where on the trackline it
     # is: green for done, blue for now, orange for next.  One exception:
     # what did not happen is red, so it is never read as done.
-    my $tone = %( done => 'ok', now => 'now', next => 'wait' ){$zone};
+    my $tone = %(
+        done => 'ok',
+        now  => 'now',
+        next => 'wait',
+    ){$zone};
     my $mark = do given $c.phase {
         when 'queued'   { '□' }
         when 'starting' { '▣' }
         when 'held'     { '◫' }
         when 'stopping' { '▣' }
         when 'running'  { '▣' }
-        when 'lost'     { $tone = 'bad'; '⊠' }
-        default {
-            given $c.outcome {
-                when 'done'      { '■' }
-                when 'no_change' { '▪' }
-                when 'stopped'   { '⊟' }
-                when 'blocked'   { '◧' }
-                default          { $tone = 'bad'; '⊠' }
-            }
-        }
+        when 'lost'     { '⊠' }
+        default         { ended-mark($c.outcome) }
     };
+    $tone = 'bad' if $mark eq '⊠';
     ($mark, $tone, $zone);
 }
 
-constant TRACK-LEGEND is export = '■ done  ▪ no change  ⊟ stopped  ⊠ did not happen  ◧ waits on you  ▣ working  ◫ held  □ next';
+#| An ended run's square, by how it ended.
+my sub ended-mark(Str $outcome --> Str) {
+    given $outcome {
+        when 'done'      { return '■' }
+        when 'no_change' { return '▪' }
+        when 'stopped'   { return '⊟' }
+        when 'blocked'   { return '◧' }
+        default          { return '⊠' }
+    }
+}
+
+constant TRACK-LEGEND is export =
+    '■ done  ▪ no change  ⊟ stopped  ⊠ did not happen  ◧ waits on you  ▣ working  ◫ held  □ next';
