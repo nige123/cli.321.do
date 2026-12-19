@@ -121,6 +121,20 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/Deck/Terminal.rakumod` | the terminal, owned for a full-screen session and given back |
 | `lib/Do321/Deck/Terrain.rakumod` | Mission Control's view of operations, steps and dossiers |
 | `lib/Do321/Deck/Welcome.rakumod` | the welcome shown the first time Mission Control opens |
+| `lib/Do321/Deck/Evidence.rakumod` | a run's evidence and receipt as the screen shows them |
+| `lib/Do321/Deck/Comms.rakumod` | a run's conversation, as lines and as drawn |
+| `lib/Do321/Deck/Detail.rakumod` | the few rows that say what the lens is on |
+| `lib/Do321/Deck/Tracklines.rakumod` | the tracklines view (a line an agent) and its panel |
+| `lib/Do321/Deck/Table.rakumod` | the table view (a row a run) and the rail |
+| `lib/Do321/Deck/Input.rakumod` | the typed line laid out, and the agent a half-typed name means |
+| `lib/Do321/Deck/Slash.rakumod` | the slash palette, running a slash command, and the sheet its answer is shown on |
+| `lib/Do321/Deck/Prompt.rakumod` | the prompt, its hint, and where the cursor is |
+| `lib/Do321/Deck/Help.rakumod` | the screen's own help: its words and keys |
+| `lib/Do321/Deck/Actions.rakumod` | what a key or word does to a run or to the view |
+| `lib/Do321/Deck/Line.rakumod` | what a typed line does when Enter is pressed |
+| `lib/Do321/Deck/Choices.rakumod` | the 3 2 1: the choices offered for a run, and doing one |
+| `lib/Do321/Deck/Keys.rakumod` | what each key does, by mode |
+| `lib/Do321/Deck/Frame.rakumod` | one frame of the screen: where each part goes at this size, and its drawing |
 | `lib/Do321/Harness/ACP.rakumod` | driving any agent that speaks the Agent Client Protocol |
 | `lib/Do321/Harness/Adapter.rakumod` | what a harness adapter is and may claim to enforce; the Claude Code adapter |
 | `lib/Do321/Harness/Codex.rakumod` | driving OpenAI's codex CLI |

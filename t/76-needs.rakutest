@@ -10,6 +10,7 @@ use Do321::Run::Words;
 use Do321::Run::Dir;
 use Do321::Run::Host;
 use Do321::Deck;
+use Do321::Deck::Choices;
 
 # An agent that finds, part way, that it needs a capability it was not
 # granted or a skill it was not given says so and stops.  Asking grants

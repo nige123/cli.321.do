@@ -11,6 +11,7 @@ use Do321::Deck;
 use Do321::Operations;
 use Do321::Operations::Sweep;
 use Do321::Deck::Terrain;
+use Do321::Deck::Keys;
 
 if $*KERNEL.name eq 'darwin' { plan :skip-all('Mission Control runs on Linux for now'); exit 0 }
 

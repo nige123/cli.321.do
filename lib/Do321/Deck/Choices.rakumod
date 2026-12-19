@@ -1,0 +1,161 @@
+unit module Do321::Deck::Choices;
+
+#| The 3 2 1: what can be done about the run under the lens, counted
+#| down to the prompt, with 1 the first thing offered.
+
+use Do321::Deck::Model;
+use Do321::Sys;
+use Do321::Deck::Terminal;
+use Do321::Deck::Crew;
+use Do321::Deck::Flow;
+use Do321::Deck::Input;
+use Do321::Deck::Actions;
+use Do321::Deck::Line;
+
+#| The rows kept for the 3 2 1: three, always, so nothing moves as the
+#| cursor goes from run to run, and on a tall screen an empty row under
+#| them, as 123 has.  None on the strip, nor while a question or a find
+#| has the keys.
+sub choice-rows(Model $m, Int $rows, Int $cols --> Int) is export {
+    is-strip($rows, $cols) || $m.mode eq 'confirm' | 'find' ?? 0 !! $rows >= 30 ?? 4 !! 3;
+}
+
+sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) is export {
+    my @c = choices-for($m);
+    # the words begin in one column, a little past the longest choice
+    my $at = 4 + 4 + (@c.map({ text-width(.<label>) }).max // 0) + 3;
+    for @c.kv -> $i, %c {
+        my $n = $i + 1;
+        my $row = $top + 3 - $n;
+        my $on = $m.mode eq 'choice' && $m.lit == $n;
+        # the lens about the choice's number, as 123 draws it: 1. is ❮1❯
+        # while the arrows are on it, its bracket where the point was
+        $cv.put($row, 4, "$n.  {%c<label>}", $on ?? 'now' !! '', :max($cols - 6));
+        if $on { $cv.put($row, 3, '❮', 'bold+now'); $cv.put($row, 5, '❯', 'bold+now') }
+        my $word = (%c<word> // %c<type> // '').trim;
+        $cv.put($row, $at, $word, 'dim') if $word ne '' && $at + text-width($word) < $cols - 1;
+    }
+}
+
+#| The 3 2 1 for the run under the cursor: at most three things, the
+#| first the likeliest.  Each is a word run as if typed at the prompt
+#| (word), words begun at the prompt for the person to finish (type), or
+#| something that only shows (act).  What a word sends is as careful as
+#| when it is typed: a stop or a run again still asks first.
+sub choices-for(Model $m --> List) is export {
+    return choices-for-an-agent($m) if $m.layout eq 'flow' && $m.on-agent ne '';
+    my $c = $m.selected;
+    return (%( label => 'Start an agent on something', type => '/start ' ),).List unless $c.defined;
+    RunChoices.new(:$m, :$c).three;
+}
+
+#| In the flow, with the lens on an agent: its runs alone or everyone's,
+#| and something new for it.
+my sub choices-for-an-agent(Model $m --> List) {
+    my $who = $m.crew.first({ .name eq $m.on-agent });
+    my $n = $who.defined ?? $who.display !! $m.on-agent;
+    (
+        $m.only eq $m.on-agent
+            ?? %( label => "Every agent's runs", act => 'all' )
+            !! %( label => "Only {$n}'s runs", act => 'only' ),
+        %( label => "Start $n on something", type => "/start {$m.on-agent.lc} " ),
+    ).List;
+}
+
+#| What can be offered for one run: each thing by name, and which three
+#| fit how the run stands.
+my class RunChoices {
+    has Model $.m;
+    has Crew $.c;
+
+    method watch {
+        return %( label => 'Back to every line', act => 'unzoom' ) if $!m.zoom;
+        %( label => "Watch {$!c.display} alone", act => 'zoom' );
+    }
+    method look {
+        return %( label => 'Put the evidence away', act => 'evidence' ) if $!m.evidence;
+        %( label => 'See the evidence', act => 'evidence' );
+    }
+    method stop  { %( label => 'Stop it', word => '/stop' ) }
+    method again { %( label => 'Run it again', word => '/restart' ) }
+    method force { %( label => 'Force stop it', act => 'force' ) }
+    method anew  { %( label => "Start {$!c.display} on something new", type => "/start {$!c.name.lc} " ) }
+    method answer { %( label => "Answer {$!c.display}", type => '' ) }
+    method more   { %( label => "Ask {$!c.display} for more", type => '' ) }
+
+    #| A control nobody acknowledged, a run lost, or one that will not
+    #| end: the way out is to force it.
+    method must-be-forced(--> Bool) { needs-forcing($!c) }
+
+    method three(--> List) {
+        my @a = self.for-its-phase;
+        # a control nobody acknowledged: the way out leads
+        @a = (self.force, |@a).head(3) if self.must-be-forced && !@a.first({ (.<act> // '') eq 'force' });
+        @a.head(3).List;
+    }
+
+    method for-its-phase(--> List) {
+        given $!c.phase {
+            when 'running'  { (self.watch, %( label => 'Hold it', word => '/hold' ), self.stop) }
+            when 'held'     { (%( label => 'Carry on', word => '/resume' ), self.stop, self.watch) }
+            when 'queued'   { (%( label => 'Start it now', word => '/resume' ), self.stop, self.watch) }
+            when 'starting' { (self.watch, self.stop, self.look) }
+            when 'stopping' {
+                self.must-be-forced ?? (self.force, self.watch, self.look) !! (self.watch, self.look, self.anew)
+            }
+            when 'lost'     { (self.again, self.look, self.force) }
+            default         { self.for-how-it-ended }
+        }
+    }
+
+    method for-how-it-ended(--> List) {
+        given $!c.outcome {
+            when 'blocked'            { self.for-a-blocked-run }
+            when 'done' | 'no_change' { (self.look, self.more, self.again) }
+            when 'stopped'            { (self.again, self.look, self.anew) }
+            default                   { (self.again, self.look, (self.must-be-forced ?? self.force !! self.anew)) }
+        }
+    }
+
+    #| It said what it needs: a person may run it again with that, and
+    #| nothing else.
+    method for-a-blocked-run(--> List) {
+        my %a = $!c.asks;
+        return (self.answer, self.look, self.again) unless %a<grant> || %a<skill>;
+        my @more = (|@(%a<grant>), |@(%a<skill>));
+        my $grants = @(%a<grant>).map({ " --grant $_" }).join;
+        my $skills = @(%a<skill>).map({ " --skill $_" }).join;
+        my $word = '/restart' ~ $grants ~ $skills;
+        (%( label => "Run it again with {@more.join(', ')}", word => $word ), self.answer, self.look);
+    }
+}
+
+#| Do one of the 3 2 1.  Returns False when there is no such choice.
+sub do-choice(Model $m, Int $n --> Bool) is export {
+    my %c = choices-for($m)[$n - 1] // return False;
+    my $c = $m.selected;
+    my $back = $m.mode eq 'nav' ?? 'nav' !! 'input';
+    $m.lit = 0;
+    .note("choice $n: {%c<label>}") with $m.log;
+    with %c<type> {
+        $m.mode = 'input';
+        $m.input = $_; $m.cursor = $_.chars;
+        $m.tell($_ eq '' ?? "say it to {$c.display}; Enter sends" !! 'say what it should do; Enter starts it');
+        return True;
+    }
+    $m.mode = $back;
+    with %c<word> { run-line($m, $_); return True }
+    given %c<act> {
+        when 'zoom'     { $m.zoom = True; $m.tell("{$c.name} {$c.short} alone   Esc for every line") }
+        when 'unzoom'   { $m.zoom = False }
+        when 'evidence' { show-evidence($m) }
+        when 'force'    { do-action($m, 'force') }
+        when 'only' {
+            $m.only = $m.on-agent;
+            flow-go($m, "agent:{$m.on-agent}");
+            $m.tell("{$m.only}'s runs alone   [esc] every agent's");
+        }
+        when 'all'      { $m.only = ''; flow-go($m, "agent:{$m.on-agent}"); $m.tell("every agent's runs") }
+    }
+    True;
+}

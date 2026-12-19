@@ -3,6 +3,7 @@ use lib 't/lib';
 use Do321Test;
 use Do321::Deck;
 use Do321::Deck::Demo;
+use Do321::Deck::Slash;
 
 # '321 tui demo': Christmas Eve at the North Pole, for the Raku advent
 # calendar.  The real Mission Control reads an evening of missions the

@@ -8,6 +8,8 @@ use Do321::Run::Words;
 use Do321::CLI::Slash;
 use Do321::Deck;
 use Do321::Deck::Terminal;
+use Do321::Deck::Slash;
+use Do321::Deck::Keys;
 
 # Slash commands: what a person asks 321 to do, by one word after '/'.  A
 # native command is 321 itself and calls no model; an agent command is a
