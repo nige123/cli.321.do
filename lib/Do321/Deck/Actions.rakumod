@@ -8,6 +8,7 @@ use Do321::Deck::Model;
 use Do321::Run::Dir;
 use Do321::Run::Fold;
 use Do321::Run::Host;
+use Do321::Run::Host::Stopping;
 use Do321::Harness::Names;
 use Do321::Run::Words;
 use Do321::Deck::Crew;

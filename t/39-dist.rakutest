@@ -6,6 +6,7 @@ use Do321::JSON;
 use Do321::CLI;
 use Do321::CLI::Env;
 use Do321::Run::Host;
+use Do321::Run::Host::HostOfARun;
 
 my $root = $?FILE.IO.parent.parent;
 my %meta = parse-json($root.add('META6.json').slurp);

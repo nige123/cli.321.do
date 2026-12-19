@@ -8,6 +8,8 @@ use Do321::Trust;
 use Do321::Sys;
 use Do321::Run::Dir;
 use Do321::Run::Host;
+use Do321::Run::Host::Stopping;
+use Do321::Run::Host::HostOfARun;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('Mission Control runs on Linux for now');

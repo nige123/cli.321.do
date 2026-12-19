@@ -13,6 +13,8 @@ use Do321::Sys;
 use Do321::Run::Dir;
 use Do321::Run::Fold;
 use Do321::Run::Host;
+use Do321::Run::Host::Stopping;
+use Do321::Run::Host::HostOfARun;
 use Do321::Deck::Terminal;
 use Do321::Harness::Names;
 use Do321::Run::Words;

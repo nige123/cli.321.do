@@ -27,7 +27,7 @@ Keyed by what someone wants to change. Open the first file named.
 | adding a harness | `tools/new-harness`, `docs/harness-authors.md` | `t/15-harness.rakutest` | `lib/Do321/Harness/Names.rakumod` |
 | which harness and model a run goes to | `lib/Do321/Run/Choose.rakumod`, `lib/Do321/Run/Curate.rakumod`, `lib/Do321/Run/Plan.rakumod`, `lib/Do321/Harness/Recommend.rakumod` | `t/41-choose.rakutest`, `t/40-plan.rakutest`, `t/54-recommend.rakutest` | |
 | a procedure that runs with no model | `lib/Do321/Run/Tool.rakumod` | `t/04-tool.rakutest`, `t/07-run-tool.rakutest` | `docs/decisions/0004-work-with-no-harness.md` |
-| how a run is hosted, stopped, restarted and recovered | `lib/Do321/Run/Host.rakumod`, `lib/Do321/Run/Dir.rakumod`, `lib/Do321/Run/Fold.rakumod` | `t/26-host.rakutest`, `t/24-rundir.rakutest`, `t/25-fold.rakutest`, `t/86-reliability.rakutest` | |
+| how a run is hosted, stopped, restarted and recovered | `lib/Do321/Run/Host.rakumod` (the doors, and restart), `lib/Do321/Run/Host/HostOfARun.rakumod`, `lib/Do321/Run/Host/Stopping.rakumod`, `lib/Do321/Run/Dir.rakumod`, `lib/Do321/Run/Fold.rakumod` | `t/26-host.rakutest`, `t/24-rundir.rakutest`, `t/25-fold.rakutest`, `t/86-reliability.rakutest` | |
 | Mission Control: what is drawn, and what a key does | `lib/Do321/Deck/Frame.rakumod` (where each part goes), `lib/Do321/Deck/Keys.rakumod` (each key), `lib/Do321/Deck/Actions.rakumod`, `lib/Do321/Deck/Line.rakumod` (a typed line); `lib/Do321/Deck.rakumod` is the loop | `t/27-deck.rakutest`, `t/57-tui-help.rakutest` | `docs/mission-control.md` |
 | Mission Control's Terrain view | `lib/Do321/Deck/Terrain.rakumod` | `t/88-terrain.rakutest` | |
 | the welcome a person sees first | `lib/Do321/Deck/Welcome.rakumod` | `t/67-welcome.rakutest` | |
@@ -40,7 +40,7 @@ Keyed by what someone wants to change. Open the first file named.
 | steps set to run later, and the wake | `lib/Do321/Operations/Schedule.rakumod` | `t/85-schedule.rakutest` | |
 | how an agent that delegates divides work | `lib/Do321/Orchestrate.rakumod` | `t/74-orchestrate.rakutest`, `t/84-orchestrate-steps.rakutest` | `docs/decisions/0006-orchestration.md` |
 | how work issued elsewhere joins an operation | `lib/Do321/Operations/WorkLinks.rakumod`, `lib/Do321/Trust/Issuers.rakumod` | `t/91-work-links.rakutest`, `t/94-issuers.rakutest`, `t/95-package-signature-vectors.rakutest` | `docs/decisions/0008-issuers-join-terrain.md` |
-| what is learnt from a run, and who is told it | `lib/Do321/Learn.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
+| what is learnt from a run, and who is told it | `lib/Do321/Learn.rakumod` (the lessons), `lib/Do321/Learn/Proposals.rakumod` (proposed, on trial, judged), `lib/Do321/Learn/Outcomes.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
 | making a skill of kept lessons | `lib/Do321/Skill/Promote.rakumod` | `t/46-skills-from-lessons.rakutest` | |
 | how a skill folder is read, checked and carried | `lib/Do321/Skill/Bundle.rakumod`, `lib/Do321/Skill/Format.rakumod` | `t/62-skill-bundles.rakutest`, `t/47-skill-format.rakutest` | `docs/skill-bundles.md` |
 | which package an agent's name loads, and whether it is trusted | `lib/Do321/Trust.rakumod`, `lib/Do321/Trust/Digest.rakumod` | `t/03-trust.rakutest`, `t/02-digest.rakutest` | `schemas/trust-config.v1.json` |
@@ -54,7 +54,7 @@ Keyed by what someone wants to change. Open the first file named.
 ## Every module
 
 One line each: the one idea it holds. Two still hold more than one, and
-are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
+are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do321/Run.rakumod`).
 
 | Module | Holds |
 |---|---|
@@ -153,12 +153,12 @@ are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 | `lib/Do321/Harness/Recommend.rakumod` | which harness to run an agent on, as advice |
 | `lib/Do321/Harness/Versions.rakumod` | which version of a harness is trusted here |
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |
-| `lib/Do321/Learn.rakumod` | lessons, and what 321 keeps so the value of work can be seen |
-| `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
-| `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
-| `lib/Do321/Learn/Proposals.rakumod` | a lesson proposed from an outcome or a steer, put on trial, judged and kept or reverted |
+| `lib/Do321/Learn.rakumod` | the lessons: where they are kept, whose they are, which a run is told |
 | `lib/Do321/Learn/Measures.rakumod` | the work done, read from the runs' receipts and summed |
 | `lib/Do321/Learn/Outcomes.rakumod` | what came of a run: the outcome a person or a check gave it, kept beside the lessons |
+| `lib/Do321/Learn/Proposals.rakumod` | a lesson proposed from an outcome or a steer, put on trial, judged and kept or reverted |
+| `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
+| `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
 | `lib/Do321/Operations.rakumod` | operations, steps and reports as kept on disk, and their addresses |
 | `lib/Do321/Operations/Dossier.rakumod` | a step's dossier, worded, kept by digest and told beside the package |
 | `lib/Do321/Operations/Earlier.rakumod` | carrying over a store an earlier 321 kept as tracks |
@@ -174,10 +174,16 @@ are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 | `lib/Do321/Run/Choose.rakumod` | the one place a run's curation is asked for |
 | `lib/Do321/Run/Curate.rakumod` | how an agent decides what a piece of work needs |
 | `lib/Do321/Run/Dir.rakumod` | one directory a run, one writer a file |
+| `lib/Do321/Run/Directives.rakumod` | directives to a run under way: taken in order, applied once, summarised on the receipt |
 | `lib/Do321/Run/Evidence.rakumod` | what a receipt shows, in the order a person asks |
 | `lib/Do321/Run/Fold.rakumod` | a run's state, folded from its events |
 | `lib/Do321/Run/History.rakumod` | what the crew has done, read from the receipts |
-| `lib/Do321/Run/Host.rakumod` | the run host: one detached process a run |
+| `lib/Do321/Run/Host.rakumod` | hosting a run: the doors to launch a run or a package under a host of its own, and restart |
+| `lib/Do321/Run/Host/HostOfARun.rakumod` | the host of one run: it waits its turn, runs the session, keeps the log and the heartbeat |
+| `lib/Do321/Run/Host/PackageBeingHosted.rakumod` | a work package being hosted: checked, given a run directory, handed to a host |
+| `lib/Do321/Run/Host/RunBeingLaunched.rakumod` | a run typed by a person, being launched under a host |
+| `lib/Do321/Run/Host/Spawn.rakumod` | starting the host process of a run, detached from the terminal |
+| `lib/Do321/Run/Host/Stopping.rakumod` | stopping a run's host, and sweeping up what a host that is gone left behind |
 | `lib/Do321/Run/Plan.rakumod` | the execution plan a run is pinned to before it begins |
 | `lib/Do321/Run/Resources.rakumod` | what a piece of work may be given besides its workspace |
 | `lib/Do321/Run/Session/AnswersToItsControllers.rakumod` | controllers on a run: their context in the prompt, the hooks that report back, the finished work put to each |
@@ -190,7 +196,6 @@ are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 | `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod` | what a run may do: its effective grants, the exact approval, and what a person may do about a need |
 | `lib/Do321/Run/Tool.rakumod` | the bounded interface between a procedure and an outside tool |
 | `lib/Do321/Run/Words.rakumod` | the words that act on runs, the same at the terminal and in Mission Control |
-| `lib/Do321/Run/Directives.rakumod` | directives to a run under way: taken in order, applied once, summarised on the receipt |
 | `lib/Do321/Screen.rakumod` | what a command says, as values, before it is text |
 | `lib/Do321/Screen/Catalogue.rakumod` | each screen built from facts: one function a screen, nothing printed |
 | `lib/Do321/Screen/Look.rakumod` | how 321 speaks to a person: every command's words pass through it |

@@ -379,3 +379,14 @@ sub record-ended(RunDir $r, %basis --> Bool) is export {
     try $r.live-file.unlink if $ok;
     $ok;
 }
+
+# ------------------------------------------------- what a hosted run keeps beside it
+
+#| What a linked issued package is told beside it, kept with its run.
+sub dossier-file($rd --> IO::Path) is export { $rd.dir.add('dossier.json') }
+
+#| Where a hosted continuation keeps the receipt it goes on from.
+sub continued-file(RunDir $r --> IO::Path) is export { $r.dir.add('continued-receipt.json') }
+
+#| Where a hosted follow-up keeps the receipt of the run it follows.
+sub follows-file(RunDir $r --> IO::Path) is export { $r.dir.add('follows-receipt.json') }

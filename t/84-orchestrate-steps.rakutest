@@ -11,6 +11,7 @@ use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::Run::Dir;
 use Do321::Run::Host;
+use Do321::Run::Host::Stopping;
 use Do321::Orchestrate;
 use Do321::Operations;
 

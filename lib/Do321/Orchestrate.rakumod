@@ -25,6 +25,7 @@ use Do321::Trust;
 use Do321::Sys;
 use Do321::Run::Dir;
 use Do321::Run::Host;
+use Do321::Run::Host::Stopping;
 use Do321::Learn;
 use Do321::Operations;
 

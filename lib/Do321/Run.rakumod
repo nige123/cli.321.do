@@ -8,7 +8,6 @@ unit module Do321::Run;
 #| Authority is decided here, once, before any adapter runs.  Nothing an
 #| adapter or an agent says afterwards widens it.
 
-use Data::Native;
 use Do321::JSON;
 use Do321::Protocol::Shape;
 use Do321::Protocol;
@@ -16,8 +15,6 @@ use Do321::Async;
 use Do321::Harness::Adapter;
 use Do321::Trust;
 use Do321::Controller;
-use Do321::Harness::Enforcement;
-use Do321::Harness::Models;
 use Do321::Run::Plan;
 use Do321::Run::Resources;
 use Do321::Skill::Bundle;
