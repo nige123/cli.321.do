@@ -14,6 +14,7 @@ use Do321::Protocol;
 use Do321::Harness::Adapter;
 use Do321::Run::Resources;
 use Do321::Skill::Bundle;
+use Do321::Run::Session::Words;
 
 role FillsItsReceipt is export {
     #| The conditions, aligned to the contract by index and never reordered.
@@ -25,7 +26,7 @@ role FillsItsReceipt is export {
             my $c = $i < $out.conditions.elems ?? $out.conditions[$i] !! Any;
             @conds.push($c.defined && ($c<met> || ($c<proof> // '') ne '')
                 ?? doc('ConditionProof', met => so $c<met>, proof => $c<proof>)
-                !! doc('ConditionProof', met => False, proof => 'no answer was reported for this condition'));
+                !! doc('ConditionProof', met => False, proof => NO-ANSWER-WAS-REPORTED-FOR-THIS-CONDITION));
         }
         %r<conditions> = @conds;
     }
@@ -64,7 +65,7 @@ role FillsItsReceipt is export {
             next unless @p;
             %r<evidence><errors> = [
                 |@(%r<evidence><errors> // []),
-                "the folder of the skill {%sk<id>} changed during the run: {@p.join('; ')}"
+                the-skills-folder-changed-during-the-run(%sk<id>, @p.join('; '))
             ];
         }
     }
@@ -79,7 +80,7 @@ role FillsItsReceipt is export {
         for @ev.grep({ .<changedThoughReadOnly> }) -> %e {
             %r<evidence><errors> = [
                 |@(%r<evidence><errors> // []),
-                "the resource '{%e<name>}' was given to read and was changed during the run"
+                a-resource-given-to-read-was-changed(%e<name>)
             ];
         }
     }
@@ -89,11 +90,11 @@ role FillsItsReceipt is export {
         my %r := self.receipt;
         return unless %r<status> eq STATUS-STOPPED;
         %r<stop> = self.dir.stop-info(self.now.());
-        %r<summary> = 'stopped: ' ~ %r<stop><reason> if %r<summary> eq '' || %r<summary> eq $out.summary;
+        %r<summary> = stopped-and-why(%r<stop><reason>) if %r<summary> eq '' || %r<summary> eq $out.summary;
         return unless $out.external-action.defined;
         %r<uncertain> = [
             |@(%r<uncertain> // []),
-            'an external action was recorded before the stop; it is not undone'
+            AN-EXTERNAL-ACTION-IS-NOT-UNDONE
         ];
     }
 

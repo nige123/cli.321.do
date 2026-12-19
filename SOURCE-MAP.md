@@ -225,10 +225,13 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Run.rakumod` | executing one work package: the session's story and its attempt loop, the runner, the directives; its parts are under `Run/Session/` |
 | `lib/Do321/Run/Choose.rakumod` | the one place a run's curation is asked for |
 | `lib/Do321/Run/Curate.rakumod` | how an agent decides what a piece of work needs |
+| `lib/Do321/Run/Curate/Words.rakumod` | what curation says: what is wrong with a curation document, a kind of work or a profile the agent does not have, and each reason for the profile it chose |
 | `lib/Do321/Run/Dir.rakumod` | one directory a run, one writer a file |
+| `lib/Do321/Run/Dir/Words.rakumod` | what a run's directory says: why a directory or file cannot be used, why a run cannot be found by the name given, why a request to a run is not sent or believed, where a run stands |
 | `lib/Do321/Run/Directives.rakumod` | directives to a run under way: taken in order, applied once, summarised on the receipt |
 | `lib/Do321/Run/Directives/Words.rakumod` | why a directive to a run under way is rejected |
 | `lib/Do321/Run/Evidence.rakumod` | what a receipt shows, in the order a person asks |
+| `lib/Do321/Run/Evidence/Words.rakumod` | what a receipt's view says: the value of each row in `321 receipt show` and on Mission Control's evidence pane |
 | `lib/Do321/Run/Fold.rakumod` | a run's state, folded from its events |
 | `lib/Do321/Run/Fold/Words.rakumod` | what a run's conversation says of the run itself: its notes, the mark on a thing you sent, its tokens, model and cost |
 | `lib/Do321/Run/History.rakumod` | what the crew has done, read from the receipts |
@@ -238,10 +241,12 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Run/Host/RunBeingLaunched.rakumod` | a run typed by a person, being launched under a host |
 | `lib/Do321/Run/Host/Spawn.rakumod` | starting the host process of a run, detached from the terminal |
 | `lib/Do321/Run/Host/Stopping.rakumod` | stopping a run's host, and sweeping up what a host that is gone left behind |
+| `lib/Do321/Run/Host/Words.rakumod` | what hosting a run says (shared by the modules under `Run/Host/`): why a run cannot be launched or a package hosted, what the host says of itself, why a request was refused, how a run was stopped |
 | `lib/Do321/Run/Plan.rakumod` | the execution plan a run is pinned to before it begins |
 | `lib/Do321/Run/Plan/Words.rakumod` | what an execution plan says: why a harness cannot run what was asked, what stood in, the configuration in a few words |
 | `lib/Do321/Run/Prompt/Words.rakumod` | what a run is told before it starts: the prompt a harness is handed, heading by heading |
 | `lib/Do321/Run/Resources.rakumod` | what a piece of work may be given besides its workspace |
+| `lib/Do321/Run/Resources/Words.rakumod` | what is said of a resource: why an address cannot be kept, a resource added or found, or a worktree made of one |
 | `lib/Do321/Run/Runner/Words.rakumod` | what the session and the runner say of a run: why a package is refused, what a completion check came to, the guarantees, why this harness |
 | `lib/Do321/Run/Session/AnswersToItsControllers.rakumod` | controllers on a run: their context in the prompt, the hooks that report back, the finished work put to each |
 | `lib/Do321/Run/Session/ChecksBeforeItStarts.rakumod` | what stops a run before it starts: the package, the receipt it goes on from, the agent's own IZ4 |
@@ -250,6 +255,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Run/Session/KeepsToItsLimits.rakumod` | the time and budget a run keeps to, and what ends it when one is reached |
 | `lib/Do321/Run/Session/KeepsWhatItWasGiven.rakumod` | what 321 put before the harness in an attempt: hashed, logged, and one salted digest on the receipt |
 | `lib/Do321/Run/Session/SeesItsSkillsUsed.rakumod` | what a run saw of the skills pinned for it, and the receipt's account of each |
+| `lib/Do321/Run/Session/Words.rakumod` | what a run's session says (shared by the roles under `Run/Session/`): why a package is refused, what may not be granted, what its controllers did, which limit ended it, why it ends blocked |
 | `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod` | what a run may do: its effective grants, the exact approval, and what a person may do about a need |
 | `lib/Do321/Run/Tool.rakumod` | the bounded interface between a procedure and an outside tool |
 | `lib/Do321/Run/Tool/Words.rakumod` | what a bound tool says: why an approval does not hold, why a call to dp is refused, a status or a plan in a line, what the engine did |

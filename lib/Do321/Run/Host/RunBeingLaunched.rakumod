@@ -17,6 +17,8 @@ use Do321::Harness::Names;
 use Do321::Run::Resources;
 use Do321::Operations::Dossier;
 use Do321::Run::Host::Spawn;
+use Do321::Run::Dir::Words;
+use Do321::Run::Host::Words;
 
 #| A run on its way to being launched: what was asked for it, and what
 #| each stage worked out for the stages after it.  A stage gives the
@@ -59,7 +61,7 @@ class RunBeingLaunched is export {
 
     #| (the run's directory, nothing) or (no directory, why not).
     method launch(--> List) {
-        return (RunDir, 'say what the agent should do') if $!request.trim eq '';
+        return (RunDir, SAY-WHAT-THE-AGENT-SHOULD-DO) if $!request.trim eq '';
         my $why = self!read-the-receipt-it-follows
             // self!choose-its-harness
             // self!load-its-agent
@@ -77,9 +79,9 @@ class RunBeingLaunched is export {
     #| A follow-up goes on from a receipt: a run still going has none
     method !read-the-receipt-it-follows(--> Str) {
         with $!follows {
-            return "{.short} has no receipt yet; a run is talked to while it works with steer" unless .receipt-file.e;
+            return it-has-no-receipt-yet-so-steer-it(.short) unless .receipt-file.e;
             $!prev-bytes = try .receipt-file.slurp(:bin);
-            return "cannot read {.short}'s receipt: {$!.message}" if $!;
+            return cannot-read-the-receipt-of-the-run(.short, $!.message) if $!;
         }
         Str;
     }
@@ -121,7 +123,7 @@ class RunBeingLaunched is export {
         # Two runs that write never share a workspace: the second is refused,
         # or given a worktree of its own.
         if $!ws ne '' && $!isolate {
-            return "$!ws is not a git repository, so a run cannot have a worktree of it" unless $!kind eq 'git';
+            return no-worktree-of-what-is-not-a-repository($!ws) unless $!kind eq 'git';
             my ($path, $base, $why) = make-worktree($!ws, $!home);
             return $why with $why;
             %!isolation =
@@ -164,8 +166,7 @@ class RunBeingLaunched is export {
         if @over {
             drop-worktree(%!isolation) if %!isolation;
             unstage-dossier(%!wp, :home($!home));
-            return "$!agent-name would be granted {@over.join(', ')}, "
-                ~ "which the run that delegates to it may not hand on";
+            return it-would-be-granted-what-may-not-be-handed-on($!agent-name, @over.join(', '));
         }
         if $!max-usd.defined && ((%!wp<capabilities><limits><maxUsd> // Inf) > $!max-usd) {
             %!wp<capabilities><limits><maxUsd> = $!max-usd.Num;
@@ -185,7 +186,7 @@ class RunBeingLaunched is export {
         my ($found, $) = resolve-resources($!home, @(%!wp<resources> // []));
         for @$found.grep({ .<kind> eq 'git' && .<access> eq ACCESS-WRITE }) -> %r {
             my ($path, $base, $why) = make-worktree(%r<path>, $!home);
-            return self!take-back-the-worktrees("the resource '{%r<name>}': $why") with $why;
+            return self!take-back-the-worktrees(of-the-resource-named(%r<name>, $why)) with $why;
             %!res-at{%r<name>} = %(
                 path => $path,
                 of   => %r<path>,
@@ -218,7 +219,7 @@ class RunBeingLaunched is export {
             return $why;
         }
         my $ps = validate-work-package(%!wp);
-        if $ps { unstage-dossier(%!wp, :home($!home)); return "the follow-up package is not valid: $ps" }
+        if $ps { unstage-dossier(%!wp, :home($!home)); return the-follow-up-package-is-not-valid($ps) }
         Str;
     }
 
@@ -228,8 +229,7 @@ class RunBeingLaunched is export {
         my $allowed = $!cfg.policy<capabilityCeiling> // return Str;
         for @(%!wp<capabilities><granted> // []) -> $c {
             next if $c (elem) @$allowed;
-            return "local policy does not allow $c, which {$!follows.short} ran with "
-                ~ "(policy.capabilityCeiling in {$!cfg.path})";
+            return local-policy-does-not-allow-what-it-ran-with($c, $!follows.short, $!cfg.path);
         }
         Str;
     }
@@ -242,8 +242,7 @@ class RunBeingLaunched is export {
             # Control files rely on rename and O_EXCL meaning the same thing to
             # every reader: on a network filesystem they may not.
             with weak-filesystem(runs-root($!home).Str) {
-                die "{runs-root($!home)} is on $_, and runs need a local filesystem; "
-                    ~ "set DO_321_HOME to a local directory" if $_ ne '';
+                die runs-need-a-local-filesystem(runs-root($!home), $_) if $_ ne '';
             }
             my $r = run-dir(%!wp<packageId>, $!home);
             private-dir($r.dir);
@@ -253,8 +252,8 @@ class RunBeingLaunched is export {
         # a refusal that already says what to do needs no preface
         if $! {
             unstage-dossier(%!wp, :home($!home));
-            my $says-what-to-do = $!.message.contains('DO_321_HOME') || $!.message.contains('not safe to use');
-            return ($says-what-to-do ?? '' !! 'cannot make the run directory: ') ~ $!.message;
+            my $says-what-to-do = $!.message.contains('DO_321_HOME') || $!.message.contains(NOT-SAFE-TO-USE);
+            return ($says-what-to-do ?? '' !! CANNOT-MAKE-THE-RUN-DIRECTORY) ~ $!.message;
         }
         Str;
     }
@@ -307,7 +306,7 @@ class RunBeingLaunched is export {
     #| The host, in a session of its own, so the run outlives this terminal.
     method !start-its-host(--> Str) {
         my $spawned = spawn-host($!rd);
-        with $spawned { unstage-dossier(%!wp, :home($!home)); return "the host did not start: $spawned" }
+        with $spawned { unstage-dossier(%!wp, :home($!home)); return the-host-did-not-start($spawned) }
         Str;
     }
 }

@@ -3,6 +3,7 @@ unit module Do321::Run::Resources;
 use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Protocol;
+use Do321::Run::Resources::Words;
 
 #| The things a piece of work may be given besides its workspace: other
 #| repositories, a directory of documents, one file.
@@ -34,11 +35,10 @@ sub resource-name-ok(Str $n --> Bool) is export {
 #| be copied into every package and receipt that names the resource.
 sub address-problem(Str $url --> Str) is export {
     return '' if $url eq '';
-    return 'an address is one line' if $url.contains("\n");
-    return 'the address carries credentials (the part before @); keep the address without them '
-        ~ 'and let git find the credentials on this machine'
+    return AN-ADDRESS-IS-ONE-LINE if $url.contains("\n");
+    return THE-ADDRESS-CARRIES-CREDENTIALS
         if $url ~~ / ^ <[a..z A..Z]> <[a..z A..Z 0..9 + . -]>* '://' <-[/@]>* '@' /;
-    return 'the address carries a token in its query; keep the address without it'
+    return THE-ADDRESS-CARRIES-A-TOKEN
         if $url ~~ / <[?&]> [ 'token' | 'access_token' | 'key' | 'password' ] '=' /;
     '';
 }
@@ -87,12 +87,12 @@ sub resources(IO::Path $home --> List) is export {
 
 #| Say where a resource is on this machine.  Returns (resource, error).
 sub add-resource(IO::Path $home, Str $name, Str $path, Str :$url = '' --> List) is export {
-    return (Nil, "'$name' is not a name a resource can have: letters, digits, dot, dash and underscore")
+    return (Nil, not-a-name-a-resource-can-have($name))
         unless resource-name-ok($name);
-    return (Nil, "'workspace' is the run's own working area, and is not a resource's name") if $name eq 'workspace';
+    return (Nil, WORKSPACE-IS-NOT-A-RESOURCES-NAME) if $name eq 'workspace';
     my $abs = (try $path.IO.absolute.IO.resolve.Str) // '';
     my $kind = $abs ne '' ?? kind-at($abs) !! '';
-    return (Nil, "nothing is at $path") if $kind eq '';
+    return (Nil, nothing-is-at-the-path($path)) if $kind eq '';
     with address-problem($url) { return (Nil, $_) if $_ ne '' }
     my %r = read-store($home);
     my %new = kind => $kind, path => $abs;
@@ -136,13 +136,12 @@ my sub find-a-resource(%ref, @known, %at) {
     my $hit = @known.first({ .<name> eq $name })
         // ($url ne '' ?? @known.first({ same-address((.<url> // '').Str, $url) }) !! Nil);
     without $hit {
-        return "the resource '$name' is not known on this machine; say where it is: 321 resources add $name <path>"
-            ~ ($url ne '' ?? " --url $url" !! '');
+        return the-resource-is-not-known-here($name, $url);
     }
     my %here = %at{$name} ~~ Associative ?? %at{$name}.Hash !! {};
     my $path = (%here<path> // $hit<path> // '').Str;
     my $kind = kind-at($path);
-    return "the resource '$name' was at $path, and nothing is there now" if $kind eq '';
+    return the-resource-is-no-longer-there($name, $path) if $kind eq '';
     my %f = name => $name, kind => $kind, path => $path, access => $access;
     %f<url> = ($hit<url> // $url).Str if ($hit<url> // $url).Str ne '';
     %f<worktreeOf> = %here<of>.Str if (%here<of> // '') ne '';
@@ -209,12 +208,12 @@ sub make-worktree(Str $ws, IO::Path $home --> List) is export {
     my $head = run 'git', '-C', $ws, 'rev-parse', 'HEAD', :out, :err;
     my $base = $head.out.slurp(:close).trim;
     $head.err.slurp(:close);
-    return (Str, Str, "$ws has no commit yet, so there is nothing to make a worktree of")
+    return (Str, Str, nothing-to-make-a-worktree-of($ws))
         if $head.exitcode != 0 || $base eq '';
     my $add = run 'git', '-C', $ws, 'worktree', 'add', '--detach', $path, $base, :out, :err;
     $add.out.slurp(:close);
     my $err = $add.err.slurp(:close);
-    return (Str, Str, "git could not make a worktree: {$err.lines.grep(*.trim ne '').tail // 'it said nothing'}")
+    return (Str, Str, git-could-not-make-a-worktree($err.lines.grep(*.trim ne '').tail // GIT-SAID-NOTHING))
         if $add.exitcode != 0;
     ($path, $base, Str);
 }

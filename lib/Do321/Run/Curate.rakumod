@@ -24,6 +24,7 @@ use Do321::Harness::Models;
 use Do321::Run::Plan;
 use Do321::Figures;
 use Do321::Settings;
+use Do321::Run::Curate::Words;
 
 constant SCHEMA-CURATION is export = 'curation.v1';
 
@@ -56,40 +57,40 @@ class X::Do321::Run::Curate is Exception is export {
 #| What is wrong with a curation document, nothing when it is sound.
 sub curation-problems(%c --> List) is export {
     my @p;
-    @p.push("schema must be {SCHEMA-CURATION}") unless (%c<schema> // '') eq SCHEMA-CURATION;
+    @p.push(the-curation-schema-must-be(SCHEMA-CURATION)) unless (%c<schema> // '') eq SCHEMA-CURATION;
     my %profiles = (%c<profiles> // {}) ~~ Associative ?? %(%c<profiles> // {}) !! %();
-    @p.push('profiles must name at least one profile') unless %profiles;
+    @p.push(PROFILES-MUST-NAME-A-PROFILE) unless %profiles;
     for %profiles.sort(*.key) -> $kv {
         my ($name, $v) = $kv.key, $kv.value;
-        unless $v ~~ Associative { @p.push("profiles.$name must be an object"); next }
-        @p.push("profiles.$name.tier must be one of {tiers().join(', ')}") unless tier-rank(($v<tier> // '').Str) >= 0;
-        @p.push("profiles.$name.effort must be one of {efforts().join(', ')}")
+        unless $v ~~ Associative { @p.push(a-profile-must-be-an-object($name)); next }
+        @p.push(a-profiles-tier-must-be-one-of($name, tiers().join(', '))) unless tier-rank(($v<tier> // '').Str) >= 0;
+        @p.push(a-profiles-effort-must-be-one-of($name, efforts().join(', ')))
             unless ($v<effort> // '') eq '' || effort-rank(($v<effort> // '').Str) >= 0;
         # A profile is a class and an effort and nothing else: a vendor's
         # model named here would tie the agent to it.
-        @p.push("profiles.$name names a model: a profile asks for a class, never a vendor's model") if $v<model>:exists;
+        @p.push(a-profile-names-a-model($name)) if $v<model>:exists;
     }
     my @order = @(%c<order> // []);
-    @p.push('order must list the profiles, least first') unless @order;
-    for @order -> $o { @p.push("order: no profile is called '$o'") unless %profiles{$o}:exists }
-    @p.push("default: no profile is called '{%c<default> // ''}'") unless %profiles{(%c<default> // '').Str}:exists;
+    @p.push(ORDER-MUST-LIST-THE-PROFILES) unless @order;
+    for @order -> $o { @p.push(the-order-names-no-such-profile($o)) unless %profiles{$o}:exists }
+    @p.push(the-default-names-no-such-profile(%c<default> // '')) unless %profiles{(%c<default> // '').Str}:exists;
     for @(%c<tasks> // []).kv -> $i, $t {
-        unless $t ~~ Associative { @p.push("tasks[$i] must be an object"); next }
-        @p.push("tasks[$i].type must be a short lower-case name")
+        unless $t ~~ Associative { @p.push(a-task-must-be-an-object($i)); next }
+        @p.push(a-tasks-type-must-be-a-short-name($i))
             unless ($t<type> // '') ~~ Str && ($t<type> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
-        @p.push("tasks[$i].profile: no profile is called '{$t<profile> // ''}'")
+        @p.push(a-task-names-no-such-profile($i, $t<profile> // ''))
             unless %profiles{($t<profile> // '').Str}:exists;
-        @p.push("tasks[$i].words must list the words that mark this kind of work") unless @($t<words> // []);
+        @p.push(a-task-must-list-its-words($i)) unless @($t<words> // []);
     }
     my $max = %c<maxEscalations> // 0;
-    @p.push('maxEscalations must be 0, 1, 2 or 3') unless $max ~~ Int && 0 <= $max <= 3;
+    @p.push(MAX-ESCALATIONS-MUST-BE-UP-TO-THREE) unless $max ~~ Int && 0 <= $max <= 3;
     for @(%c<escalateOn> // []) -> $e {
-        @p.push("escalateOn: '$e' is not harness_failure or unmet_conditions")
+        @p.push(not-a-reason-to-escalate($e))
             unless $e eq 'harness_failure' | 'unmet_conditions';
     }
     # Curation asks for a configuration.  It has no word for a grant or a limit.
     for <grants capabilities limits permissions network> -> $k {
-        @p.push("$k has no place in curation: it grants nothing and moves no limit") if %c{$k}:exists;
+        @p.push(it-has-no-place-in-curation($k)) if %c{$k}:exists;
     }
     @p.List;
 }
@@ -101,10 +102,10 @@ sub default-curation(--> Hash) is export { parse-json(DEFAULT) }
 sub read-curation($text --> Hash) is export {
     return default-curation() unless $text.defined && $text.trim ne '';
     my $c = try parse-json($text);
-    X::Do321::Run::Curate.new(message => "curation: {$!.message}").throw if $!;
-    X::Do321::Run::Curate.new(message => 'curation: must be a JSON object').throw unless $c ~~ Associative;
+    X::Do321::Run::Curate.new(message => the-curation-cannot-be-used($!.message)).throw if $!;
+    X::Do321::Run::Curate.new(message => THE-CURATION-MUST-BE-A-JSON-OBJECT).throw unless $c ~~ Associative;
     my @p = curation-problems($c);
-    X::Do321::Run::Curate.new(message => "curation: {@p[0]}").throw if @p;
+    X::Do321::Run::Curate.new(message => the-curation-cannot-be-used(@p[0])).throw if @p;
     %$c;
 }
 
@@ -115,7 +116,7 @@ sub task-of(%c, Str $objective, Str $stated = '' --> List) is export {
     my @tasks = @(%c<tasks> // []);
     if $stated ne '' {
         my $kinds = @tasks.map(*<type>).join(', ');
-        my $message = "no kind of work is called '$stated' for this agent (it tells apart: $kinds)";
+        my $message = no-such-kind-of-work-for-this-agent($stated, $kinds);
         X::Do321::Run::Curate.new(:$message).throw unless @tasks.first({ .<type> eq $stated });
         return ($stated, 'stated', '');
     }
@@ -182,11 +183,11 @@ my class Choosing {
 
     #| A person who named the profile made the choice.
     method take-the-profile-named(Str $profile, %profiles) {
-        my $message = "no profile is called '$profile' for this agent (it has: {@!order.join(', ')})";
+        my $message = no-such-profile-for-this-agent($profile, @!order.join(', '));
         X::Do321::Run::Curate.new(:$message).throw unless %profiles{$profile}:exists;
         $!chosen = $profile;
         @!overrides.push("profile $profile");
-        @!reasons.push("you asked for $profile");
+        @!reasons.push(you-asked-for-the-profile($profile));
     }
 
     #| What people said of comparable runs moves the choice one step, and
@@ -197,15 +198,14 @@ my class Choosing {
         my %e = self.evidence($chosen);
         if %e<judged> >= MIN-JUDGED && %e<accepted> * 2 < %e<judged> && self.rank($chosen) < @!order.end {
             my $up = @!order[self.rank($chosen) + 1];
-            return self!move-to($up, "{%e<judged> - %e<accepted>} of {%e<judged>} comparable runs on $chosen "
-                ~ "were not accepted: $up is used");
+            return self!move-to($up,
+                most-were-not-accepted-so-step-up(%e<judged> - %e<accepted>, %e<judged>, $chosen, $up));
         }
         return unless self.rank($chosen) > 0;
         my $down = @!order[self.rank($chosen) - 1];
         my %d = self.evidence($down);
         return unless %d<judged> >= MIN-JUDGED && %d<accepted> * 5 >= %d<judged> * 4;
-        self!move-to($down, "{%d<accepted>} of {%d<judged>} comparable runs on $down were accepted: "
-            ~ "the cheaper configuration is used");
+        self!move-to($down, the-cheaper-one-was-accepted-so-step-down(%d<accepted>, %d<judged>, $down));
     }
 
     #| The budget: step down while comparable runs say this costs more
@@ -217,8 +217,7 @@ my class Choosing {
             my %e = self.evidence($chosen);
             last unless %e<usdRuns> >= MIN-JUDGED && %e<medianUsd> > $max-usd;
             my $down = @!order[self.rank($chosen) - 1];
-            self!move-to($down, sprintf('comparable runs on %s cost about $%.2f and the limit is $%.2f: %s is used',
-                $chosen, %e<medianUsd>, $max-usd, $down));
+            self!move-to($down, it-costs-more-than-the-limit($chosen, %e<medianUsd>, $max-usd, $down));
         }
     }
 
@@ -226,31 +225,29 @@ my class Choosing {
     #| this count as its reason.
     method say-what-it-rests-on(%ev) {
         my $chosen = $!chosen;
-        return if @!reasons.first(*.contains("comparable runs on $chosen were"));
+        return if @!reasons.first(*.contains(comparable-runs-on-it-were($chosen)));
         @!reasons.push(what-comparable-runs-say(%ev, $chosen));
     }
 
     #| What the comparable runs on the chosen profile say, in words.
     my sub what-comparable-runs-say(%ev, Str $chosen --> Str) {
-        return "{%ev<accepted>} of {%ev<judged>} comparable runs on $chosen were accepted" if %ev<judged> >= MIN-JUDGED;
-        return "no comparable run on $chosen yet" unless %ev<comparable> > 0;
-        my $runs = "{%ev<comparable>} comparable run{%ev<comparable> == 1 ?? '' !! 's'}";
-        "$runs on $chosen, {%ev<judged>} with a word said of {%ev<judged> == 1 ?? 'it' !! 'them'}: too few to weigh";
+        return so-many-comparable-runs-were-accepted(%ev<accepted>, %ev<judged>, $chosen) if %ev<judged> >= MIN-JUDGED;
+        return no-comparable-run-yet($chosen) unless %ev<comparable> > 0;
+        too-few-comparable-runs-to-weigh(%ev<comparable>, %ev<judged>, $chosen);
     }
 }
 
 #| Why the agent's usual profile for this work is where the choice starts.
 my sub why-the-usual(Str $from, Str $type, Str $word, $usual --> Str) {
-    return "you said this is $type work: {$usual} is what the agent uses for it" if $from eq 'stated';
-    return "the request reads as $type work (it says '$word'): {$usual} is what the agent uses for it"
-        if $from eq 'matched';
-    "the request names no kind of work the agent tells apart: its usual, {$usual}, is used";
+    return you-said-what-work-this-is($type, $usual) if $from eq 'stated';
+    return the-request-reads-as-such-work($type, $word, $usual) if $from eq 'matched';
+    the-request-names-no-kind-of-work($usual);
 }
 
 #| What makes an earlier run comparable, in words.
 my sub comparable-basis(Str $type, Str $place --> Str) {
-    $type eq '' ?? 'no kind of work was read, so no earlier run is comparable'
-        !! 'the same agent on ' ~ $type ~ ' work' ~ ($place ne '' ?? " in {$place.IO.basename}" !! '');
+    $type eq '' ?? NO-EARLIER-RUN-IS-COMPARABLE
+        !! the-same-agent-on-such-work($type) ~ ($place ne '' ?? in-the-same-place($place.IO.basename) !! '');
 }
 
 #| Choose what to ask the runtime for.
@@ -285,7 +282,7 @@ sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$
 
     my $ask-effort = (%profiles{$chosen}<effort> // '').Str;
     if $effort ne '' {
-        X::Do321::Run::Curate.new(message => "--effort must be one of {efforts().join(', ')}").throw
+        X::Do321::Run::Curate.new(message => the-effort-must-be-one-of(efforts().join(', '))).throw
             unless effort-rank($effort) >= 0;
         $ask-effort = $effort;
         $choice.overrides.push("effort $effort");

@@ -12,6 +12,7 @@ use Do321::Run::Fold;
 use Do321::Trust::Issuers;
 use Do321::Run::Host::Stopping;
 use Do321::Settings;
+use Do321::Run::Host::Words;
 
 constant HOST-VERSION is export = '0.24.0';
 
@@ -50,12 +51,13 @@ sub queue-reason(RunDir $r, @behind --> Str) is export {
     my @in-ws = @behind.grep({ $ws ne '' && (.run<workspace> // '') eq $ws });
     my @mine = @(%me<queue><leases> // []).map(*.Str);
     my @held = @behind.map({ |@(.run<queue><leases> // []) }).grep({ $_ eq any(@mine) }).unique;
-    my $names = @behind.map({ "{.run<agent><displayName> // .run<agent><name> // 'a run'} {.short}" }).join(', ');
-    return "$names {@behind == 1 ?? 'holds' !! 'hold'} {@held.join(', ')}, which it needs" if @held && !@in-ws;
-    my $are = @behind == 1 ?? 'is' !! 'are';
-    return "$names $are ahead of it in $ws" if @in-ws;
-    "{%me<agent><displayName> // 'the agent'} works on {(%me<queue> // {})<limit>} at once here, "
-        ~ "and $names $are ahead";
+    my $names = @behind.map({
+        "{.run<agent><displayName> // .run<agent><name> // A-RUN-WITH-NO-NAME} {.short}"
+    }).join(', ');
+    return they-hold-what-it-needs($names, +@behind, @held.join(', ')) if @held && !@in-ws;
+    return they-are-ahead-of-it-in($names, +@behind, $ws) if @in-ws;
+    the-agent-works-on-so-many-at-once(%me<agent><displayName> // THE-AGENT-WITH-NO-NAME,
+        (%me<queue> // {})<limit>, $names, +@behind);
 }
 
 #| The host of one run: the process that starts the runtime as its own
@@ -102,13 +104,13 @@ class HostOfARun is export {
     #| Why this directory cannot be hosted, as the exit code; nothing where it can.
     method !cannot-host-it(--> Int) {
         with unsafe-dir($!r.dir.Str) {
-            note "321 host: {$!r.dir} is not safe to use: $_" ~ remedy($!r.dir, $_);
+            note the-host-cannot-use-its-directory($!r.dir, $_, remedy($!r.dir, $_));
             return 70;
         }
         return 64 unless valid-run-id($!r.id) && $!r.run-file.e && $!r.package-file.e;
         # one host per run: the live marker is taken exclusively
         unless create-exclusive($!r.live-file.Str, '') {
-            note "321 host: run {$!r.id} already has a host";
+            note the-run-already-has-a-host($!r.id);
             return 70;
         }
         Int;
@@ -170,7 +172,7 @@ class HostOfARun is export {
             cpuSeconds => ($ticks / 100).round(0.1),
             rssBytes   => $rss,
             processes  => +@below,
-            basis      => '/proc, every process below the host'
+            basis      => USAGE-IS-READ-FROM-PROC
         );
         try write-atomic($!r.status-file, encode-json-pretty(%d) ~ "\n");
     }
@@ -187,7 +189,7 @@ class HostOfARun is export {
         my %pkg = (read-json-file($!r.package-file) // {}).Hash;
         my $expires = (%pkg<expiresAt> // '') ne '' ?? (try DateTime.new(%pkg<expiresAt>.Str).Instant) !! Nil;
         my $said = '';
-        my $why = 'its turn';
+        my $why = ITS-TURN-CAME;
         loop {
             my @behind = ahead-of($!r, $!r.dir.parent.parent);
             last unless @behind;
@@ -195,7 +197,7 @@ class HostOfARun is export {
             self.write-status();
             my $go = self!take-what-was-said-while-it-waits;
             # a package that expires while it waits is put to the runtime, which says so on the receipt
-            $go = 'its package expired while it waited' if $expires.defined && now > $expires;
+            $go = ITS-PACKAGE-EXPIRED-WHILE-IT-WAITED if $expires.defined && now > $expires;
             if $go.defined { $why = $go; last }
             sleep 0.5;
         }
@@ -230,7 +232,7 @@ class HostOfARun is export {
             when 'stop' {
                 $!stop-first = True;
                 @!early.push(%d);
-                return 'stopped while it waited';
+                return STOPPED-WHILE-IT-WAITED;
             }
             when 'resume' {
                 self.record('host', 'directive_delivered', %(
@@ -240,7 +242,7 @@ class HostOfARun is export {
                     seq         => 0
                 ));
                 self.record('host', 'directive_applied', %( directiveId => %d<directiveId> ));
-                return 'asked to go now';
+                return ASKED-TO-GO-NOW;
             }
             default {
                 @!early.push(%d);
@@ -253,7 +255,7 @@ class HostOfARun is export {
     method !refuse-what-was-not-read(%t) {
         self.record('host', 'directive_refused', %(
             directiveId => %t<directiveId>,
-            reason      => "the request was not read: {%t<refused>}"
+            reason      => the-request-was-not-read(%t<refused>)
         ));
     }
 
@@ -323,7 +325,7 @@ class HostOfARun is export {
             my $id = %d<directiveId>;
             if %!seen{$id}++ { self.record('host', 'directive_duplicate', %( directiveId => $id )); return }
             if $!ended {
-                self.record('host', 'directive_refused', %( directiveId => $id, reason => 'the run has ended' ));
+                self.record('host', 'directive_refused', %( directiveId => $id, reason => THE-RUN-HAS-ENDED ));
                 return;
             }
             my %w = self!as-a-work-directive(%d, $id);
@@ -340,7 +342,7 @@ class HostOfARun is export {
             else {
                 $!seq--;
                 self.record('host', 'directive_refused',
-                    %( directiveId => $id, reason => 'the runtime is no longer listening' ));
+                    %( directiveId => $id, reason => THE-RUNTIME-IS-NO-LONGER-LISTENING ));
             }
         });
     }
@@ -370,7 +372,7 @@ class HostOfARun is export {
             self.deliver(%(
                 directiveId => new-ulid(),
                 kind        => 'stop',
-                reason      => "signal {$s.Str} to the host",
+                reason      => a-signal-to-the-host($s.Str),
                 from        => { client => 'signal' }
             ));
         });
@@ -449,7 +451,7 @@ class HostOfARun is export {
         if !$!r.receipt-file.e {
             self.record('host', 'runtime_exited', %( exitCode => $exit, receipt => False ));
             record-ended($!r, %(
-                summary    => "the runtime exited $exit without writing a receipt",
+                summary    => the-runtime-exited-without-a-receipt($exit),
                 exitCode   => $exit,
                 lastSeq    => $!log.seq,
                 observedBy => 'host'
@@ -469,7 +471,7 @@ class HostOfARun is export {
         for take-inbox($!r) -> %t {
             self.record('host', 'directive_refused', %(
                 directiveId => %t<directiveId> // %t<directive><directiveId>,
-                reason      => 'the run has ended'
+                reason      => THE-RUN-HAS-ENDED
             ));
         }
         $!log.close;

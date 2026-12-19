@@ -31,6 +31,7 @@ use Do321::Protocol;
 use Do321::Harness::Adapter;
 use Do321::Controller;
 use Do321::Harness::Enforcement;
+use Do321::Run::Session::Words;
 
 #| The 321 command a harness should call back from this run's hooks: this
 #| very program.  DO_321_HOOK_SELF overrides it (the suite runs from
@@ -98,23 +99,23 @@ role AnswersToItsControllers is export {
         my $g = Governing.new(:controller($c), :%found);
         @!governing.push($g);
         unless %found<available> {
-            self!uncertain("$label present at {%found<subject>}; not applied: {%found<reason>}");
-            $g.gaps.push("not driven: {%found<reason>}");
+            self!uncertain(the-controller-is-present-but-not-applied($label, %found<subject>, %found<reason>));
+            $g.gaps.push(it-is-not-driven(%found<reason>));
             return;
         }
         my ($text, $err) = $c.context($ws);
         with $err {
-            self!uncertain("$label present at {%found<subject>}; not applied: $err");
-            $g.gaps.push("its context could not be read: $err");
+            self!uncertain(the-controller-is-present-but-not-applied($label, %found<subject>, $err));
+            $g.gaps.push(its-context-could-not-be-read($err));
             return;
         }
         $g.text = $text;
         $g.aware = True;
-        $g.controls{CTRL-AUTHORITATIVE-CONTEXT} = 'in the prompt';
+        $g.controls{CTRL-AUTHORITATIVE-CONTEXT} = IN-THE-PROMPT;
         $g.checks.push(%(
             point  => POINT-CONTEXT,
             result => RESULT-PASS,
-            reason => 'the context is in the prompt'
+            reason => THE-CONTEXT-IS-IN-THE-PROMPT
         ));
         self!plan-hooks($g, $ws);
         self.append-history(doc('HistoryLine',
@@ -146,19 +147,19 @@ role AnswersToItsControllers is export {
         my $guard = is-in($ctl, [CTRL-FILESYSTEM-GUARD, CTRL-SHELL-GUARD, CTRL-PRE-TOOL, CTRL-PRE-ACTION]);
         if $strength eq STRENGTH-NONE {
             return self!do-without-the-control($g, $ctl, 'unavailable',
-                "{control-label($ctl)} is not available in {self.adapter.name}");
+                the-control-is-not-available-in(control-label($ctl), self.adapter.name));
         }
-        if (%installed{$ctl} // '') eq 'installed' { $g.controls{$ctl} = "installed in the project ($strength)" }
+        if (%installed{$ctl} // '') eq 'installed' { $g.controls{$ctl} = installed-in-the-project($strength) }
         elsif self.adapter.can-register-hooks && $hook-self ne '' {
-            $g.controls{$ctl} = "registered for this run ($strength)";
+            $g.controls{$ctl} = registered-for-this-run($strength);
             $g.registered.push($ctl);
         }
         else {
             my $why = $hook-self eq ''
-                ?? ' (the runtime could not name its own command)'
-                !! " ({self.adapter.name} takes no hooks for a single run)";
+                ?? THE-RUNTIME-COULD-NOT-NAME-ITS-COMMAND
+                !! the-harness-takes-no-hooks-for-one-run(self.adapter.name);
             return self!do-without-the-control($g, $ctl, 'not registered',
-                "{control-label($ctl)} could not be registered for this run" ~ $why);
+                the-control-could-not-be-registered(control-label($ctl)) ~ $why);
         }
         $g.guards.push($ctl) if $guard && $strength eq STRENGTH-ENFORCES;
     }
@@ -166,7 +167,7 @@ role AnswersToItsControllers is export {
     #| A control that will not operate on this run.  The check at the end
     #| of the run the runtime makes itself; any other is a gap, as said.
     method !do-without-the-control(Governing $g, $ctl, Str $state, Str $gap) {
-        if $ctl eq CTRL-POST-RUN { $g.controls{$ctl} = 'by the runtime, at the end of the run'; return }
+        if $ctl eq CTRL-POST-RUN { $g.controls{$ctl} = BY-THE-RUNTIME-AT-THE-END-OF-THE-RUN; return }
         $g.controls{$ctl} = $state;
         $g.gaps.push($gap);
     }
@@ -236,7 +237,7 @@ role AnswersToItsControllers is export {
             control => ($rec<control> // '').Str,
             reason  => ($rec<reason> // '').Str
         ));
-        $g.gaps.push("a hook could not ask {$g.controller.name}: {($rec<reason> // '').Str}");
+        $g.gaps.push(a-hook-could-not-ask($g.controller.name, ($rec<reason> // '').Str));
     }
 
     #| A refusal or a warning a hook brought back, recorded in full.
@@ -248,7 +249,7 @@ role AnswersToItsControllers is export {
         %c<reason> = $rec<reason>.Str if ($rec<reason> // '') ne '';
         %c<invariants> = [ |@($rec<invariants> // []).map(*.Str) ] if @($rec<invariants> // []);
         $g.checks.push(%c);
-        $g.human = 'required during the work: an action was refused until a person decides'
+        $g.human = A-PERSON-WAS-REQUIRED-DURING-THE-WORK
             if %c<result> eq RESULT-NEEDS-HUMAN;
     }
 
@@ -267,10 +268,11 @@ role AnswersToItsControllers is export {
             self.append-history(doc('HistoryLine',
                 kind         => 'controller-context',
                 attempt      => $n,
-                instructions => [ "{$g.controller.name.uc} {%now<subject>} changed; re-read, {%now<digest>}" ]
+                instructions => [
+                    what-governs-changed-and-was-re-read($g.controller.name.uc, %now<subject>, %now<digest>)
+                ]
             ));
-            self.emit(EVENT-PROGRESS, %( text => "{$g.controller.name.uc} policy: "
-                ~ "what governs the work changed during the run; its context was re-read" ));
+            self.emit(EVENT-PROGRESS, %( text => the-policy-changed-during-the-run($g.controller.name.uc) ));
         }
         self!rebuild-policy-text if $changed;
     }
@@ -298,15 +300,13 @@ role AnswersToItsControllers is export {
         # it cannot be performed the work is not passed off as
         # completed: the run ends blocked, saying enforcement could
         # not be performed, for a person to look at.
-        self!uncertain("$label: the finished work was not checked: {$v.reason}");
-        $g.gaps.push("the finished work was not checked: {$v.reason}");
+        self!uncertain(the-finished-work-was-not-checked-by($label, $v.reason));
+        $g.gaps.push(the-finished-work-was-not-checked($v.reason));
         $g.checks.push(%( point => POINT-VERIFY, result => RESULT-UNAVAILABLE, reason => $v.reason ));
         return if %r<status> eq STATUS-BLOCKED;
         %r<status> = STATUS-BLOCKED;
-        %r<blockedOn> = "$label enforcement could not be performed: the finished work was not checked ({$v.reason}). "
-                      ~ 'Nothing here says the work is wrong; a person should look before it is taken as done.';
-        self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work could not be checked; "
-            ~ "the run is blocked, not completed" ));
+        %r<blockedOn> = enforcement-could-not-be-performed($label, $v.reason);
+        self.emit(EVENT-PROGRESS, %( text => the-policy-could-not-check-the-work($label) ));
     }
 
     #| What the controller checked, part by part, and whether the work was verified and which promises it stood by.
@@ -332,14 +332,12 @@ role AnswersToItsControllers is export {
         %r<status> = STATUS-BLOCKED;
         if $v.result eq RESULT-NEEDS-HUMAN {
             %r<blockedOn> = $v.proposal ne '' ?? $v.proposal !! "$label: {$v.reason}";
-            $g.human = 'required: a person must agree to this change, and none has; the runtime never agrees for them';
-            self.emit(EVENT-PROGRESS, %( text => "$label policy: this work changes what the project commits to; "
-                ~ "the run is blocked until a person decides" ));
+            $g.human = A-PERSON-MUST-AGREE-AND-NONE-HAS;
+            self.emit(EVENT-PROGRESS, %( text => the-policy-waits-for-a-person($label) ));
         }
         else {
             %r<blockedOn> = "$label: {$v.reason}";
-            self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work did not pass; "
-                ~ "the run is blocked, not completed" ));
+            self.emit(EVENT-PROGRESS, %( text => the-policy-did-not-pass-the-work($label) ));
         }
     }
 
@@ -360,7 +358,7 @@ role AnswersToItsControllers is export {
             controls      => %( $g.controls ),
             checks        => @checks,
             hooksFired    => $g.fired,
-            humanDecision => ($g.human ne '' ?? $g.human !! 'none was needed'),
+            humanDecision => ($g.human ne '' ?? $g.human !! NO-HUMAN-DECISION-WAS-NEEDED),
             gaps          => [ |$g.gaps.unique ],
             |($g.promises ?? (promises => [ $g.promises.map({ doc('PromiseStanding', |$_) }) ]) !! ())
         );
@@ -371,11 +369,10 @@ role AnswersToItsControllers is export {
     method !counts-as-guarded(Governing $g --> Bool) {
         return True if $g.fired > 0 && $g.unanswered == 0;
         if $g.unanswered > 0 {
-            $g.gaps.push("interception was wired, but {$g.unanswered} hook call(s) could not ask {$g.controller.name}; "
-                ~ "those actions were stopped, and the run is not counted as guarded");
+            $g.gaps.push(some-hooks-could-not-ask-so-it-is-not-guarded($g.unanswered, $g.controller.name));
             return False;
         }
-        $g.gaps.push('interception was wired, but no hook reported back, so it is not counted as guarded');
+        $g.gaps.push(NO-HOOK-REPORTED-SO-IT-IS-NOT-GUARDED);
         False;
     }
 }

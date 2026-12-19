@@ -13,6 +13,7 @@ unit module Do321::Run::Session::KeepsToItsLimits;
 use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
+use Do321::Run::Session::Words;
 
 role KeepsToItsLimits is export {
     #| The run's own clock: the package's time limit, where it has one.
@@ -51,10 +52,10 @@ role KeepsToItsLimits is export {
     method budget-exhausted(--> Str) {
         my %l = self.wp<capabilities><limits>;
         if %l<maxUsd> > 0 && self.spent<usd> >= %l<maxUsd> {
-            return sprintf('spend %.2f USD reached the limit of %.2f', self.spent<usd>, %l<maxUsd>);
+            return the-spend-reached-its-limit(self.spent<usd>, %l<maxUsd>);
         }
         if %l<maxTurns> > 0 && self.spent<turns> >= %l<maxTurns> {
-            return "{self.spent<turns>} turns reached the limit of {%l<maxTurns>}";
+            return the-turns-reached-their-limit(self.spent<turns>, %l<maxTurns>);
         }
         '';
     }
@@ -66,7 +67,7 @@ role KeepsToItsLimits is export {
         my $reason = self.budget-exhausted;
         if $reason ne '' {
             self.receipt<status> = STATUS-FAILED;
-            self.receipt<summary> = 'budget exhausted: ' ~ $reason;
+            self.receipt<summary> = the-budget-is-exhausted($reason);
             self.receipt<stop> //= doc('StopInfo',
                 issuer => %( kind => 'runtime', id => 'budget' ),
                 at     => self.now.(),
@@ -83,7 +84,7 @@ role KeepsToItsLimits is export {
         if self.dir.stop-requested { self.receipt<status> = STATUS-STOPPED; return True }
         if $run-ctx.deadline-exceeded {
             self.receipt<status> = STATUS-FAILED;
-            self.receipt<summary> = 'no result within the time allowed';
+            self.receipt<summary> = NO-RESULT-WITHIN-THE-TIME-ALLOWED;
             my $secs = try parse-duration(self.wp<capabilities><limits><timeout>.Str);
             self.receipt<stop> //= doc('StopInfo',
                 issuer => %( kind => 'runtime', id => 'timeout' ),
@@ -93,7 +94,7 @@ role KeepsToItsLimits is export {
             );
             self.receipt<evidence><errors> = [
                 |@(self.receipt<evidence><errors> // []),
-                'timeout: ' ~ self.wp<capabilities><limits><timeout>
+                the-timeout-that-ran-out(self.wp<capabilities><limits><timeout>)
             ];
             return True;
         }

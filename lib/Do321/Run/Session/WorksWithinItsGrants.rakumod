@@ -14,6 +14,7 @@ use Do321::JSON;
 use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Harness::Adapter;
+use Do321::Run::Session::Words;
 
 role WorksWithinItsGrants is export {
     #| For each thing an agent said it needs, what a person may do: a
@@ -29,12 +30,12 @@ role WorksWithinItsGrants is export {
         my @known = capabilities();
         my @c = @(%n<capabilities> // []).map(-> $c {
             my ($path, $why) = do {
-                if $c ∉ @known                        { 'refused', 'it is not a capability 321 knows' }
-                elsif $c ∈ self.grants                   { 'held', 'the run was granted it' }
-                elsif $c ∈ @denied                    { 'refused', 'the package denies it' }
-                elsif $c ∉ @accepts                   { 'refused', 'the package does not accept it' }
-                elsif $ceiling.defined && $c ∉ @$ceiling { 'refused', 'local policy does not allow it' }
-                else                                  { 'ask', "a person may grant it to a run again: --grant $c" }
+                if $c ∉ @known                        { 'refused', NOT-A-CAPABILITY-KNOWN-HERE }
+                elsif $c ∈ self.grants                   { 'held', THE-RUN-WAS-GRANTED-IT }
+                elsif $c ∈ @denied                    { 'refused', THE-PACKAGE-DENIES-IT }
+                elsif $c ∉ @accepts                   { 'refused', THE-PACKAGE-DOES-NOT-ACCEPT-IT }
+                elsif $ceiling.defined && $c ∉ @$ceiling { 'refused', LOCAL-POLICY-DOES-NOT-ALLOW-IT }
+                else                                  { 'ask', a-person-may-grant-it-again($c) }
             };
             %( name => $c, :$path, :$why );
         });
@@ -44,13 +45,13 @@ role WorksWithinItsGrants is export {
 
     #| What a person may do about one skill the agent said it needs.
     method !what-may-be-done-for-a-skill($s --> Hash) {
-        return %( name => $s, path => 'refused', why => 'it is not PUBLISHER/NAME' )
+        return %( name => $s, path => 'refused', why => NOT-PUBLISHER-SLASH-NAME )
             unless $s ~~ /^ <[\w.-]>+ '/' <[\w.-]>+ $/;
-        return %( name => $s, path => 'held', why => 'the run was given it' ) if $s ∈ self.skills.map({ .<id> // '' });
+        return %( name => $s, path => 'held', why => THE-RUN-WAS-GIVEN-IT ) if $s ∈ self.skills.map({ .<id> // '' });
         %(
             name => $s,
             path => 'ask',
-            why  => "a person may give it to a run again: --skill $s; it is checked against that run's grants then"
+            why  => a-person-may-give-it-again($s)
         );
     }
 
@@ -64,9 +65,9 @@ role WorksWithinItsGrants is export {
         }
         %granted{$_}:delete for @(self.agent.manifest<capabilities><denied> // []);
         my @missing = @(self.agent.manifest<capabilities><required> // []).grep({ !%granted{$_} });
-        return ([], 'the package requires capabilities that are not granted', ['missing: ' ~ @missing.join(', ')])
+        return ([], REQUIRED-CAPABILITIES-ARE-NOT-GRANTED, [the-capabilities-missing(@missing.join(', '))])
             if @missing;
-        return ([], 'net.fetch is granted but the network limit is not open', [])
+        return ([], NET-FETCH-NEEDS-AN-OPEN-NETWORK, [])
             if %granted{CAP-NET-FETCH} && effective-network(self.wp) ne NETWORK-OPEN;
         with self!why-a-browser-is-not-given(%granted) { return ([], $_, []) }
         ([ |%granted.keys.sort ], '', []);
@@ -79,15 +80,15 @@ role WorksWithinItsGrants is export {
         # that must be held to less is not given one.
         # Acting on a page is granted apart from reading it, and never
         # without it: a run cannot act on a page it may not open.
-        return 'browser.act is granted without browser.read: a run cannot act on a page it may not open or read'
+        return BROWSER-ACT-NEEDS-BROWSER-READ
             if %granted{CAP-BROWSER-ACT} && !%granted{CAP-BROWSER-READ};
         return Str unless %granted{CAP-BROWSER-READ};
-        return 'browser.read is granted but the network limit is not open: a browser reaches the web'
+        return A-BROWSER-NEEDS-AN-OPEN-NETWORK
             if effective-network(self.wp) ne NETWORK-OPEN;
         my %ap = (self.opts.policy<adapters> // {}).Hash;
-        return 'browser.read is granted but policy holds runs to their workspace: a browser reaches beyond it'
+        return A-BROWSER-REACHES-BEYOND-THE-WORKSPACE
             if reach-workspace(%ap);
-        return 'browser.read is granted but policy says nothing of the work is kept: a browser keeps what it visits'
+        return A-BROWSER-KEEPS-WHAT-IT-VISITS
             if state-none(%ap);
         Str;
     }
@@ -97,22 +98,21 @@ role WorksWithinItsGrants is export {
     #| themselves.  Returns (ApprovalCheck, error or Str).
     method approval-gate(Str $action, Str $target, $params --> List) {
         my $a = self.wp<approval>;
-        return (doc('ApprovalCheck', detail => 'no approval on the package'), no-approval-error().message) without $a;
+        return (doc('ApprovalCheck', detail => NO-APPROVAL-ON-THE-PACKAGE), no-approval-error().message) without $a;
         my %check = doc('ApprovalCheck');
         %check<paramsHashMatched> = params-hash($a<params>) eq $a<paramsHash>;
         my $want = canonical($a<params> // {});
         my $got = canonical($params // {});
         %check<operationMatched> = $action eq $a<action> && $target eq ($a<target> // '') && $want eq $got;
         if !%check<paramsHashMatched> {
-            %check<detail> = 'paramsHash does not match the approved params';
-            return (%check, 'approval: ' ~ %check<detail>);
+            %check<detail> = THE-PARAMS-HASH-DOES-NOT-MATCH;
+            return (%check, the-approval-does-not-hold(%check<detail>));
         }
         if !%check<operationMatched> {
-            %check<detail> = "operation $action on \"$target\" does not match "
-                ~ "the approved {$a<action>} on \"{$a<target>}\"";
-            return (%check, 'approval: ' ~ %check<detail>);
+            %check<detail> = the-operation-is-not-the-one-approved($action, $target, $a<action>, $a<target>);
+            return (%check, the-approval-does-not-hold(%check<detail>));
         }
-        %check<detail> = 'operation matches approval ' ~ $a<approvalRef>;
+        %check<detail> = the-operation-matches-the-approval($a<approvalRef>);
         (%check, Str);
     }
 }

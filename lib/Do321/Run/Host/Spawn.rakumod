@@ -5,6 +5,7 @@ unit module Do321::Run::Host::Spawn;
 
 use Do321::Sys;
 use Do321::Run::Dir;
+use Do321::Run::Host::Words;
 
 sub home-dir-of(IO::Path $home --> IO::Path) is export { $home }
 
@@ -21,14 +22,14 @@ sub byline-of(%m --> Str) is export {
 #| the terminal, losing the connection or a crash of the screen kills
 #| nothing.  Returns an error, or Str.
 sub spawn-host(RunDir $r --> Str) is export {
-    my $setsid = </usr/bin/setsid /bin/setsid>.first(*.IO.x) // return 'setsid is not installed';
+    my $setsid = </usr/bin/setsid /bin/setsid>.first(*.IO.x) // return SETSID-IS-NOT-INSTALLED;
     my $log = $r.log-file;
     $log.spurt('') unless $log.e;
     $log.chmod(0o600);
     my $p = Proc::Async.new('sh', '-c', 'exec "$1" -f "$@" </dev/null >>"$0" 2>&1',
         $log.Str, $setsid, |mission-argv(), 'host', $r.dir.Str);
     my $res = try await $p.start;
-    return "could not run setsid: {$!.message}" if $!;
-    return "setsid exited {$res.exitcode}" if $res.exitcode != 0;
+    return could-not-run-setsid($!.message) if $!;
+    return setsid-exited-with($res.exitcode) if $res.exitcode != 0;
     Str;
 }

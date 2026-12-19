@@ -16,6 +16,8 @@ use Do321::Harness::Names;
 use Do321::Operations::Dossier;
 use Do321::Trust::Issuers;
 use Do321::Run::Host::Spawn;
+use Do321::Run::Dir::Words;
+use Do321::Run::Host::Words;
 
 #| A package something else issued, on its way to being hosted: what
 #| came with it, and what each stage worked out for the stages after
@@ -62,11 +64,11 @@ class PackageBeingHosted is export {
 
     #| The file, as the bytes it came as and the JSON they are.
     method !read-the-file(--> Str) {
-        return "no such file: $!file" unless $!file.f;
+        return no-such-package-file($!file) unless $!file.f;
         $!raw = try $!file.slurp;
-        return "cannot read $!file: {$!.message}" if $!;
+        return it-could-not-be-read($!file, $!.message) if $!;
         $!doc = try parse-json($!raw);
-        return "$!file is not JSON" unless $!doc ~~ Associative;
+        return the-package-is-not-json($!file) unless $!doc ~~ Associative;
         Str;
     }
 
@@ -74,9 +76,9 @@ class PackageBeingHosted is export {
     #| this place's Terrain, and grants nothing to run
     method !read-its-signature(--> Str) {
         return Str if $!signature eq '';
-        return "no such signature file: $!signature" unless $!signature.IO.f;
+        return no-such-signature-file($!signature) unless $!signature.IO.f;
         my $sd = try parse-json($!signature.IO.slurp);
-        return "$!signature is not a signature: it is not a JSON object" unless $sd ~~ Associative;
+        return it-is-not-a-signature($!signature) unless $sd ~~ Associative;
         %!sig = %$sd;
         Str;
     }
@@ -84,20 +86,20 @@ class PackageBeingHosted is export {
     #| The package, with the caller's workspace filled in, judged whole; its id names the run.
     method !judge-the-package(--> Str) {
         %!wp = (try load('WorkPackage', $!doc)) // %();
-        return "$!file is not a work package: {$!.message}" if $!;
+        return it-is-not-a-work-package($!file, $!.message) if $!;
         # the workspace: the caller's word, else the package's; caller-owned
         # either way, and never a worktree of 321's making.  An issuer leaves
         # the path out on purpose, since its digest is taken over the document
         # as issued, so the caller's word is filled in before the package is
         # judged, as the runtime does
         $!ws = $!workspace ne '' ?? $!workspace !! ((%!wp<workspace> // {})<path> // '').Str;
-        return "no such directory: $!ws" if $!ws ne '' && !$!ws.IO.d;
+        return no-such-workspace-directory($!ws) if $!ws ne '' && !$!ws.IO.d;
         $!ws = $!ws.IO.absolute.Str if $!ws ne '';
         %!wp<workspace><path> = $!ws if $!ws ne '' && ((%!wp<workspace> // {})<path> // '') eq '';
         my $problems = validate-work-package(%!wp);
-        return "$!file is not a work package: {$problems.Str}" if $problems;
+        return it-is-not-a-work-package($!file, $problems.Str) if $problems;
         $!id = %!wp<packageId>.Str;
-        return "packageId '$!id' is not a ULID, so it cannot name a run" unless valid-run-id($!id);
+        return its-package-id-cannot-name-a-run($!id) unless valid-run-id($!id);
         Str;
     }
 
@@ -114,12 +116,13 @@ class PackageBeingHosted is export {
     #| the run, so the runtime continues exactly what the issuer named
     method !read-the-receipt-it-continues(--> Str) {
         return Str if $!continue eq '';
-        return "no such receipt: $!continue" unless $!continue.IO.f;
+        return no-such-receipt-file($!continue) unless $!continue.IO.f;
         $!prev-bytes = try $!continue.IO.slurp(:bin);
-        return "cannot read $!continue: {$!.message}" if $!;
+        return it-could-not-be-read($!continue, $!.message) if $!;
         my $p = try parse-json($!prev-bytes.decode);
-        return "$!continue is not a run receipt" unless $p ~~ Associative && ($p<schema> // '') eq SCHEMA-RUN-RECEIPT;
-        return "$!continue is the receipt of package {$p<packageId> // ''}, not $!id" if ($p<packageId> // '') ne $!id;
+        return it-is-not-a-run-receipt($!continue) unless $p ~~ Associative && ($p<schema> // '') eq SCHEMA-RUN-RECEIPT;
+        return it-is-the-receipt-of-another-package($!continue, $p<packageId> // '', $!id)
+            if ($p<packageId> // '') ne $!id;
         %!prev = %$p;
         Str;
     }
@@ -128,15 +131,15 @@ class PackageBeingHosted is export {
     #| of one talk.  The receipt is kept with the run; the runtime checks it
     #| and, on the same harness, takes its session on.  Its budget is its own.
     method !read-the-receipt-it-follows(--> Str) {
-        return '--continue goes on with the same package, --follows comes after another: give one'
+        return GIVE-CONTINUE-OR-FOLLOWS
             if $!continue ne '' && $!follows ne '';
         return Str if $!follows eq '';
-        return "no such receipt: $!follows" unless $!follows.IO.f;
+        return no-such-receipt-file($!follows) unless $!follows.IO.f;
         $!after-bytes = try $!follows.IO.slurp(:bin);
-        return "cannot read $!follows: {$!.message}" if $!;
+        return it-could-not-be-read($!follows, $!.message) if $!;
         my $p = try parse-json($!after-bytes.decode);
-        return "$!follows is not a run receipt" unless $p ~~ Associative && ($p<schema> // '') eq SCHEMA-RUN-RECEIPT;
-        return "$!follows is the receipt of this same package: a run that goes on from it takes --continue"
+        return it-is-not-a-run-receipt($!follows) unless $p ~~ Associative && ($p<schema> // '') eq SCHEMA-RUN-RECEIPT;
+        return it-is-the-receipt-of-this-same-package($!follows)
             if ($p<packageId> // '') eq $!id;
         Str;
     }
@@ -147,8 +150,7 @@ class PackageBeingHosted is export {
     method !hold-it-to-its-signature(--> Str) {
         return self!hold-it-to-the-signature-it-came-with if %!sig;
         if requires-signature($!home, %!wp) {
-            return "it names issuer {%!wp<issuer><id>}, trusted here only for signed work, and comes unsigned. "
-                ~ "Nothing was run.";
+            return its-issuer-is-trusted-only-for-signed-work(%!wp<issuer><id>);
         }
         Str;
     }
@@ -157,7 +159,7 @@ class PackageBeingHosted is export {
     #| it is refused.
     method !hold-it-to-the-signature-it-came-with(--> Str) {
         my %s = signed-by($!home, digest-string(canonicalize-json($!raw.encode)), %!sig, %!wp);
-        return "its signature was checked and is refused: {%s<why>}. Nothing was run." if %s<refuse>;
+        return its-signature-is-refused(%s<why>) if %s<refuse>;
         %!issuer = %s<issuer> // %();
         $!key-id = %s<keyId> // '';
         $!unsigned = %s<why> // '';
@@ -171,22 +173,20 @@ class PackageBeingHosted is export {
             private-dir(home-dir-of($!home));
             private-dir(runs-root($!home));
             with weak-filesystem(runs-root($!home).Str) {
-                die "{runs-root($!home)} is on $_, and runs need a local filesystem; "
-                    ~ "set DO_321_HOME to a local directory" if $_ ne '';
+                die runs-need-a-local-filesystem(runs-root($!home), $_) if $_ ne '';
             }
             my $r = run-dir(%!prev ?? new-ulid() !! $!id, $!home);
             if $r.dir.e {
-                die "run $!id already exists: a package starts once, "
-                    ~ "and a continuation names its receipt with --continue";
+                die the-run-already-exists($!id);
             }
             private-dir($r.dir);
             private-dir($r.inbox);
             $r;
         };
         return Str unless $!;
-        my $says-what-to-do = $!.message.contains('DO_321_HOME') || $!.message.contains('not safe to use')
-            || $!.message.contains('already exists');
-        ($says-what-to-do ?? '' !! 'cannot make the run directory: ') ~ $!.message;
+        my $says-what-to-do = $!.message.contains('DO_321_HOME') || $!.message.contains(NOT-SAFE-TO-USE)
+            || $!.message.contains(ALREADY-EXISTS);
+        ($says-what-to-do ?? '' !! CANNOT-MAKE-THE-RUN-DIRECTORY) ~ $!.message;
     }
 
     #| The package as it came, what it is told beside it, the receipts it goes on from, and run.json.
@@ -248,7 +248,7 @@ class PackageBeingHosted is export {
         my $spawned = spawn-host($!rd);
         with $spawned {
             unstage-dossier(%!wp, :home($!home)) if %!told<step>;
-            return "the host did not start: $spawned";
+            return the-host-did-not-start($spawned);
         }
         Str;
     }

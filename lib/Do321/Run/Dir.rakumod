@@ -19,6 +19,7 @@ unit module Do321::Run::Dir;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Sys;
+use Do321::Run::Dir::Words;
 
 constant SCHEMA-RUN       is export = '321-run/1';
 constant SCHEMA-HOST      is export = '321-host/1';
@@ -47,7 +48,7 @@ sub runs-root(IO::Path $home = home-dir() --> IO::Path) is export { $home.add('r
 
 #| What a person can do about a directory refused as unsafe, in one clause.
 sub remedy(IO::Path $d, Str $why --> Str) is export {
-    $why eq 'others may write to it' ?? "; chmod go-w {$d} makes it yours alone" !! '';
+    $why eq 'others may write to it' ?? chmod-makes-it-yours-alone($d) !! '';
 }
 
 #| Make a directory that holds control files: 0700, and refuse to use one
@@ -57,7 +58,7 @@ sub private-dir(IO::Path $d --> IO::Path) is export {
         mkdir-p($d);
         $d.chmod(0o700);
     }
-    with unsafe-dir($d.Str) { die "$d is not safe to use: $_" ~ remedy($d, $_) }
+    with unsafe-dir($d.Str) { die the-directory-is-not-safe-to-use($d, $_, remedy($d, $_)) }
     $d;
 }
 
@@ -66,10 +67,10 @@ sub private-dir(IO::Path $d --> IO::Path) is export {
 #| host's identity), so a crash of the machine cannot leave half of it.
 sub write-atomic(IO::Path $p, Str $text, Bool :$durable = False) is export {
     my $tmp = $p.parent.add(".{$p.basename}.{my-pid()}.tmp");
-    if $durable { write-synced($tmp.Str, $text) or die "could not write $tmp" }
+    if $durable { write-synced($tmp.Str, $text) or die could-not-write-the-file($tmp) }
     else { $tmp.spurt($text) }
     $tmp.chmod(0o600);
-    rename-into($tmp.Str, $p.Str) or die "could not replace $p";
+    rename-into($tmp.Str, $p.Str) or die could-not-replace-the-file($p);
     sync-dir($p.parent.Str) if $durable;
 }
 
@@ -114,7 +115,7 @@ class RunDir is export {
 
 #| A run directory by id, refusing anything that is not a ULID.
 sub run-dir(Str $id, IO::Path $home = home-dir() --> RunDir) is export {
-    die "'$id' is not a run id" unless valid-run-id($id);
+    die not-a-run-id($id) unless valid-run-id($id);
     RunDir.new(:dir(runs-root($home).add($id)));
 }
 
@@ -131,10 +132,10 @@ sub all-runs(IO::Path $home = home-dir() --> List) is export {
 sub find-run(Str $name, IO::Path $home = home-dir() --> List) is export {
     my $n = $name.uc;
     return (run-dir($n, $home), Str) if valid-run-id($n) && runs-root($home).add($n).d;
-    return (RunDir, "'$name' is not a run id or the end of one") unless $n ~~ /^ <[0..9 A..Z]> ** 3..26 $/;
+    return (RunDir, not-a-run-id-or-the-end-of-one($name)) unless $n ~~ /^ <[0..9 A..Z]> ** 3..26 $/;
     my @m = all-runs($home).grep({ .id.ends-with($n) });
-    return (RunDir, "no run here ends in $n") unless @m;
-    return (RunDir, "{@m.elems} runs end in $n; give more of the id: {@m.map(*.id).join(', ')}") if @m > 1;
+    return (RunDir, no-run-here-ends-in($n)) unless @m;
+    return (RunDir, several-runs-end-in(@m.elems, $n, @m.map(*.id).join(', '))) if @m > 1;
     (@m[0], Str);
 }
 
@@ -145,10 +146,10 @@ sub find-run(Str $name, IO::Path $home = home-dir() --> List) is export {
 #| directive id, the key that makes a retry harmless.
 sub send-directive(RunDir $r, Str $kind, Str :$text = '', Str :$reason = '', Str :$client = 'mission-control',
                    Str :$id = new-ulid() --> Str) is export {
-    die "a run can be asked to {INBOX-KINDS.join(', ')}; not '$kind'" unless $kind (elem) INBOX-KINDS;
-    die "a $kind needs words" if $kind eq 'steer' | 'clarify' && $text.trim eq '';
+    die a-run-is-not-asked-to($kind, INBOX-KINDS.join(', ')) unless $kind (elem) INBOX-KINDS;
+    die the-request-needs-words($kind) if $kind eq 'steer' | 'clarify' && $text.trim eq '';
     my $inbox = $r.inbox;
-    die "run {$r.id} has no inbox; it has not started" unless $inbox.d;
+    die the-run-has-no-inbox($r.id) unless $inbox.d;
     my $tmpd = private-dir($inbox.add('.tmp'));
     my %d =
         schema      => SCHEMA-DIRECTIVE,
@@ -160,8 +161,8 @@ sub send-directive(RunDir $r, Str $kind, Str :$text = '', Str :$reason = '', Str
         from        => { client => $client, uid => my-uid(), tty => (%*ENV<SSH_TTY> // '') },
         sentAt      => now-stamp();
     my $tmp = $tmpd.add("$id.json");
-    create-exclusive($tmp.Str, encode-json(%d) ~ "\n") or die "directive $id was already sent";
-    rename-into($tmp.Str, $inbox.add("$id-$kind.json").Str) or die "could not deliver $id to run {$r.id}";
+    create-exclusive($tmp.Str, encode-json(%d) ~ "\n") or die the-directive-was-already-sent($id);
+    rename-into($tmp.Str, $inbox.add("$id-$kind.json").Str) or die could-not-deliver-the-directive($id, $r.id);
     $id;
 }
 
@@ -194,7 +195,7 @@ sub read-a-request(IO::Path $f, RunDir $r --> List) {
     my ($text, $why) = read-owned($f.Str, :max(65536));
     return ($why, %().item) with $why;
     my $data = try parse-json($text);
-    return ('it is not a JSON object', %().item) unless $data ~~ Associative;
+    return (THE-REQUEST-IS-NOT-A-JSON-OBJECT, %().item) unless $data ~~ Associative;
     my %d = $data.Hash;
     (why-it-is-refused(%d, $name, $r), %d.item);
 }
@@ -202,11 +203,11 @@ sub read-a-request(IO::Path $f, RunDir $r --> List) {
 #| Why a well-formed request is not believed, or nothing where it is.
 sub why-it-is-refused(%d, Str $name, RunDir $r --> Str) {
     my $fid = $name.substr(0, 26);
-    return "its schema is not {SCHEMA-DIRECTIVE}" if (%d<schema> // '') ne SCHEMA-DIRECTIVE;
-    return 'its id does not match its file name' if (%d<directiveId> // '') ne $fid;
-    return "it is addressed to run {%d<runId> // 'none'}, not {$r.id}" if (%d<runId> // '') ne $r.id;
-    return "a run cannot be asked to '{%d<kind> // ''}' through its inbox" unless (%d<kind> // '') (elem) INBOX-KINDS;
-    return 'a steer needs words' if %d<kind> eq 'steer' | 'clarify' && (%d<text> // '').trim eq '';
+    return its-schema-is-not(SCHEMA-DIRECTIVE) if (%d<schema> // '') ne SCHEMA-DIRECTIVE;
+    return ITS-ID-DOES-NOT-MATCH-ITS-FILE-NAME if (%d<directiveId> // '') ne $fid;
+    return it-is-addressed-to-another-run(%d<runId>, $r.id) if (%d<runId> // '') ne $r.id;
+    return a-run-is-not-asked-that-through-its-inbox(%d<kind> // '') unless (%d<kind> // '') (elem) INBOX-KINDS;
+    return A-STEER-NEEDS-WORDS if %d<kind> eq 'steer' | 'clarify' && (%d<text> // '').trim eq '';
     Str;
 }
 
@@ -314,16 +315,16 @@ sub liveness(RunDir $r, Int :$grace = 15 --> Hash) is export {
     unless %h {
         my %run = $r.run;
         my $age = run-age(%run<launchedAt> // '');
-        return %( phase => 'starting', why => 'the host has not started yet' ) if $age.defined && $age < $grace;
-        return %( phase => 'lost', why => 'no host ever started for it' );
+        return %( phase => 'starting', why => THE-HOST-HAS-NOT-STARTED-YET ) if $age.defined && $age < $grace;
+        return %( phase => 'lost', why => NO-HOST-EVER-STARTED-FOR-IT );
     }
     if same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') {
-        return %( phase => 'queued', why => "host {%h<pid>} is alive and waits its turn", host => %h )
+        return %( phase => 'queued', why => the-host-is-alive-and-waits-its-turn(%h<pid>), host => %h )
             if $r.queued-file.e;
-        return %( phase => 'running', why => "host {%h<pid>} is alive", host => %h );
+        return %( phase => 'running', why => the-host-is-alive(%h<pid>), host => %h );
     }
-    my $why = (%h<bootId> // '') ne boot-id() ?? 'the machine restarted since it began' !! "host {%h<pid>} is gone";
-    %( phase => 'lost', why => "$why and left no receipt", host => %h );
+    my $why = (%h<bootId> // '') ne boot-id() ?? THE-MACHINE-RESTARTED-SINCE-IT-BEGAN !! the-host-is-gone(%h<pid>);
+    %( phase => 'lost', why => and-left-no-receipt($why), host => %h );
 }
 
 #| A run with its receipt has ended.  The live marker outlasting a dead
@@ -333,13 +334,13 @@ sub ended-with-a-receipt(RunDir $r --> Hash) {
     my %l =
         phase   => 'ended',
         outcome => outcome-word(%rc<status> // ''),
-        why     => 'the receipt',
+        why     => KNOWN-BY-THE-RECEIPT,
         receipt => %rc;
     return %l unless $r.live-file.e;
     my %h = $r.host;
     return %l if %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '');
     %l<unswept> = True;
-    %l<why> = 'the receipt; its host died before checking for anything left running';
+    %l<why> = THE-RECEIPT-BUT-ITS-HOST-DIED-FIRST;
     %l;
 }
 
