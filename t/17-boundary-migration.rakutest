@@ -65,10 +65,10 @@ else {
     skip 'the baseline read is not in this tree', 2;
 }
 # 321 holds none of iz4's policy: it never reads an IZ4's words, and never runs iz4's own gate, approval or older hook.
-for $lib.dir.grep(*.extension eq 'rakumod').sort -> $f {
-    my $src = $f.slurp;
-    nok $src ~~ / "'approve'" | "'gate'" | "'agent', 'packet'" | "'hook', 'stop'" | "'hook', 'pre-edit'" /, "{$f.basename} never runs iz4 approve, gate, the packet or the older hook";
-    nok $src ~~ / 'INVARIANT ' \d | "IS FOR WHAT" | 'IS FOR WHO' /, "{$f.basename} parses nothing of an IZ4's own text";
+for library-modules() -> $f {
+    my ($name, $src) = in-the-repo($f), $f.slurp;
+    nok $src ~~ / "'approve'" | "'gate'" | "'agent', 'packet'" | "'hook', 'stop'" | "'hook', 'pre-edit'" /, "$name never runs iz4 approve, gate, the packet or the older hook";
+    nok $src ~~ / 'INVARIANT ' \d | "IS FOR WHAT" | 'IS FOR WHO' /, "$name parses nothing of an IZ4's own text";
 }
 
 # Behaviour: across a whole cycle (detect, status, install, every hook, a
