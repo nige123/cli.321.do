@@ -42,23 +42,7 @@ sub compute(IO() $root --> List) is export {
     digest-error("package root \"$root\" is not a directory") unless $root.d;
     my $abs = $root.absolute.IO;
     my @entries;
-    my sub walk(IO::Path $dir, Str $rel-dir) {
-        for $dir.dir.sort({ .basename }) -> $e {
-            my $rel = $rel-dir eq '' ?? $e.basename !! "$rel-dir/{$e.basename}";
-            digest-error("\"$rel\" is a symlink; packages may not contain symlinks") if $e.l;
-            if $e.d {
-                next if $e.basename eq '.git';
-                walk($e, $rel);
-                next;
-            }
-            digest-error("\"$rel\" is not a regular file") unless $e.f;
-            next if $rel eq DIGEST-FILE || $rel eq SIGNATURE-FILE;
-            digest-error("\"$rel\" has an unsafe path") if $rel.contains('\\') || $rel.contains("\0");
-            my $bytes = $e.slurp(:bin);
-            @entries.push(Entry.new(:path($rel), :sha256(sha256-hex($bytes)), :size($bytes.elems)));
-        }
-    }
-    walk($abs, '');
+    walk-the-package($abs, '', @entries);
     @entries = @entries.sort({ $^a.path.encode('utf-8') cmp $^b.path.encode('utf-8') });
     my $listing = Buf.new;
     for @entries -> $e {
@@ -68,6 +52,30 @@ sub compute(IO() $root --> List) is export {
         $listing.append(10);
     }
     ('sha256:' ~ sha256-hex(Blob.new($listing.list)), @entries);
+}
+
+#| Every file under a folder of the package, into @entries, in name order.
+my sub walk-the-package(IO::Path $dir, Str $rel-dir, @entries) {
+    for $dir.dir.sort({ .basename }) -> $e {
+        my $rel = $rel-dir eq '' ?? $e.basename !! "$rel-dir/{$e.basename}";
+        take-one-path($e, $rel, @entries);
+    }
+}
+
+#| One path in the package: a symlink or anything not a plain file or
+#| folder is refused; a folder is walked (but never .git); DIGEST and
+#| SIGNATURE are left out, since they speak about the rest.
+my sub take-one-path(IO::Path $e, Str $rel, @entries) {
+    digest-error("\"$rel\" is a symlink; packages may not contain symlinks") if $e.l;
+    if $e.d {
+        walk-the-package($e, $rel, @entries) unless $e.basename eq '.git';
+        return;
+    }
+    digest-error("\"$rel\" is not a regular file") unless $e.f;
+    return if $rel eq DIGEST-FILE || $rel eq SIGNATURE-FILE;
+    digest-error("\"$rel\" has an unsafe path") if $rel.contains('\\') || $rel.contains("\0");
+    my $bytes = $e.slurp(:bin);
+    @entries.push(Entry.new(:path($rel), :sha256(sha256-hex($bytes)), :size($bytes.elems)));
 }
 
 #| Read the DIGEST file: one line, "sha256:<hex>".

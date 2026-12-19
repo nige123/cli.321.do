@@ -71,33 +71,14 @@ class Config is export {
     method check() {
         trust-error("schema must be \"{SCHEMA-TRUST-CONFIG}\"") unless self.schema eq SCHEMA-TRUST-CONFIG;
         for self.publishers.sort(*.key) -> (:key($dom), :value(%p)) {
-            trust-error("publisher \"$dom\" is not a domain") unless is-domain($dom);
-            for @(%p<keys> // []).kv -> $i, %k {
-                trust-error("publisher $dom key[$i] needs keyId and publicKey") if %k<keyId> eq '' || %k<publicKey> eq '';
-            }
-            for (%p<packages> // {}).sort(*.key) -> (:key($name), :value(%pin)) {
-                trust-error("publisher $dom package \"$name\" is not an agent name") unless is-agent-name($name);
-                trust-error("publisher $dom package $name needs path, version and digest")
-                    if %pin<path> eq '' || %pin<version> eq '' || %pin<digest> eq '';
-                trust-error("publisher $dom package $name digest must be sha256:<hex>") unless is-digest(%pin<digest>);
-                trust-error("publisher $dom package $name trust must be verified or development")
-                    unless is-in(%pin<trust>, ['', LEVEL-VERIFIED, LEVEL-DEVELOPMENT]);
-                trust-error("publisher $dom package $name is pinned as verified but the publisher has no keys")
-                    if (%pin<trust> eq '' || %pin<trust> eq LEVEL-VERIFIED) && !@(%p<keys> // []);
-            }
+            self!check-publisher($dom, %p);
         }
         for self.local.sort(*.key) -> (:key($name), :value(%l)) {
             trust-error("local package \"$name\" is not an agent name") unless is-agent-name($name);
             trust-error("local package $name needs a path") if %l<path> eq '';
         }
         for @((self.policy // {})<standingApprovals> // []).kv -> $i, %sa {
-            trust-error("policy.standingApprovals[$i]: action must be \"deploy\"") unless %sa<action> eq 'deploy';
-            trust-error("policy.standingApprovals[$i]: approvedBy names the person approving") if (%sa<approvedBy> // '').trim eq '';
-            trust-error("policy.standingApprovals[$i]: targets must list at least one service\@target") unless @(%sa<targets> // []);
-            for @(%sa<targets> // []) -> $t {
-                trust-error("policy.standingApprovals[$i]: \"$t\" is not service\@target (either side may be *)")
-                    unless $t ~~ m:P5/^(\*|[a-z0-9][a-z0-9.-]*)@(\*|[a-z0-9][a-z0-9_-]*)$/;
-            }
+            self!check-standing-approval($i, %sa);
         }
         for self.aliases.sort(*.key) -> (:key($alias), :value($target)) {
             trust-error("alias \"$alias\" is not an agent name") unless is-agent-name($alias);
@@ -106,6 +87,46 @@ class Config is export {
             trust-error("alias $alias -> $target: {$!.message}") if $!;
         }
         self;
+    }
+
+    #| One publisher: a domain, keys that each carry an id and a public
+    #| key, and packages that are each pinned in full.
+    method !check-publisher($dom, %p) {
+        trust-error("publisher \"$dom\" is not a domain") unless is-domain($dom);
+        for @(%p<keys> // []).kv -> $i, %k {
+            trust-error("publisher $dom key[$i] needs keyId and publicKey")
+                if %k<keyId> eq '' || %k<publicKey> eq '';
+        }
+        for (%p<packages> // {}).sort(*.key) -> (:key($name), :value(%pin)) {
+            self!check-package-pin($dom, $name, %pin, %p);
+        }
+    }
+
+    #| One package a publisher pins: an agent name, a whole pin, and a
+    #| trust level the publisher's keys can stand behind.
+    method !check-package-pin($dom, $name, %pin, %p) {
+        trust-error("publisher $dom package \"$name\" is not an agent name") unless is-agent-name($name);
+        trust-error("publisher $dom package $name needs path, version and digest")
+            if %pin<path> eq '' || %pin<version> eq '' || %pin<digest> eq '';
+        trust-error("publisher $dom package $name digest must be sha256:<hex>") unless is-digest(%pin<digest>);
+        trust-error("publisher $dom package $name trust must be verified or development")
+            unless is-in(%pin<trust>, ['', LEVEL-VERIFIED, LEVEL-DEVELOPMENT]);
+        trust-error("publisher $dom package $name is pinned as verified but the publisher has no keys")
+            if (%pin<trust> eq '' || %pin<trust> eq LEVEL-VERIFIED) && !@(%p<keys> // []);
+    }
+
+    #| One standing approval: a deploy, by a person named, to targets each
+    #| written service@target.
+    method !check-standing-approval($i, %sa) {
+        trust-error("policy.standingApprovals[$i]: action must be \"deploy\"") unless %sa<action> eq 'deploy';
+        trust-error("policy.standingApprovals[$i]: approvedBy names the person approving")
+            if (%sa<approvedBy> // '').trim eq '';
+        trust-error("policy.standingApprovals[$i]: targets must list at least one service\@target")
+            unless @(%sa<targets> // []);
+        for @(%sa<targets> // []) -> $t {
+            trust-error("policy.standingApprovals[$i]: \"$t\" is not service\@target (either side may be *)")
+                unless $t ~~ m:P5/^(\*|[a-z0-9][a-z0-9.-]*)@(\*|[a-z0-9][a-z0-9_-]*)$/;
+        }
     }
 
     #| Turn what a person typed into a configured package: a canonical id
@@ -117,8 +138,7 @@ class Config is export {
         return self!find($name) if $name.contains('/');
         trust-error("\"$name\" is not an agent name or canonical id") unless is-agent-name($name);
         if self.aliases{$name}:exists {
-            my $r = self!find(self.aliases{$name});
-            return Resolution.new(:id($r.id), :path($r.path), :level($r.level), :pin($r.pin), :keys($r.keys), :alias($name));
+            return self!as-alias(self!find(self.aliases{$name}), $name);
         }
         my @candidates;
         @candidates.push(LOCAL-DOMAIN ~ "/$name") if self.local{$name}:exists;
@@ -128,16 +148,30 @@ class Config is export {
         @candidates .= sort;
         given @candidates.elems {
             when 0 {
-                trust-error("no agent \"$name\" is configured; use a canonical id such as <publisher>/$name or add an alias to {self.display-path}");
+                trust-error("no agent \"$name\" is configured; use a canonical id such as <publisher>/$name "
+                    ~ "or add an alias to {self.display-path}");
             }
             when 1 {
                 return self!find(@candidates[0]) if @candidates[0].starts-with(LOCAL-DOMAIN ~ '/');
-                trust-error("\"$name\" is not an alias; {@candidates[0]} is configured, so use that canonical id or add the alias explicitly");
+                trust-error("\"$name\" is not an alias; {@candidates[0]} is configured, "
+                    ~ "so use that canonical id or add the alias explicitly");
             }
             default {
                 trust-error("\"$name\" is ambiguous between {@candidates.join(', ')}; use a canonical id");
             }
         }
+    }
+
+    #| The same resolution, reached by an alias a person chose.
+    method !as-alias(Resolution $r, Str $alias --> Resolution) {
+        Resolution.new(
+            :id($r.id),
+            :path($r.path),
+            :level($r.level),
+            :pin($r.pin),
+            :keys($r.keys),
+            :$alias,
+        );
     }
 
     method !find(Str $canonical --> Resolution) {
@@ -149,7 +183,8 @@ class Config is export {
         }
         trust-error("publisher \"{$id.domain}\" is not configured") unless self.publishers{$id.domain}:exists;
         my %p = self.publishers{$id.domain};
-        trust-error("publisher {$id.domain} has no package \"{$id.name}\" configured") unless (%p<packages> // {}){$id.name}:exists;
+        trust-error("publisher {$id.domain} has no package \"{$id.name}\" configured")
+            unless (%p<packages> // {}){$id.name}:exists;
         my %pin = %p<packages>{$id.name};
         my $level = %pin<trust> eq LEVEL-DEVELOPMENT ?? LEVEL-DEVELOPMENT !! LEVEL-VERIFIED;
         Resolution.new(:$id, :path(%pin<path>), :$level, :pin(%pin), :keys(@(%p<keys> // [])));
@@ -159,21 +194,28 @@ class Config is export {
     method configured(--> List) {
         my @out;
         for self.local.kv -> $name, %l {
-            @out.push(Resolution.new(:id(AgentID.new(:domain(LOCAL-DOMAIN), :$name)), :path(%l<path>), :level(LEVEL-LOCAL)));
+            my $id = AgentID.new(:domain(LOCAL-DOMAIN), :$name);
+            @out.push(Resolution.new(:$id, :path(%l<path>), :level(LEVEL-LOCAL)));
         }
         for self.publishers.kv -> $dom, %p {
-            for (%p<packages> // {}).kv -> $name, %pin {
-                my $level = %pin<trust> eq LEVEL-DEVELOPMENT ?? LEVEL-DEVELOPMENT !! LEVEL-VERIFIED;
-                @out.push(Resolution.new(:id(AgentID.new(:domain($dom), :$name)), :path(%pin<path>), :$level, :pin(%pin), :keys(@(%p<keys> // []))));
-            }
+            @out.append(self!packages-of($dom, %p));
         }
         @out = @out.sort(*.id.Str);
         my %alias-of = self.aliases.kv.map(-> $a, $t { $t => $a });
         @out.map({
-            %alias-of{.id.Str}:exists
-                ?? Resolution.new(:id(.id), :path(.path), :level(.level), :pin(.pin), :keys(.keys), :alias(%alias-of{.id.Str}))
-                !! $_
+            %alias-of{.id.Str}:exists ?? self!as-alias($_, %alias-of{.id.Str}) !! $_
         }).List;
+    }
+
+    #| The packages one publisher pins, each at the level its pin grants.
+    method !packages-of($dom, %p --> List) {
+        my @out;
+        for (%p<packages> // {}).kv -> $name, %pin {
+            my $level = %pin<trust> eq LEVEL-DEVELOPMENT ?? LEVEL-DEVELOPMENT !! LEVEL-VERIFIED;
+            my $id = AgentID.new(:domain($dom), :$name);
+            @out.push(Resolution.new(:$id, :path(%pin<path>), :$level, :pin(%pin), :keys(@(%p<keys> // []))));
+        }
+        @out.List;
     }
 }
 
@@ -285,13 +327,7 @@ class Loaded is export {
 #| (loading-executes-nothing.cli.321.do).
 sub skill-note(Str $root, Str $rel --> Hash) is export {
     my $text = read-inside($root, $rel);
-    my %front;
-    if $text ~~ / ^ '---' \h* \n $<block>=[.*?] \n '---' \h* [\n | $] / {
-        for (~$<block>).lines -> $l {
-            next unless $l ~~ / ^ $<key>=[<[a..zA..Z]> <[\w \-]>*] \h* ':' \h* $<value>=[.*] $ /;
-            %front{(~$<key>).lc} = (~$<value>).trim;
-        }
-    }
+    my %front = front-matter-fields($text);
     my $name = (%front<name> // '').trim;
     $name = $rel.IO.parent.basename if $name eq '' || $name eq '.';
     $name = $rel.IO.basename if $name eq '' || $name eq '.';
@@ -301,6 +337,18 @@ sub skill-note(Str $root, Str $rel --> Hash) is export {
         $what = ($body.lines.first({ .trim ne '' && !.trim.starts-with('#') }) // '').trim;
     }
     %( name => $name, what => $what );
+}
+
+#| The simple `key: value` lines of a file's front matter, keys in lower
+#| case; empty when the file opens with none.
+my sub front-matter-fields(Str $text --> Hash) {
+    my %front;
+    return %front unless $text ~~ / ^ '---' \h* \n $<block>=[.*?] \n '---' \h* [\n | $] /;
+    for (~$<block>).lines -> $l {
+        next unless $l ~~ / ^ $<key>=[<[a..zA..Z]> <[\w \-]>*] \h* ':' \h* $<value>=[.*] $ /;
+        %front{(~$<key>).lc} = (~$<value>).trim;
+    }
+    %front;
 }
 
 #| Parse and validate agent.json without loading anything else.
@@ -372,24 +420,19 @@ sub verify-against-keys(Str $d, %sig, @keys) {
 sub load-resolved(Resolution $r --> Loaded) is export {
     my ($m, $computed) = try validate-package($r.path.IO);
     trust-error("package {$r.id} at {$r.path}: {$!.message}") if $!;
-    if $m<id> ne $r.id.Str {
-        if $r.level eq LEVEL-LOCAL {
-            trust-error("package at {$r.path} declares id \"{$m<id>}\" but is configured as the local package {$r.id}; pin it under publishers.{$m<id>.split('/', 2)[0]} instead (as development if it is unsigned)");
-        }
-        trust-error("package at {$r.path} declares id \"{$m<id>}\" but is configured as {$r.id}");
-    }
+    refuse-a-different-id($r, $m);
     my ($label, $verified, @warnings) = '', False;
     given $r.level {
         when LEVEL-LOCAL { $label = 'local package, unsigned, not published' }
         when LEVEL-DEVELOPMENT {
-            trust-error("package {$r.id}: pinned digest {$r.pin<digest>} but the content is $computed") if $r.pin<digest> ne $computed;
-            trust-error("package {$r.id}: pinned version {$r.pin<version>} but the manifest says {$m<version>}") if $r.pin<version> ne $m<version>;
-            $label = "{$r.id.domain}: unsigned, administrator-pinned development package (not cryptographically verified)";
-            @warnings.push('development pin: publisher identity is asserted by the administrator, not proven by a signature');
+            check-against-the-pin($r, $m, $computed);
+            $label = "{$r.id.domain}: unsigned, administrator-pinned development package "
+                ~ "(not cryptographically verified)";
+            @warnings.push('development pin: publisher identity is asserted by the administrator, '
+                ~ 'not proven by a signature');
         }
         when LEVEL-VERIFIED {
-            trust-error("package {$r.id}: pinned digest {$r.pin<digest>} but the content is $computed") if $r.pin<digest> ne $computed;
-            trust-error("package {$r.id}: pinned version {$r.pin<version>} but the manifest says {$m<version>}") if $r.pin<version> ne $m<version>;
+            check-against-the-pin($r, $m, $computed);
             trust-error("package {$r.id} is pinned as verified but has no SIGNATURE; pin it as development or sign it")
                 unless $r.path.IO.add(SIGNATURE-FILE).f;
             my %sig = (try read-signature-file($r.path.IO)) // %();
@@ -401,8 +444,35 @@ sub load-resolved(Resolution $r --> Loaded) is export {
         }
         default { trust-error("package {$r.id}: unknown trust level \"{$r.level}\"") }
     }
-    Loaded.new(:manifest($m), :root($r.path), :digest($computed), :level($r.level), :$verified, :$label,
-        :@warnings, :prompts(load-prompts($r.path.IO, $m)));
+    Loaded.new(
+        :manifest($m),
+        :root($r.path),
+        :digest($computed),
+        :level($r.level),
+        :$verified,
+        :$label,
+        :@warnings,
+        :prompts(load-prompts($r.path.IO, $m)),
+    );
+}
+
+#| A manifest must claim the identity it is configured under; one that
+#| claims a publisher while pinned as local is told where it belongs.
+my sub refuse-a-different-id(Resolution $r, $m) {
+    return if $m<id> eq $r.id.Str;
+    trust-error("package at {$r.path} declares id \"{$m<id>}\" but is configured as the local package {$r.id}; "
+        ~ "pin it under publishers.{$m<id>.split('/', 2)[0]} instead (as development if it is unsigned)")
+        if $r.level eq LEVEL-LOCAL;
+    trust-error("package at {$r.path} declares id \"{$m<id>}\" but is configured as {$r.id}");
+}
+
+#| A publisher's package must be the content and the version it was
+#| pinned at.
+my sub check-against-the-pin(Resolution $r, $m, Str $computed) {
+    trust-error("package {$r.id}: pinned digest {$r.pin<digest>} but the content is $computed")
+        if $r.pin<digest> ne $computed;
+    trust-error("package {$r.id}: pinned version {$r.pin<version>} but the manifest says {$m<version>}")
+        if $r.pin<version> ne $m<version>;
 }
 
 #| Load an unsigned package straight from a directory with no trust
@@ -413,8 +483,16 @@ sub load-path(IO() $root --> Loaded) is export {
     trust-error("package at {$root.Str}: {$!.message}") if $!;
     my $id = try parse-agent-id($m<id>);
     trust-error($!.message) if $!;
-    trust-error("package at {$root.Str} declares publisher {$id.domain}; a path reference may only load a local/<name> package. Pin it in trust configuration to load it under that identity")
+    trust-error("package at {$root.Str} declares publisher {$id.domain}; "
+        ~ "a path reference may only load a local/<name> package. "
+        ~ "Pin it in trust configuration to load it under that identity")
         unless $id.is-local;
-    Loaded.new(:manifest($m), :root($root.Str), :digest($computed), :level(LEVEL-LOCAL),
-        :label('local package by path, unsigned, not published'), :prompts(load-prompts($root, $m)));
+    Loaded.new(
+        :manifest($m),
+        :root($root.Str),
+        :digest($computed),
+        :level(LEVEL-LOCAL),
+        :label('local package by path, unsigned, not published'),
+        :prompts(load-prompts($root, $m)),
+    );
 }

@@ -47,7 +47,9 @@ sub harness-available(Harness $h --> Bool) is export {
 # ----------------------------------------------------------- Claude Code
 
 sub ours($entry, Str $command --> Bool) {
-    $entry ~~ Associative && so @($entry<hooks> // []).grep({ $_ ~~ Associative && ($_<command> // '') ~~ Str && $_<command>.starts-with($command ~ ' ') });
+    $entry ~~ Associative && so @($entry<hooks> // []).grep({
+        $_ ~~ Associative && ($_<command> // '') ~~ Str && $_<command>.starts-with($command ~ ' ')
+    });
 }
 
 #| Readable JSON for a settings file: two-space indent, keys sorted.
@@ -96,10 +98,15 @@ sub harness-record(Harness $h, IO::Path $workspace, Str $command, Str :$action =
     my %wired = claude-hooks-status($workspace, $command);
     my @enforced = EVENTS.grep({ %wired{$_} && $h.enforces{$_} });
     my @advisory = EVENTS.grep({ %wired{$_} && !$h.enforces{$_} });
-    my %r = harness => $h.name, available => harness-available($h), settings => $h.settings-path,
-        events => %( EVENTS.map({ $_ => (%wired{$_} ?? 'wired' !! 'not wired') }) ),
-        enforced => [ |@enforced ], advisory => [ |@advisory ],
-        note => 'a wired hook is only as strong as the harness: pre-edit and stop can refuse, session-start can only inject';
+    my %r =
+        harness   => $h.name,
+        available => harness-available($h),
+        settings  => $h.settings-path,
+        events    => %( EVENTS.map({ $_ => (%wired{$_} ?? 'wired' !! 'not wired') }) ),
+        enforced  => [ |@enforced ],
+        advisory  => [ |@advisory ],
+        note      => 'a wired hook is only as strong as the harness: pre-edit and stop can refuse, '
+                   ~ 'session-start can only inject';
     %r<action> = $action if $action ne '';
     %r;
 }
@@ -129,10 +136,18 @@ sub doctor-document(Registry $adapters, @tool-bindings, %trust --> Hash) is expo
         my %enf = holds-here($ad);
         my $h = harness-named($ad.name);
         @a.push(%(
-            name => $ad.name, available => $det.available, version => $det.version, reason => $det.reason,
-            enforces => %( features().map({ $_ => enforces(%enf, $_) }) ),
-            hooks => ($h.defined ?? %( EVENTS.map({ $_ => ($h.enforces{$_} ?? 'refuses' !! 'advises') }) ) !! %()),
+            name      => $ad.name,
+            available => $det.available,
+            version   => $det.version,
+            reason    => $det.reason,
+            enforces  => %( features().map({ $_ => enforces(%enf, $_) }) ),
+            hooks     => ($h.defined ?? %( EVENTS.map({ $_ => ($h.enforces{$_} ?? 'refuses' !! 'advises') }) ) !! %()),
         ));
     }
-    %( schema => 'doctor.v1', adapters => @a, tools => [ |@tool-bindings ], trust => %trust );
+    %(
+        schema   => 'doctor.v1',
+        adapters => @a,
+        tools    => [ |@tool-bindings ],
+        trust    => %trust,
+    );
 }

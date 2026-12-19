@@ -103,10 +103,16 @@ role Controller is export {
     #| The harness controls it wants to be driven from, strongest first; an
     #| adapter wires the ones its harness has.
     method wants(--> List) { () }
-    method check-action(Str $workspace, Action $action --> Verdict) { unavailable(POINT-ACTION, "{self.name} offers no action check") }
-    method check-change(Str $workspace --> Verdict) { unavailable(POINT-CHANGE, "{self.name} offers no change check") }
+    method check-action(Str $workspace, Action $action --> Verdict) {
+        unavailable(POINT-ACTION, "{self.name} offers no action check");
+    }
+    method check-change(Str $workspace --> Verdict) {
+        unavailable(POINT-CHANGE, "{self.name} offers no change check");
+    }
     #| %run may carry summary: the agent's last words, as text.
-    method verify(Str $workspace, %run --> Verdict) { unavailable(POINT-VERIFY, "{self.name} offers no verification") }
+    method verify(Str $workspace, %run --> Verdict) {
+        unavailable(POINT-VERIFY, "{self.name} offers no verification");
+    }
 }
 
 # --------------------------------------------------------------------- IZ4
@@ -190,29 +196,32 @@ class IZ4 does Controller is export {
     method discover(Str $workspace --> Hash) {
         return %() if $workspace eq '' || !$workspace.IO.d;
         my $bin = self.binary;
-        if $bin eq '' {
-            # Without iz4 only the file's presence can be seen; say that it
-            # is there and cannot be driven.
-            my $file = find-iz4-file($workspace);
-            return %() without $file;
-            return %( subject => $file.Str, digest => '', available => False, reason => 'iz4 is not installed' );
-        }
-        my ($code, $out, $err, $why) = run-in($workspace, [$bin, 'discover', '--json'], :seconds(controller-timeout(POINT-CONTEXT)));
+        # Without iz4 only the file's presence can be seen; say that it
+        # is there and cannot be driven.
+        return iz4-file-not-driven($workspace, 'iz4 is not installed') if $bin eq '';
+        my ($code, $out, $err, $why) = run-in($workspace, [$bin, 'discover', '--json'],
+            :seconds(controller-timeout(POINT-CONTEXT)));
         my $doc = try parse-json($out);
-        unless $why eq '' && $code == 0 && $doc ~~ Associative && ($doc<schema> // '') ~~ Str && $doc<schema>.starts-with('iz4-discover/') {
-            my $file = find-iz4-file($workspace);
-            return %() without $file;
-            return %( subject => $file.Str, digest => '', available => False,
-                      reason => $why ne '' ?? "iz4 discover $why"
-                          !! "this iz4 offers no machine interface (iz4 discover: {($err.trim.lines.head // "exit $code")}); iz4 0.15.0 or later has it" );
-        }
+        return iz4-file-not-driven($workspace, why-not-drivable($why, $err, $code))
+            unless is-discover-document($why, $code, $doc);
         return %() unless $doc<present>;
-        return %( subject => $doc<file>.Str, digest => 'sha256:' ~ $doc<sha256>.Str, available => False,
-                  reason => 'the IZ4 is invalid: ' ~ @($doc<errors> // []).join('; ') ) unless $doc<valid>;
-        %( subject => $doc<file>.Str, digest => 'sha256:' ~ $doc<sha256>.Str, available => True, reason => '',
-           invariants => [ |@($doc<invariants> // []).map({ identity-of($_) }) ],
-           namespace => ($doc<namespace> // '').Str,
-           promises => [ |@($doc<invariants> // []).grep({ $_ ~~ Associative && !.<foundation> }).map({ identity-of($_) }) ] );
+        return %(
+            subject   => $doc<file>.Str,
+            digest    => 'sha256:' ~ $doc<sha256>.Str,
+            available => False,
+            reason    => 'the IZ4 is invalid: ' ~ @($doc<errors> // []).join('; '),
+        ) unless $doc<valid>;
+        # the project's own promises: every invariant but the foundation's
+        my @own = @($doc<invariants> // []).grep({ $_ ~~ Associative && !.<foundation> });
+        %(
+            subject    => $doc<file>.Str,
+            digest     => 'sha256:' ~ $doc<sha256>.Str,
+            available  => True,
+            reason     => '',
+            invariants => [ |@($doc<invariants> // []).map({ identity-of($_) }) ],
+            namespace  => ($doc<namespace> // '').Str,
+            promises   => [ |@own.map({ identity-of($_) }) ],
+        );
     }
 
     #| Can this iz4 be driven at all, wherever it is asked?  (drivable,
@@ -221,20 +230,31 @@ class IZ4 does Controller is export {
     #| and is not drivable.
     method probe(--> Hash) {
         my $bin = self.binary;
-        return %( binary => '', drivable => False, reason => 'iz4 is not installed', tool => '' ) if $bin eq '';
-        my ($code, $out, $err, $why) = run-in($*TMPDIR.Str, [$bin, 'discover', '--json'], :seconds(controller-timeout(POINT-CONTEXT)));
+        return %(
+            binary   => '',
+            drivable => False,
+            reason   => 'iz4 is not installed',
+            tool     => '',
+        ) if $bin eq '';
+        my ($code, $out, $err, $why) = run-in($*TMPDIR.Str, [$bin, 'discover', '--json'],
+            :seconds(controller-timeout(POINT-CONTEXT)));
         my $doc = try parse-json($out);
-        my $ok = $why eq '' && $code == 0 && $doc ~~ Associative && ($doc<schema> // '') ~~ Str && $doc<schema>.starts-with('iz4-discover/');
-        %( binary => $bin, drivable => $ok, tool => ($ok ?? ($doc<tool> // '').Str !! ''),
-           reason => $ok ?? '' !! $why ne '' ?? "iz4 discover $why"
-                         !! "this iz4 offers no machine interface (iz4 discover: {($err.trim.lines.head // "exit $code")}); iz4 0.15.0 or later has it" );
+        my $ok = is-discover-document($why, $code, $doc);
+        %(
+            binary   => $bin,
+            drivable => $ok,
+            tool     => ($ok ?? ($doc<tool> // '').Str !! ''),
+            reason   => ($ok ?? '' !! why-not-drivable($why, $err, $code)),
+        );
     }
 
     method context(Str $workspace --> List) {
-        my ($code, $out, $err, $why) = run-in($workspace, [self.binary, 'context', '--json'], :seconds(controller-timeout(POINT-CONTEXT)));
+        my ($code, $out, $err, $why) = run-in($workspace, [self.binary, 'context', '--json'],
+            :seconds(controller-timeout(POINT-CONTEXT)));
         return ('', "iz4 context $why") if $why ne '';
         my $doc = try parse-json($out);
-        return ('', ($err.trim || "iz4 context exited $code")) unless $code == 0 && $doc ~~ Associative && ($doc<text> // '') ~~ Str;
+        return ('', ($err.trim || "iz4 context exited $code"))
+            unless $code == 0 && $doc ~~ Associative && ($doc<text> // '') ~~ Str;
         ($doc<text>, Str);
     }
 
@@ -283,14 +303,43 @@ class IZ4 does Controller is export {
         my ($code, $out, $err, $why) = run-in($workspace, [$bin, |@args], :$in, :seconds(controller-timeout($point)));
         return unavailable($point, "$name $why") if $why ne '';
         # Exit 1 is iz4 saying the check could not run, whatever it printed.
-        return unavailable($point, "$name could not run (exit 1): {$err.trim.lines.head // 'no reason given'}") if $code == 1;
+        return unavailable($point, "$name could not run (exit 1): {$err.trim.lines.head // 'no reason given'}")
+            if $code == 1;
         my $v = verdict-from($point, $out, "$name (exit $code): {$err.trim.lines.head // 'no result document'}");
         # A result is believed only with the exit code that belongs to it: a
         # document saying pass beside a failing exit is not a pass.
-        return unavailable($point, "$name answered \"{$v.result}\" with exit $code, which do not agree; treated as not run")
-            if $v.ran && $code != result-exit($v.result);
+        my $disagreement = "$name answered \"{$v.result}\" with exit $code, which do not agree; treated as not run";
+        return unavailable($point, $disagreement) if $v.ran && $code != result-exit($v.result);
         $v;
     }
+}
+
+#| Whether iz4 discover ran to its end and answered with its own document.
+my sub is-discover-document($why, $code, $doc --> Bool) {
+    $why eq '' && $code == 0 && $doc ~~ Associative && ($doc<schema> // '') ~~ Str
+        && $doc<schema>.starts-with('iz4-discover/');
+}
+
+#| Why iz4 cannot be driven: how discover failed, or that this iz4 is too
+#| old to have a machine interface.
+my sub why-not-drivable($why, $err, $code --> Str) {
+    return "iz4 discover $why" if $why ne '';
+    "this iz4 offers no machine interface (iz4 discover: {($err.trim.lines.head // "exit $code")}); "
+        ~ "iz4 0.15.0 or later has it";
+}
+
+#| Where iz4 cannot be asked, an IZ4 file above the workspace is still
+#| reported, as there and not driven, with the reason; nothing at all
+#| where there is no file.
+my sub iz4-file-not-driven(Str $workspace, Str $reason --> Hash) {
+    my $file = find-iz4-file($workspace);
+    return %() without $file;
+    %(
+        subject   => $file.Str,
+        digest    => '',
+        available => False,
+        reason    => $reason,
+    );
 }
 
 #| The tree a check measured as its candidate, from iz4's own document
@@ -317,12 +366,20 @@ sub promise-standings($doc --> List) is export {
     my @checks = @($gate<checks> // []).grep(Associative);
     my @ids = ($gate<protection> ~~ Associative ?? $gate<protection>.keys !! ()).map(*.Str);
     @ids.append: @checks.map({ |@(.<invariants> // []).map(*.Str) });
-    @ids.unique.sort.map(-> $id {
-        my @mine = @checks.grep({ is-in($id, @(.<invariants> // []).map(*.Str)) });
-        @mine ?? %( :$id, standing => STANDING-CHECKED, outcome => (@mine.first({ (.<outcome> // '') ne 'passed' }) ?? 'failed' !! 'passed'),
-                    by => [ |@mine.map({ (.<file> // '').Str }).grep(* ne '').unique ] )
-              !! %( :$id, standing => STANDING-REVIEW )
-    }).List;
+    @ids.unique.sort.map(-> $id { standing-of($id, @checks) }).List;
+}
+
+#| How one promise stands: checked, by the tests that name it and how they
+#| came out, or left to a person to review.
+my sub standing-of($id, @checks --> Hash) {
+    my @mine = @checks.grep({ is-in($id, @(.<invariants> // []).map(*.Str)) });
+    return %( :$id, standing => STANDING-REVIEW ) unless @mine;
+    %(
+        id       => $id,
+        standing => STANDING-CHECKED,
+        outcome  => (@mine.first({ (.<outcome> // '') ne 'passed' }) ?? 'failed' !! 'passed'),
+        by       => [ |@mine.map({ (.<file> // '').Str }).grep(* ne '').unique ],
+    );
 }
 
 #| How iz4 identifies an invariant in one of its documents, as it gave
@@ -345,7 +402,8 @@ sub identity-label($entry --> Str) {
 #| unavailable: an old iz4, an error, a crash.
 sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
     my $doc = try parse-json($out);
-    return unavailable($point, $otherwise) unless $doc ~~ Associative && ($doc<schema> // '') ~~ Str && $doc<schema>.starts-with('iz4-check/');
+    return unavailable($point, $otherwise)
+        unless $doc ~~ Associative && ($doc<schema> // '') ~~ Str && $doc<schema>.starts-with('iz4-check/');
     my $result = ($doc<result> // '').Str;
     return unavailable($point, "iz4 answered an unknown result \"$result\"")
         unless is-in($result, [RESULT-PASS, RESULT-WARN, RESULT-BLOCK, RESULT-NEEDS-HUMAN]);
@@ -357,25 +415,41 @@ sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
     $rep = {} unless $rep ~~ Associative;
     my @uncertain = (|@($rep<broken> // []), |@($rep<uncertain> // [])).grep(Str).map({ "IZ4 $_" });
     @uncertain.push("IZ4: $reason") if $result eq RESULT-WARN || $result eq RESULT-BLOCK;
-    my $proposal = '';
-    with $doc<proposed_invariant_change> -> $p {
-        if $p ~~ Associative {
-            my @lines = 'IZ4: ' ~ $reason;
-            @lines.push('  ' ~ $p<summary>) if ($p<summary> // '') ne '';
-            for @($p<changes> // []) -> $c {
-                next unless $c ~~ Associative;
-                @lines.push('  - ' ~ ($c<kind> // 'change') ~ (identity-of($c) ne '' ?? ' ' ~ identity-label($c) !! '')
-                    ~ (($c<text> // $c<after> // '') ne '' ?? ": {($c<text> // $c<after>).Str.substr(0, 160)}" !! ''));
-            }
-            @lines.push('  to agree, a person runs: ' ~ $p<agree_with>) if ($p<agree_with> // '') ne '';
-            @lines.push('  proposal digest: ' ~ $p<proposal_digest>) if ($p<proposal_digest> // '') ne '';
-            $proposal = @lines.join("\n");
-        }
-    }
+    my $proposal = proposal-from($doc<proposed_invariant_change>, $reason);
     my @parts = @((($doc<evidence> // {})<parts>) // []).grep(Associative).map({
-        %( part => ($_<part> // '').Str, result => ($_<result> // '').Str, detail => ($_<detail> // '').Str ) });
-    Verdict.new(:$point, :$result, :$reason, :invariants(@($doc<invariants_considered> // []).map(*.Str)),
-        :@uncertain, :$proposal, :limits(($doc<limits> // '').Str), :@parts, :evidence($doc));
+        %(
+            part   => ($_<part> // '').Str,
+            result => ($_<result> // '').Str,
+            detail => ($_<detail> // '').Str,
+        )
+    });
+    Verdict.new(
+        :$point,
+        :$result,
+        :$reason,
+        :invariants(@($doc<invariants_considered> // []).map(*.Str)),
+        :@uncertain,
+        :$proposal,
+        :limits(($doc<limits> // '').Str),
+        :@parts,
+        :evidence($doc),
+    );
+}
+
+#| What a person is asked to agree to, from iz4's proposed_invariant_change,
+#| or '' where it proposes nothing.
+my sub proposal-from($p, Str $reason --> Str) {
+    return '' unless $p.defined && $p ~~ Associative;
+    my @lines = 'IZ4: ' ~ $reason;
+    @lines.push('  ' ~ $p<summary>) if ($p<summary> // '') ne '';
+    for @($p<changes> // []) -> $c {
+        next unless $c ~~ Associative;
+        @lines.push('  - ' ~ ($c<kind> // 'change') ~ (identity-of($c) ne '' ?? ' ' ~ identity-label($c) !! '')
+            ~ (($c<text> // $c<after> // '') ne '' ?? ": {($c<text> // $c<after>).Str.substr(0, 160)}" !! ''));
+    }
+    @lines.push('  to agree, a person runs: ' ~ $p<agree_with>) if ($p<agree_with> // '') ne '';
+    @lines.push('  proposal digest: ' ~ $p<proposal_digest>) if ($p<proposal_digest> // '') ne '';
+    @lines.join("\n");
 }
 
 #| The IZ4 file above a directory, for the one case where iz4 itself
@@ -410,26 +484,35 @@ sub iz4-last-line(Str $workspace --> Str) is export {
     my $dir = $workspace.IO;
     loop {
         my $g = $dir.add('.git');
-        if $g.d || $g.f {
-            my $git = $g;
-            # a worktree's .git is a file naming its own Git directory
-            if $g.f {
-                my $to = (try $g.slurp) // '';
-                return '' unless $to ~~ /^ 'gitdir:' \s* (\N+)/;
-                $git = ~$0.trim.IO;
-                $git = $dir.add(~$0.trim) if $git.is-relative;
-            }
-            my $doc = try parse-json($git.add('iz4').add('last.json').slurp);
-            return '' unless $doc ~~ Associative && ($doc<schema> // '') eq 'iz4-last/1' && ($doc<line> // '') ~~ Str;
-            my $line = $doc<line>.lines.head // '';
-            # a notice beside iz4's words, never in them, and never a hold
-            my $unseen = ($doc<unseen> // 0).Str;
-            return $line ne '' && $unseen ~~ / ^ \d+ $ / && $unseen.Int > 0 ?? "$line · $unseen unseen" !! $line;
-        }
+        return iz4-line-in(git-directory($g, $dir)) if $g.d || $g.f;
         last if $dir.parent.Str eq $dir.Str;
         $dir = $dir.parent;
     }
     '';
+}
+
+#| The Git directory a .git names: itself, or the one a worktree's .git
+#| file points to.  Nil when that file names none.
+my sub git-directory(IO::Path $g, IO::Path $dir) {
+    return $g unless $g.f;
+    # a worktree's .git is a file naming its own Git directory
+    my $to = (try $g.slurp) // '';
+    return Nil unless $to ~~ /^ 'gitdir:' \s* (\N+)/;
+    my $git = ~$0.trim.IO;
+    $git = $dir.add(~$0.trim) if $git.is-relative;
+    $git;
+}
+
+#| iz4's line from the last.json in a Git directory, with a count of the
+#| results nobody has seen beside it; '' where there is none.
+my sub iz4-line-in($git --> Str) {
+    return '' without $git;
+    my $doc = try parse-json($git.add('iz4').add('last.json').slurp);
+    return '' unless $doc ~~ Associative && ($doc<schema> // '') eq 'iz4-last/1' && ($doc<line> // '') ~~ Str;
+    my $line = $doc<line>.lines.head // '';
+    # a notice beside iz4's words, never in them, and never a hold
+    my $unseen = ($doc<unseen> // 0).Str;
+    return $line ne '' && $unseen ~~ / ^ \d+ $ / && $unseen.Int > 0 ?? "$line · $unseen unseen" !! $line;
 }
 
 #| The controllers the runtime drives by default.

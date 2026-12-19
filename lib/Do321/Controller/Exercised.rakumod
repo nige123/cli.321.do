@@ -66,7 +66,13 @@ sub record-exercised(IO::Path $home, Str $key, Str $harness, Str $session, Str $
         mkdir-private($home);
         mkdir-p($f.parent);
         my $fh = $f.open(:a);
-        $fh.print(encode-json(%( at => now-stamp(), harness => $harness, session => $session, control => $control, outcome => $outcome )) ~ "\n");
+        my %record =
+            at      => now-stamp(),
+            harness => $harness,
+            session => $session,
+            control => $control,
+            outcome => $outcome;
+        $fh.print(encode-json(%record) ~ "\n");
         $fh.close;
         prune($f);
     }
@@ -119,7 +125,14 @@ sub exercised-summary(IO::Path $home, Str $key, Str $harness, Int :$days = DAYS 
         %n{$r<outcome>}++ if $t.Instant >= $since;
     }
     return %() if $latest eq '';
-    %( schema => 'exercised.v1', days => $days, |%n, lastAnswered => $answered, latest => $latest, unansweredSince => $unanswered-since );
+    %(
+        schema          => 'exercised.v1',
+        days            => $days,
+        |%n,
+        lastAnswered    => $answered,
+        latest          => $latest,
+        unansweredSince => $unanswered-since,
+    );
 }
 
 #| How long ago, in words read once: just now, 3 minutes ago, 2 hours ago,
@@ -150,5 +163,6 @@ sub exercised-row(%x --> Str) is export {
     my @p = "{%x<checked>} checked";
     @p.push("{%x<refused>} kept back") if %x<refused>;
     @p.push("{%x<unanswered>} unanswered") if %x<unanswered>;
-    "{@p.join(', ')} in the last {%x<days>} days" ~ ((%x<latest> // '') ne '' ?? "; latest {ago-words(%x<latest>)}" !! '');
+    my $latest = (%x<latest> // '') ne '' ?? "; latest {ago-words(%x<latest>)}" !! '';
+    "{@p.join(', ')} in the last {%x<days>} days" ~ $latest;
 }

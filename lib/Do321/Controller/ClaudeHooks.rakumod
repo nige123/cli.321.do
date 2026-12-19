@@ -66,7 +66,9 @@ sub claude-entries(Str $self, Str $controller, @controls --> Hash) is export {
     for @controls -> $control {
         my ($event, $matcher) = claude-event($control);
         next without $event;
-        my %e = hooks => [ %( type => 'command', command => glue-command($self, $controller, $control) ), ];
+        my %e = hooks => [
+            %( type => 'command', command => glue-command($self, $controller, $control) ),
+        ];
         %e<matcher> = $matcher if $matcher ne '';
         %h{$event} = [ |@(%h{$event} // []), %e ];
     }
@@ -85,7 +87,11 @@ sub settings-text($v --> Str) is export { encode-json-pretty($v) ~ "\n" }
 #| The status line 321 writes: it re-reads iz4's last result every two
 #| seconds, so a check run outside the session shows too.
 sub status-line-entry(Str $self --> Hash) is export {
-    %( type => 'command', command => "$self hook {CLAUDE-HARNESS} iz4 {STATUS-LINE}", refreshInterval => 2 );
+    %(
+        type            => 'command',
+        command         => "$self hook {CLAUDE-HARNESS} iz4 {STATUS-LINE}",
+        refreshInterval => 2,
+    );
 }
 
 sub status-line-ours($entry --> Bool) is export {
@@ -124,7 +130,8 @@ sub claude-install(IO::Path $workspace, Str $self, Str $controller, @controls --
     # warning.  Only where no status line is set, here or in the person's
     # own settings: a project's line would hide theirs.
     %settings<statusLine> = status-line-entry($self)
-        if $controller eq 'iz4' && (status-line-ours(%settings<statusLine>) || (!%settings<statusLine>.defined && !own-status-line()));
+        if $controller eq 'iz4'
+            && (status-line-ours(%settings<statusLine>) || (!%settings<statusLine>.defined && !own-status-line()));
     return 'unchanged' if $before ne '' && canonical(%settings) eq $before;
     mkdir-p($target.parent);
     $target.spurt(settings-text(%settings));
@@ -164,21 +171,29 @@ sub claude-verify(IO::Path $workspace, Str $controller, @controls --> Hash) is e
     my $parsed = try parse-json($target.slurp);
     return %state unless $parsed ~~ Associative && $parsed<hooks> ~~ Associative;
     my %hooks = %($parsed<hooks>);
-    my %legacy = CTRL-AUTHORITATIVE-CONTEXT, 'session-start', CTRL-FILESYSTEM-GUARD, 'pre-edit', CTRL-POST-RUN, 'stop';
     for @controls -> $control {
         my ($event, $matcher) = claude-event($control);
         next without $event;
-        for @(%hooks{$event} // []) -> $entry {
-            next unless $entry ~~ Associative;
-            for @($entry<hooks> // []) -> $h {
-                next unless $h ~~ Associative && ($h<command> // '') ~~ Str;
-                if $h<command>.ends-with(" hook {CLAUDE-HARNESS} $controller $control") { %state{$control} = 'installed' }
-                elsif %state{$control} eq 'missing' && $controller eq 'iz4' && (%legacy{$control} // '') ne ''
-                      && $h<command>.ends-with("iz4 hook {%legacy{$control}}") { %state{$control} = 'legacy' }
-            }
-        }
+        %state{$control} = wiring-of($control, $controller, @(%hooks{$event} // []), %state{$control});
     }
     %state;
+}
+
+#| How one control is wired among the entries of its native event, from
+#| where it stood: 'installed' once 321's own command is there, 'legacy'
+#| where only iz4's older direct hook covers it.
+my sub wiring-of(Str $control, Str $controller, @entries, Str $was --> Str) {
+    my %legacy = CTRL-AUTHORITATIVE-CONTEXT, 'session-start', CTRL-FILESYSTEM-GUARD, 'pre-edit', CTRL-POST-RUN, 'stop';
+    my $state = $was;
+    for @entries.grep(Associative).map({ |@(.<hooks> // []) }) -> $h {
+        next unless $h ~~ Associative && ($h<command> // '') ~~ Str;
+        my $is-ours = $h<command>.ends-with(" hook {CLAUDE-HARNESS} $controller $control");
+        my $is-legacy = $controller eq 'iz4' && (%legacy{$control} // '') ne ''
+            && $h<command>.ends-with("iz4 hook {%legacy{$control}}");
+        $state = 'installed' if $is-ours;
+        $state = 'legacy' if !$is-ours && $state eq 'missing' && $is-legacy;
+    }
+    $state;
 }
 
 # ---------------------------------------------------------------- per run
@@ -215,30 +230,47 @@ sub claude-turn-may-have-changed(Str $path --> Bool) is export {
     for $path.IO.lines -> $line {
         my $rec = try parse-json($line);
         next unless $rec ~~ Associative;
-        my $type = ($rec<type> // '').Str;
-        # the person's own prompt starts a turn; a tool result is also
-        # typed 'user' and does not
-        if $type eq 'user' && !$rec<toolUseResult> && !$rec<isMeta> {
-            my $content = ($rec<message> // {})<content> // $rec<content>;
-            my $is-prompt = $content ~~ Str
-                || ($content ~~ Positional && !@$content.grep({ $_ ~~ Associative && ($_<type> // '') eq 'tool_result' }));
-            if $is-prompt { @turn = (); next }
+        given record-kind($rec) {
+            when 'prompt'    { @turn = () }
+            when 'queued'    { @turn = () unless @turn && turn-record-uses-tool(@turn.tail) }
+            when 'assistant' { @turn.push($rec) }
         }
-        # a prompt typed while the assistant was busy arrives as an
-        # attachment; it starts a turn only if the one before had ended,
-        # because one delivered between tool calls joins that turn's work
-        if $type eq 'attachment' && (($rec<attachment> // {})<type> // '') eq 'queued_command' {
-            @turn = () unless @turn && turn-record-uses-tool(@turn.tail);
-            next;
-        }
-        @turn.push($rec) if $type eq 'assistant';
     }
     for @turn -> $rec {
-        my $content = ($rec<message> // {})<content> // $rec<content>;
-        next unless $content ~~ Positional;
-        for @$content.grep({ $_ ~~ Associative && ($_<type> // '') eq 'tool_use' }) -> $use {
-            return True unless is-in(($use<name> // '').Str, @READ-ONLY-TOOLS);
-        }
+        return True if uses-a-changing-tool($rec);
+    }
+    False;
+}
+
+#| What a transcript record is to the turn.  The person's own prompt
+#| starts a turn; a tool result is also typed 'user' and does not.  A
+#| prompt typed while the assistant was busy arrives as an attachment
+#| ('queued'); it starts a turn only if the one before had ended, because
+#| one delivered between tool calls joins that turn's work.  The
+#| assistant's records are the turn's work.
+my sub record-kind($rec --> Str) {
+    my $type = ($rec<type> // '').Str;
+    return 'prompt'    if $type eq 'user' && is-a-persons-prompt($rec);
+    return 'queued'    if $type eq 'attachment' && (($rec<attachment> // {})<type> // '') eq 'queued_command';
+    return 'assistant' if $type eq 'assistant';
+    '';
+}
+
+#| Whether a record typed 'user' is the person's own prompt, and not a
+#| tool's result or a note the harness added.
+my sub is-a-persons-prompt($rec --> Bool) {
+    return False if $rec<toolUseResult> || $rec<isMeta>;
+    my $content = ($rec<message> // {})<content> // $rec<content>;
+    so $content ~~ Str
+        || ($content ~~ Positional && !@$content.grep({ $_ ~~ Associative && ($_<type> // '') eq 'tool_result' }));
+}
+
+#| Whether an assistant's record calls a tool that is not read-only.
+my sub uses-a-changing-tool($rec --> Bool) {
+    my $content = ($rec<message> // {})<content> // $rec<content>;
+    return False unless $content ~~ Positional;
+    for @$content.grep({ $_ ~~ Associative && ($_<type> // '') eq 'tool_use' }) -> $use {
+        return True unless is-in(($use<name> // '').Str, @READ-ONLY-TOOLS);
     }
     False;
 }
@@ -251,13 +283,18 @@ sub claude-last-words(Str $path --> Str) is export {
     for $path.IO.lines -> $line {
         my $rec = try parse-json($line);
         next unless $rec ~~ Associative && ($rec<type> // '') eq 'assistant';
-        my $content = ($rec<message> // {})<content> // $rec<content>;
-        my @parts;
-        if $content ~~ Positional { @parts = @$content.grep({ $_ ~~ Associative && ($_<type> // '') eq 'text' }).map({ ($_<text> // '').Str }) }
-        elsif $content ~~ Str { @parts = ($content,) }
+        my @parts = text-parts(($rec<message> // {})<content> // $rec<content>);
         $text = @parts.join("\n") if @parts.join.trim ne '';
     }
     $text;
+}
+
+#| The words in a message's content, which is either text or a list of
+#| parts of which some are text.
+my sub text-parts($content --> List) {
+    return ($content,) if $content ~~ Str;
+    return () unless $content ~~ Positional;
+    @$content.grep({ $_ ~~ Associative && ($_<type> // '') eq 'text' }).map({ ($_<text> // '').Str }).List;
 }
 
 # ------------------------------------------------------------- translation
@@ -273,24 +310,29 @@ sub claude-action(%native --> Action) is export {
     my $context = "claude_code tool $tool";
     given $tool {
         when 'Write' {
-            Action.new(:operation<write>, :target((%in<file_path> // '').Str), :parameters(%( content => (%in<content> // '').Str )), :repository($repo), :$context)
+            Action.new(:operation<write>, :target((%in<file_path> // '').Str),
+                :parameters(%( content => (%in<content> // '').Str )), :repository($repo), :$context)
         }
         when 'Edit' {
             Action.new(:operation<edit>, :target((%in<file_path> // '').Str),
-                :parameters(%( old => (%in<old_string> // '').Str, new => (%in<new_string> // '').Str )), :repository($repo), :$context)
+                :parameters(%( old => (%in<old_string> // '').Str, new => (%in<new_string> // '').Str )),
+                :repository($repo), :$context)
         }
         when 'MultiEdit' {
-            Action.new(:operation<edit>, :target((%in<file_path> // '').Str), :parameters(%( edits => (%in<edits> // []) )), :repository($repo), :$context)
+            Action.new(:operation<edit>, :target((%in<file_path> // '').Str),
+                :parameters(%( edits => (%in<edits> // []) )), :repository($repo), :$context)
         }
         when 'NotebookEdit' {
             Action.new(:operation<edit>, :target((%in<notebook_path> // %in<file_path> // '').Str),
                 :parameters(%( new => (%in<new_source> // '').Str )), :repository($repo), :$context)
         }
         when 'Bash' {
-            Action.new(:operation<execute>, :target<shell>, :parameters(%( command => (%in<command> // '').Str )), :repository($repo), :$context)
+            Action.new(:operation<execute>, :target<shell>,
+                :parameters(%( command => (%in<command> // '').Str )), :repository($repo), :$context)
         }
         when 'WebFetch' {
-            Action.new(:operation<fetch>, :target((%in<url> // '').Str), :parameters(%( prompt => (%in<prompt> // '').Str )),
+            Action.new(:operation<fetch>, :target((%in<url> // '').Str),
+                :parameters(%( prompt => (%in<prompt> // '').Str )),
                 :recipient((%in<url> // '').Str), :repository($repo), :$context)
         }
         default {
@@ -357,8 +399,10 @@ my sub answer-unchecked(Verdict $v, Str $event, Str :$strength, Str :$controller
         return (0, claude-system-message($note), "$note\n");
     }
     my $what = $event eq 'Stop'
-        ?? "The finished work was not checked, so this turn was not allowed to end as if it had been. Say plainly to the person that $who could not check the work, and why."
-        !! "This action was stopped because the check that guards it did not run; that is not a finding about the action. Do not work around it: tell the person.";
+        ?? "The finished work was not checked, so this turn was not allowed to end as if it had been. "
+           ~ "Say plainly to the person that $who could not check the work, and why."
+        !! "This action was stopped because the check that guards it did not run; "
+           ~ "that is not a finding about the action. Do not work around it: tell the person.";
     (2, '', "321: $who enforcement could not be performed: {$v.reason}\n$what\n"
           ~ "A person can put it right (restore {$controller}) or take the wiring out: 321 {$controller} remove\n");
 }
@@ -370,8 +414,11 @@ my sub answer-before-a-tool(Verdict $v, Str $who, Bool :$headless --> List) {
         when RESULT-BLOCK       { return (2, '', "$why\n") }
         when RESULT-NEEDS-HUMAN { return ask-the-person($why, :$headless) }
         when RESULT-WARN {
-            return (0, encode-json(%( hookSpecificOutput => %( hookEventName => 'PreToolUse', additionalContext => $why ),
-                                      systemMessage => "321: $who warns: {$v.reason}" )) ~ "\n", '');
+            my %context = hookEventName => 'PreToolUse', additionalContext => $why;
+            my %answer =
+                hookSpecificOutput => %context,
+                systemMessage      => "321: $who warns: {$v.reason}";
+            return (0, encode-json(%answer) ~ "\n", '');
         }
     }
     (0, '', '');
@@ -379,9 +426,13 @@ my sub answer-before-a-tool(Verdict $v, Str $who, Bool :$headless --> List) {
 
 #| The harness asks the person, where there is one to ask.
 my sub ask-the-person(Str $why, Bool :$headless --> List) {
-    return (2, '', "$why\nNobody can be asked from here. Stop this part of the work and put the proposal to a person.\n") if $headless;
-    (0, encode-json(%( hookSpecificOutput => %( hookEventName => 'PreToolUse', permissionDecision => 'ask',
-        permissionDecisionReason => $why ) )) ~ "\n", '');
+    my $nobody = 'Nobody can be asked from here. Stop this part of the work and put the proposal to a person.';
+    return (2, '', "$why\n$nobody\n") if $headless;
+    my %ask =
+        hookEventName            => 'PreToolUse',
+        permissionDecision       => 'ask',
+        permissionDecisionReason => $why;
+    (0, encode-json(%( hookSpecificOutput => %ask )) ~ "\n", '');
 }
 
 #| When the turn ends.

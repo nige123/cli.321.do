@@ -29,8 +29,11 @@ sub new-key(IO::Path $home --> Hash) is export {
     my $f = key-path($home);
     keys-error("a key already exists at {$f}; remove it yourself if you mean to replace it") if $f.e;
     my ($pub, $priv) = generate-key();
-    my %k = algorithm => ALGORITHM-ED25519, keyId => key-id($pub),
-            publicKey => base64-encode($pub), privateKey => base64-encode($priv);
+    my %k =
+        algorithm  => ALGORITHM-ED25519,
+        keyId      => key-id($pub),
+        publicKey  => base64-encode($pub),
+        privateKey => base64-encode($priv);
     mkdir-private($home);
     $f.spurt(encode-json-pretty(%k) ~ "\n");
     try $f.chmod(0o600);
@@ -43,14 +46,19 @@ sub load-key(IO::Path $home --> Hash) is export {
     return Nil unless $f.f;
     my $k = try parse-json($f.slurp);
     keys-error("{$f}: not a key file: {$!.message}") if $!;
-    keys-error("{$f}: not a key file") unless $k ~~ Associative && $k<privateKey> && $k<publicKey> && $k<keyId>;
+    keys-error("{$f}: not a key file")
+        unless $k ~~ Associative && $k<privateKey> && $k<publicKey> && $k<keyId>;
     keys-error("{$f}: unsupported algorithm {$k<algorithm>}") unless ($k<algorithm> // '') eq ALGORITHM-ED25519;
     %$k;
 }
 
 #| What may be shown and pinned: never the private half.
 sub public-part(%k --> Hash) is export {
-    %( algorithm => %k<algorithm>, keyId => %k<keyId>, publicKey => %k<publicKey> );
+    %(
+        algorithm => %k<algorithm>,
+        keyId     => %k<keyId>,
+        publicKey => %k<publicKey>,
+    );
 }
 
 #| Sign a receipt with the key: its signature is over its receiptDigest.
@@ -76,7 +84,8 @@ sub sign-receipt-if-keyed(%receipt, IO::Path $home --> Hash) is export {
 #| reason when it does not hold; returns the key id when it does.
 sub verify-receipt(%receipt, Str $public-key --> Str) is export {
     keys-error('the receipt carries no signature') without %receipt<signature>;
-    keys-error("the receipt's digest does not match its content") if receipt-digest(%receipt) ne (%receipt<receiptDigest> // '');
+    keys-error("the receipt's digest does not match its content")
+        if receipt-digest(%receipt) ne (%receipt<receiptDigest> // '');
     verify-signature(%receipt<receiptDigest>, %receipt<signature>, base64-decode($public-key));
     %receipt<signature><keyId>;
 }
