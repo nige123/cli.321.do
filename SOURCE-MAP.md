@@ -15,6 +15,7 @@ Keyed by what someone wants to change. Open the first file named.
 |---|---|---|---|
 | a command's name, its sub-words or its flags | `lib/Do321/CLI/Commands.rakumod`, then its own module under `lib/Do321/CLI/Command/` (the dispatch is `lib/Do321/CLI.rakumod`; the global options are `lib/Do321/CLI/Env.rakumod`) | `t/10-cli.rakutest`, `t/22-completion.rakutest` | `lib/Do321/CLI/Help.rakumod`, `docs/commands.md` |
 | a help screen | `lib/Do321/CLI/Help.rakumod` | `t/18-help.rakutest` | |
+| how 321 paces itself or how much it holds: a timeout, a limit, a size, the welcome's timing | `lib/Do321/Settings.rakumod` | the tests of the module that uses the number | |
 | how every screen looks: title, rows, next step, marks | `lib/Do321/Screen/Look.rakumod`, `lib/Do321/Screen.rakumod` | `t/21-screen.rakutest` | `tools/snapshot-screens` |
 | a colour | `lib/Do321/Screen/Palette.rakumod` | `t/33-palette.rakutest` | |
 | what a command prints for a program (`--brief`, `--json`) | `lib/Do321/Screen/Result.rakumod`, then the command itself | `t/20-brief.rakutest`, `t/72-json-everywhere.rakutest` | its readers: see Seams |
@@ -204,6 +205,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Screen/Look.rakumod` | how 321 speaks to a person: every command's words pass through it |
 | `lib/Do321/Screen/Palette.rakumod` | the colours the family shares |
 | `lib/Do321/Screen/Result.rakumod` | what a command says, for a program |
+| `lib/Do321/Settings.rakumod` | how 321 paces itself and how much it holds: every such number, named and explained |
 | `lib/Do321/Skill/Bundle.rakumod` | a skill as a whole folder |
 | `lib/Do321/Skill/Format.rakumod` | the open Agent Skills format, checked |
 | `lib/Do321/Skill/Promote.rakumod` | a person's own skills, made from kept lessons |

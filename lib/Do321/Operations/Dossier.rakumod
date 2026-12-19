@@ -10,6 +10,7 @@ use Do321::Operations::NeedToKnow;
 use Do321::Run::Dir;
 use Do321::Clock;
 use Do321::Screen::Look;
+use Do321::Settings;
 
 #| The Action Compiler: a step's dossier, said in as few words as do the
 #| job, bound late, when the action is about to run.
@@ -29,11 +30,10 @@ use Do321::Screen::Look;
 
 constant SCHEMA-MANIFEST is export = 'dossier-manifest.v1';
 constant TEMPLATE        is export = 'dossier-lines/1';
-constant MAX-OMITTED-SHOWN = 8;
 
 #| Compile the dossier for an action on a step.  Returns lines, the
 #| closing instruction and a manifest, or an error.
-sub compile-dossier(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-BUDGET --> Hash) is export {
+sub compile-dossier(Str $place, Str $step-address, :@named = (), Int :$budget = DOSSIER-BUDGET --> Hash) is export {
     my $t0 = now;
     my %h = need-to-know($place, $step-address, :@named, :$budget);
     return %( error => %h<error> ) if %h<error>;
@@ -284,8 +284,6 @@ my sub report-without-its-block(%receipt, %wp, %p --> Hash) {
 #| or one that may be, is left alone.  Returns what was done, one line
 #| each.  A foreground run keeps no host to ask, so only its receipt, or
 #| a day without one, settles it.
-constant FOREGROUND-GIVE-UP = 86400;
-constant NEVER-STARTED = 600;
 
 sub reconcile-pending(Str $place, IO::Path :$home = home-dir() --> List) is export {
     my @done;

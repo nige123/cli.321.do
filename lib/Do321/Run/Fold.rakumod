@@ -8,6 +8,7 @@ unit module Do321::Run::Fold;
 #| event gives a denominator.
 
 use Do321::Run::Dir;
+use Do321::Settings;
 
 #| One line of a run's conversation.
 class Line is export {
@@ -18,9 +19,6 @@ class Line is export {
     has Str $.tone is rw = '';      # ok | wait | bad | dim
     has Str $.directive = '';    # the directive id a "you" line belongs to
 }
-
-#| How many conversation lines a state keeps in memory.
-constant KEEP-LINES is export = 2000;
 
 class RunState is export {
     has Str $.phase is rw = 'starting';

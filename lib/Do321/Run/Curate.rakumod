@@ -23,10 +23,9 @@ use Do321::Protocol::Shape;
 use Do321::Harness::Models;
 use Do321::Run::Plan;
 use Do321::Figures;
+use Do321::Settings;
 
 constant SCHEMA-CURATION is export = 'curation.v1';
-#| Fewer judged comparable runs than this changes no choice.
-constant MIN-JUDGED is export = 3;
 
 my constant DEFAULT = q:to/JSON/;
     {

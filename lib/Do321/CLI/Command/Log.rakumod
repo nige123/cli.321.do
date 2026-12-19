@@ -6,6 +6,7 @@ use Do321::Screen::Look;
 use Do321::Screen::Catalogue;
 use Do321::Run::History :read;
 use Do321::CLI::Env;
+use Do321::Settings;
 
 #| The number of days after --days, taken from the words left.
 my sub days-said(@rest --> Int) {
@@ -83,10 +84,9 @@ sub cmd-log(Env $env, Global $g, @args --> Int) is export {
     my $dir   = home-of($env).add('runs');
     # One reading opens at most this many receipts; the screen says so
     # when it stopped there, rather than letting a count look complete.
-    constant CAP = 500;
-    my @runs  = read-runs($dir, :$days, :$agent, :cap(CAP));
+    my @runs  = read-runs($dir, :$days, :$agent, :cap(RECEIPTS-READ-CAP));
     my %tally = tally(@runs);
-    my $capped = @runs.elems >= CAP;
+    my $capped = @runs.elems >= RECEIPTS-READ-CAP;
 
     return say-log-as-records($env, @runs) if $g.brief;
     if $json { $env.stdout.say(log-json(@runs, %tally, :$days, :$agent, dir => $dir.Str)); return 0 }

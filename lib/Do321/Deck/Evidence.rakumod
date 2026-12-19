@@ -18,6 +18,7 @@ use Do321::Run::Evidence;
 use Do321::Deck::Welcome;
 use Do321::Deck::Crew;
 use Do321::Deck::Marks;
+use Do321::Settings;
 
 #| A set of runs in a line: how many, how many finished, the middle time,
 #| and what cost was reported, on how many of them.  '' for none.

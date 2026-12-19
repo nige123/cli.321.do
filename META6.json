@@ -180,6 +180,7 @@
     "Do321::Clock": "lib/Do321/Clock.rakumod",
     "Do321::Figures": "lib/Do321/Figures.rakumod",
     "Do321::Harness::Reading": "lib/Do321/Harness/Reading.rakumod",
+    "Do321::Settings": "lib/Do321/Settings.rakumod",
     "Do321::CLI::Wire": "lib/Do321/CLI/Wire.rakumod"
   }
 }

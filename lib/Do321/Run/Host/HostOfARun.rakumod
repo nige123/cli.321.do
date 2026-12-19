@@ -11,14 +11,9 @@ use Do321::Run::Dir;
 use Do321::Run::Fold;
 use Do321::Trust::Issuers;
 use Do321::Run::Host::Stopping;
+use Do321::Settings;
 
 constant HOST-VERSION is export = '0.24.0';
-
-#| How long a delivered stop may take before the host signals the runtime.
-constant STOP-GRACE = 30;
-
-#| How large a run's log may grow before the agent's words are dropped.
-constant LOG-CAP = 64 * 1_048_576;
 
 #| The runs this one waits behind, oldest first, from evidence alone:
 #| a run at work in the same workspace, a run at work for the same
@@ -143,7 +138,7 @@ class HostOfARun is export {
         $!mu = Lock.new;
         # Past the cap the agent's own words are dropped, once said; every
         # other event (tools, controls, the end) is still recorded.
-        $!cap = (%*ENV<DO_321_MC_LOG_CAP> // LOG-CAP).Int;
+        $!cap = (%*ENV<DO_321_MC_LOG_CAP> // RUN-LOG-CAP).Int;
         $!capped = 0;
         self.record('host', 'host_started', %(
             pid       => my-pid(),

@@ -8,6 +8,7 @@ use Do321::Run::Fold;
 use Do321::Deck::Terminal;
 use Do321::Deck::Crew;
 use Do321::Deck::Marks;
+use Do321::Settings;
 
 #| The selected run's conversation in a box, following the newest line
 #| unless the person scrolled up, or a find asked for a line.

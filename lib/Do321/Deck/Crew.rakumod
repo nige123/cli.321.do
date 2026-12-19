@@ -9,9 +9,7 @@ use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Run::Fold;
 use Do321::Harness::Names;
-
-#| A control with no acknowledgement in this long is called unconfirmed.
-constant ACK-TIMEOUT is export = 5;
+use Do321::Settings;
 
 #| The open control on a run, in its lifecycle words.
 sub control-note($c --> Str) is export {

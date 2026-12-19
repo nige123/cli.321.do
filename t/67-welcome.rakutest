@@ -3,6 +3,7 @@ use lib 't/lib';
 use Do321Test;
 use Do321::Deck::Terminal;
 use Do321::Deck::Welcome;
+use Do321::Settings;
 
 # The welcome: the launch the site opens on, then the mark, then
 # Mission Control.  A frame is a pure function of the moment asked for,
@@ -39,28 +40,28 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
     ok $two.text.contains('3 · 2') && !$two.text.contains('· 1'), 'then 2 is said' or diag $two.text;
     ok row-of($two, 'Codex') < row-of($before, 'Codex'), 'and 2 climbs';
     is row-of($two, 'Gemini'), row-of($before, 'Gemini'), 'while 1 waits';
-    my $gone = welcome-frame(500 + RISE + 50, 40, 120);
+    my $gone = welcome-frame(500 + ROCKET-RISE + 50, 40, 120);
     ok !row-of($gone, 'Claude').defined && row-of($gone, 'Gemini').defined, '3 flies clean off the top of the screen while 1 is still in the sky' or diag $gone.text;
     #| The style of the count's first cell: where `3 · 2` begins on the screen.
     my sub how-the-count-is-written(Canvas $cv --> Str) {
         my $row = (^$cv.rows).first({ $cv.line($_).contains('3 · 2') });
         $cv.grid[$row][$cv.line($row).index('3 · 2')][1];
     }
-    my $away = welcome-frame(AWAY, 40, 120);
+    my $away = welcome-frame(ROCKETS-AWAY, 40, 120);
     ok $away.text.contains('3 · 2 · 1 · do'), 'then 1, and do' or diag $away.text;
     ok !$away.text.contains('▲') && !$away.text.contains('❮▣❯'), 'and all three have gone, every rocket off the screen' or diag $away.text;
     ok $away.text.contains('Your agents. Your harness.'), 'and it says what it means';
-    is welcome-frame(AWAY, 40, 120).text, $away.text, 'the same moment is the same frame';
+    is welcome-frame(ROCKETS-AWAY, 40, 120).text, $away.text, 'the same moment is the same frame';
 
     # and back: each comes down onto its pad, in the same order, slowing as it comes
-    my $first-back = welcome-frame(AWAY + 300 + LAND div 2, 40, 120);
+    my $first-back = welcome-frame(ROCKETS-AWAY + 300 + ROCKET-LAND div 2, 40, 120);
     ok row-of($first-back, 'Claude').defined && !row-of($first-back, 'Gemini').defined, '3 comes back first, while 1 is still away' or diag $first-back.text;
     ok $first-back.text ~~ / <[▓▒█]> /, 'on its engine';
-    my $landed = welcome-frame(LANDED + 100, 40, 120);
+    my $landed = welcome-frame(ROCKETS-LANDED + 100, 40, 120);
     is $landed.text.comb('▲').elems, 3, 'then all three are back';
     is <Claude Codex Gemini>.map({ row-of($landed, $_) }), <Claude Codex Gemini>.map({ row-of($before, $_) }), 'each standing on its pad again' or diag $landed.text;
     nok $landed.text ~~ / <[▓▒]> /, 'their engines off';
-    ok LANDED < HERO, 'before the brand comes';
+    ok ROCKETS-LANDED < WELCOME-HERO, 'before the brand comes';
     {
         temp %*ENV<COLORTERM> = 'truecolor';
         my sub crew(Canvas $cv) { $cv.grid.map({ |$_ }).grep(*[0] eq '■').map(*[1]).List }
@@ -68,8 +69,8 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
         isnt @now, crew(welcome-frame(2300, 40, 120)), 'the agents pulse';
         ok @now.head(6).unique.elems > 1, 'each in its own colour and its own time';
         ok welcome-frame(1000, 40, 120).grid.map({ |$_ }).first({ .[1].contains('on#') }).defined, 'the rockets have bodies, not outlines';
-        is how-the-count-is-written(welcome-frame(AWAY, 40, 120)), 'bold+#5ab8ff', 'the count, 3 · 2 · 1 · do, is written in the brand\'s blue';
-        nok welcome-frame(HERO - 20, 40, 120).text.contains('▲'), 'and the scene has gone when the brand comes';
+        is how-the-count-is-written(welcome-frame(ROCKETS-AWAY, 40, 120)), 'bold+#5ab8ff', 'the count, 3 · 2 · 1 · do, is written in the brand\'s blue';
+        nok welcome-frame(WELCOME-HERO - 20, 40, 120).text.contains('▲'), 'and the scene has gone when the brand comes';
     }
     {
         temp %*ENV<COLORTERM> = '';
@@ -88,22 +89,22 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
 }
 
 subtest 'the brand, and the person by name' => {
-    my $cv = welcome-frame(NAMED + 100, 24, 80, name => 'sam');
+    my $cv = welcome-frame(WELCOME-NAMED + 100, 24, 80, name => 'sam');
     ok $cv.text ~~ / <[▀▄█▌▐]> /, 'the mark drawn large';
     ok $cv.text.contains('321·do') && $cv.text.contains('Ready. Set. Do.'), 'its name and strapline';
     ok $cv.text.contains('Launch Agent Missions'), 'and what it is for: launch agent missions';
     ok $cv.text.contains('Welcome, sam.'), 'the person by name';
-    nok welcome-frame(NAMED + 100, 24, 80).text.contains('Welcome'), 'nobody is named who is not known';
-    is welcome-frame(NAMED + 100, 24, 80, name => 'sam').text, $cv.text, 'the same moment is the same frame';
-    my $wide = welcome-frame(NAMED + 100, 40, 120);
+    nok welcome-frame(WELCOME-NAMED + 100, 24, 80).text.contains('Welcome'), 'nobody is named who is not known';
+    is welcome-frame(WELCOME-NAMED + 100, 24, 80, name => 'sam').text, $cv.text, 'the same moment is the same frame';
+    my $wide = welcome-frame(WELCOME-NAMED + 100, 40, 120);
     is $wide.text.lines.first(*.contains('321·do')).index('321·do'), (120 - 6) div 2, 'the brand grows in the middle of the screen' or diag $wide.text;
 }
 
 subtest 'small screens, plain terminals, no motion' => {
-    my $small = welcome-frame(NAMED + 100, 10, 30, name => 'sam');
+    my $small = welcome-frame(WELCOME-NAMED + 100, 10, 30, name => 'sam');
     ok $small.text.contains('❮▣❯'), 'too small to be drawn large: the mark as it is held';
     nok $small.text ~~ / <[▀▄█]> /, 'and nothing large';
-    my $plain = welcome-frame(NAMED + 100, 24, 80, :ascii);
+    my $plain = welcome-frame(WELCOME-NAMED + 100, 24, 80, :ascii);
     nok $plain.text.comb.first(*.ord > 127), 'without UTF-8, plain characters only';
     my $still = welcome-frame(0, 24, 80, :still);
     ok $still.text.contains('321·do'), 'still: the brand alone, at once';
@@ -117,8 +118,8 @@ subtest 'arrival: the mark goes to the lens on Mission Control' => {
         $cv.put(5, 10, '■■', 'ok'); $cv.put(5, 12, '❮', 'now'); $cv.put(5, 13, '▣', 'now'); $cv.put(5, 14, '❯', 'now');
         $cv;
     };
-    is welcome-arrive(screen(), ARRIVE).line(12).index('❮'), 39, 'it leaves from the middle, where the brand went small';
-    my $mid = welcome-arrive(screen(), (ARRIVE + WELCOME-END) div 2);
+    is welcome-arrive(screen(), WELCOME-ARRIVE).line(12).index('❮'), 39, 'it leaves from the middle, where the brand went small';
+    my $mid = welcome-arrive(screen(), (WELCOME-ARRIVE + WELCOME-END) div 2);
     is $mid.text.comb('❮').elems, 2, 'one lens on its way, and the header\'s mark';
     nok $mid.line(5).contains('❮'), 'the lens has left its run while it travels';
     my $end = welcome-arrive(screen(), WELCOME-END);
@@ -142,10 +143,10 @@ subtest 'a key ends it and reaches nothing' => {
 subtest 'the heartbeat: light, not size' => {
     temp %*ENV<COLORTERM> = 'truecolor';
     is heartbeat(0), 0e0, 'at rest at the start of a beat';
-    is-approx heartbeat(BEAT div 2), 1e0, 'at its height half a beat on';
-    ok heartbeat(BEAT div 4) > 0.3e0 && heartbeat(BEAT div 4) < 0.7e0, 'and swells smoothly between';
-    my $rest = welcome-frame(GROWN + BEAT, 24, 80);
-    my $high = welcome-frame(GROWN + BEAT + BEAT div 2, 24, 80);
+    is-approx heartbeat(WELCOME-BEAT div 2), 1e0, 'at its height half a beat on';
+    ok heartbeat(WELCOME-BEAT div 4) > 0.3e0 && heartbeat(WELCOME-BEAT div 4) < 0.7e0, 'and swells smoothly between';
+    my $rest = welcome-frame(WELCOME-GROWN + WELCOME-BEAT, 24, 80);
+    my $high = welcome-frame(WELCOME-GROWN + WELCOME-BEAT + WELCOME-BEAT div 2, 24, 80);
     my sub light(Canvas $cv, Str $want) {
         my @hex = $cv.grid.map({ |$_ }).grep({ .[0] eq $want && .[1].starts-with('#') }).map(*[1]);
         @hex ?? (@hex.map({ .substr(1).comb(2).map({ :16($_) }).sum }).sum / @hex) !! 0;
@@ -154,8 +155,8 @@ subtest 'the heartbeat: light, not size' => {
     is $high.text.subst('░', ' ', :g), $rest.text, 'and stands exactly where it stood: only its light changes';
     ok $high.text.contains('░'), 'a glow about the core at the height';
     nok $rest.text.contains('░'), 'and none at rest';
-    nok welcome-frame(GROWN + BEAT div 2, 24, 80, :still).text.contains('░'), 'with motion turned down, no beat';
-    is SHRINK - GROWN, 2 * BEAT, 'the mark stands two beats';
+    nok welcome-frame(WELCOME-GROWN + WELCOME-BEAT div 2, 24, 80, :still).text.contains('░'), 'with motion turned down, no beat';
+    is WELCOME-SHRINK - WELCOME-GROWN, 2 * WELCOME-BEAT, 'the mark stands two beats';
 }
 
 subtest 'shown once on a machine' => {

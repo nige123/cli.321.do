@@ -7,6 +7,7 @@ use Do321::Operations;
 use Do321::Operations::Schedule;
 use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow;
+use Do321::Settings;
 
 #| Mission Control's view of the understanding agents work in: the operations
 #| of the places in sight, their steps and where each stands, and for the
@@ -20,7 +21,6 @@ use Do321::Operations::NeedToKnow;
 #| for the step under the lens, so the screen stays quick however much
 #| work there is.
 
-constant REFRESH = 2e0;
 #| What a person is asked about: an agent waiting on them, or work that failed.
 constant NEEDS-YOU = <waits bad>;
 
@@ -112,7 +112,7 @@ class TerrainView is export {
 
     #| Read the places again, keeping the lens on the step it was on.
     method refresh(@runs = (), Bool :$force = False) {
-        return if !$force && now.Num - $!read-at < REFRESH;
+        return if !$force && now.Num - $!read-at < TERRAIN-REFRESH;
         $!read-at = now.Num;
         my $keep = self.selected ?? self.selected<address> !! '';
         my $keep-place = self.selected ?? self.selected<place> !! '';
@@ -183,7 +183,7 @@ class TerrainView is export {
     method !dossier-is-stale(%s --> Bool) {
         (%!dossier<address> // '') ne %s<address>
             || (%!dossier<place> // '') ne %s<place>
-            || now.Num - (%!dossier<at> // 0) > REFRESH;
+            || now.Num - (%!dossier<at> // 0) > TERRAIN-REFRESH;
     }
 }
 

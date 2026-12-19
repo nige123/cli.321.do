@@ -5,6 +5,7 @@ use Do321::Operations;
 use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow;
 use Do321::Figures;
+use Do321::Settings;
 
 #| The benchmark: the same small pieces of work, from the same starting
 #| state, given to different arms, each judged by a check the arm never
@@ -35,8 +36,6 @@ use Do321::Figures;
 #| many runs it may spend.
 
 constant SCHEMA-BENCH-RESULT is export = '321.bench-result.v1';
-#| Fewer runs than this of one arm on one task is not evidence.
-constant BENCH-MIN-SAMPLE is export = 3;
 
 class X::Do321::Bench is Exception is export { has Str $.message }
 my sub fail-with(Str $m) { X::Do321::Bench.new(message => $m).throw }

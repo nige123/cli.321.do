@@ -192,10 +192,6 @@ sub draw-tracks(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str
     Tracklines.new(:$cv, :$m, :@crew, :$top, :$rows, :$cols, :$empty, :$panel, :$screen).draw;
 }
 
-constant PANEL-FROM is export = 140;
-
-constant PANEL-WIDTH is export = 26;
-
 #| How to move, as the panel lists it: in the flow, on one agent's line
 #| alone, on the lines, among the 3 2 1, and at the prompt.
 my constant MOVES-IN-THE-FLOW = (

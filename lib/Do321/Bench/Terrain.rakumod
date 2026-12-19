@@ -24,6 +24,7 @@ use Do321::Operations;
 use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow;
 use Do321::Operations::Dossier;
+use Do321::Settings;
 
 constant SCHEMA-TERRAIN-BENCH is export = '321.terrain-bench.v1';
 constant ARMS is export = <A B C>;
@@ -229,7 +230,7 @@ my sub unrelated-share(Str $context, @f) {
 }
 
 #| Build a scenario under $root, give it to each arm, score each.
-sub run-scenario(Str $name, IO::Path $root, Int :$budget = DEFAULT-BUDGET --> List) is export {
+sub run-scenario(Str $name, IO::Path $root, Int :$budget = DOSSIER-BUDGET --> List) is export {
     my &build = SCENARIOS{$name} // die "no scenario called $name";
     my $p = repo($root.add($name));
     my %sc = build($p);

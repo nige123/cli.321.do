@@ -2,6 +2,7 @@ unit module Do321::Operations::NeedToKnow;
 
 use Do321::Operations;
 use Do321::Operations::Sweep;
+use Do321::Settings;
 
 #| Need to know: what an action on a step should take into account, and
 #| no more.  It reads one place's operations and reports, never another's, and
@@ -31,7 +32,6 @@ use Do321::Operations::Sweep;
 #| Care is not authority: NEXT is there to be understood, not done.
 
 constant TOKEN-BASIS is export = 'estimate: characters / 4';
-constant DEFAULT-BUDGET is export = 1200;
 
 #| What a reason is called, in the order a report is wanted.
 constant WHY = %(
@@ -47,10 +47,6 @@ constant WHY = %(
     superseding    => 'supersedes a report this step would be told: what stands in its place',
 );
 constant MANDATORY = <named waits-on>;
-#| Mandatory understanding beyond this many times the budget is not
-#| compiled at all: the action is refused with the reason, never handed a
-#| context it cannot hold, and nothing mandatory is dropped in silence.
-constant CEILING-FACTOR is export = 8;
 
 sub tokens-of(Str $s --> Int) is export { ($s.chars / 4).ceiling }
 
@@ -469,7 +465,7 @@ my sub left-for-later($address, %t --> List) {
 #| The dossier of one step.  @named are addresses or ids the caller wants
 #| taken whatever else is chosen; one that names no report here is said in
 #| `problems`, never dropped in silence.
-sub need-to-know(Str $place, Str $step-address, :@named = (), Int :$budget = DEFAULT-BUDGET --> Hash) is export {
+sub need-to-know(Str $place, Str $step-address, :@named = (), Int :$budget = DOSSIER-BUDGET --> Hash) is export {
     my $t0 = now;
     my %at = resolve($place, $step-address);
     return %( error => %at<error> ) if %at<error>;
@@ -536,8 +532,8 @@ my sub now-of(Str $place, %step --> Hash) {
 #| Past the ceiling, what the step must have is refused with the reason:
 #| never a context the action cannot hold.
 my sub past-the-ceiling($mand, $budget --> List) {
-    return () unless $mand > $budget * CEILING-FACTOR;
-    (error => "what this step must have is $mand tokens (an estimate), past {CEILING-FACTOR} times the budget "
+    return () unless $mand > $budget * DOSSIER-CEILING-FACTOR;
+    (error => "what this step must have is $mand tokens (an estimate), past {DOSSIER-CEILING-FACTOR} times the budget "
             ~ "of $budget: name fewer reports, or sweep the operations it waits on, and ask again",);
 }
 

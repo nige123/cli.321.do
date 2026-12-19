@@ -6,6 +6,7 @@ unit module Do321::Learn::Proposals;
 use Do321::Learn :DEFAULT, :parts;
 use Do321::Learn::Measures;
 use Do321::Learn::Outcomes;
+use Do321::Settings;
 
 #| A lesson against the work it could have helped: the runs in its place
 #| that were given it, and comparable runs there that were not (the same
@@ -36,9 +37,6 @@ sub compare-lesson(%l, @work --> Hash) is export {
 
 #| Who decided a lesson's state when the runs did, not a person.
 constant EVIDENCE is export = 'evidence';
-
-#| The longest correction kept as a lesson's words.
-constant LESSON-TEXT-MAX is export = 1000;
 
 #| A person's correction is the cheapest lesson there is: their own words,
 #| said of a run they judged.  An outcome of corrected or rejected that

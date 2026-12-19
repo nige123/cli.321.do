@@ -9,6 +9,7 @@ use Do321::Protocol;
 use Do321::Trust;
 use Do321::CLI::Wire;
 use Do321::Run::Tool;
+use Do321::Settings;
 
 my $helper = fixture('local/helper');
 my $loaded = load-path($helper);

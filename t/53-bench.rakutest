@@ -9,6 +9,7 @@ use Do321Test;
 use Do321::Protocol;
 use Do321::Bench;
 use Do321::JSON;
+use Do321::Settings;
 
 my $root = $?FILE.IO.parent.parent;
 my @tasks = bench-tasks($root.add('bench/tasks'));

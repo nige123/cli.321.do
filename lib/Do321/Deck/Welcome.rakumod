@@ -25,20 +25,10 @@ unit module Do321::Deck::Welcome;
 use Do321::Deck::Terminal;
 use Do321::Screen::Palette;
 use Do321::JSON :DEFAULT;
+use Do321::Settings;
 
-#| When each part of the story begins, in milliseconds.  Unhurried, as
-#| 123's is: each part has time to be seen before the next begins.
-constant HERO is export = 7000;       # the rockets down again, the brand grows in the middle
-constant GROWN is export = HERO + 600;      # ...and is grown
-constant WORDS is export = HERO + 500;      # its name
-constant PROMISE is export = HERO + 850;    # its strapline
-constant NAMED is export = HERO + 1200;     # the person, by name
-constant BEAT is export = 2200;       # the heartbeat of the grown mark: one slow cycle of light
-constant SHRINK is export = GROWN + 2 * BEAT;   # two beats, then the brand goes small again
-# from here Mission Control is drawn, and the mark goes to its place on it
-constant ARRIVE is export = SHRINK + 400;
-constant WELCOME-END is export = ARRIVE + 700;
-constant STILL-END is export = 2500;  # with motion turned down: the brand alone, this long
+# When each part of the story begins, and the proportions of the scene,
+# are the welcome's score: it is in Do321::Settings, under "the welcome".
 
 #| The strapline under the name: the one the site and the help have.
 my constant TAGLINE = 'Ready. Set. Do.';
@@ -241,7 +231,7 @@ my sub lit-blue(Num() $k, Num() $f = 0.5e0, Num() $gain = 1e0 --> Str) {
 #| and 1 at the height of it, a smooth swell and fall (never a switch).
 #| Each part answers it as much as it holds the energy: the core most,
 #| the ring less, the brackets least.
-sub heartbeat(Int $ms --> Num) is export { (1e0 - cos(2e0 * pi * ($ms % BEAT) / BEAT)) / 2e0 }
+sub heartbeat(Int $ms --> Num) is export { (1e0 - cos(2e0 * pi * ($ms % WELCOME-BEAT) / WELCOME-BEAT)) / 2e0 }
 my constant %GAIN =
     C => (0.55e0, 0.45e0),
     S => (0.8e0, 0.2e0),
@@ -249,12 +239,10 @@ my constant %GAIN =
 my sub gain(Str $part, Num $beat --> Num) { my ($rest, $swell) = @(%GAIN{$part} // (1e0, 0e0)); $rest + $swell * $beat }
 
 #| How large the brand can be drawn here (cells high), 0 where the screen is too small for it.
-my constant TALLEST = 9;    # heroic, not overbearing: 123's welcome holds its lens to the same
-my constant LEAST = 5;      # under five cells high the square breaks up: the mark is drawn as it is held
 my sub hero-height(Int $rows, Int $cols --> Int) {
-    my $h = (($rows * 0.3).Int min TALLEST);
-    $h-- while $h >= LEAST && hero-width($h) > $cols - 4;
-    $h >= LEAST ?? $h !! 0;
+    my $h = (($rows * 0.3).Int min MARK-TALLEST);
+    $h-- while $h >= MARK-LEAST && hero-width($h) > $cols - 4;
+    $h >= MARK-LEAST ?? $h !! 0;
 }
 
 #| Where the brand stands: its top row, its height (0 where it cannot be
@@ -270,11 +258,6 @@ sub hero-place(Int $rows, Int $cols --> List) is export {
 
 # ------------------------------------------------------------ the launch
 
-constant RISE is export = 1800;            # how long a rocket takes to leave the screen
-constant AWAY is export = 1700 + RISE;     # the last of them is away: rocket 1 lights at 1700
-constant LAND is export = 1600;            # how long a rocket takes to come down onto its pad
-my constant BACK = AWAY + 300;             # the first comes back, once the sky has been empty a moment
-
 #| The rockets, as the site draws them: each a harness, its name down its
 #| side, the nearest the shore first away and first back.  Where each
 #| stands across the screen and the row of its pad (as parts of the
@@ -287,7 +270,7 @@ my constant @ROCKETS =
         across  => 0.617e0,
         pad     => 0.80e0,
         lights  => 500,
-        returns => BACK,
+        returns => ROCKETS-BACK,
         wide    => 9,
     ),
     %(
@@ -296,7 +279,7 @@ my constant @ROCKETS =
         across  => 0.767e0,
         pad     => 0.68e0,
         lights  => 1100,
-        returns => BACK + 400,
+        returns => ROCKETS-BACK + 400,
         wide    => 9,
     ),
     %(
@@ -305,15 +288,9 @@ my constant @ROCKETS =
         across  => 0.908e0,
         pad     => 0.585e0,
         lights  => 1700,
-        returns => BACK + 800,
+        returns => ROCKETS-BACK + 800,
         wide    => 7,
     );
-constant LANDED is export = BACK + 800 + LAND;   # the last is down on its pad
-my constant SAID-DO = 1700 + 900;          # when the count says do
-my constant CREW = 6;                      # the agents in the window: the same six in every rocket
-my constant PULSE = 2600;                  # one slow pulse of an agent's light
-my constant HORIZON = 0.56e0;              # where the sea meets the sky, as a part of the screen
-my constant TRAIL = 0.25e0;                # how long a plume grows, as a part of the screen
 my constant GLASS = '#0d1626';             # the window the crew look out of: night blue glass
 
 #| Whether the screen has the room for the scene, the rockets standing
@@ -344,7 +321,7 @@ my sub launch(Int $t, Int $rows, Int $cols, &put, &centre, @agents) {
 #| number as its rocket lights.
 my sub the-count(Int $t --> Str) {
     my @said = @ROCKETS.grep({ $t >= .<lights> }).map(*.<number>);
-    @said.push('do') if $t >= SAID-DO;
+    @said.push('do') if $t >= COUNT-SAYS-DO;
     @said.join(' · ');
 }
 
@@ -371,10 +348,10 @@ my class LaunchScene {
     has @!crew;         # the colours of the six at the windows
 
     submethod TWEAK {
-        $!horizon = ($!rows * HORIZON).round.Int;
+        $!horizon = ($!rows * WELCOME-HORIZON).round.Int;
         $!deep = colour-depth() >= 8;
-        $!light = 1e0 - ease(part($!t, LANDED + 300, HERO - 100));
-        @!crew = (^CREW).map({ (@!agents[$_] // {})<hue> || @HUES[$_ % @HUES] }).List;
+        $!light = 1e0 - ease(part($!t, ROCKETS-LANDED + 300, WELCOME-HERO - 100));
+        @!crew = (^ROCKET-CREW).map({ (@!agents[$_] // {})<hue> || @HUES[$_ % @HUES] }).List;
     }
 
     method draw {
@@ -436,17 +413,17 @@ my class LaunchScene {
     #| of the screen ($gone); out of sight while the sky is empty; then down
     #| again, slowing as it comes, until it stands on its pad.
     method !height-above-the-pad(%r, Int $gone --> Int) {
-        return 0 if $!t < %r<lights> || $!t >= %r<returns> + LAND;
-        return ($gone * part($!t, %r<lights>, %r<lights> + RISE) ** 2).round.Int if $!t < %r<lights> + RISE;
+        return 0 if $!t < %r<lights> || $!t >= %r<returns> + ROCKET-LAND;
+        return ($gone * part($!t, %r<lights>, %r<lights> + ROCKET-RISE) ** 2).round.Int if $!t < %r<lights> + ROCKET-RISE;
         return $gone if $!t < %r<returns>;
-        ($gone * (1e0 - part($!t, %r<returns>, %r<returns> + LAND)) ** 2).round.Int;
+        ($gone * (1e0 - part($!t, %r<returns>, %r<returns> + ROCKET-LAND)) ** 2).round.Int;
     }
 
     #| How strongly its engine burns now, 0 when it is not: from lighting
     #| until it has gone, and again all the way down until it stands on its pad.
     method !burn(%r --> Num) {
-        return part($!t, %r<lights>, %r<lights> + 450) if %r<lights> <= $!t < %r<lights> + RISE;
-        return part($!t, %r<returns>, %r<returns> + 250) if %r<returns> <= $!t < %r<returns> + LAND;
+        return part($!t, %r<lights>, %r<lights> + 450) if %r<lights> <= $!t < %r<lights> + ROCKET-RISE;
+        return part($!t, %r<returns>, %r<returns> + 250) if %r<returns> <= $!t < %r<returns> + ROCKET-LAND;
         0e0;
     }
 
@@ -454,7 +431,7 @@ my class LaunchScene {
     method !coming-down(%r --> Bool) { $!t >= %r<returns> }
 
     #| The longest a plume grows: a rocket high in the sky trails it behind.
-    method !trail(--> Int) { ($!rows * TRAIL).round.Int }
+    method !trail(--> Int) { ($!rows * PLUME-TRAIL).round.Int }
 
     method !draw-the-pad(%r) {
         my %w = self!where(%r);
@@ -573,7 +550,7 @@ my class LaunchScene {
     method !abreast(Int $half --> Int) { $half - 1 }
 
     #| How many rows the window takes for the six.
-    method !window-rows(Int $half --> Int) { (CREW / self!abreast($half)).ceiling }
+    method !window-rows(Int $half --> Int) { (ROCKET-CREW / self!abreast($half)).ceiling }
 
     #| The window at the top of the body, a cell in from each side of it,
     #| with the whole crew in it together on the dark glass.
@@ -583,7 +560,7 @@ my class LaunchScene {
             &!put($top + $row, $left, ' ' x (2 * $half - 1), $!deep ?? 'on' ~ self!tone(GLASS) !! '');
         }
         my $abreast = self!abreast($half);
-        for ^CREW -> $i {
+        for ^ROCKET-CREW -> $i {
             my ($row, $col) = $i div $abreast, $i % $abreast;
             &!put($top + $row, $left + 1 + 2 * $col, '■', self!lit-in-the-window($i));
         }
@@ -599,7 +576,7 @@ my class LaunchScene {
 
     #| How lit agent $i is now: full, down to a third, and back, slowly.
     method !pulse(Int $i --> Num) {
-        my $phase = (($!t - $i * 420) % PULSE) / PULSE;
+        my $phase = (($!t - $i * 420) % CREW-PULSE) / CREW-PULSE;
         0.3e0 + 0.7e0 * (1e0 + cos(2e0 * pi * $phase)) / 2e0;
     }
 
@@ -612,7 +589,7 @@ my class LaunchScene {
         &!put($y, $x, $count, $!deep ?? 'bold+' ~ self!tone('#' ~ colour-hex('blue')) !! 'brand') if $count ne '';
         return if $!t < @ROCKETS[1]<lights>;
         &!put($y + 2, $x, 'Your agents. Your harness.', $!deep ?? self!tone('#c9d3e0', 0.75e0) !! 'dim');
-        my @named = @!agents.grep({ (.<name> // '') ne '' }).head(CREW);
+        my @named = @!agents.grep({ (.<name> // '') ne '' }).head(ROCKET-CREW);
         my $at = $x;
         for @named.kv -> $i, %a {
             &!put($y + 3, $at, '■', $!deep ?? self!tone(@!crew[$i], self!pulse($i)) !! '');
@@ -630,27 +607,27 @@ sub welcome-frame(Int $ms, Int $rows, Int $cols, Str :$name = '', :@agents = (),
     my ($y0, $x0) = ($rows div 2, $cols div 2);
     my sub put(Int $r, Int $c, Str $s, Str $style = '') { $cv.put($r, $c, glyphs($s, $ascii), $style) if $c >= 0 }
     my sub centre(Int $r, Str $s, Str $style = '') { put($r, (($cols - $s.chars) div 2) max 0, $s, $style) }
-    my $t = $still ?? ARRIVE - 1 !! $ms;
+    my $t = $still ?? WELCOME-ARRIVE - 1 !! $ms;
     my sub held(Int $y) {
         put($y, $x0 - 1, '❮', 'now+bold');
         put($y, $x0, '▣', 'now');
         put($y, $x0 + 1, '❯', 'now+bold');
     }
 
-    if $t < HERO {
+    if $t < WELCOME-HERO {
         launch($t, $rows, $cols, &put, &centre, @agents);
         return $cv;
     }
 
     # the brand: the mark grown large, then its name and its promise under it
     my ($place, $full, $under) = hero-place($rows, $cols);
-    my $grow = $still ?? 1e0 !! ease(part($t, HERO, GROWN)) - ease(part($t, SHRINK, ARRIVE));
+    my $grow = $still ?? 1e0 !! ease(part($t, WELCOME-HERO, WELCOME-GROWN)) - ease(part($t, WELCOME-SHRINK, WELCOME-ARRIVE));
     my $h = $full ?? lerp(1, $full, $grow) !! 0;
-    my $words = $still || ($t >= WORDS && $t < SHRINK);
+    my $words = $still || ($t >= WELCOME-WORDS && $t < WELCOME-SHRINK);
     # the heart beats while the mark stands grown, and never with motion turned down
-    my $beat = $still || $t < GROWN || $t >= SHRINK ?? 0e0 !! heartbeat($t - GROWN);
-    my $top = $place + ((($full || 1) - ($h >= LEAST ?? $h !! 1)) div 2);     # growing about its middle
-    if $h >= LEAST { draw-the-mark-large($h, $full, $top, $beat, $cols, &put) }
+    my $beat = $still || $t < WELCOME-GROWN || $t >= WELCOME-SHRINK ?? 0e0 !! heartbeat($t - WELCOME-GROWN);
+    my $top = $place + ((($full || 1) - ($h >= MARK-LEAST ?? $h !! 1)) div 2);     # growing about its middle
+    if $h >= MARK-LEAST { draw-the-mark-large($h, $full, $top, $beat, $cols, &put) }
     else {
         # too small to be drawn large, or going small: the mark as the person will hold it
         held($words ?? $top !! $y0);
@@ -686,9 +663,9 @@ my sub draw-the-glow($y, $x, $up, $beat, &put) {
 #| Under the mark: its name, then its promise and what it learns, then the person welcomed by name.
 sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
     centre($r, '321·do', 'brand');
-    centre($r + 1, TAGLINE, 'dim') if $still || $t >= PROMISE;
-    centre($r + 2, MISSIONS, 'dim') if $still || $t >= PROMISE + 150;
-    centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= NAMED);
+    centre($r + 1, TAGLINE, 'dim') if $still || $t >= WELCOME-PROMISE;
+    centre($r + 2, MISSIONS, 'dim') if $still || $t >= WELCOME-PROMISE + 150;
+    centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= WELCOME-NAMED);
 }
 
 #| The arrival: over Mission Control, already drawn, the mark goes from
@@ -701,7 +678,7 @@ sub welcome-arrive(Canvas $cv, Int $ms --> Canvas) is export {
     return $cv if $ty < 0;
     my $mid = $cv.grid[$ty][$tx + 1];
     my ($mark, $tone) = $ty == 0 ?? ('▣', 'brand') !! ($mid[0], $mid[1]);
-    my $p = ease(part($ms, ARRIVE, WELCOME-END));
+    my $p = ease(part($ms, WELCOME-ARRIVE, WELCOME-END));
     my ($y, $x) = (lerp($cv.rows div 2, $ty, $p), lerp($cv.cols div 2 - 1, $tx, $p));
     $cv.put($ty, $tx, '   ') unless $y == $ty && $x == $tx;     # one mark on the screen, the one on its way
     $cv.put($y, $x, '❮', 'now+bold');
@@ -732,7 +709,7 @@ class WelcomeShow is export {
     has @.agents;
 
     method ms(Num() $now = now.Num --> Int) { (($now - $!began) * 1000).round.Int }
-    method end(--> Int) { $!still ?? STILL-END !! WELCOME-END }
+    method end(--> Int) { $!still ?? WELCOME-STILL-END !! WELCOME-END }
     #| Over once a key has been pressed or its time is up: the screen is the person's.
     method over(Num() $now = now.Num --> Bool) { $!skipped || self.ms($now) >= self.end }
     #| A key while it plays ends it, and is spent doing so: it reaches
@@ -746,7 +723,7 @@ class WelcomeShow is export {
         my $ms = self.ms($now);
         return screen() if self.over($now);
         return welcome-frame($ms, $rows, $cols, :$!name, :@!agents, :still) if $!still;
-        $ms < ARRIVE ?? welcome-frame($ms, $rows, $cols, :$!name, :@!agents) !! welcome-arrive(screen(), $ms);
+        $ms < WELCOME-ARRIVE ?? welcome-frame($ms, $rows, $cols, :$!name, :@!agents) !! welcome-arrive(screen(), $ms);
     }
 }
 

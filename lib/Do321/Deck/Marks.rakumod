@@ -8,12 +8,7 @@ use Do321::Run::Dir;
 use Do321::Deck::Welcome;
 use Do321::Screen::Palette;
 use Do321::Deck::Crew;
-
-#| An activity beat stops this long after the last event.
-constant BEAT-QUIET = 20;
-
-#| A living run with no event for this long is called quiet.
-constant QUIET-WARN = 300;
+use Do321::Settings;
 
 sub ago(Str $iso --> Str) is export {
     return '' if $iso eq '';
@@ -102,7 +97,7 @@ my sub shade(@rgb, Num $gain, Num $white = 0e0 --> Str) {
 sub lens-light(Crew $c, Num $now --> Str) is export {
     return '' unless motion() && colour-depth() >= 8;
     my $s = $c.state;
-    my $beat = heartbeat((($now * 1000).Int) % BEAT);
+    my $beat = heartbeat((($now * 1000).Int) % WELCOME-BEAT);
     if $c.phase eq 'running' {
         # instants, read as instants: now is not counted as posix time is
         my $quiet = $s.last-at ne '' ?? ($now - ((try DateTime.new($s.last-at).Instant.Num) // $now)) !! BEAT-QUIET;
@@ -113,7 +108,7 @@ sub lens-light(Crew $c, Num $now --> Str) is export {
     return shade(AMBER-HEX, 0.72e0 + 0.28e0 * $beat) if $c.outcome eq 'blocked';
     if $c.outcome eq 'done' | 'no_change' && $s.ended-at ne '' {
         my $ended = (try DateTime.new($s.ended-at).Instant.Num) // 0e0;
-        my $p = ($now - $ended) * 1000 / BEAT;
+        my $p = ($now - $ended) * 1000 / WELCOME-BEAT;
         return shade(GREEN-HEX, 1e0, 0.45e0 * sin(pi * $p)) if 0 <= $p < 1;
     }
     '';

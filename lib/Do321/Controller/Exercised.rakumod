@@ -26,6 +26,7 @@ use Data::Native;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Controller;
+use Do321::Settings;
 
 constant OUT-CHECKED    is export = 'checked';
 constant OUT-REFUSED    is export = 'refused';
@@ -33,10 +34,6 @@ constant OUT-UNANSWERED is export = 'unanswered';
 constant OUT-DELIVERED  is export = 'delivered';
 
 sub outcomes(--> List) is export { (OUT-CHECKED, OUT-REFUSED, OUT-UNANSWERED, OUT-DELIVERED) }
-
-my constant DAYS  = 7;        # records older than this are pruned: the window a status reports
-my constant BYTES = 400_000;  # and past this size the newest KEEP lines are kept, whatever their age
-my constant KEEP  = 2000;
 
 #| Where a project's records live: one file per project, named by a digest
 #| of the key (the IZ4's path, or the workspace when there is none).
@@ -78,7 +75,7 @@ sub record-exercised(IO::Path $home, Str $key, Str $harness, Str $session, Str $
     }
 }
 
-#| Keep the file to the window: once its oldest record is older than DAYS,
+#| Keep the file to the window: once its oldest record is older than EXERCISED-DAYS,
 #| everything older goes.  The first line says whether there is anything
 #| to do, so the usual call reads one line.  A line another session
 #| appends during the rare rewrite can be lost; that costs a count in a
@@ -87,10 +84,10 @@ sub prune(IO::Path $f) {
     my $first = try $f.open.lines.head;
     return without $first;
     my $oldest = at-of($first);
-    my $since = now - DAYS * 86400;
-    return if ($oldest.defined && $oldest >= $since) && $f.s < BYTES;
+    my $since = now - EXERCISED-DAYS * 86400;
+    return if ($oldest.defined && $oldest >= $since) && $f.s < EXERCISED-BYTES;
     my @keep = $f.lines.grep({ my $t = at-of($_); $t.defined && $t >= $since });
-    @keep = @keep.tail(KEEP) if @keep.elems > KEEP;
+    @keep = @keep.tail(EXERCISED-KEEP) if @keep.elems > EXERCISED-KEEP;
     $f.spurt(@keep.join("\n") ~ (@keep ?? "\n" !! ''));
 }
 
@@ -107,7 +104,7 @@ sub at-of(Str $line) {
 #| could not reach it.  An empty hash when the harness has no records.
 #| It says a hook ran and what the controller answered, never that an
 #| invariant held or the work is safe.
-sub exercised-summary(IO::Path $home, Str $key, Str $harness, Int :$days = DAYS --> Hash) is export {
+sub exercised-summary(IO::Path $home, Str $key, Str $harness, Int :$days = EXERCISED-DAYS --> Hash) is export {
     my $f = exercised-file($home, $key);
     return %() unless $f.f;
     my $since = now - $days * 86400;

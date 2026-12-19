@@ -36,6 +36,7 @@ use Do321::Run::Resources;
 use Do321::Learn;
 use Do321::Learn::Outcomes;
 use Do321::Operations::Dossier :hook;
+use Do321::Settings;
 
 constant EXIT-COMPLETED is export = 0;
 constant EXIT-BLOCKED   is export = 2;
@@ -45,11 +46,6 @@ constant EXIT-DENIED    is export = 5;
 constant EXIT-USAGE     is export = 64;
 constant EXIT-MALFORMED is export = 65;
 constant EXIT-INTERNAL  is export = 70;
-
-#| How many events may wait for a slow reader.
-constant EVENT-BUFFER is export = 4096;
-#| How long exit waits for stdout after the run, in seconds.
-constant DRAIN-TIMEOUT is export = 5;
 
 #| A receipt status as an exit code.
 sub exit-for(Str $status --> Int) is export {

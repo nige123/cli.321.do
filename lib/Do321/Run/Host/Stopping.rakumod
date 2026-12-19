@@ -5,9 +5,7 @@ unit module Do321::Run::Host::Stopping;
 
 use Do321::Sys;
 use Do321::Run::Dir;
-
-#| How long a stopped process gets between SIGTERM and SIGKILL.
-constant KILL-GRACE is export = 5;
+use Do321::Settings;
 
 #| Stop every process below $root: SIGTERM, a grace period, then SIGKILL
 #| for what remains.  Returns what was found and what it took.

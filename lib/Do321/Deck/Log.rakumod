@@ -11,8 +11,7 @@ unit module Do321::Deck::Log;
 #| 0700 directory), and starts again past LOG-MAX bytes, keeping one before.
 
 use Do321::Protocol;
-
-constant LOG-MAX = 1_000_000;
+use Do321::Settings;
 
 sub tui-log-path(--> IO::Path) is export {
     return %*ENV<DO_321_TUI_LOG>.IO if %*ENV<DO_321_TUI_LOG>;

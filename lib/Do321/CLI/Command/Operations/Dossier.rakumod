@@ -7,12 +7,13 @@ use Do321::Operations;
 use Do321::Operations::NeedToKnow;
 use Do321::Operations::Dossier;
 use Do321::CLI::Command::Operations::Answer;
+use Do321::Settings;
 
 #| What a run on a step would be told now, and why: need to know's
 #| choice and the compiler's lines, without running anything.
 sub dossier-cmd(Out $o, Str $place, @a --> Int) is export {
     my @named = take-every(@a, '--recall');
-    my $budget = (take-opt(@a, '--budget') // DEFAULT-BUDGET).Int;
+    my $budget = (take-opt(@a, '--budget') // DOSSIER-BUDGET).Int;
     my $where = @a.shift // do { my %c = current($place); %c<step> ?? "%c<operation>/%c<step>" !! Str };
     return $o.fail('operations dossier', 'say which step', 'for example', '321 operations dossier paydance/2')
         without $where;

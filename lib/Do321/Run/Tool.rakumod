@@ -17,6 +17,7 @@ use Do321::JSON;
 use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
+use Do321::Settings;
 
 class X::Do321::Run::Tool is Exception is export {
     has Str $.message;
@@ -282,8 +283,6 @@ sub go-duration(Numeric $seconds --> Str) is export {
 
 # --------------------------------------------------------------------- dp
 
-constant DEFAULT-TIMEOUT    is export = 120;
-constant DEFAULT-MAX-OUTPUT is export = 256 * 1024;
 #| The message every execute call returns when no executor is bound.
 constant EXECUTION-UNAVAILABLE is export = 'execution is unavailable here (DP_EXECUTE is unset): '
     ~ 'the proposal was prepared and nothing was deployed';
@@ -298,8 +297,8 @@ my $REVISION_RE = '^[0-9a-f]{7,40}$';
 #| binding is an explicit path (DP_BIN), never a command name on PATH.
 class DP does Tool is export {
     has Str $.bin = '';                 # empty: not bound
-    has Numeric $.timeout = 0;          # 0: DEFAULT-TIMEOUT
-    has Int $.max-output = 0;           # 0: DEFAULT-MAX-OUTPUT
+    has Numeric $.timeout = 0;          # 0: TOOL-TIMEOUT
+    has Int $.max-output = 0;           # 0: TOOL-MAX-OUTPUT
     has %.env;                          # replaces the environment when given
     has $.exec;                         # an Executor, or Any: execute is unavailable
 
@@ -364,8 +363,8 @@ class DP does Tool is export {
             return Result.new(:!ok, :exit-code(-1), :unavailable($o.unavailable));
         }
         tool-error('dp: not configured (set DP_BIN to the engine\'s explicit entry point)') unless self.bound;
-        my $timeout = $!timeout > 0 ?? $!timeout !! DEFAULT-TIMEOUT;
-        my $max-out = $!max-output > 0 ?? $!max-output !! DEFAULT-MAX-OUTPUT;
+        my $timeout = $!timeout > 0 ?? $!timeout !! TOOL-TIMEOUT;
+        my $max-out = $!max-output > 0 ?? $!max-output !! TOOL-MAX-OUTPUT;
         my $start = now;
         my ($started, $code, $stdout, $stderr, $timed-out, $) =
             run-bounded($!bin, @argv, :%!env, :$timeout, :$max-out, :$cancel);

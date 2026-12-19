@@ -7,6 +7,7 @@ use Do321::Registry;
 use Do321::Skill::Format;
 use Do321::Skill::Bundle;
 use Do321::Clock;
+use Do321::Settings;
 
 #| A person's own skills.  A lesson is one piece of advice a repository's
 #| runs have tried; a skill is know-how a person wrote, under a name, with
@@ -28,8 +29,6 @@ class X::Do321::Skill::Promote is Exception is export { has Str $.message }
 my sub fail-with(Str $m) { X::Do321::Skill::Promote.new(message => $m).throw }
 
 constant LOCAL-PUBLISHER is export = 'mine';
-#| The fewest kept lessons for one agent before a skill is suggested.
-constant SKILL-SUGGEST-AT is export = 3;
 
 #| A skill's name: the open Agent Skills rule (agentskills.io/specification:
 #| lowercase letters, digits and hyphens, never starting or ending with a

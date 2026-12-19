@@ -29,17 +29,14 @@ use Do321::Run::Host::Stopping;
 use Do321::Learn;
 use Do321::Operations;
 use Do321::Clock;
+use Do321::Settings;
 
 constant SCHEMA-ORCHESTRATION is export = '321.orchestration.v1';
 constant SCHEMA-ORCHESTRATION-RECEIPT is export = 'orchestration-receipt.v1';
 
-# 321's own bounds, under whatever the agent's package asks for: a plan
-# never fans out past them.  One level only: an agent that delegates is
-# never on a team.
-constant MAX-UNITS is export = 8;
-constant MAX-CONCURRENT is export = 4;
-constant MAX-RETRIES is export = 2;
-constant POLL = 0.5;
+# 321's own bounds on a plan (MAX-UNITS, MAX-CONCURRENT, MAX-RETRIES) are
+# in Do321::Settings.  One level only: an agent that delegates is never
+# on a team.
 
 # what each unit is doing; a unit's run says the rest
 constant U-WAITING  is export = 'waiting';
@@ -330,7 +327,7 @@ my class Hosting {
             $asked = self!ask-the-planner-to-stop if $!o.stop-file.e && !$asked;
             return self.end-with('failed', 'the plan was never made: its run was lost')
                 if liveness($!planner)<phase> eq 'lost';
-            sleep POLL;
+            sleep ORCHESTRATE-POLL;
         }
         Nil;
     }
@@ -433,7 +430,7 @@ my class Hosting {
             self.start-what-can($spent) if $stop eq '';
             self.save;
             last unless %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-WAITING | U-RUNNING });
-            sleep POLL;
+            sleep ORCHESTRATE-POLL;
         }
     }
 

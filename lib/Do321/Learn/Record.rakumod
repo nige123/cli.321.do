@@ -9,6 +9,7 @@ use Do321::Learn::Measures;
 use Do321::Registry;
 use Do321::Trust::Keys;
 use Do321::Clock;
+use Do321::Settings;
 
 #| An agent's record: how its versions have done, as the people who ran
 #| them reported, kept at the registry; and this person's part in it.
@@ -29,7 +30,6 @@ use Do321::Clock;
 #|     show the registry the receipt, and proves no figure.
 
 constant SCHEMA-REPORT is export = 'outcome-report.v1';
-constant REPORT-BATCH is export = 200;
 
 my sub share-file(IO::Path $home --> IO::Path) { registry-dir($home).add('share.json') }
 my sub sent-file(IO::Path $home --> IO::Path) { registry-dir($home).add('sent.ndjson') }

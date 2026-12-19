@@ -23,6 +23,7 @@ use Do321::Deck::Keys;
 use Do321::Run::Words;
 use Do321::Harness::Adapter;
 use Do321::Harness::Names;
+use Do321::Settings;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('Mission Control runs on Linux for now');

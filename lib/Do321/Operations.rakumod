@@ -6,6 +6,7 @@ use Do321::Protocol;
 use Do321::Run::Dir;
 use Do321::Operations::Earlier;
 use Do321::Clock;
+use Do321::Settings;
 
 #| Operations and their reports: what agent work in one place set out
 #| to do, step by step, and what each action left behind.
@@ -53,7 +54,6 @@ constant BASES        is export = <evidence claim hypothesis>;
 #| The parts of a report an address can name, from least to most.
 constant PARTS        is export = <headline summary digest findings decisions unresolved next links
                                    dossier manifest receipt>;
-constant HEADLINE-MAX is export = 120;
 #| The parts of a sweep's digest an address can name (Do321::Operations::Sweep).
 constant DIGEST-PARTS is export = <headline summary steps decisions findings open contradictions
                                    superseded suggested covers>;

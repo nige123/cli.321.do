@@ -3,6 +3,7 @@ use lib 't/lib';
 use Do321Test;
 use Do321::Run::Fold;
 use Do321::Run::Dir;
+use Do321::Settings;
 
 # One fold for every reader: the host's status file and every screen read
 # the same log the same way, and never say more than an event said.

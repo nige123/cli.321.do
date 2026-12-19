@@ -22,6 +22,7 @@ use Do321::Deck::Slash;
 use Do321::Deck::Prompt;
 use Do321::Deck::Help;
 use Do321::Deck::Choices;
+use Do321::Settings;
 
 #| One frame of the deck being drawn: the model, the canvas and its size,
 #| which layout this size and the person's choice give, and, as the

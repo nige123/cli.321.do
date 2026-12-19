@@ -22,8 +22,7 @@ unit module Do321::CLI::Interactions;
 
 use Do321::JSON;
 use Do321::Protocol;
-
-constant LOG-MAX = 1_000_000;
+use Do321::Settings;
 
 sub interactions-on(--> Bool) is export { (%*ENV<DO_321_INTERACTIONS> // '1') ne '0' }
 

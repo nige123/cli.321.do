@@ -13,6 +13,7 @@ use Do321::CLI::Upgrade;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
 use Do321::CLI::Command::Registry;
+use Do321::Settings;
 
 #| `321 skills`, asked once: the words after the verb, the form to answer
 #| in, and a method for each thing it can be asked.

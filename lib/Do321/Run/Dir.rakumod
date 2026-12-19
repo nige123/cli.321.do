@@ -35,9 +35,6 @@ constant INBOX-KINDS is export = <steer clarify hold resume stop>;
 #| receipt's word, or lost when the run ended and nobody knows how.
 constant PHASES is export = <starting running blocked held stopping ended lost>;
 
-#| How old a heartbeat may be before a living host is called quiet.
-constant HEARTBEAT-STALE is export = 10;
-
 #| A run id is a ULID: 26 characters of Crockford base32.  Nothing else
 #| ever becomes a path.
 sub valid-run-id(Str $id --> Bool) is export { so $id ~~ /^ <[0..9 A..H J K M N P..T V..Z]> ** 26 $/ }
