@@ -112,6 +112,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/CLI/Upgrade.rakumod` | `321 upgrade` |
 | `lib/Do321/CLI/Wire.rakumod` | the machine-facing invocation: NDJSON in, NDJSON out |
 | `lib/Do321/CLI/Workspace.rakumod` | which workspace a command works in |
+| `lib/Do321/Clock.rakumod` | the time now, as 321 writes it in the records people read: to the second |
 | `lib/Do321/Controller.rakumod` | controllers: things outside a harness that say what must hold |
 | `lib/Do321/Controller/ClaudeHooks.rakumod` | what 321 knows about Claude Code's hooks |
 | `lib/Do321/Controller/Exercised.rakumod` | what the hooks really did for a project |
@@ -141,6 +142,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Deck/Terrain.rakumod` | Mission Control's view of operations, steps and dossiers |
 | `lib/Do321/Deck/Tracklines.rakumod` | the tracklines view (a line an agent) and its panel |
 | `lib/Do321/Deck/Welcome.rakumod` | the welcome shown the first time Mission Control opens |
+| `lib/Do321/Figures.rakumod` | the sums 321 does on a list of figures: the median |
 | `lib/Do321/Harness/ACP.rakumod` | driving any agent that speaks the Agent Client Protocol |
 | `lib/Do321/Harness/Adapter.rakumod` | what a harness adapter is and may claim to enforce; the Claude Code adapter |
 | `lib/Do321/Harness/Codex.rakumod` | driving OpenAI's codex CLI |
@@ -150,6 +152,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Harness/Names.rakumod` | harnesses as Mission Control names and shows them |
 | `lib/Do321/Harness/Notes.rakumod` | what 321 has learnt about driving each harness |
 | `lib/Do321/Harness/Pi.rakumod` | driving the Pi coding agent |
+| `lib/Do321/Harness/Reading.rakumod` | reading what a harness says: a field that may not be text, a first line cut to length |
 | `lib/Do321/Harness/Recommend.rakumod` | which harness to run an agent on, as advice |
 | `lib/Do321/Harness/Versions.rakumod` | which version of a harness is trusted here |
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |

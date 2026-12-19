@@ -22,6 +22,7 @@ use Do321::JSON;
 use Do321::Protocol::Shape;
 use Do321::Harness::Models;
 use Do321::Run::Plan;
+use Do321::Figures;
 
 constant SCHEMA-CURATION is export = 'curation.v1';
 #| Fewer judged comparable runs than this changes no choice.
@@ -137,12 +138,6 @@ my sub first-mark(@words, $t --> List) {
         ($at, $word) = ($i, $w.lc) if $i < $at;
     }
     ($at, $word);
-}
-
-my sub median(@n) {
-    return Any unless @n;
-    my @s = @n.sort;
-    @s.elems %% 2 ?? (@s[@s.elems div 2 - 1] + @s[@s.elems div 2]) / 2 !! @s[@s.elems div 2];
 }
 
 #| The earlier runs a choice may rest on: the same agent doing the same

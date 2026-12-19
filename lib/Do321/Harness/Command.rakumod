@@ -28,12 +28,7 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
-
-my sub first-line(Str $s, Int $max --> Str) {
-    my $l = $s.contains("\n") ?? $s.substr(0, $s.index("\n")) !! $s;
-    $l.chars > $max ?? $l.substr(0, $max) ~ '…' !! $l;
-}
-my sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
+use Do321::Harness::Reading;
 
 #| What a run has said so far.  `read` is handed one of these with each
 #| line the harness prints, and tells it what the line meant.

@@ -28,6 +28,7 @@ use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Operations;
 use Do321::Operations::Earlier;
+use Do321::Clock;
 use Data::Native;
 
 constant SCHEMA-WORK-LINKS is export = 'work-links.v1';
@@ -40,7 +41,6 @@ my sub file-of(Str $place --> IO::Path) {
     carry-earlier-store-over($place);
     $place.IO.add('.321').add('work-links.json');
 }
-my sub stamp(--> Str) { DateTime.now(:timezone(0)).truncated-to('second').Str }
 
 #| A reference as a person writes it: KIND:ID, split at the first colon.
 sub parse-ref(Str $s --> Hash) is export {
@@ -85,7 +85,7 @@ sub link-work(Str $place, Str $operation, %ref,
         state => 'active',
         by    => $by,
         :$via,
-        at    => stamp(),
+        at    => now-to-the-second(),
         |($issuer ne '' ?? (:$issuer) !! ());
     @l.push(%link);
     save($place, @l);
@@ -98,7 +98,7 @@ sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
         // return %( error => "{ref-words(%ref)} is not linked here" );
     my %was = @l[$k];
     # an issuer's link is kept as unlinked, so its next package does not make it again
-    if $issuer ne '' { @l[$k] = %( |%was, state => LINK-UNLINKED, at => stamp() ) }
+    if $issuer ne '' { @l[$k] = %( |%was, state => LINK-UNLINKED, at => now-to-the-second() ) }
     else { @l.splice($k, 1) }
     save($place, @l);
     %( unlinked => %was );
@@ -110,7 +110,7 @@ sub set-link-state(Str $place, %ref, Str $state, Str :$issuer = '' --> Hash) is 
     my @l = work-links($place);
     my $i = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k)
         // return %( error => "{ref-words(%ref)} is not linked here" );
-    @l[$i] = %( |@l[$i], :$state, at => stamp() );
+    @l[$i] = %( |@l[$i], :$state, at => now-to-the-second() );
     save($place, @l);
     %( link => @l[$i] );
 }

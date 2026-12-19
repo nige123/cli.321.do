@@ -177,6 +177,9 @@
     "Do321::Deck::Choices": "lib/Do321/Deck/Choices.rakumod",
     "Do321::Deck::Keys": "lib/Do321/Deck/Keys.rakumod",
     "Do321::Deck::Frame": "lib/Do321/Deck/Frame.rakumod",
+    "Do321::Clock": "lib/Do321/Clock.rakumod",
+    "Do321::Figures": "lib/Do321/Figures.rakumod",
+    "Do321::Harness::Reading": "lib/Do321/Harness/Reading.rakumod",
     "Do321::CLI::Wire": "lib/Do321/CLI/Wire.rakumod"
   }
 }

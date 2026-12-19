@@ -5,6 +5,7 @@ use Do321::Protocol;
 use Do321::Run::Dir;
 use Do321::Sys;
 use Do321::Operations;
+use Do321::Clock;
 
 #| Future work is NEXT work with a time on it.  A step may say who runs it
 #| (`run`: an agent and a request) and when (`schedule`: once at a time,
@@ -31,8 +32,6 @@ use Do321::Operations;
 
 constant SCHEMA-CLAIM is export = 'schedule-claim.v1';
 constant DONE-STATES  = <completed no_change>;
-
-my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 
 #| Seconds since the epoch for a wall-clock time in a zone, by the
 #| system's zone database (GNU date).  UTC needs nothing.
@@ -83,7 +82,7 @@ my sub claims-dir(Str $place, Str $name, Int $n --> IO::Path) { step-dir($place,
 
 sub held(Str $place, Str $name, Int $n --> Bool) is export { step-dir($place, $name, $n).add('held').e }
 sub hold-step(Str $place, Str $name, Int $n, Str $by = '') is export {
-    step-dir($place, $name, $n).add('held').spurt("$by {stamp()}\n");
+    step-dir($place, $name, $n).add('held').spurt("$by {now-to-the-second()}\n");
 }
 #| Release a step: a hold is lifted, and an occurrence claimed whose run
 #| could not start is let go, so the next wake tries it again.  A claim
@@ -223,7 +222,7 @@ sub claim(Str $place, Str $name, Int $n, %st --> Bool) is export {
         slot    => %st<slot>,
         at      => DateTime.new(%st<at>).Str,
         missed  => %st<missed> // 0,
-        claimed => stamp(),
+        claimed => now-to-the-second(),
         pid     => my-pid();
     $tmp.spurt(encode-json(%claim) ~ "\n");
     my $ok = so try { $tmp.link($f.Str); True };

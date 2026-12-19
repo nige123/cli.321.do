@@ -232,8 +232,6 @@ my sub rows-of-an-operation($p, %t, @pend, %runs --> List) {
     @r.List;
 }
 
-my sub short(Str $a --> Str) { $a.subst(/^ 'local/operation/' /, '') }
-
 #| Draw the view: the operations at the left, the dossier of the step under
 #| the lens at the right; one over the other on a narrow screen.
 sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, Bool :$nav = False) is export {
@@ -303,7 +301,7 @@ my sub draw-operation-row(Canvas $cv, Int $y, %r, Int $lw) {
     my $what = %t<kind> eq 'personal'
         ?? ((%t<agent> // '') eq %t<name> ?? 'personal' !! "{%t<agent>}'s own")
         !! (%t<title> || '');
-    $what ~= ($what ne '' ?? ' · ' !! '') ~ short(%r<digest>) if %r<digest>;
+    $what ~= ($what ne '' ?? ' · ' !! '') ~ short-address(%r<digest>) if %r<digest>;
     $cv.put($y, $c + 1, $what, 'dim', :max($lw - $c - 2)) if $what ne '';
 }
 
@@ -368,7 +366,7 @@ my sub write-centre(Pen $pen, %s, %h) {
     $cv.put($y, $c + 2, $promises, 'dim', :max($x + $w - $c - 2));
     $pen.down;
     $pen.line("for   {%s<step><objective>}", 'bold');
-    $pen.line("on    {short(%h<core><operation>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
+    $pen.line("on    {short-address(%h<core><operation>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
     $pen.down;
 }
 
@@ -389,7 +387,7 @@ my sub write-done-item(Pen $pen, %d) {
     my ($cv, $y) = $pen.cv, $pen.y;
     my $mark = %d<kind> ?? '◆' !! %d<mandatory> ?? '■' !! '▪';
     my $k = $cv.put($y, $pen.x + 1, $mark, %d<kind> ?? 'brand' !! 'ok');
-    $k = $cv.put($y, $k + 1, short(%d<address>), 'bold', :max(18));
+    $k = $cv.put($y, $k + 1, short-address(%d<address>), 'bold', :max(18));
     $k = $cv.put($y, $k + 1, %d<why>.subst('-', ' '), 'dim', :max(10));
     $pen.line(%d<text>.lines.head.subst(/ \s* '[' <-[\]]>* ']' $/, ''), at => $k + 1);
 }
@@ -407,10 +405,10 @@ my sub write-now(Pen $pen, %s, %h) {
     # what needs the person, in the step's own last words, and where they are
     if %s<state> eq any(NEEDS-YOU) && %s<said> {
         $pen.line("    {%s<state> eq 'waits' ?? 'asks' !! 'said'}: {%s<said>}", 'bold');
-        $pen.line("    o opens {short(%s<report>)}", 'dim');
+        $pen.line("    o opens {short-address(%s<report>)}", 'dim');
     }
     my @f = @(%h<now><inFlight>);
-    $pen.line("  also in flight here: {@f.map({ short(.<step>) }).join(', ')}", 'dim') if @f;
+    $pen.line("  also in flight here: {@f.map({ short-address(.<step>) }).join(', ')}", 'dim') if @f;
 }
 
 #| NEXT: what waits on it and what was left open; care is not authority.
@@ -442,7 +440,7 @@ my sub left-out-because($why --> Str) {
 sub terrain-why-words(TerrainView $v --> List) is export {
     my %s = $v.selected // return ();
     return () unless %s<kind> eq 'step';
-    ('--workspace', %s<place>, 'operations', 'dossier', short(%s<address>));
+    ('--workspace', %s<place>, 'operations', 'dossier', short-address(%s<address>));
 }
 
 #| The latest report of the step under the lens, as the command that shows it.
@@ -451,5 +449,5 @@ sub terrain-report-words(TerrainView $v --> List) is export {
     return () unless %s<kind> eq 'step';
     my @t = reports(%s<place>, %s<operation><name>, %s<step><n>.Int);
     return () unless @t;
-    ('--workspace', %s<place>, 'reports', 'show', short(@t.tail<address>));
+    ('--workspace', %s<place>, 'reports', 'show', short-address(@t.tail<address>));
 }

@@ -8,6 +8,8 @@ use Do321::Operations::WorkLinks;
 use Do321::Trust::Issuers;
 use Do321::Operations::NeedToKnow;
 use Do321::Run::Dir;
+use Do321::Clock;
+use Do321::Screen::Look;
 
 #| The Action Compiler: a step's dossier, said in as few words as do the
 #| job, bound late, when the action is about to run.
@@ -28,10 +30,6 @@ use Do321::Run::Dir;
 constant SCHEMA-MANIFEST is export = 'dossier-manifest.v1';
 constant TEMPLATE        is export = 'dossier-lines/1';
 constant MAX-OMITTED-SHOWN = 8;
-
-my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
-
-my sub short(Str $address --> Str) { $address.subst(/^ 'local/operation/' /, '') }
 
 #| Compile the dossier for an action on a step.  Returns lines, the
 #| closing instruction and a manifest, or an error.
@@ -60,16 +58,16 @@ my sub dossier-lines(%h --> Array) {
         @lines.push: done-line(%d);
     }
     for @(%h<now><inFlight>) -> %f {
-        @lines.push: "NOW also in flight here: step {short(%f<step>)}, compiled {%f<since>}. "
+        @lines.push: "NOW also in flight here: step {short-address(%f<step>)}, compiled {%f<since>}. "
             ~ "Another action may be changing the same things.";
     }
     # a question earlier work left open may be this action's to settle: it is said so, never as someone else's
     for @(%h<next>).grep(*<open>) -> %n {
-        @lines.push: "OPEN {short(%n<address>)}: {%n<text>}. Left open by earlier work: "
+        @lines.push: "OPEN {short-address(%n<address>)}: {%n<text>}. Left open by earlier work: "
             ~ "settle it if this action's work needs it, and say in your report what came of it.";
     }
     for @(%h<next>).grep(!*<open>) -> %n {
-        @lines.push: "NEXT {short(%n<address>)}: {%n<text>}. "
+        @lines.push: "NEXT {short-address(%n<address>)}: {%n<text>}. "
             ~ "For awareness: it is not yours to do unless the work above asks it.";
     }
     @lines.append: left-out-lines(@(%h<omitted> // []));
@@ -79,8 +77,8 @@ my sub dossier-lines(%h --> Array) {
 #| One thing earlier work left.  A digest told whole runs over several
 #| lines, each under its own.
 my sub done-line(%d --> Str) {
-    my $note = %d<contradictedBy> ?? " Contradicted since by {%d<contradictedBy>.map(&short).join(', ')}." !! '';
-    "DONE {short(%d<address>)} (" ~ (WHY-SHORT{%d<why>} // %d<why>) ~ "): {%d<text>.subst("\n", "\n    ", :g)}$note";
+    my $note = %d<contradictedBy> ?? " Contradicted since by {%d<contradictedBy>.map(&short-address).join(', ')}." !! '';
+    "DONE {short-address(%d<address>)} (" ~ (WHY-SHORT{%d<why>} // %d<why>) ~ "): {%d<text>.subst("\n", "\n    ", :g)}$note";
 }
 
 #| What was left out, and why: superseded is not the same as short of room.
@@ -97,7 +95,7 @@ my sub left-out-lines(@omitted --> List) {
 #| with what did.
 my sub superseded-line(@super --> Str) {
     my @shown = @super.head(MAX-OMITTED-SHOWN).map({
-        "{short(.<address>)} ({.<why>.subst(/'local/operation/'/, '', :g)})"
+        "{short-address(.<address>)} ({.<why>.subst(/'local/operation/'/, '', :g)})"
     });
     "Left out as superseded: " ~ @shown.join('; ')
         ~ (@super > MAX-OMITTED-SHOWN ?? '; …' !! '') ~ '. What superseded each is told above where it applies.';
@@ -105,9 +103,9 @@ my sub superseded-line(@super --> Str) {
 
 #| The reports left out to keep the dossier short, and how to read one.
 my sub short-of-room-line(@rest --> Str) {
-    my @shown = @rest.head(MAX-OMITTED-SHOWN).map({ short(.<address>) });
+    my @shown = @rest.head(MAX-OMITTED-SHOWN).map({ short-address(.<address>) });
     my $more = @rest > MAX-OMITTED-SHOWN ?? ', …' !! '';
-    "Left out to keep this short: {many(@rest.elems, 'report')} ({@shown.join(', ')}{$more}). "
+    "Left out to keep this short: {many-of(@rest.elems, 'report')} ({@shown.join(', ')}{$more}). "
         ~ "`321 reports show ADDRESS#summary` gives one, where you may run commands.";
 }
 
@@ -129,7 +127,7 @@ my sub manifest-of(Str $place, %h, Int :$budget, Str :$instruction, Str :$text -
     %(
         schema        => SCHEMA-MANIFEST,
         template      => TEMPLATE,
-        compiled      => stamp(),
+        compiled      => now-to-the-second(),
         step          => %c<step>,
         operation     => %c<operation>,
         objective     => %c<objective>,
@@ -163,8 +161,6 @@ my sub selected-entry($d --> Hash) {
         mandatory => $d<mandatory>,
     )
 }
-
-my sub many(Int $n, Str $w --> Str) { "$n $w" ~ ($n == 1 ?? '' !! 's') }
 
 #| Keep a compiled dossier and mark its action in flight, for the package
 #| that carries it.  The dossier's text and manifest go to the place's

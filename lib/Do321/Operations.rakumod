@@ -5,6 +5,7 @@ use Do321::JSON;
 use Do321::Protocol;
 use Do321::Run::Dir;
 use Do321::Operations::Earlier;
+use Do321::Clock;
 
 #| Operations and their reports: what agent work in one place set out
 #| to do, step by step, and what each action left behind.
@@ -59,8 +60,6 @@ constant DIGEST-PARTS is export = <headline summary steps decisions findings ope
 
 my constant NAME-RX = rx/ ^ <[a..z]> <[a..z0..9-]> ** 1..47 $ /;
 
-my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
-
 #| Words someone else wrote, made safe to keep and show: no terminal
 #| escapes, no control characters but newlines and tabs.
 sub clean(Str $s --> Str) is export {
@@ -81,6 +80,9 @@ sub objects-dir(Str $place --> IO::Path) is export { $place.IO.add('.321').add('
 sub operation-address(Str $name --> Str) is export { "local/operation/$name" }
 sub step-address(Str $name, Int $n --> Str) is export { "local/operation/$name/$n" }
 sub report-address(Str $name, Int $n, Int $m --> Str) is export { "local/operation/$name/$n/$m" }
+
+#| An address as a person says it: without the local/operation/ every one begins with.
+sub short-address(Str $address --> Str) is export { $address.subst(/^ 'local/operation/' /, '') }
 
 my sub read-doc(IO::Path $f) {
     return Nil unless $f.e;
@@ -155,7 +157,7 @@ sub new-operation(Str $place, Str $name, Str :$kind = 'work', Str :$agent = '', 
         address => operation-address($name),
         kind    => $kind,
         title   => clean($title),
-        created => stamp(),
+        created => now-to-the-second(),
         |($agent ne '' ?? (agent => $agent) !! ()),
         |(@refs ?? (correlation => [@refs]) !! ());
     my $dir = operations-dir($place).add($name);
@@ -196,7 +198,7 @@ sub new-step(Str $place, Str $name, Str $objective, :$after, :%run, :%schedule) 
             n         => $n,
             address   => step-address($name, $n),
             objective => clean($objective.trim),
-            created   => stamp(),
+            created   => now-to-the-second(),
             |(@after ?? (after => [@after.map(*.Int)]) !! ()),
             |(%run ?? (run => %run) !! ()),
             |(%schedule ?? (schedule => %schedule) !! ());
@@ -381,7 +383,7 @@ sub add-report(Str $place, Str $name, Int $n, %in) is export {
             operation => %t<id>,
             step      => $n,
             seq       => $m,
-            recorded  => stamp(),
+            recorded  => now-to-the-second(),
             |%shaped;
         my $file = reports-dir($place, $name, $n).add(sprintf('%06d.json', $m));
         return %doc if publish-new($file, encode-json-pretty(%doc) ~ "\n");

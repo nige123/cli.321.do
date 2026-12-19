@@ -4,6 +4,8 @@ use Data::Native;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Operations;
+use Do321::Clock;
+use Do321::Screen::Look;
 
 #| Sweep: an operation's understanding, consolidated, so a run can take in
 #| what a thousand actions left without reading a thousand reports.
@@ -47,9 +49,7 @@ constant SHOWN = %(
     steps          => 6,
 );
 
-my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 my sub key(Str $s --> Str) { $s.lc.subst(/<[\W_]>+/, ' ', :g).trim }
-my sub short(Str $a --> Str) { $a.subst(/^ 'local/operation/' /, '') }
 
 sub digests-dir(Str $place, Str $name --> IO::Path) is export { operations-dir($place).add($name).add('digests') }
 sub digest-address(Str $name, Int $n --> Str) is export { "local/operation/$name/digest/$n" }
@@ -194,9 +194,9 @@ sub sweep-operation(Str $place, Str $name --> Hash) is export {
     }
 
     my %said = what-the-reports-say($place, $name, @steps, @reports);
-    my $headline = "%t<name>: {many(@reports.elems, 'report')} over {many(%said<steps>.elems, 'step')}: "
-        ~ "{many(%said<decisions>.elems, 'decision')}, {%said<open>.elems} open, "
-        ~ "{many(%said<contradictions>.elems, 'contradiction')}";
+    my $headline = "%t<name>: {many-of(@reports.elems, 'report')} over {many-of(%said<steps>.elems, 'step')}: "
+        ~ "{many-of(%said<decisions>.elems, 'decision')}, {%said<open>.elems} open, "
+        ~ "{many-of(%said<contradictions>.elems, 'contradiction')}";
     my %in =
         schema        => SCHEMA-DIGEST,
         operation     => %t<id>,
@@ -236,8 +236,6 @@ my sub what-the-reports-say(Str $place, Str $name, @steps, @reports --> Hash) {
     );
 }
 
-my sub many(Int $n, Str $w --> Str) { "$n $w" ~ ($n == 1 ?? '' !! 's') }
-
 my sub publish-digest(Str $place, Str $name, %in --> Hash) {
     my $d = digests-dir($place, $name);
     $d.mkdir;
@@ -248,7 +246,7 @@ my sub publish-digest(Str $place, Str $name, %in --> Hash) {
             id       => new-ulid(),
             seq      => $n,
             address  => digest-address($name, $n),
-            recorded => stamp(),
+            recorded => now-to-the-second(),
         );
         my $f = $d.add(sprintf('%06d.json', $n));
         my $tmp = $d.add('.tmp-' ~ new-ulid());
@@ -269,12 +267,12 @@ sub sweep(Str $place, Str :$operation = '' --> List) is export {
 #| How each kind of item reads in a digest's summary, every one with the
 #| reports it came from.
 my sub decided-words($item --> Str) {
-    my $since = $item<contested> ?? "(contradicted since by {$item<contested>.map(&short).join(', ')}) " !! '';
-    $since ~ "$item<text> ({$item<from>.map(&short).join(', ')})";
+    my $since = $item<contested> ?? "(contradicted since by {$item<contested>.map(&short-address).join(', ')}) " !! '';
+    $since ~ "$item<text> ({$item<from>.map(&short-address).join(', ')})";
 }
-my sub found-words($item --> Str) { "$item<text> ($item<basis>, {$item<from>.map(&short).head(2).join(', ')})" }
-my sub open-words($item --> Str) { "$item<text> ({short($item<from>[0])})" }
-my sub contradicted-words($item --> Str) { "{short($item<report>)} contradicts {short($item<contradicts>)}" }
+my sub found-words($item --> Str) { "$item<text> ($item<basis>, {$item<from>.map(&short-address).head(2).join(', ')})" }
+my sub open-words($item --> Str) { "$item<text> ({short-address($item<from>[0])})" }
+my sub contradicted-words($item --> Str) { "{short-address($item<report>)} contradicts {short-address($item<contradicts>)}" }
 
 #| A digest as a run reads it.  At the summary level each list is cut to
 #| a few, newest first, and says how many more there are and where.
@@ -282,7 +280,7 @@ sub digest-text(%d, Str $level = 'summary' --> Str) is export {
     return digest-full(%d) if $level eq 'full';
     my $s = "%d<headline> (covers {%d<coversCount>} reports to {%d<span><to>})";
     return "$s [runtime's digest of the reports' words]" if $level eq 'headline';
-    my $at = short(%d<address>);
+    my $at = short-address(%d<address>);
     my sub cut(Str $part, @items, &say --> Str) {
         return '' unless @items;
         my $k = SHOWN{$part} // 6;
@@ -304,8 +302,8 @@ sub digest-text(%d, Str $level = 'summary' --> Str) is export {
 sub digest-full(%d --> Str) is export {
     my @l = "%d<headline> (covers {%d<coversCount>} reports to {%d<span><to>}) "
           ~ "[runtime's digest of the reports' words]";
-    my sub from(@f) { @f.map(&short).join(', ') }
-    @l.push("Step {short(.<step>)} {.<status>}: {.<headline>}") for @(%d<steps> // []);
+    my sub from(@f) { @f.map(&short-address).join(', ') }
+    @l.push("Step {short-address(.<step>)} {.<status>}: {.<headline>}") for @(%d<steps> // []);
     for @(%d<decisions> // []) {
         @l.push(.<contested>
             ?? "Decided, and contradicted since by {from(.<contested>)}: $_<text> ({from(.<from>)})"
@@ -317,9 +315,9 @@ sub digest-full(%d --> Str) is export {
     }
     @l.push("Open: $_<text> ({from(.<from>)})") for @(%d<open> // []);
     for @(%d<contradictions> // []) {
-        @l.push("Contradiction: {short(.<report>)} ({.<says>}) contradicts {short(.<contradicts>)} ({.<said>})");
+        @l.push("Contradiction: {short-address(.<report>)} ({.<says>}) contradicts {short-address(.<contradicts>)} ({.<said>})");
     }
-    @l.push("Superseded: {short(.<report>)} ({.<headline>}) by {from(.<by>)}") for @(%d<superseded> // []);
+    @l.push("Superseded: {short-address(.<report>)} ({.<headline>}) by {from(.<by>)}") for @(%d<superseded> // []);
     @l.push("Suggested lesson, not adopted: $_<text> ({from(.<from>)})") for @(%d<suggested> // []);
     @l.join("\n");
 }
@@ -350,7 +348,7 @@ my sub digest-problems(Str $place, $name, %ids --> List) {
         my $want = digest-address($name, $f.basename.substr(0, 6).Int);
         @found.push("{$f.relative($place)} says it is %g<address>") if %g<address> ne $want;
         my @gone = @(%g<covers> // []).grep({ !%ids{$_} });
-        @found.push("$want covers {many(@gone.elems, 'report')} no longer here") if @gone;
+        @found.push("$want covers {many-of(@gone.elems, 'report')} no longer here") if @gone;
     }
     @found.List;
 }

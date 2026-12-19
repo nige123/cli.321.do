@@ -19,6 +19,7 @@ use Do321::Run::Tool;
 use Do321::Trust;
 use Do321::Controller;
 use Do321::Controller::ClaudeHooks;
+use Do321::Harness::Reading;
 
 #| Whether an adapter can run here at all.
 class Detection is export {
@@ -1570,8 +1571,6 @@ class Summary is export {
     has %.needs;
 }
 
-sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
-
 #| Which limit a harness says it stopped at, from its own words for it;
 #| Str:U when it names none.
 sub limit-hit(Str $said --> Str) is export {
@@ -1680,11 +1679,6 @@ sub needs-of($doc --> Hash) is export {
     my @c = names($doc<needs><capabilities>);
     my @s = names($doc<needs><skills>);
     (@c || @s) ?? %( capabilities => @c, skills => @s ) !! %();
-}
-
-sub first-line(Str $s, Int $max --> Str) {
-    my $l = $s.contains("\n") ?? $s.substr(0, $s.index("\n")) !! $s;
-    $l.chars > $max ?? $l.substr(0, $max) ~ '…' !! $l;
 }
 
 sub tool-target($input --> Str) {

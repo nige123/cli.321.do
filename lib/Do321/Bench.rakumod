@@ -4,6 +4,7 @@ use Do321::JSON;
 use Do321::Operations;
 use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow;
+use Do321::Figures;
 
 #| The benchmark: the same small pieces of work, from the same starting
 #| state, given to different arms, each judged by a check the arm never
@@ -288,12 +289,6 @@ sub arm-lessons(Str $arm --> Bool) is export { $arm.starts-with('321:') && !$arm
 #| Whether the arm's work starts with the task's IZ4 in it.  A harness
 #| driven directly finds the file there and nothing holds it to it.
 sub arm-iz4(Str $arm --> Bool) is export { !$arm.contains('@noiz4') }
-
-my sub median(@n) {
-    return Any unless @n;
-    my @s = @n.sort;
-    @s.elems %% 2 ?? (@s[@s.elems div 2 - 1] + @s[@s.elems div 2]) / 2 !! @s[@s.elems div 2];
-}
 
 #| One row per arm over results: runs, how many were accepted, and the
 #| middle time and tokens of the runs that say them.  A figure nobody

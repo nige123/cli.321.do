@@ -5,6 +5,7 @@ unit module Do321::Learn::Outcomes;
 
 use Do321::Run::Dir;
 use Do321::Learn :DEFAULT, :parts;
+use Do321::Clock;
 
 sub outcomes-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add('outcomes.ndjson') }
 
@@ -21,7 +22,7 @@ sub record-place(IO::Path $home, Str $run-id, Str :$agent = '', Str :$workspace 
         runId => $run-id,
         agent => $agent,
         place => $place,
-        at    => stamp-now(),
+        at    => now-to-the-second(),
     ));
 }
 
@@ -63,7 +64,7 @@ sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', S
         outcome => $outcome,
         note    => $note,
         by      => $by,
-        at      => stamp-now();
+        at      => now-to-the-second();
     %o<cause> = $cause if $cause ne '';
     # what the judge said, as it said it: which conditions were met and
     # which not, and the rework it asks for; kept, never read as proof

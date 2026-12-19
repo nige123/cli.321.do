@@ -44,14 +44,9 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
+use Do321::Harness::Reading;
 
 constant ACP-PROTOCOL is export = 1;
-
-my sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
-my sub first-line(Str $s, Int $max --> Str) {
-    my $l = $s.contains("\n") ?? $s.substr(0, $s.index("\n")) !! $s;
-    $l.chars > $max ?? $l.substr(0, $max) ~ '…' !! $l;
-}
 
 #| The grant a kind of tool needs: any one of those listed.  A kind that
 #| changes nothing and reaches nothing needs none; one 321 does not know

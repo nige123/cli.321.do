@@ -7,6 +7,7 @@ sub screen-cols(--> Int) is export { screen-width() }
 use Do321::Run::History;
 use Do321::CLI::Commands;
 use Do321::Screen::Result;
+use Do321::Screen::Look;
 
 #| Facts in, a Screen out.  One function per screen, no printing, no
 #| colour, no width: a command gathers what it knows and calls one of
@@ -134,9 +135,6 @@ my sub all-clear(%tally, Int $days --> Str) {
 sub screen-text($s, Bool :$colour = False, Bool :$utf8 = True --> List) is export {
     screen-lines($s, :$colour, :$utf8);
 }
-
-#| A count that reads like English: one run, not 1 runs.
-sub many-of(Int $n, Str $word --> Str) { "$n $word" ~ ($n == 1 ?? '' !! 's') }
 
 #| The envelope's word for what a receipt says happened, so that every
 #| record a caller reads carries one of OUTCOMES and nothing else.  The

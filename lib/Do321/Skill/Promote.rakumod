@@ -6,6 +6,7 @@ use Do321::Learn;
 use Do321::Registry;
 use Do321::Skill::Format;
 use Do321::Skill::Bundle;
+use Do321::Clock;
 
 #| A person's own skills.  A lesson is one piece of advice a repository's
 #| runs have tried; a skill is know-how a person wrote, under a name, with
@@ -25,7 +26,6 @@ use Do321::Skill::Bundle;
 
 class X::Do321::Skill::Promote is Exception is export { has Str $.message }
 my sub fail-with(Str $m) { X::Do321::Skill::Promote.new(message => $m).throw }
-my sub stamp-now(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 
 constant LOCAL-PUBLISHER is export = 'mine';
 #| The fewest kept lessons for one agent before a skill is suggested.
@@ -206,7 +206,7 @@ my sub keep-own(IO::Path $home, Str $name, Str $text, Str $desc, Str $purpose, %
         harnesses    => [],
         requires     => [ |%needs<requires> ],
         sharing      => 'private',
-        provenance   => %( |%provenance, madeAt => stamp-now() ),
+        provenance   => %( |%provenance, madeAt => now-to-the-second() ),
     ), :$source, bundle-digest => %m<bundleDigest>);
 }
 
@@ -468,7 +468,7 @@ sub publish-skill(IO::Path $home, Str $id --> Hash) is export {
         url         => ($doc<url> // '').Str,
         created     => so($doc<created>),
         changed     => so($doc<changed>),
-        at          => stamp-now(),
+        at          => now-to-the-second(),
         fromVersion => $m<version>.Str;
     my %n = |$m.Hash, published => %pub;
     write-atomic(skill-dir($home, $id).add('skill.json'), encode-json(%n) ~ "\n");

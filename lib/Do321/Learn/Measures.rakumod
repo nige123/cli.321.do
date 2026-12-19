@@ -5,6 +5,7 @@ unit module Do321::Learn::Measures;
 
 use Do321::Learn :DEFAULT, :parts;
 use Do321::Learn::Outcomes;
+use Do321::Figures;
 
 #| The runs of the last days, newest first, each joined to what it was
 #| started with and what was said of it.
@@ -72,12 +73,6 @@ sub driven-of(%o) is export {
 #| How many times a person steered a run: the steers given in words and
 #| those reported as a count.
 sub steers-of(%o --> Int) is export { @(%o<steers> // []).elems + (%o<steered> // 0).Int }
-
-my sub median(@n) {
-    return Any unless @n;
-    my @s = @n.sort;
-    @s.elems %% 2 ?? (@s[@s.elems div 2 - 1] + @s[@s.elems div 2]) / 2 !! @s[@s.elems div 2];
-}
 
 #| What a set of runs adds up to.  Every figure says how many runs it
 #| rests on; a run that reported no cost is counted as unknown.

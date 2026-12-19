@@ -5,6 +5,7 @@ unit module Do321::Learn::Value;
 
 use Do321::Run::Dir;
 use Do321::Learn :DEFAULT, :parts;
+use Do321::Clock;
 
 sub value-baseline-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add('baseline.json') }
 
@@ -71,7 +72,7 @@ sub set-baseline(IO::Path $home, Numeric $minutes, Numeric $rate, Str :$note = '
         rate     => $rate,
         currency => 'USD',
         note     => $note,
-        setAt    => stamp-now();
+        setAt    => now-to-the-second();
     write-doc(value-baseline-file($home), %b);
     %b;
 }

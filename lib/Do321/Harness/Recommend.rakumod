@@ -1,6 +1,7 @@
 unit module Do321::Harness::Recommend;
 
 use Do321::Learn;
+use Do321::Figures;
 
 #| Which harness to run an agent on, as advice.
 #|
@@ -21,12 +22,6 @@ use Do321::Learn;
 #| runs than MIN-SAMPLE on a harness is not evidence.
 
 constant SCHEMA-RECOMMENDATION is export = 'harness-recommendation.v1';
-
-my sub median(@n) {
-    return Any unless @n;
-    my @s = @n.sort;
-    @s.elems %% 2 ?? (@s[@s.elems div 2 - 1] + @s[@s.elems div 2]) / 2 !! @s[@s.elems div 2];
-}
 
 #| One harness's runs of the agent, summed.
 sub harness-evidence(Str $harness, @work --> Hash) is export {

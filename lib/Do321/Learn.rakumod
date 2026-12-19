@@ -2,6 +2,7 @@ unit module Do321::Learn;
 
 use Do321::JSON;
 use Do321::Run::Dir;
+use Do321::Clock;
 
 #| What 321 keeps so that work gets better and its value can be seen:
 #| a repository's lessons, what came of a run, and the sums over them.
@@ -50,8 +51,6 @@ constant LESSONS-CAP     is export = 12;
 #| The kind of issuer a package built on this machine carries.  Any other
 #| kind is a work system, which keeps its own places' lessons.
 constant ISSUER-LOCAL    is export = 'local';
-
-sub stamp-now(--> Str) is export(:parts) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 
 sub read-doc(IO::Path $f) is export(:parts) {
     return Nil unless $f.e;
@@ -273,7 +272,7 @@ sub add-lesson(Str $place, Str $text, %scope, %provenance, Str :$when = '', Str 
         scope           => %scope,
         state           => 'trial',
         confidentiality => LABEL-CONFIDENTIAL,
-        provenance      => %( |%provenance, at => stamp-now() );
+        provenance      => %( |%provenance, at => now-to-the-second() );
     %l<when> = $when if $when ne '';
     %l<because> = $because if $because ne '';
     %l<expires> = $expires if $expires ne '';
@@ -291,7 +290,7 @@ sub set-lesson-state(%l, Str $state, Str $why = '', Str :$by = '', :%figures) is
     my @h = @(%n<history> // []);
     @h.push(%(
         state => $state,
-        at    => stamp-now(),
+        at    => now-to-the-second(),
         why   => $why,
         |($by ne '' ?? (by => $by) !! ()),
         |(%figures ?? (figures => %figures) !! ()),
@@ -411,7 +410,7 @@ sub record-applied(IO::Path $home, Str $run-id, Str :$agent = '', Str :$place = 
         harness => $harness,
         lessons => [ |@lessons ],
         skills  => [ |@skills ],
-        at      => stamp-now(),
+        at      => now-to-the-second(),
     ));
 }
 

@@ -28,6 +28,7 @@ use Do321::Run::Host;
 use Do321::Run::Host::Stopping;
 use Do321::Learn;
 use Do321::Operations;
+use Do321::Clock;
 
 constant SCHEMA-ORCHESTRATION is export = '321.orchestration.v1';
 constant SCHEMA-ORCHESTRATION-RECEIPT is export = 'orchestration-receipt.v1';
@@ -62,8 +63,6 @@ class Orch is export {
     method state(--> Hash)   { (read-json-file(self.state-file) // {}).Hash }
     method receipt(--> Hash) { (read-json-file(self.receipt-file) // {}).Hash }
 }
-
-sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 
 sub orchestrations-root(IO::Path $home = home-dir() --> IO::Path) is export { $home.add('orchestrations') }
 
@@ -186,7 +185,7 @@ sub start-orchestration(Str $agent, Str $objective, Str :$workspace = '', Str :$
         package         => ($package ne '' ?? $package.IO.absolute.Str !! ''),
         |($on-step ne '' ?? (step => $on-step) !! ()),
         launchedBy      => { uid => my-uid(), via => $via },
-        launchedAt      => stamp();
+        launchedAt      => now-to-the-second();
     write-atomic($o.record-file, encode-json-pretty(%record) ~ "\n", :durable);
     write-atomic($o.state-file, encode-json-pretty(%( phase => 'planning', units => {} )) ~ "\n", :durable);
     my $why = spawn($o);
@@ -235,7 +234,7 @@ sub spawn(Orch $o --> Str) {
 #| and starts no more.  Returns an error or Str.
 sub request-orchestration-stop(Orch $o, Str :$reason = 'stopped by a person' --> Str) is export {
     return "it has already ended: {$o.receipt<status> // ''}" if $o.receipt-file.e;
-    write-atomic($o.stop-file, encode-json(%( reason => $reason, at => stamp() )) ~ "\n", :durable);
+    write-atomic($o.stop-file, encode-json(%( reason => $reason, at => now-to-the-second() )) ~ "\n", :durable);
     Str;
 }
 
@@ -276,7 +275,7 @@ my class Hosting {
     has $!deadline = Inf;
 
     method save { write-atomic($!o.state-file, encode-json-pretty(%!st) ~ "\n", :durable) }
-    method make-note(Str $text) { %!st<notes>.push(%( at => stamp(), :$text )); self.save }
+    method make-note(Str $text) { %!st<notes>.push(%( at => now-to-the-second(), :$text )); self.save }
     method end-with(Str $status, Str $why --> Int) { finish($!o, %!st, $status, $why) }
 
     method host(--> Int) {
@@ -296,7 +295,7 @@ my class Hosting {
         my ($rd, $err) = (%!rec<package> // '') ne '' ?? self!launch-the-package !! self!launch-the-planner;
         with $err { return self.end-with('denied', "the plan could not be asked for: $err") }
         %!st<planner> = $rd.id;
-        %!st<startedAt> = stamp();
+        %!st<startedAt> = now-to-the-second();
         self.save;
         Nil;
     }
@@ -555,7 +554,7 @@ my class Hosting {
             self.make-note("{%u<id>} could not start: $err");
             return False;
         }
-        %s<attempts>.push(%( runId => $rd.id, startedAt => stamp() ));
+        %s<attempts>.push(%( runId => $rd.id, startedAt => now-to-the-second() ));
         %s<status> = U-RUNNING;
         self.make-note("{%u<id>} started ({%u<agent>})");
         True;
@@ -577,7 +576,7 @@ sub orchestration-host(Str $dir --> Int) is export {
         pid        => my-pid(),
         startTicks => (%me<start> // 0),
         bootId     => boot-id(),
-        startedAt  => stamp();
+        startedAt  => now-to-the-second();
     write-atomic($o.host-file, encode-json(%host) ~ "\n", :durable);
     my %rec = $o.record;
     %*ENV<DO_321_TRUST> = %rec<trust> if (%rec<trust> // '') ne '';
@@ -752,8 +751,8 @@ sub the-orchestration-receipt(Orch $o, %rec, %st, Str $status, Str $why, @units,
         orchestrationId => $o.id,
         objective       => (%rec<objective> // ''),
         agent           => (%rec<agent> // ''),
-        startedAt       => (%st<startedAt> // %rec<launchedAt> // stamp()),
-        endedAt         => stamp(),
+        startedAt       => (%st<startedAt> // %rec<launchedAt> // now-to-the-second()),
+        endedAt         => now-to-the-second(),
         :$status,
         :$summary,
         |(%st<planReceipt> ?? (plan => %st<planReceipt>) !! ()),

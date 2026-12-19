@@ -8,6 +8,7 @@ use Do321::Learn::Value;
 use Do321::Learn::Measures;
 use Do321::Registry;
 use Do321::Trust::Keys;
+use Do321::Clock;
 
 #| An agent's record: how its versions have done, as the people who ran
 #| them reported, kept at the registry; and this person's part in it.
@@ -37,7 +38,6 @@ my sub read-doc(IO::Path $f) {
     my $d = try parse-json($f.slurp);
     $d ~~ Associative ?? $d !! Nil;
 }
-my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 
 sub sharing-on(IO::Path $home --> Bool) is export { so (read-doc(share-file($home)) // {})<on> }
 sub sharing-since(IO::Path $home --> Str) is export { ((read-doc(share-file($home)) // {})<since> // '').Str }
@@ -60,8 +60,8 @@ sub set-sharing(IO::Path $home, Bool $on) is export {
     my %d =
         on        => $on,
         salt      => ((%was<salt> // '').Str || fresh-salt()),
-        since     => ($on ?? ((%was<on> ?? %was<since> !! Str) // stamp()) !! ''),
-        changedAt => stamp();
+        since     => ($on ?? ((%was<on> ?? %was<since> !! Str) // now-to-the-second()) !! ''),
+        changedAt => now-to-the-second();
     write-atomic(share-file($home), encode-json(%d) ~ "\n");
     share-file($home).chmod(0o600);
 }
@@ -157,7 +157,7 @@ my sub write-down-as-sent(IO::Path $f, @batch) {
             run     => .<run>,
             outcome => .<outcome>,
             agent   => .<agent>,
-            at      => stamp(),
+            at      => now-to-the-second(),
         )));
     }
     $h.close;

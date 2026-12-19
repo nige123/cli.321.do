@@ -27,6 +27,7 @@ use Do321::JSON;
 use Do321::Trust::Digest;
 use Do321::Trust::Ed25519;
 use Do321::Run::Dir;
+use Do321::Clock;
 
 constant SCHEMA-ISSUERS is export = 'issuers.v1';
 constant ISSUER-STATES  is export = <active suspended>;
@@ -52,7 +53,6 @@ sub signed-message(Str $issuer, Str $digest --> Blob) is export {
 }
 
 my sub file-of(IO::Path $home --> IO::Path) { $home.add('issuers.json') }
-my sub stamp(--> Str) { DateTime.now(:timezone(0)).truncated-to('second').Str }
 
 my sub load-doc(IO::Path $home --> Hash) {
     my $f = file-of($home);
@@ -109,7 +109,7 @@ sub trust-issuer(IO::Path $home, Str $name, Str $key,
         keys             => [ active-key($key, key-id($pub), $valid-until), ],
         state            => 'active',
         by               => $by,
-        at               => stamp(),
+        at               => now-to-the-second(),
         requireSignature => $require,
         terrain          => %(
             refKind => $ref-kind,
@@ -125,7 +125,7 @@ my sub active-key(Str $key, Str $id, Str $until --> Hash) {
         key   => $key,
         keyId => $id,
         state => 'active',
-        at    => stamp(),
+        at    => now-to-the-second(),
         |($until ne '' ?? (validUntil => $until) !! ()),
     );
 }
@@ -163,11 +163,11 @@ sub issuer-key(IO::Path $home, Str $name,
     }
     if $revoke ne '' {
         my $j = @keys.first(*<keyId> eq $revoke, :k) // return %( error => "$name has no key $revoke here" );
-        @keys[$j] = %( |@keys[$j], state => 'revoked', at => stamp() );
+        @keys[$j] = %( |@keys[$j], state => 'revoked', at => now-to-the-second() );
         @newly-revoked.push(%(
             issuer => $name,
             keyId  => $revoke,
-            at     => stamp(),
+            at     => now-to-the-second(),
             by     => 'a person',
         )) unless is-revoked($home, $name, $revoke);
     }
@@ -175,7 +175,7 @@ sub issuer-key(IO::Path $home, Str $name,
         |@i[$k],
         keys   => @keys.Array,
         offers => @offers.Array,
-        at     => stamp(),
+        at     => now-to-the-second(),
     );
     save($home, @i, :add-revoked(@newly-revoked));
     %( issuer => @i[$k] );
@@ -219,12 +219,12 @@ my class KeyReading {
 
     method !revoke(Str $id, %evidence) {
         my $j = @!keys.first(*<keyId> eq $id, :k);
-        @!keys[$j] = %( |@!keys[$j], state => 'revoked', at => stamp() ) with $j;
+        @!keys[$j] = %( |@!keys[$j], state => 'revoked', at => now-to-the-second() ) with $j;
         return if is-revoked($!home, $!name, $id) || @!newly.first(*<keyId> eq $id);
         @!newly.push(%(
             issuer => $!name,
             keyId  => $id,
-            at     => stamp(),
+            at     => now-to-the-second(),
             |%evidence,
         ));
         @!revoked.push($id);
@@ -352,7 +352,7 @@ sub refresh-issuer(IO::Path $home, Str $name, %doc --> Hash) is export {
         |@i[$k],
         keys      => $reading.keys.Array,
         offers    => $reading.offers.Array,
-        refreshed => stamp(),
+        refreshed => now-to-the-second(),
     );
     save($home, @i, :add-revoked($reading.newly));
     %(
@@ -376,7 +376,7 @@ sub set-issuer-state(IO::Path $home, Str $name, Str $state --> Hash) is export {
     return %( error => "an issuer is {ISSUER-STATES.join(' or ')}" ) unless $state eq any(ISSUER-STATES);
     my @i = issuers($home);
     my $k = @i.first(*<name> eq $name, :k) // return %( error => "no issuer called '$name' is trusted here" );
-    @i[$k] = %( |@i[$k], :$state, at => stamp() );
+    @i[$k] = %( |@i[$k], :$state, at => now-to-the-second() );
     save($home, @i);
     %( issuer => @i[$k] );
 }

@@ -39,6 +39,7 @@ use Do321::Protocol;
 use Do321::Async;
 use Do321::Run::Tool;
 use Do321::Harness::Adapter;
+use Do321::Harness::Reading;
 
 #| The sandbox that confines a grant set exactly, or '' when none does.
 sub codex-sandbox(@grants --> Str) is export {
@@ -166,13 +167,6 @@ my sub model-recorded-in($file --> Str) {
         return $m if $m ~~ Str && $m ne '';
     }
     '';
-}
-
-sub str-of($v --> Str) { $v ~~ Str ?? $v !! '' }
-
-sub first-line(Str $s, Int $max --> Str) {
-    my $l = $s.contains("\n") ?? $s.substr(0, $s.index("\n")) !! $s;
-    $l.chars > $max ?? $l.substr(0, $max) ~ '…' !! $l;
 }
 
 #| Reads `codex exec --json`, one line at a time, into 321's events.

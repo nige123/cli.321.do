@@ -4,6 +4,7 @@ use Data::Native;
 use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Skill::Bundle;
+use Do321::Clock;
 
 #| 321 and the agent registry (agents.321.do, or another that speaks the
 #| same documents).  The registry describes agents and holds skills; 321
@@ -33,7 +34,6 @@ class X::Do321::Registry is Exception is export {
     has Str $.message;
 }
 
-my sub stamp-now(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 my sub fail-with(Str $m) { X::Do321::Registry.new(message => $m).throw }
 
 my sub read-doc(IO::Path $f) {
@@ -156,7 +156,7 @@ sub registry-sync(IO::Path $home --> Hash) is export {
     private-dir(registry-dir($home));
     my %state =
         url       => registry-url($home),
-        triedAt   => stamp-now(),
+        triedAt   => now-to-the-second(),
         withToken => (registry-token($home) ne '');
     my %was = (read-doc(registry-dir($home).add('state.json')) // {}).Hash;
     my $agents = try registry-get($home, '/api/agents');
@@ -175,7 +175,7 @@ sub registry-sync(IO::Path $home --> Hash) is export {
         write-atomic(registry-dir($home).add('skills.json'), encode-json($skills) ~ "\n");
         %state<skills> = ($skills<skills> // []).elems;
     }
-    %state<syncedAt> = stamp-now();
+    %state<syncedAt> = now-to-the-second();
     write-atomic(registry-dir($home).add('state.json'), encode-json(%state) ~ "\n");
     %state;
 }
@@ -368,7 +368,7 @@ my sub installed-skill-meta(%doc, Str $source, @previous --> Hash) {
         sharing     => (%doc<sharing> // '').Str,
         provenance  => (%doc<provenance> ~~ Associative ?? %doc<provenance> !! {}),
         source      => $source,
-        installedAt => stamp-now(),
+        installedAt => now-to-the-second(),
         previous    => @previous;
     %meta;
 }
@@ -417,7 +417,7 @@ my sub release-still-standing(IO::Path $home, Str $id, %doc, Str $state-link -->
     %(
         state     => $word,
         reason    => ($state<reason> // '').Str,
-        checkedAt => stamp-now(),
+        checkedAt => now-to-the-second(),
     );
 }
 
@@ -453,7 +453,7 @@ sub rollback-skill(IO::Path $home, Str $id --> Hash) is export {
     my %meta =
         |$old.Hash.grep({ .key ne 'always' }),
         previous       => [ |@previous.grep({ $_ ne $back }), $cur ],
-        rolledBackAt   => stamp-now(),
+        rolledBackAt   => now-to-the-second(),
         rolledBackFrom => $cur;
     %meta<always> = True if $now<always>;
     keep($dir, %meta, $old-text);
