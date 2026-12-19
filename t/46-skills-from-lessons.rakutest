@@ -276,7 +276,8 @@ subtest 'a skill is written out as an open-format folder any harness can load' =
     ok $rc == 0 && $f.e, 'written to FOLDER/NAME/SKILL.md, the folder named as the skill' or diag "$out$err";
     is $f.slurp, skill-text($home, 'mine/label-printing'), 'a skill made here goes as it is: it already has its frontmatter';
     ok $f.slurp.contains("\nname: label-printing\n"), 'and its frontmatter names the folder';
-    if $has-yaml { is yaml-ok($f), 'label-printing|' ~ installed-skill($home, 'mine/label-printing')<description>, 'a YAML parser reads the same name and description'; } else { skip 'no YAML parser on this machine', 1 }
+    if $has-yaml { is yaml-ok($f), 'label-printing|' ~ installed-skill($home, 'mine/label-printing')<description>, 'a YAML parser reads the same name and description'; }
+    else { skip 'no YAML parser on this machine', 1 }
     ok cli('skills', 'export', 'mine/label-printing', $to.Str)[0] == 0, 'writing it again over itself is fine';
     my ($crc, $cout) = cli('skills', 'check', $to.add('label-printing').Str);
     ok $crc == 0 && $cout.contains('meets the open skill format'), '321 skills check, the grammar, accepts the folder' or diag $cout;

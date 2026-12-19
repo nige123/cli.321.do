@@ -148,7 +148,12 @@ my %full = CTRL-AUTHORITATIVE-CONTEXT, STRENGTH-ENFORCES, CTRL-FILESYSTEM-GUARD,
     my sub ran(*%env) {
         my %old = %env.keys.map({ $_ => %*ENV{$_} });
         %*ENV{.key} = .value for %env;
-        LEAVE { for %old.kv -> $k, $v { if $v.defined { %*ENV{$k} = $v } else { %*ENV{$k}:delete } } }
+        LEAVE {
+            for %old.kv -> $k, $v {
+                if $v.defined { %*ENV{$k} = $v }
+                else { %*ENV{$k}:delete }
+            }
+        }
         go(Answering.new(:summary($report), :has-controls(%full), :carries-hooks), $ws);
     }
 
