@@ -13,7 +13,7 @@ Keyed by what someone wants to change. Open the first file named.
 
 | To change | Go to | Its tests | Changes with it |
 |---|---|---|---|
-| a command's name, its sub-words or its flags | `lib/Do321/CLI/Commands.rakumod`, then where it is answered in `lib/Do321/CLI.rakumod` | `t/10-cli.rakutest`, `t/22-completion.rakutest` | `lib/Do321/CLI/Help.rakumod`, `docs/commands.md` |
+| a command's name, its sub-words or its flags | `lib/Do321/CLI/Commands.rakumod`, then its own module under `lib/Do321/CLI/Command/` (the dispatch is `lib/Do321/CLI.rakumod`; the global options are `lib/Do321/CLI/Env.rakumod`) | `t/10-cli.rakutest`, `t/22-completion.rakutest` | `lib/Do321/CLI/Help.rakumod`, `docs/commands.md` |
 | a help screen | `lib/Do321/CLI/Help.rakumod` | `t/18-help.rakutest` | |
 | how every screen looks: title, rows, next step, marks | `lib/Do321/Screen/Look.rakumod`, `lib/Do321/Screen.rakumod` | `t/21-screen.rakutest` | `tools/snapshot-screens` |
 | a colour | `lib/Do321/Screen/Palette.rakumod` | `t/33-palette.rakutest` | |
@@ -28,13 +28,13 @@ Keyed by what someone wants to change. Open the first file named.
 | which harness and model a run goes to | `lib/Do321/Run/Choose.rakumod`, `lib/Do321/Run/Curate.rakumod`, `lib/Do321/Run/Plan.rakumod`, `lib/Do321/Harness/Recommend.rakumod` | `t/41-choose.rakutest`, `t/40-plan.rakutest`, `t/54-recommend.rakutest` | |
 | a procedure that runs with no model | `lib/Do321/Run/Tool.rakumod` | `t/04-tool.rakutest`, `t/07-run-tool.rakutest` | `docs/decisions/0004-work-with-no-harness.md` |
 | how a run is hosted, stopped, restarted and recovered | `lib/Do321/Run/Host.rakumod`, `lib/Do321/Run/Dir.rakumod`, `lib/Do321/Run/Fold.rakumod` | `t/26-host.rakutest`, `t/24-rundir.rakutest`, `t/25-fold.rakutest`, `t/86-reliability.rakutest` | |
-| Mission Control: what is drawn, and what a key does | `lib/Do321/Deck.rakumod` | `t/27-deck.rakutest`, `t/57-tui-help.rakutest` | `docs/mission-control.md` |
+| Mission Control: what is drawn, and what a key does | `lib/Do321/Deck/Frame.rakumod` (where each part goes), `lib/Do321/Deck/Keys.rakumod` (each key), `lib/Do321/Deck/Actions.rakumod`, `lib/Do321/Deck/Line.rakumod` (a typed line); `lib/Do321/Deck.rakumod` is the loop | `t/27-deck.rakutest`, `t/57-tui-help.rakutest` | `docs/mission-control.md` |
 | Mission Control's Terrain view | `lib/Do321/Deck/Terrain.rakumod` | `t/88-terrain.rakutest` | |
 | the welcome a person sees first | `lib/Do321/Deck/Welcome.rakumod` | `t/67-welcome.rakutest` | |
 | the Christmas demo, `321 tui demo` | `lib/Do321/Deck/Demo.rakumod` | `t/68-demo.rakutest` | seasonal: to take it out, remove the module, its test, the `launch` seam and `$.demo` in Deck, and `demo` in `cmd-tui` and the tui help |
 | a slash command, or a word that acts on a run | `lib/Do321/CLI/Slash.rakumod`, `lib/Do321/Run/Words.rakumod` | `t/75-slash.rakutest`, `t/30-run-words.rakutest` | |
 | how operations, steps and reports are kept | `lib/Do321/Operations.rakumod` | `t/81-operations.rakutest` | `docs/terrain.md` |
-| the `321 operations` and `321 reports` commands | `lib/Do321/CLI/Command/Operations.rakumod` | `t/82-operations-cli.rakutest` | `lib/Do321/CLI/Help.rakumod` |
+| the `321 operations` and `321 reports` commands | `lib/Do321/CLI/Command/Operations.rakumod`, `lib/Do321/CLI/Command/Reports.rakumod` | `t/82-operations-cli.rakutest` | `lib/Do321/CLI/Help.rakumod` |
 | what an agent is told for a step (its dossier) | `lib/Do321/Operations/NeedToKnow.rakumod` (what is chosen, and why), `lib/Do321/Operations/Dossier.rakumod` (how it is worded and kept) | `t/83-dossier.rakutest`, `t/89-understanding.rakutest` | `docs/terrain-measurement.md` |
 | what a sweep consolidates | `lib/Do321/Operations/Sweep.rakumod` | `t/87-sweep.rakutest` | |
 | steps set to run later, and the wake | `lib/Do321/Operations/Schedule.rakumod` | `t/85-schedule.rakutest` | |
@@ -53,9 +53,8 @@ Keyed by what someone wants to change. Open the first file named.
 
 ## Every module
 
-One line each: the one idea it holds. The largest hold more than one, and
-are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
-`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
+One line each: the one idea it holds. Two still hold more than one, and
+are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 
 | Module | Holds |
 |---|---|
@@ -63,85 +62,85 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/Async.rakumod` | the two concurrency primitives the runtime is built on |
 | `lib/Do321/Bench.rakumod` | the benchmark: the same work from the same start, compared |
 | `lib/Do321/Bench/Terrain.rakumod` | what an agent is told of earlier work, measured without a model |
-| `lib/Do321/CLI.rakumod` | the front door: which command was asked for, and most of their answers |
-| `lib/Do321/CLI/Commands.rakumod` | the command registry: everything 321 can be asked |
-| `lib/Do321/CLI/Complete.rakumod` | what a shell offers when somebody presses TAB |
-| `lib/Do321/CLI/Help.rakumod` | every help screen |
-| `lib/Do321/CLI/Interactions.rakumod` | 321's own record of how it is used |
-| `lib/Do321/CLI/Mission.rakumod` | the words of Mission Control: open it, start a run, orchestrate |
-| `lib/Do321/CLI/Slash.rakumod` | slash commands |
-| `lib/Do321/CLI/Upgrade.rakumod` | `321 upgrade` |
-| `lib/Do321/CLI/Wire.rakumod` | the machine-facing invocation: NDJSON in, NDJSON out |
-| `lib/Do321/CLI/Env.rakumod` | what every command is handed: Env, the global options, the home, trust and runner |
-| `lib/Do321/CLI/Command/Mission.rakumod` | when the full screen is wanted, and opening Mission Control |
-| `lib/Do321/CLI/Workspace.rakumod` | which workspace a command works in |
-| `lib/Do321/CLI/Learnt.rakumod` | what the learning commands share: who, where, and the sums |
+| `lib/Do321/CLI.rakumod` | the front door: which command was asked for, and the module that answers it |
 | `lib/Do321/CLI/AgentNamed.rakumod` | loading the agent a person named, and its byline |
-| `lib/Do321/CLI/HarnessOptions.rakumod` | which harnesses can be wired, and the options for wiring |
-| `lib/Do321/CLI/Package.rakumod` | how typed words become a work package |
-| `lib/Do321/CLI/Steering.rakumod` | steering typed during a run |
-| `lib/Do321/CLI/Render.rakumod` | how a run and its receipt are printed |
-| `lib/Do321/CLI/Operator.rakumod` | the approval an operator command carries |
-| `lib/Do321/CLI/Command/Commands.rakumod` | 321 commands, and slash words from a harness |
-| `lib/Do321/CLI/Command/Key.rakumod` | 321 key and 321 version |
-| `lib/Do321/CLI/Command/Receipt.rakumod` | 321 receipt |
-| `lib/Do321/CLI/Command/Help.rakumod` | 321 help, the command |
-| `lib/Do321/CLI/Command/Status.rakumod` | 321 status |
-| `lib/Do321/CLI/Command/Run.rakumod` | 321 run --package |
-| `lib/Do321/CLI/Command/Agents.rakumod` | 321 agents, whois and an agent profile; built-in packages |
-| `lib/Do321/CLI/Command/Log.rakumod` | 321 log |
-| `lib/Do321/CLI/Command/Value.rakumod` | 321 value and 321 outcome |
-| `lib/Do321/CLI/Command/Terrain.rakumod` | 321 resources, operations, issuers, reports: the doors |
-| `lib/Do321/CLI/Command/Lessons.rakumod` | 321 lessons |
-| `lib/Do321/CLI/Command/Registry.rakumod` | 321 registry and 321 record |
-| `lib/Do321/CLI/Command/Skills.rakumod` | 321 skills |
-| `lib/Do321/CLI/Command/Upgrade.rakumod` | 321 upgrade and completion |
-| `lib/Do321/CLI/Command/Packages.rakumod` | 321 packages |
-| `lib/Do321/CLI/Command/Trust.rakumod` | 321 trust |
-| `lib/Do321/CLI/Command/Doctor.rakumod` | 321 doctor |
-| `lib/Do321/CLI/Command/Models.rakumod` | 321 models, choose, and the harness notes |
-| `lib/Do321/CLI/Command/Harness.rakumod` | 321 harness |
-| `lib/Do321/CLI/Command/Hook.rakumod` | 321 hook, the seam a harness calls |
-| `lib/Do321/CLI/Command/Controller.rakumod` | 321 controller |
-| `lib/Do321/CLI/Command/Hooks.rakumod` | 321 hooks |
 | `lib/Do321/CLI/Command/Agent.rakumod` | 321 AGENT REQUEST, a run typed by hand |
-| `lib/Do321/CLI/Command/Operations.rakumod` | the `321 operations`, `321 reports` and `321 issuers` screens |
+| `lib/Do321/CLI/Command/Agents.rakumod` | 321 agents, whois and an agent profile; built-in packages |
+| `lib/Do321/CLI/Command/Commands.rakumod` | 321 commands, and slash words from a harness |
+| `lib/Do321/CLI/Command/Controller.rakumod` | 321 controller |
+| `lib/Do321/CLI/Command/Doctor.rakumod` | 321 doctor |
+| `lib/Do321/CLI/Command/Harness.rakumod` | 321 harness |
+| `lib/Do321/CLI/Command/Help.rakumod` | 321 help, the command |
+| `lib/Do321/CLI/Command/Hook.rakumod` | 321 hook, the seam a harness calls |
+| `lib/Do321/CLI/Command/Hooks.rakumod` | 321 hooks |
+| `lib/Do321/CLI/Command/Issuers.rakumod` | 321 issuers |
+| `lib/Do321/CLI/Command/Key.rakumod` | 321 key and 321 version |
+| `lib/Do321/CLI/Command/Lessons.rakumod` | 321 lessons |
+| `lib/Do321/CLI/Command/Log.rakumod` | 321 log |
+| `lib/Do321/CLI/Command/Mission.rakumod` | when the full screen is wanted, and opening Mission Control |
+| `lib/Do321/CLI/Command/Models.rakumod` | 321 models, choose, and the harness notes |
+| `lib/Do321/CLI/Command/Operations.rakumod` | 321 operations: the dispatch, and list, new, use and show |
 | `lib/Do321/CLI/Command/Operations/Answer.rakumod` | how an operations, reports or issuers command takes its options and says its answer |
-| `lib/Do321/CLI/Command/Operations/Links.rakumod` | 321 operations link, links, unlink, suspend and resume |
 | `lib/Do321/CLI/Command/Operations/Dossier.rakumod` | 321 operations dossier |
+| `lib/Do321/CLI/Command/Operations/Links.rakumod` | 321 operations link, links, unlink, suspend and resume |
 | `lib/Do321/CLI/Command/Operations/Steps.rakumod` | 321 operations step |
 | `lib/Do321/CLI/Command/Operations/Wake.rakumod` | 321 operations due, hold, release and wake |
-| `lib/Do321/CLI/Command/Issuers.rakumod` | 321 issuers |
+| `lib/Do321/CLI/Command/Packages.rakumod` | 321 packages |
+| `lib/Do321/CLI/Command/Receipt.rakumod` | 321 receipt |
+| `lib/Do321/CLI/Command/Registry.rakumod` | 321 registry and 321 record |
 | `lib/Do321/CLI/Command/Reports.rakumod` | 321 reports |
+| `lib/Do321/CLI/Command/Run.rakumod` | 321 run --package |
+| `lib/Do321/CLI/Command/Skills.rakumod` | 321 skills |
+| `lib/Do321/CLI/Command/Status.rakumod` | 321 status |
+| `lib/Do321/CLI/Command/Terrain.rakumod` | 321 resources, operations, issuers, reports: the doors |
+| `lib/Do321/CLI/Command/Trust.rakumod` | 321 trust |
+| `lib/Do321/CLI/Command/Upgrade.rakumod` | 321 upgrade and completion |
+| `lib/Do321/CLI/Command/Value.rakumod` | 321 value and 321 outcome |
+| `lib/Do321/CLI/Commands.rakumod` | the command registry: everything 321 can be asked |
+| `lib/Do321/CLI/Complete.rakumod` | what a shell offers when somebody presses TAB |
+| `lib/Do321/CLI/Env.rakumod` | what every command is handed: Env, the global options, the home, trust and runner |
+| `lib/Do321/CLI/HarnessOptions.rakumod` | which harnesses can be wired, and the options for wiring |
+| `lib/Do321/CLI/Help.rakumod` | every help screen |
+| `lib/Do321/CLI/Interactions.rakumod` | 321's own record of how it is used |
+| `lib/Do321/CLI/Learnt.rakumod` | what the learning commands share: who, where, and the sums |
+| `lib/Do321/CLI/Mission.rakumod` | the words of Mission Control: open it, start a run, orchestrate |
+| `lib/Do321/CLI/Operator.rakumod` | the approval an operator command carries |
+| `lib/Do321/CLI/Package.rakumod` | how typed words become a work package |
+| `lib/Do321/CLI/Render.rakumod` | how a run and its receipt are printed |
+| `lib/Do321/CLI/Slash.rakumod` | slash commands |
+| `lib/Do321/CLI/Steering.rakumod` | steering typed during a run |
+| `lib/Do321/CLI/Upgrade.rakumod` | `321 upgrade` |
+| `lib/Do321/CLI/Wire.rakumod` | the machine-facing invocation: NDJSON in, NDJSON out |
+| `lib/Do321/CLI/Workspace.rakumod` | which workspace a command works in |
 | `lib/Do321/Controller.rakumod` | controllers: things outside a harness that say what must hold |
 | `lib/Do321/Controller/ClaudeHooks.rakumod` | what 321 knows about Claude Code's hooks |
 | `lib/Do321/Controller/Exercised.rakumod` | what the hooks really did for a project |
 | `lib/Do321/Controller/Hooks.rakumod` | the older direct wiring of a controller's own hook command |
-| `lib/Do321/Deck.rakumod` | Mission Control's screen and its keys |
+| `lib/Do321/Deck.rakumod` | Mission Control's loop: read a key, change the model, draw the frame; and please-fix-this notes |
+| `lib/Do321/Deck/Actions.rakumod` | what a key or word does to a run or to the view |
+| `lib/Do321/Deck/Choices.rakumod` | the 3 2 1: the choices offered for a run, and doing one |
+| `lib/Do321/Deck/Comms.rakumod` | a run's conversation, as lines and as drawn |
 | `lib/Do321/Deck/Crew.rakumod` | a run as Mission Control holds it: its state, what it needs, its zone |
 | `lib/Do321/Deck/Demo.rakumod` | `321 tui demo`: Christmas Eve at the North Pole, missions written from a story in a home of its own; seasonal, to come out after the advent |
+| `lib/Do321/Deck/Detail.rakumod` | the few rows that say what the lens is on |
+| `lib/Do321/Deck/Evidence.rakumod` | a run's evidence and receipt as the screen shows them |
 | `lib/Do321/Deck/Flow.rakumod` | the flow view: how the lens walks it and how it is drawn |
 | `lib/Do321/Deck/Flow/Board.rakumod` | where each run, agent and harness sits on the flow's board |
+| `lib/Do321/Deck/Frame.rakumod` | one frame of the screen: where each part goes at this size, and its drawing |
+| `lib/Do321/Deck/Help.rakumod` | the screen's own help: its words and keys |
+| `lib/Do321/Deck/Input.rakumod` | the typed line laid out, and the agent a half-typed name means |
+| `lib/Do321/Deck/Keys.rakumod` | what each key does, by mode |
+| `lib/Do321/Deck/Line.rakumod` | what a typed line does when Enter is pressed |
 | `lib/Do321/Deck/Log.rakumod` | Mission Control's own record of a session |
 | `lib/Do321/Deck/Marks.rakumod` | a run's state as a mark, a word, a tone and a light |
 | `lib/Do321/Deck/Model.rakumod` | what the screen knows between keys: the crew, the lens, the typed line, the layout |
+| `lib/Do321/Deck/Prompt.rakumod` | the prompt, its hint, and where the cursor is |
+| `lib/Do321/Deck/Slash.rakumod` | the slash palette, running a slash command, and the sheet its answer is shown on |
+| `lib/Do321/Deck/Table.rakumod` | the table view (a row a run) and the rail |
 | `lib/Do321/Deck/Terminal.rakumod` | the terminal, owned for a full-screen session and given back |
 | `lib/Do321/Deck/Terrain.rakumod` | Mission Control's view of operations, steps and dossiers |
-| `lib/Do321/Deck/Welcome.rakumod` | the welcome shown the first time Mission Control opens |
-| `lib/Do321/Deck/Evidence.rakumod` | a run's evidence and receipt as the screen shows them |
-| `lib/Do321/Deck/Comms.rakumod` | a run's conversation, as lines and as drawn |
-| `lib/Do321/Deck/Detail.rakumod` | the few rows that say what the lens is on |
 | `lib/Do321/Deck/Tracklines.rakumod` | the tracklines view (a line an agent) and its panel |
-| `lib/Do321/Deck/Table.rakumod` | the table view (a row a run) and the rail |
-| `lib/Do321/Deck/Input.rakumod` | the typed line laid out, and the agent a half-typed name means |
-| `lib/Do321/Deck/Slash.rakumod` | the slash palette, running a slash command, and the sheet its answer is shown on |
-| `lib/Do321/Deck/Prompt.rakumod` | the prompt, its hint, and where the cursor is |
-| `lib/Do321/Deck/Help.rakumod` | the screen's own help: its words and keys |
-| `lib/Do321/Deck/Actions.rakumod` | what a key or word does to a run or to the view |
-| `lib/Do321/Deck/Line.rakumod` | what a typed line does when Enter is pressed |
-| `lib/Do321/Deck/Choices.rakumod` | the 3 2 1: the choices offered for a run, and doing one |
-| `lib/Do321/Deck/Keys.rakumod` | what each key does, by mode |
-| `lib/Do321/Deck/Frame.rakumod` | one frame of the screen: where each part goes at this size, and its drawing |
+| `lib/Do321/Deck/Welcome.rakumod` | the welcome shown the first time Mission Control opens |
 | `lib/Do321/Harness/ACP.rakumod` | driving any agent that speaks the Agent Client Protocol |
 | `lib/Do321/Harness/Adapter.rakumod` | what a harness adapter is and may claim to enforce; the Claude Code adapter |
 | `lib/Do321/Harness/Codex.rakumod` | driving OpenAI's codex CLI |
@@ -225,4 +224,4 @@ What reads this repo from outside, and what must not move without telling its re
   needs the owner's signed yes before it can be committed. `IZ4` holds
   the promises.
 - **Mission Control's tracklines** (a row an agent) are a drawing in
-  `lib/Do321/Deck.rakumod`, not an operation, and keep that name.
+  `lib/Do321/Deck/Tracklines.rakumod`, not an operation, and keep that name.

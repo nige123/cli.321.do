@@ -1,17 +1,9 @@
 unit module Do321::CLI::Command::Operations;
 
-use Do321::JSON;
 use Do321::Screen::Look;
 use Do321::Learn;
 use Do321::Run::Dir;
 use Do321::Operations;
-use Do321::Operations::NeedToKnow;
-use Do321::Operations::Dossier;
-use Do321::Operations::Schedule;
-use Do321::Operations::Sweep;
-use Do321::Sys;
-use Do321::Operations::WorkLinks;
-use Do321::Trust::Issuers;
 use Do321::CLI::Command::Operations::Answer;
 use Do321::CLI::Command::Reports;
 use Do321::CLI::Command::Operations::Links;
@@ -19,7 +11,7 @@ use Do321::CLI::Command::Operations::Dossier;
 use Do321::CLI::Command::Operations::Steps;
 use Do321::CLI::Command::Operations::Wake;
 
-#| The words `321 operations` and `321 reports`: the screens over Do321::Operations.
+#| The words `321 operations`: the screens over Do321::Operations.
 #| The place is the repository the command is typed in; outside one there
 #| are no operations.  `--json` gives the document, `--brief` one record per
 #| line; a single part of a report (`#summary`) is printed alone, for the
