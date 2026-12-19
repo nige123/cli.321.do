@@ -64,17 +64,28 @@ sub work-links(Str $place --> List) is export {
 
 my sub save(Str $place, @links) {
     file-of($place).parent.mkdir;
-    write-atomic(file-of($place), encode-json-pretty(%( schema => SCHEMA-WORK-LINKS, links => @links.Array )) ~ "\n");
+    my %file = schema => SCHEMA-WORK-LINKS, links => @links.Array;
+    write-atomic(file-of($place), encode-json-pretty(%file) ~ "\n");
 }
 
 #| Tie a reference to an operation.  One reference, one operation: linking it
 #| again moves it, and says what it was linked to before.
-sub link-work(Str $place, Str $operation, %ref, Str :$by = '', Str :$via = 'a person', Str :$issuer = '' --> Hash) is export {
+sub link-work(Str $place, Str $operation, %ref,
+              Str :$by = '', Str :$via = 'a person', Str :$issuer = '' --> Hash) is export {
     return %( error => "there is no operation called '$operation' here" ) unless operation($place, $operation);
     my @l = work-links($place);
     my %was = @l.first({ ours($_, %ref, $issuer) }) // %();
     @l = @l.grep({ !ours($_, %ref, $issuer) });
-    my %link = ref => %( kind => %ref<kind>, id => %ref<id> ), :$operation, state => 'active', by => $by, :$via, at => stamp(),
+    my %link =
+        ref   => %(
+            kind => %ref<kind>,
+            id   => %ref<id>,
+        ),
+        :$operation,
+        state => 'active',
+        by    => $by,
+        :$via,
+        at    => stamp(),
         |($issuer ne '' ?? (:$issuer) !! ());
     @l.push(%link);
     save($place, @l);
@@ -83,7 +94,8 @@ sub link-work(Str $place, Str $operation, %ref, Str :$by = '', Str :$via = 'a pe
 
 sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
     my @l = work-links($place);
-    my $k = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k) // return %( error => "{ref-words(%ref)} is not linked here" );
+    my $k = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k)
+        // return %( error => "{ref-words(%ref)} is not linked here" );
     my %was = @l[$k];
     # an issuer's link is kept as unlinked, so its next package does not make it again
     if $issuer ne '' { @l[$k] = %( |%was, state => LINK-UNLINKED, at => stamp() ) }
@@ -96,7 +108,8 @@ sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
 sub set-link-state(Str $place, %ref, Str $state, Str :$issuer = '' --> Hash) is export {
     return %( error => "a link is {LINK-STATES.join(' or ')}" ) unless $state eq any(LINK-STATES);
     my @l = work-links($place);
-    my $i = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k) // return %( error => "{ref-words(%ref)} is not linked here" );
+    my $i = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k)
+        // return %( error => "{ref-words(%ref)} is not linked here" );
     @l[$i] = %( |@l[$i], :$state, at => stamp() );
     save($place, @l);
     %( link => @l[$i] );
@@ -112,8 +125,11 @@ sub joined-operation(Str $place, *@refs, Str :$issuer = '' --> Hash) is export {
     my @hit = work-links($place).grep(-> %l { %l<state> eq 'active' && @refs.first({ ours(%l, $_, $issuer) }) });
     return %() unless @hit;
     my @operations = @hit.map(*<operation>).unique;
-    return %( error => "its references are linked to more than one operation ({@operations.join(', ')}): it joins none" ) if @operations > 1;
-    return %( error => "it is linked to '{@operations[0]}', which is no longer here" ) unless operation($place, @operations[0]);
+    return %( error => "its references are linked to more than one operation "
+                     ~ "({@operations.join(', ')}): it joins none" )
+        if @operations > 1;
+    return %( error => "it is linked to '{@operations[0]}', which is no longer here" )
+        unless operation($place, @operations[0]);
     %( operation => @operations[0], refs => @hit.map(*<ref>).Array );
 }
 
@@ -124,19 +140,26 @@ sub joined-operation(Str $place, *@refs, Str :$issuer = '' --> Hash) is export {
 #| one reference of that kind.  Returns the link, or why not.
 sub auto-link(Str $place, @refs, %issuer --> Hash) is export {
     my $kind = (%issuer<terrain><refKind> // '').Str;
-    my @mine = @refs.grep({ $_ ~~ Associative && (.<kind> // '') eq $kind && (.<id> // '') ne '' }).unique(:as({ "{.<kind>}:{.<id>}" }));
+    my @mine = @refs.grep({ $_ ~~ Associative && (.<kind> // '') eq $kind && (.<id> // '') ne '' })
+                    .unique(:as({ "{.<kind>}:{.<id>}" }));
     return %() unless @mine;
-    return %( why => "it carries {@mine.elems} references of kind $kind: it joins none, rather than guess" ) if @mine > 1;
+    return %( why => "it carries {@mine.elems} references of kind $kind: it joins none, rather than guess" )
+        if @mine > 1;
     my %ref = %( kind => @mine[0]<kind>.Str, id => @mine[0]<id>.Str );
     with work-links($place).first({ ours($_, %ref, %issuer<name>) }) {
         return %( why => "{ref-words(%ref)} from %issuer<name> is {.<state>} here; only a person links it again" );
     }
     # a name of its own, the same for the same reference from the same issuer, and nobody else's
     my $name = 'w-' ~ sha256-hex("{%issuer<name>}\n{%ref<kind>}\n{%ref<id>}".encode).substr(0, 10);
-    return %( why => "an operation called $name is here already, and work is never put on an operation something else made" ) if operation($place, $name);
+    return %( why => "an operation called $name is here already, "
+                   ~ "and work is never put on an operation something else made" )
+        if operation($place, $name);
     try new-operation($place, $name, :title("work from %issuer<name>"));
     return %( why => "an operation for it could not be made: {$!.message}" ) if $!;
-    my %l = link-work($place, $name, %ref, :by(%issuer<name>), :via("issuer %issuer<name>, trusted by a person at %issuer<at>"), :issuer(%issuer<name>));
+    my %l = link-work($place, $name, %ref,
+                      :by(%issuer<name>),
+                      :via("issuer %issuer<name>, trusted by a person at %issuer<at>"),
+                      :issuer(%issuer<name>));
     return %( why => %l<error> ) if %l<error>;
     %( link => %l<link>, operation => $name );
 }

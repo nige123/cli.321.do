@@ -25,14 +25,20 @@ constant ICON       is export = '❮▣❯';
 constant ICON-PLAIN is export = '<#>';
 
 sub utf8-terminal(--> Bool) is export {
-    so ((%*ENV<LC_ALL> // %*ENV<LC_CTYPE> // %*ENV<LANG> // '') ~~ /:i 'utf' '-'? '8'/) || (%*ENV<WT_SESSION> // '') ne '';
+    my $locale = %*ENV<LC_ALL> // %*ENV<LC_CTYPE> // %*ENV<LANG> // '';
+    so ($locale ~~ /:i 'utf' '-'? '8'/) || (%*ENV<WT_SESSION> // '') ne '';
 }
 
 sub icon(--> Str) is export { utf8-terminal() ?? ICON !! ICON-PLAIN }
 
 #| The marks a result carries, each a different shape so it reads without
 #| colour, each with a plain twin.
-constant %GLYPH = yes => ('✓', '+'), no => ('✗', 'x'), unknown => ('?', '?'), dot => ('·', '-'), note => ('›', '>');
+constant %GLYPH =
+    yes     => ('✓', '+'),
+    no      => ('✗', 'x'),
+    unknown => ('?', '?'),
+    dot     => ('·', '-'),
+    note    => ('›', '>');
 sub glyph(Str $which --> Str) is export { %GLYPH{$which}[utf8-terminal() ?? 0 !! 1] }
 
 #| The mark a run's last word carries: a tick for done, a cross for what
@@ -102,7 +108,8 @@ my @HARNESSES = <claude_code>;
 sub emphasise-harnesses(@names) is export { @HARNESSES = @names.grep(* ne 'fake' | 'procedure').List }
 
 my sub emphasise(Str $s --> Str) {
-    $s.subst(/ <!after <[\w / : . \-]>> (<[0..9 A..H J..K M..N P..T V..Z]> ** 26) <!before <[\w /]>> /, { "{BOLD}{$0}{OFF}" }, :g)
+    $s.subst(/ <!after <[\w / : . \-]>> (<[0..9 A..H J..K M..N P..T V..Z]> ** 26) <!before <[\w /]>> /,
+             { "{BOLD}{$0}{OFF}" }, :g)
       .subst(/ <!after <[\w / . \-]>> ('321 ' @COMMANDS) <!before <[\w \-]>> /, { "{BOLD}{$0}{OFF}" }, :g)
       .subst(/ <!after <[\w / . \-]>> (@HARNESSES) <!before <[\w \-]>> /, { "{BOLD}{$0}{OFF}" }, :g)
 }
@@ -133,36 +140,49 @@ sub pretty(Str $text, Bool :$on = pretty-on() --> Str) is export {
         # how a live line returns to the margin, and must not be lost
         my $l = $line.chomp;
         my $nl = $line.substr($l.chars);
-        # a document for a machine, on a terminal by chance: left alone
-        if $l ~~ / ^ \h* <[{}\[\]"]> / { }
-        # every header: the icon, then '321', the command and the colon in bold
-        elsif $l ~~ / ^ ([ '❮▣❯' | '<#>' ]) (' 321' [' ' <-[:\s]>+]* ':') (.*) $ / { $l = "{$b}{$0}{OFF}{BOLD}{$1}{OFF}{emphasise(~$2)}" }
-        # a block's title: the icon, then bold words
-        elsif $l ~~ / ^ ([ '❮▣❯' | '<#>' ]) ' ' (.*) $ / { $l = "{$b}{$0}{OFF} {BOLD}{$1}{OFF}" }
-        # the quiet line under a title, a byline among them: furniture, so
-        # it recedes
-        elsif $l ~~ / ^ ('    ' \S .* \h ['·' | '-'] \h .*) $ / { $l = "{DIM}{$0}{OFF}" }
-        # what comes next: the person's focus, so the family blue
-        elsif $l ~~ / ^ ('next:' | 'then:') (.*) $ / { $l = "{$b}{BOLD}{$0}{OFF}{emphasise(~$1)}" }
-        # something that did not happen, said by 321 itself: red, whole
-        elsif $l ~~ / ^ '321' [\h <-[:\s]>+]? ':' \h / { $l = "{red()}{$l}{OFF}" }
-        # comments, dimmed
-        elsif $l ~~ / ^ \h* '#' / { $l = "{DIM}{$l}{OFF}" }
-        # the marks; a run's last word after one is bold
-        elsif $l ~~ / ^ (\h*) ('✓' | '+') (\h .*) $ / { $l = "{$0}{green()}{$1}{OFF}{verdict(~$2)}" }
-        elsif $l ~~ / ^ (\h*) ('✗' | 'x') (\h .*) $ / { $l = "{$0}{red()}{$1}{$2}{OFF}" }
-        elsif $l ~~ / ^ (\h*) '?' (\h .*) $ / { $l = "{$0}{amber()}?{OFF}{verdict(~$1)}" }
-        elsif $l ~~ / ^ (\h*) ('·' | '-') (\h 'stopped' .*) $ / { $l = "{$0}{$1}{verdict(~$2)}" }
-        # the line that says everything holds
-        elsif $l ~~ / ^ ('All ' \w+) (':' .*)? $ / { $l = "{BOLD}{$0}{OFF}{emphasise(~($1 // ''))}" }
-        # a command a person can type, on its own line or heading a
-        # column: what they do next, so the family blue
-        elsif $l ~~ / ^ (\h+ [ \S+ '=' \S* \h+ ]* '321' [\h <-[\h]>+]+?) (\h ** 2..* .*)? $ / { $l = "{$b}{$0}{OFF}{emphasise(~($1 // ''))}" }
-        # a labelled row: the label in bold
-        elsif $l ~~ / ^ (<[a..z A..Z]> <[a..z A..Z \-]> ** 0..12 [\h <[a..z A..Z]>+]? ':') (\h+ .*) $ / { $l = "{BOLD}{$0}{OFF}{emphasise(~$1)}" }
-        else { $l = emphasise($l) }
-        $l ~ $nl;
+        dress-line($l, $b) ~ $nl;
     }).join;
+}
+
+#| One line in its dress.  Each kind of line 321 writes is known by its
+#| shape, and only the first shape that fits applies; $b is the family
+#| blue, asked for once a text.
+my sub dress-line(Str $l is copy, Str $b --> Str) {
+    # a document for a machine, on a terminal by chance: left alone
+    if $l ~~ / ^ \h* <[{}\[\]"]> / { }
+    # every header: the icon, then '321', the command and the colon in bold
+    elsif $l ~~ / ^ ([ '❮▣❯' | '<#>' ]) (' 321' [' ' <-[:\s]>+]* ':') (.*) $ / {
+        $l = "{$b}{$0}{OFF}{BOLD}{$1}{OFF}{emphasise(~$2)}"
+    }
+    # a block's title: the icon, then bold words
+    elsif $l ~~ / ^ ([ '❮▣❯' | '<#>' ]) ' ' (.*) $ / { $l = "{$b}{$0}{OFF} {BOLD}{$1}{OFF}" }
+    # the quiet line under a title, a byline among them: furniture, so
+    # it recedes
+    elsif $l ~~ / ^ ('    ' \S .* \h ['·' | '-'] \h .*) $ / { $l = "{DIM}{$0}{OFF}" }
+    # what comes next: the person's focus, so the family blue
+    elsif $l ~~ / ^ ('next:' | 'then:') (.*) $ / { $l = "{$b}{BOLD}{$0}{OFF}{emphasise(~$1)}" }
+    # something that did not happen, said by 321 itself: red, whole
+    elsif $l ~~ / ^ '321' [\h <-[:\s]>+]? ':' \h / { $l = "{red()}{$l}{OFF}" }
+    # comments, dimmed
+    elsif $l ~~ / ^ \h* '#' / { $l = "{DIM}{$l}{OFF}" }
+    # the marks; a run's last word after one is bold
+    elsif $l ~~ / ^ (\h*) ('✓' | '+') (\h .*) $ / { $l = "{$0}{green()}{$1}{OFF}{verdict(~$2)}" }
+    elsif $l ~~ / ^ (\h*) ('✗' | 'x') (\h .*) $ / { $l = "{$0}{red()}{$1}{$2}{OFF}" }
+    elsif $l ~~ / ^ (\h*) '?' (\h .*) $ / { $l = "{$0}{amber()}?{OFF}{verdict(~$1)}" }
+    elsif $l ~~ / ^ (\h*) ('·' | '-') (\h 'stopped' .*) $ / { $l = "{$0}{$1}{verdict(~$2)}" }
+    # the line that says everything holds
+    elsif $l ~~ / ^ ('All ' \w+) (':' .*)? $ / { $l = "{BOLD}{$0}{OFF}{emphasise(~($1 // ''))}" }
+    # a command a person can type, on its own line or heading a
+    # column: what they do next, so the family blue
+    elsif $l ~~ / ^ (\h+ [ \S+ '=' \S* \h+ ]* '321' [\h <-[\h]>+]+?) (\h ** 2..* .*)? $ / {
+        $l = "{$b}{$0}{OFF}{emphasise(~($1 // ''))}"
+    }
+    # a labelled row: the label in bold
+    elsif $l ~~ / ^ (<[a..z A..Z]> <[a..z A..Z \-]> ** 0..12 [\h <[a..z A..Z]>+]? ':') (\h+ .*) $ / {
+        $l = "{BOLD}{$0}{OFF}{emphasise(~$1)}"
+    }
+    else { $l = emphasise($l) }
+    $l;
 }
 
 # ------------------------------------------------------------------ air
@@ -300,7 +320,6 @@ sub air-begun() is export { .begun with $air }
 
 # --------------------------------------------------------------- shapes
 
-#| One header shape everywhere: the icon, '321', the command, a summary.
 #| One header shape everywhere: the icon, '321', the command, a summary.
 #| A command with nothing worth summarising passes none, and the header is
 #| the command alone: a summary that only repeats a row below it costs a

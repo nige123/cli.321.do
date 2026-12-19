@@ -25,19 +25,38 @@ sub log-screen(@runs, %tally, Int :$days = 7, Str :$agent = '', Str :$dir = '',
     my @table = run-table(@runs, $shown, %marks);
     Screen.new(
         title => 'log',
-        subtitle => [ many-of($days, "day"), ($capped ?? "the newest {many-of(%tally<runs>, 'run')}" !! many-of(%tally<runs>, 'run')), ($agent ne '' ?? "by $agent" !! ''), $dir ],
+        subtitle => log-subtitle(%tally, $days, $agent, $dir, $capped),
         blocks => [
             Rows.new(rows => [ |outcome-rows(%tally), spend-row(%tally) ]),
             |(@table ?? Table.new(heads => ['when', 'who', 'work', 'outcome'], rows => @table) !! ()),
-            |(@runs > $shown
-                ?? Note.new(text => "The newest $shown of the {many-of(@runs.elems, 'run')} in this window"
-                    ~ ($capped ?? ', which is as far back as one reading goes: --days narrows it.' !! '. 321 receipt show <id> reads one in full.'))
-                !! ()),
+            |more-runs-note(@runs, $shown, $capped),
             Note.new(text => 'a receipt says what ran and what changed, never that the work is right'),
         ],
         next => what-to-read-next(@runs),
         closer => all-clear(%tally, $days),
     );
+}
+
+#| The quiet line under log's title: the window, how many runs, whose,
+#| and where.
+my sub log-subtitle(%tally, Int $days, Str $agent, Str $dir, Bool $capped --> Array) {
+    my $runs = many-of(%tally<runs>, 'run');
+    [
+        many-of($days, "day"),
+        ($capped ?? "the newest $runs" !! $runs),
+        ($agent ne '' ?? "by $agent" !! ''),
+        $dir,
+    ]
+}
+
+#| Where there were more runs than the table shows, a note that says so,
+#| and how to read the rest.
+my sub more-runs-note(@runs, Int $shown, Bool $capped --> List) {
+    return () unless @runs > $shown;
+    my $how-to-read-more = $capped
+        ?? ', which is as far back as one reading goes: --days narrows it.'
+        !! '. 321 receipt show <id> reads one in full.';
+    (Note.new(text => "The newest $shown of the {many-of(@runs.elems, 'run')} in this window" ~ $how-to-read-more),)
 }
 
 #| What each outcome that happened is, in words, in this order.
@@ -87,11 +106,16 @@ my sub run-table(@runs, Int $shown, %marks) {
 my sub what-to-read-next(@runs --> Array) {
     my @next;
     my $waiting = @runs.first({ .state eq 'blocked' });
-    @next.push(Step.new(advice => 'the one waiting on you', command => "321 receipt show {$waiting.id.substr(0, 8)}")) with $waiting;
+    @next.push(read-the-receipt('the one waiting on you', $waiting)) with $waiting;
     my $last-failed = @runs.first({ .state eq 'failed' });
-    @next.push(Step.new(advice => 'the last one that did not finish', command => "321 receipt show {$last-failed.id.substr(0, 8)}"))
+    @next.push(read-the-receipt('the last one that did not finish', $last-failed))
         with ($waiting ?? Nil !! $last-failed);
     @next;
+}
+
+#| A step that reads one run's receipt, named by the first eight of its id.
+my sub read-the-receipt(Str $advice, $run --> Step) {
+    Step.new(:$advice, command => "321 receipt show {$run.id.substr(0, 8)}");
 }
 
 #| Said last, and only where it is true: nothing waiting, nothing
@@ -114,9 +138,6 @@ sub screen-text($s, Bool :$colour = False, Bool :$utf8 = True --> List) is expor
 #| A count that reads like English: one run, not 1 runs.
 sub many-of(Int $n, Str $word --> Str) { "$n $word" ~ ($n == 1 ?? '' !! 's') }
 
-#| The same facts as a machine document: the one envelope, with log's own
-#| data under it.  A command never emits a screen when a document was
-#| asked for, so the two are built from the same values side by side.
 #| The envelope's word for what a receipt says happened, so that every
 #| record a caller reads carries one of OUTCOMES and nothing else.  The
 #| screen keeps a word of its own for a person in Do321::Screen, and that
@@ -144,6 +165,9 @@ sub run-word(Str $status --> Str) is export {
     $w ne '' ?? $w !! $status.lc.subst(' ', '_', :g);
 }
 
+#| The same facts as a machine document: the one envelope, with log's own
+#| data under it.  A command never emits a screen when a document was
+#| asked for, so the two are built from the same values side by side.
 sub log-json(@runs, %tally, Int :$days = 7, Str :$agent = '', Str :$dir = '' --> Str) is export {
     result-json(result-document(
         command => 'log',
@@ -169,10 +193,25 @@ sub log-json(@runs, %tally, Int :$days = 7, Str :$agent = '', Str :$dir = '' -->
                 summary   => $r.summary,
                 startedAt => $r.started.Str,
                 seconds   => $r.seconds,
-                cost      => %( usd => $r.usd, basis => $r.basis ),
+                cost      => %(
+                    usd   => $r.usd,
+                    basis => $r.basis,
+                ),
                 waitingOn => $r.waiting,
-                |($r.model ne '' || $r.effort ne '' ?? (ranOn => %( model => $r.model, effort => $r.effort, profile => $r.profile )) !! ()),
+                |ran-on($r),
             ) }).List,
         ),
     ));
+}
+
+#| What a run ran on, where it said: a run that named neither a model nor
+#| an effort carries no ranOn at all.
+my sub ran-on($r --> List) {
+    return () unless $r.model ne '' || $r.effort ne '';
+    my %ran-on = (
+        model   => $r.model,
+        effort  => $r.effort,
+        profile => $r.profile,
+    );
+    (ranOn => %ran-on,)
 }

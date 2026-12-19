@@ -60,7 +60,8 @@ sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 
     if $at ne '' {
         return %( error => 'give --at or --every, not both' ) if $every ne '';
         my $d = try DateTime.new($at);
-        return %( error => "--at $at: give the time with its zone, as 2026-12-14T02:00:00Z or 2026-12-14T02:00:00+01:00" ) without $d;
+        return %( error => "--at $at: give the time with its zone, "
+                         ~ "as 2026-12-14T02:00:00Z or 2026-12-14T02:00:00+01:00" ) without $d;
         return %( once => $d.utc.Str.subst(/\.\d+/, '') );
     }
     return %() if $every eq '';
@@ -75,11 +76,15 @@ sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 
 
 # ------------------------------------------------------------ step state
 
-my sub step-dir(Str $place, Str $name, Int $n --> IO::Path) { operations-dir($place).add($name).add('steps').add(~$n) }
+my sub step-dir(Str $place, Str $name, Int $n --> IO::Path) {
+    operations-dir($place).add($name).add('steps').add(~$n);
+}
 my sub claims-dir(Str $place, Str $name, Int $n --> IO::Path) { step-dir($place, $name, $n).add('claims') }
 
 sub held(Str $place, Str $name, Int $n --> Bool) is export { step-dir($place, $name, $n).add('held').e }
-sub hold-step(Str $place, Str $name, Int $n, Str $by = '') is export { step-dir($place, $name, $n).add('held').spurt("$by {stamp()}\n") }
+sub hold-step(Str $place, Str $name, Int $n, Str $by = '') is export {
+    step-dir($place, $name, $n).add('held').spurt("$by {stamp()}\n");
+}
 #| Release a step: a hold is lifted, and an occurrence claimed whose run
 #| could not start is let go, so the next wake tries it again.  A claim
 #| whose run started is kept: that occurrence happened.
@@ -128,7 +133,12 @@ sub occurrence(%step, Int $now = time --> Hash) is export {
         return %( slot => $y, at => $ty, missed => 0, next => $t );
     }
     return %( next => epoch-at(date-in($t + 86400, $tz), %s<time>, $tz) ) if $t < $created;
-    %( slot => $today, at => $t, missed => 0, next => epoch-at(date-in($t + 86400, $tz), %s<time>, $tz) );
+    %(
+        slot   => $today,
+        at     => $t,
+        missed => 0,
+        next   => epoch-at(date-in($t + 86400, $tz), %s<time>, $tz),
+    );
 }
 
 #| Where a step stands, by the rules above, with the reason in words.
@@ -136,31 +146,69 @@ sub standing(Str $place, %operation, %step, Int $now = time --> Hash) is export 
     my $name = %operation<name>;
     my $n = %step<n>.Int;
     return %( state => 'unscheduled', why => 'no one is set to run it' ) unless %step<run>;
-    return %( state => 'held', why => 'a person held it: 321 operations release ' ~ "$name/$n" ) if held($place, $name, $n);
-    my %o = %step<schedule> ?? (occurrence(%step, $now) // %()) !! %( slot => 'once', at => DateTime.new(%step<created>).posix, missed => 0 );
-    return %( state => 'waiting', why => "its time is {DateTime.new(%o<next>).Str}", next => %o<next> ) unless %o<slot>;
+    return %( state => 'held', why => 'a person held it: 321 operations release ' ~ "$name/$n" )
+        if held($place, $name, $n);
+    my %o = %step<schedule>
+        ?? (occurrence(%step, $now) // %())
+        !! %( slot => 'once', at => DateTime.new(%step<created>).posix, missed => 0 );
+    return %( state => 'waiting', why => "its time is {DateTime.new(%o<next>).Str}", next => %o<next> )
+        unless %o<slot>;
     my @c = claims($place, $name, $n);
     my %mine = @c.first({ .<slot> eq %o<slot> }) // %();
-    if %mine {
-        my $then = %o<next> ?? "; next {DateTime.new(%o<next>).Str}" !! '';
-        my $how = %mine<run> ?? (%mine<run><error> ?? "it could not start: %mine<run><error>; 321 operations release $name/$n lets the next wake try again" !! %mine<run><swept> ?? "swept, %mine<run><report>" !! "run %mine<run><runId>") !! 'claimed, and no run was recorded: the waker may have stopped';
-        return %( state => 'claimed', why => "the {%o<slot>} occurrence is claimed: $how$then", slot => %o<slot>, |(%o<next> ?? (next => %o<next>) !! ()) );
-    }
+    return standing-when-claimed(%o, %mine, $name, $n) if %mine;
     for @(%step<after> // []) -> $a {
         my @t = reports($place, $name, $a.Int);
-        return %( state => 'blocked', why => "it waits on $name/$a, which has no completed report yet" ) unless @t && @t[*-1]<status> eq any(DONE-STATES);
+        return %( state => 'blocked', why => "it waits on $name/$a, which has no completed report yet" )
+            unless @t && @t[*-1]<status> eq any(DONE-STATES);
     }
-    return %( state => 'running', why => 'an action on it is in flight' ) if pending($place).first({ .<step> eq %step<address> });
+    return %( state => 'running', why => 'an action on it is in flight' )
+        if pending($place).first({ .<step> eq %step<address> });
     # a step to run once that someone has since done (a person, or a run
     # started by hand) is done: the wake does not do it again
     if %o<slot> eq 'once' && !%mine {
-        my $since = DateTime.new(%step<created>).posix;
-        my %done = reports($place, $name, $n).first({ .<status> eq any(DONE-STATES) && DateTime.new(.<recorded>).posix >= $since }) // %();
+        my %done = done-since-it-was-set($place, $name, $n, %step);
         return %( state => 'done', why => "done since it was set to run: %done<address>" ) if %done;
     }
     my $missed = %step<schedule> && %step<schedule><every> && @c
         ?? ((%o<at> - DateTime.new(@c[*-1]<at>).posix) / 86400).Int - 1 !! 0;
-    %( state => 'due', why => 'due now', slot => %o<slot>, at => %o<at>, missed => max(0, $missed) );
+    %(
+        state  => 'due',
+        why    => 'due now',
+        slot   => %o<slot>,
+        at     => %o<at>,
+        missed => max(0, $missed),
+    );
+}
+
+#| A step whose occurrence is already claimed: what came of the claim,
+#| and when the next one falls.
+my sub standing-when-claimed(%o, %mine, $name, $n --> Hash) {
+    my $then = %o<next> ?? "; next {DateTime.new(%o<next>).Str}" !! '';
+    my $how = how-the-claim-went(%mine, $name, $n);
+    %(
+        state => 'claimed',
+        why   => "the {%o<slot>} occurrence is claimed: $how$then",
+        slot  => %o<slot>,
+        |(%o<next> ?? (next => %o<next>) !! ()),
+    );
+}
+
+#| What became of a claim, in words: the run it started, or why none did.
+my sub how-the-claim-went(%mine, $name, $n --> Str) {
+    my $run = %mine<run>;
+    return 'claimed, and no run was recorded: the waker may have stopped' unless $run;
+    return "it could not start: $run<error>; 321 operations release $name/$n lets the next wake try again"
+        if $run<error>;
+    return "swept, $run<report>" if $run<swept>;
+    "run $run<runId>";
+}
+
+#| The report that did a step's work since it was set to run, if one did.
+my sub done-since-it-was-set(Str $place, $name, $n, %step) {
+    my $since = DateTime.new(%step<created>).posix;
+    reports($place, $name, $n).first({
+        .<status> eq any(DONE-STATES) && DateTime.new(.<recorded>).posix >= $since
+    }) // %();
 }
 
 #| Claim one occurrence.  True for the one waker that made the claim.
@@ -170,8 +218,14 @@ sub claim(Str $place, Str $name, Int $n, %st --> Bool) is export {
     $d.mkdir;
     my $f = $d.add("%st<slot>.json");
     my $tmp = $d.add(".tmp-{new-ulid()}");
-    $tmp.spurt(encode-json(%( schema => SCHEMA-CLAIM, slot => %st<slot>, at => DateTime.new(%st<at>).Str, missed => %st<missed> // 0,
-                               claimed => stamp(), pid => my-pid() )) ~ "\n");
+    my %claim =
+        schema  => SCHEMA-CLAIM,
+        slot    => %st<slot>,
+        at      => DateTime.new(%st<at>).Str,
+        missed  => %st<missed> // 0,
+        claimed => stamp(),
+        pid     => my-pid();
+    $tmp.spurt(encode-json(%claim) ~ "\n");
     my $ok = so try { $tmp.link($f.Str); True };
     $tmp.unlink;
     $ok;
@@ -184,12 +238,18 @@ sub record-start(Str $place, Str $name, Int $n, Str $slot, %what) is export {
 #| Every step here that someone is set to run, with where it stands.
 sub schedule-board(Str $place, Int $now = time --> List) is export {
     my @b;
-    for operations($place) -> %t {
-        for steps($place, %t<name>).grep(*<run>) -> %s {
-            @b.push(%( operation => %t, step => %s, |standing($place, %t, %s, $now) ));
-        }
-    }
+    @b.append(board-rows($place, $_, $now)) for operations($place);
     @b.List;
+}
+
+#| The steps of one operation that someone is set to run, each with where
+#| it stands.
+my sub board-rows(Str $place, %t, Int $now --> List) {
+    my @rows;
+    for steps($place, %t<name>).grep(*<run>) -> %s {
+        @rows.push(%( operation => %t, step => %s, |standing($place, %t, %s, $now) ));
+    }
+    @rows.List;
 }
 
 # ------------------------------------------------------------ the places a waker visits

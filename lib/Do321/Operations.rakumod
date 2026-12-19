@@ -50,10 +50,12 @@ constant OPERATION-KINDS  is export = <work personal>;
 constant RELATIONS    is export = <follows depends_on informed_by confirms contradicts supersedes derived_from affects>;
 constant BASES        is export = <evidence claim hypothesis>;
 #| The parts of a report an address can name, from least to most.
-constant PARTS        is export = <headline summary digest findings decisions unresolved next links dossier manifest receipt>;
+constant PARTS        is export = <headline summary digest findings decisions unresolved next links
+                                   dossier manifest receipt>;
 constant HEADLINE-MAX is export = 120;
 #| The parts of a sweep's digest an address can name (Do321::Operations::Sweep).
-constant DIGEST-PARTS is export = <headline summary steps decisions findings open contradictions superseded suggested covers>;
+constant DIGEST-PARTS is export = <headline summary steps decisions findings open contradictions
+                                   superseded suggested covers>;
 
 my constant NAME-RX = rx/ ^ <[a..z]> <[a..z0..9-]> ** 1..47 $ /;
 
@@ -141,15 +143,24 @@ sub operation(Str $place, Str $name) is export {
 #| is already an operation's: a name is for life and is never given again.
 sub new-operation(Str $place, Str $name, Str :$kind = 'work', Str :$agent = '', Str :$title = '', :@refs) is export {
     return fail("an operation lives in a repository, and this directory is in none") if $place eq '';
-    return fail("'$name' is not an operation name: lower-case letters, digits and hyphens, starting with a letter, 2 to 48") unless valid-operation-name($name);
+    return fail("'$name' is not an operation name: lower-case letters, digits and hyphens, "
+              ~ "starting with a letter, 2 to 48")
+        unless valid-operation-name($name);
     return fail("an operation is $(OPERATION-KINDS.join(' or ')), not '$kind'") unless $kind eq any(OPERATION-KINDS);
     return fail("a personal operation names the agent it is for") if $kind eq 'personal' && $agent eq '';
-    my %t = schema => SCHEMA-OPERATION, id => new-ulid(), name => $name, address => operation-address($name),
-            kind => $kind, title => clean($title), created => stamp(),
-            |($agent ne '' ?? (agent => $agent) !! ()),
-            |(@refs ?? (correlation => [@refs]) !! ());
+    my %t =
+        schema  => SCHEMA-OPERATION,
+        id      => new-ulid(),
+        name    => $name,
+        address => operation-address($name),
+        kind    => $kind,
+        title   => clean($title),
+        created => stamp(),
+        |($agent ne '' ?? (agent => $agent) !! ()),
+        |(@refs ?? (correlation => [@refs]) !! ());
     my $dir = operations-dir($place).add($name);
-    return fail("'$name' is already an operation here, as {operation-address($name)}") unless publish-new($dir.add('operation.json'), encode-json-pretty(%t) ~ "\n");
+    my $published = publish-new($dir.add('operation.json'), encode-json-pretty(%t) ~ "\n");
+    return fail("'$name' is already an operation here, as {operation-address($name)}") unless $published;
     %t;
 }
 
@@ -178,10 +189,17 @@ sub new-step(Str $place, Str $name, Str $objective, :$after, :%run, :%schedule) 
     return fail("a step says what it is for") if $objective.trim eq '';
     my $n = (steps($place, $name).map(*<n>).max max 0) + 1;
     loop {
-        my %s = schema => SCHEMA-STEP, id => new-ulid(), operation => %t<id>, n => $n,
-                address => step-address($name, $n), objective => clean($objective.trim), created => stamp(),
-                |(@after ?? (after => [@after.map(*.Int)]) !! ()),
-                |(%run ?? (run => %run) !! ()), |(%schedule ?? (schedule => %schedule) !! ());
+        my %s =
+            schema    => SCHEMA-STEP,
+            id        => new-ulid(),
+            operation => %t<id>,
+            n         => $n,
+            address   => step-address($name, $n),
+            objective => clean($objective.trim),
+            created   => stamp(),
+            |(@after ?? (after => [@after.map(*.Int)]) !! ()),
+            |(%run ?? (run => %run) !! ()),
+            |(%schedule ?? (schedule => %schedule) !! ());
         return %s if publish-new(steps-dir($place, $name).add(~$n).add('step.json'), encode-json-pretty(%s) ~ "\n");
         $n++;
     }
@@ -199,7 +217,9 @@ sub reports(Str $place, Str $name, Int $n --> List) is export {
 
 #| Every report in the place, oldest first within each step.
 sub all-reports(Str $place --> List) is export {
-    operations($place).map(-> %t { steps($place, %t<name>).map(-> %s { |reports($place, %t<name>, %s<n>) }) }).flat.List;
+    operations($place).map(-> %t {
+        steps($place, %t<name>).map(-> %s { |reports($place, %t<name>, %s<n>) })
+    }).flat.List;
 }
 
 #| A list as written, where one item may have come without its list.
@@ -241,7 +261,12 @@ my class ReportBeingShaped {
             my $basis = %f<basis> // 'claim';
             @!why.push("a finding's basis is $(BASES.join(', ')), not '$basis'") unless $basis eq any(BASES);
             my $text = clean(~(%f<text> // '')).trim;
-            @findings.push(%( :$text, :$basis, |(%f<evidence> ?? (evidence => str-list(%f<evidence>)) !! ()) )) if $text ne '';
+            next if $text eq '';
+            @findings.push(%(
+                :$text,
+                :$basis,
+                |(%f<evidence> ?? (evidence => str-list(%f<evidence>)) !! ()),
+            ));
         }
         @findings;
     }
@@ -251,14 +276,29 @@ my class ReportBeingShaped {
         my @links;
         for list-of(%!in<links>) -> $l {
             next unless $l ~~ Associative;
-            my $rel = ~($l<rel> // '');
-            @!why.push("a link is $(RELATIONS.join(', ')), not '$rel'") unless $rel eq any(RELATIONS);
-            my %to = resolve($!place, ~($l<to> // ''));
-            if %to<error> { @!why.push("a $rel link: %to<error>"); next }
-            if %to<kind> ne 'report' { @!why.push("a $rel link points at a report, not a %to<kind> (%to<address>)"); next }
-            @links.push(%( :$rel, to => %to<report><id>, address => %to<address> ));
+            my $link = self!resolved-link($l);
+            @links.push($link) if $link;
         }
         @links;
+    }
+
+    #| One link as the report keeps it, or Nil with the reason it cannot
+    #| be kept.
+    method !resolved-link($l) {
+        my $rel = ~($l<rel> // '');
+        @!why.push("a link is $(RELATIONS.join(', ')), not '$rel'") unless $rel eq any(RELATIONS);
+        my %to = resolve($!place, ~($l<to> // ''));
+        return self!not-kept("a $rel link: %to<error>") if %to<error>;
+        return self!not-kept("a $rel link points at a report, not a %to<kind> (%to<address>)")
+            if %to<kind> ne 'report';
+        %( :$rel, to => %to<report><id>, address => %to<address> );
+    }
+
+    #| Something the report named that it cannot keep: the reason is
+    #| gathered with the rest, and nothing is kept in its place.
+    method !not-kept(Str $why) {
+        @!why.push($why);
+        Nil;
     }
 
     #| the digests it names (Sweep's), by address: what a run on a step it
@@ -267,16 +307,27 @@ my class ReportBeingShaped {
         my @digests;
         for str-list(%!in<digests>) -> $a {
             my %d = resolve($!place, $a);
-            if %d<error> || %d<kind> ne 'digest' { @!why.push("a digest it names: {%d<error> // "$a is a %d<kind>, not a digest"}"); next }
+            next unless self!names-a-digest(%d, $a);
             @digests.push(%d<address>);
         }
         @digests;
     }
 
+    #| Whether what an address resolved to is a digest here.  Where it is
+    #| not, the reason is gathered with the rest.
+    method !names-a-digest(%d, Str $a --> Bool) {
+        return True unless %d<error> || %d<kind> ne 'digest';
+        @!why.push("a digest it names: {%d<error> // "$a is a %d<kind>, not a digest"}");
+        False;
+    }
+
     #| Whose word it is: an agent, a person, the runtime, or unstated.
     method by(--> Hash) {
-        my %by = %!in<by> ~~ Associative ?? %( kind => ~(%!in<by><kind> // 'unstated'), name => clean(~(%!in<by><name> // '')) ) !! %( kind => 'unstated' );
-        @!why.push("a report is written by an agent, a person or the runtime, not '%by<kind>'") unless %by<kind> eq any(<agent person runtime unstated>);
+        my %by = %!in<by> ~~ Associative
+            ?? %( kind => ~(%!in<by><kind> // 'unstated'), name => clean(~(%!in<by><name> // '')) )
+            !! %( kind => 'unstated' );
+        @!why.push("a report is written by an agent, a person or the runtime, not '%by<kind>'")
+            unless %by<kind> eq any(<agent person runtime unstated>);
         %by;
     }
 }
@@ -292,10 +343,17 @@ sub shape-report(%in, Str $place --> Hash) is export {
     my @digests = $shaping.digests;
     my %by = $shaping.by;
     return %( error => $shaping.why.join('; ') ) if $shaping.why;
-    %( :$headline, summary => clean(~(%in<summary> // '')).trim, status => clean(~(%in<status> // 'recorded')),
-       findings => @findings, decisions => str-list(%in<decisions>), unresolved => str-list(%in<unresolved>),
-       affects => str-list(%in<affects>), next => str-list(%in<next>),
-       suggestedLessons => str-list(%in<suggestedLessons>), links => @links, :%by,
+    %( :$headline,
+       summary          => clean(~(%in<summary> // '')).trim,
+       status           => clean(~(%in<status> // 'recorded')),
+       findings         => @findings,
+       decisions        => str-list(%in<decisions>),
+       unresolved       => str-list(%in<unresolved>),
+       affects          => str-list(%in<affects>),
+       next             => str-list(%in<next>),
+       suggestedLessons => str-list(%in<suggestedLessons>),
+       links            => @links,
+       :%by,
        |(@digests ?? (digests => @digests) !! ()),
        |(%in<agent> ?? (agent => clean(~%in<agent>)) !! ()),
        |(%in<intention> ~~ Associative ?? (intention => %in<intention>) !! ()),
@@ -316,9 +374,17 @@ sub add-report(Str $place, Str $name, Int $n, %in) is export {
     my $td = reports-dir($place, $name, $n);
     my $m = (($td.d ?? $td.dir(test => /^ \d ** 6 '.json' $/).map(*.basename.substr(0, 6).Int).max !! 0) max 0) + 1;
     loop {
-        my %doc = schema => SCHEMA-MISSION-REPORT, id => new-ulid(), address => report-address($name, $n, $m),
-                  operation => %t<id>, step => $n, seq => $m, recorded => stamp(), |%shaped;
-        return %doc if publish-new(reports-dir($place, $name, $n).add(sprintf('%06d.json', $m)), encode-json-pretty(%doc) ~ "\n");
+        my %doc =
+            schema    => SCHEMA-MISSION-REPORT,
+            id        => new-ulid(),
+            address   => report-address($name, $n, $m),
+            operation => %t<id>,
+            step      => $n,
+            seq       => $m,
+            recorded  => stamp(),
+            |%shaped;
+        my $file = reports-dir($place, $name, $n).add(sprintf('%06d.json', $m));
+        return %doc if publish-new($file, encode-json-pretty(%doc) ~ "\n");
         $m++;
     }
 }
@@ -331,22 +397,46 @@ sub add-report(Str $place, Str $name, Int $n, %in) is export {
 #| otherwise the summary is the receipt's, and the report the runtime's.
 sub report-from-receipt(%rc, %wp = %(), Str :$run-id = '' --> Hash) is export {
     my $summary = clean(~(%rc<summary> // ''));
-    my %block;
-    if $summary ~~ / '```report' \h* \n $<json>=[.*?] \n? '```' / {
-        my $doc = try parse-json(~$<json>);
-        if $doc ~~ Associative { %block = %$doc; $summary = $summary.subst(/ \s* '```report' .*? '```' \s* /, "\n").trim }
-    }
+    my $block = report-block($summary);
+    my %block = $block.defined ?? %$block !! %();
+    $summary = $summary.subst(/ \s* '```report' .*? '```' \s* /, "\n").trim if $block.defined;
     my $agent = ~(%rc<agent><id> // %rc<agent><name> // '');
-    my %in = headline => (%block<headline> // $summary.lines.first(*.trim ne '') // "run {$run-id || %rc<runId> // ''} {%rc<status> // 'ended'}"),
-             summary => $summary, status => ~(%rc<status> // 'ended'),
-             by => (%block ?? %( kind => 'agent', name => $agent ) !! %( kind => 'runtime', name => '321' )),
-             agent => $agent,
-             run => %( runId => $run-id || ~(%rc<runId> // ''), receiptId => %rc<receiptId> // '', receiptDigest => %rc<receiptDigest> // '',
-                       packageId => %rc<packageId> // '' ),
-             intention => %( objective => clean(~(%wp<objective> // '')).substr(0, 400), packageId => %rc<packageId> // '' ),
-             |(%rc<correlation> ?? (correlation => %rc<correlation>) !! ());
+    my %in =
+        headline  => (%block<headline>
+                      // $summary.lines.first(*.trim ne '')
+                      // "run {$run-id || %rc<runId> // ''} {%rc<status> // 'ended'}"),
+        summary   => $summary,
+        status    => ~(%rc<status> // 'ended'),
+        by        => whose-word(%block, $agent),
+        agent     => $agent,
+        run       => %(
+            runId         => $run-id || ~(%rc<runId> // ''),
+            receiptId     => %rc<receiptId> // '',
+            receiptDigest => %rc<receiptDigest> // '',
+            packageId     => %rc<packageId> // '',
+        ),
+        intention => %(
+            objective => clean(~(%wp<objective> // '')).substr(0, 400),
+            packageId => %rc<packageId> // '',
+        ),
+        |(%rc<correlation> ?? (correlation => %rc<correlation>) !! ());
     %in{$_} = %block{$_} for <findings decisions unresolved affects next suggestedLessons>.grep({ %block{$_}:exists });
     %in;
+}
+
+#| The ```report block an agent ended its summary with, where it wrote
+#| one that reads as a JSON object; Nil where it did not.
+my sub report-block(Str $summary) {
+    return Nil unless $summary ~~ / '```report' \h* \n $<json>=[.*?] \n? '```' /;
+    my $doc = try parse-json(~$<json>);
+    $doc ~~ Associative ?? $doc !! Nil;
+}
+
+#| Whose word a report left by a run is: the agent's where it wrote a
+#| report block, the runtime's where it did not.
+my sub whose-word(%block, Str $agent --> Hash) {
+    return %( kind => 'agent', name => $agent ) if %block;
+    %( kind => 'runtime', name => '321' );
 }
 
 sub report-from-run(RunDir $r, %extra = %() --> Hash) is export {
@@ -390,7 +480,8 @@ sub current(Str $place --> Hash) is export {
 
 sub set-current(Str $place, Str $name, Int $step = 0) is export {
     operations-dir($place).mkdir;
-    write-atomic(operations-dir($place).add('.current'), encode-json(%( operation => $name, |($step ?? (step => $step) !! ()) )) ~ "\n");
+    my %current = operation => $name, |($step ?? (step => $step) !! ());
+    write-atomic(operations-dir($place).add('.current'), encode-json(%current) ~ "\n");
 }
 
 #| What an address names, or why it names nothing.  Never a guess: a form
@@ -405,17 +496,25 @@ sub resolve(Str $place, Str $address, Hash :$current = current($place) --> Hash)
     return %( error => 'an operation lives in a repository, and this directory is in none' ) if $place eq '';
     my ($path, $part) = $address.trim.split('#', 2);
     $part //= '';
-    return %( error => "'#$part' is not a part of a report: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(|PARTS, |DIGEST-PARTS);
+    return %( error => "'#$part' is not a part of a report: $(PARTS.join(', '))" )
+        if $part ne '' && $part ne any(|PARTS, |DIGEST-PARTS);
     return %( error => 'no address given' ) if $path eq '';
     return report-with-id($place, $path, $part) if $path ~~ /^ <[0..9 A..H J K M N P..T V..Z]> ** 26 $/;
     my @p = $path.split('/');
     @p = @p[2..*] if @p >= 3 && @p[0] eq 'local' && @p[1] eq 'operation';
-    return %( error => "'$path' is not an address here: operations are local/operation/NAME" ) if @p[0] ~~ /^ <[a..z]>+ $/ && @p >= 3 && @p[0] ne 'local' && @p[1] eq 'operation';
+    return %( error => "'$path' is not an address here: operations are local/operation/NAME" )
+        if names-another-place(@p);
     return digest-at($place, $path, @p, $part, $current) if @p >= 2 && @p[*-2] eq 'digest';
-    return %( error => "'#$part' is a part of a digest, not of a report: $(PARTS.join(', '))" ) if $part ne '' && $part ne any(PARTS) && @p >= 3;
+    return %( error => "'#$part' is a part of a digest, not of a report: $(PARTS.join(', '))" )
+        if $part ne '' && $part ne any(PARTS) && @p >= 3;
     my %where = @p[0] ~~ /^ \d+ $/ ?? relative-to($current, $path, @p) !! named-in-full($path, @p);
     return %where if %where<error>;
     what-is-at($place, %where<name>, %where<n>, %where<m>, $part);
+}
+
+#| PLACE/operation/...: an address in some other place than this one.
+my sub names-another-place(@p --> Bool) {
+    so @p[0] ~~ /^ <[a..z]>+ $/ && @p >= 3 && @p[0] ne 'local' && @p[1] eq 'operation';
 }
 
 #| A report by its id, wherever in this place it is.
@@ -433,13 +532,21 @@ my sub digest-at(Str $place, Str $path, @p, Str $part, $current --> Hash) {
     my $k = @p[*-1].Int;
     my %d = read-doc(operations-dir($place).add($tn).add('digests').add(sprintf('%06d.json', $k)))
         // return %( error => "there is no digest local/operation/$tn/digest/$k here: 321 reports sweep makes one" );
-    return %( error => "'#$part' is not a part of a digest: $(DIGEST-PARTS.join(', '))" ) if $part ne '' && $part ne any(DIGEST-PARTS);
-    %( kind => 'digest', operation => %t, digest => %d, address => "local/operation/$tn/digest/$k", :$part );
+    return %( error => "'#$part' is not a part of a digest: $(DIGEST-PARTS.join(', '))" )
+        if $part ne '' && $part ne any(DIGEST-PARTS);
+    %(
+        kind      => 'digest',
+        operation => %t,
+        digest    => %d,
+        address   => "local/operation/$tn/digest/$k",
+        :$part,
+    );
 }
 
 #| N or N/M: a step or a report under the operation, or the step, in use.
 my sub relative-to($current, Str $path, @p --> Hash) {
-    my $name = $current<operation> // return %( error => "'$path' is relative, and no operation is in use here: say which, as NAME/$path" );
+    my $name = $current<operation>
+        // return %( error => "'$path' is relative, and no operation is in use here: say which, as NAME/$path" );
     return %( error => "'$path' has too many parts for a relative address" ) if @p > 2;
     return %( :$name, n => @p[0].Int, m => @p[1].Int ) if @p == 2;
     return %( :$name, n => $current<step>.Int, m => @p[0].Int ) if $current<step>;
@@ -451,7 +558,11 @@ my sub named-in-full(Str $path, @p --> Hash) {
     return %( error => "'$path' has too many parts: a report is NAME/STEP/REPORT" ) if @p > 3;
     return %( error => "'{@p[1]}' is not a step number" ) if @p >= 2 && @p[1] !~~ /^ \d+ $/;
     return %( error => "'{@p[2]}' is not a report number" ) if @p == 3 && @p[2] !~~ /^ \d+ $/;
-    %( name => @p[0], |(@p >= 2 ?? (n => @p[1].Int) !! ()), |(@p == 3 ?? (m => @p[2].Int) !! ()) );
+    %(
+        name => @p[0],
+        |(@p >= 2 ?? (n => @p[1].Int) !! ()),
+        |(@p == 3 ?? (m => @p[2].Int) !! ()),
+    );
 }
 
 #| The operation, the step or the report that a name and its numbers lead to.
@@ -475,7 +586,10 @@ sub report-part(Str $place, %t, Str $part) is export {
         when 'summary'  { %t<summary> ne '' ?? %t<summary> !! %t<headline> }
         when 'digest'   { %( %t<findings decisions unresolved affects next links>:p.grep(*.value) ) }
         when 'dossier'  { my $b = get-object($place, %t<dossier> // Str); $b.defined ?? $b.decode !! Nil }
-        when 'manifest' { my $b = get-object($place, %t<manifest> // Str); $b.defined ?? ((try parse-json($b.decode)) // Nil) !! Nil }
+        when 'manifest' {
+            my $b = get-object($place, %t<manifest> // Str);
+            $b.defined ?? ((try parse-json($b.decode)) // Nil) !! Nil;
+        }
         when 'receipt'  { %t<run> // Nil }
         default         { %t{$part} }
     }
@@ -487,7 +601,8 @@ sub find-reports(Str $place, Str $text, Int :$limit = 20 --> List) is export {
     my @words = $text.lc.words.grep(*.chars > 1);
     return () unless @words;
     all-reports($place).map(-> %t {
-        my $hay = (%t<headline>, %t<summary>, |%t<findings>.map(*<text>), |%t<decisions>, |%t<unresolved>, |%t<affects>).join("\n").lc;
+        my $hay = (%t<headline>, %t<summary>, |%t<findings>.map(*<text>),
+                   |%t<decisions>, |%t<unresolved>, |%t<affects>).join("\n").lc;
         my $hits = [+] @words.map({ +$hay.indices($_) });
         @words.map({ $hay.contains($_) }).all ?? %( report => %t, :$hits ) !! Empty;
     }).sort({ -.<hits>, .<report><recorded> }).head($limit).map(*<report>).List;
@@ -501,44 +616,83 @@ sub related(Str $place, %t --> List) is export {
     my %by-id = @all.map({ .<id> => $_ });
     my @out;
     for @(%t<links> // []) -> %l {
-        @out.push(%( way => 'to', rel => %l<rel>, report => %by-id{%l<to>} // %( id => %l<to>, address => %l<address>, missing => True ) ));
+        # a link to a report that is no longer here still says where it pointed
+        my $report = %by-id{%l<to>} // %(
+            id      => %l<to>,
+            address => %l<address>,
+            missing => True,
+        );
+        @out.push(%( way => 'to', rel => %l<rel>, report => $report ));
     }
     for @all -> %o {
-        for @(%o<links> // []).grep({ .<to> eq %t<id> }) -> %l {
-            @out.push(%( way => 'from', rel => %l<rel>, report => %o ));
-        }
+        my @links-to-it = @(%o<links> // []).grep({ .<to> eq %t<id> });
+        @out.push(%( way => 'from', rel => .<rel>, report => %o )) for @links-to-it;
     }
     @out.List;
+}
+
+#| A look over everything kept here, gathering what it finds.  It keeps
+#| the id of every report it read where its address says, so each link
+#| can be checked against what is really here.
+my class LookOverTheStore {
+    has Str $.place;
+    has @.found;
+    has %!ids;
+
+    #| An earlier store is carried over where it can be
+    #| (Do321::Operations::Earlier); one still here was not.
+    method look-for-an-earlier-store() {
+        return unless $!place.IO.add('.321').add('tracks').d;
+        @!found.push("an earlier 321 left .321/tracks here; it is no longer read");
+    }
+
+    #| Every file among one step's reports.  A write left half done is
+    #| said, and then passed over with anything else that is not a report.
+    method look-over-step($name, $n) {
+        my $d = reports-dir($!place, $name, $n);
+        return unless $d.d;
+        for $d.dir -> $f {
+            @!found.push("a write was left half done: {$f.relative($!place)}") if $f.basename.starts-with('.tmp-');
+            next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
+            my %tr = read-doc($f) // do { @!found.push("not a report: {$f.relative($!place)}"); next };
+            self!look-over-report(%tr, $f, report-address($name, $n, $f.basename.substr(0, 6).Int));
+        }
+    }
+
+    #| One report: where its address says, its dossier and manifest still
+    #| hashing to their digests.
+    method !look-over-report(%tr, IO::Path $f, Str $want) {
+        @!found.push("{$f.relative($!place)} says it is %tr<address>") if %tr<address> ne $want;
+        @!found.push("$want: its dossier no longer matches {%tr<dossier>}")
+            if %tr<dossier> && !get-object($!place, %tr<dossier>).defined;
+        @!found.push("$want: its manifest no longer matches {%tr<manifest>}")
+            if %tr<manifest> && !get-object($!place, %tr<manifest>).defined;
+        %!ids{%tr<id>} = $want;
+    }
+
+    #| Every link a report wrote points at a report that is here.  Looked
+    #| at last, once every report has been seen.
+    method look-over-links() {
+        self!look-over-links-of($_) for all-reports($!place);
+    }
+
+    method !look-over-links-of(%tr) {
+        for @(%tr<links> // []) -> %l {
+            next if %!ids{%l<to>}:exists;
+            @!found.push("%tr<address>: its %l<rel> link points at a report that is not here (%l<address>)");
+        }
+    }
 }
 
 #| Is everything here as it was written?  Each report where its address
 #| says, each link to a report that is here, each dossier still hashing to
 #| its digest, and no write left half done.  Reports; changes nothing.
 sub check-operations(Str $place --> List) is export {
-    my @found;
-    # an earlier store is carried over where it can be (Do321::Operations::Earlier); one still here was not
-    @found.push("an earlier 321 left .321/tracks here; it is no longer read") if $place.IO.add('.321').add('tracks').d;
-    my %ids;
+    my $look = LookOverTheStore.new(:$place);
+    $look.look-for-an-earlier-store;
     for operations($place) -> %t {
-        for steps($place, %t<name>) -> %s {
-            my $d = reports-dir($place, %t<name>, %s<n>);
-            next unless $d.d;
-            for $d.dir -> $f {
-                if $f.basename.starts-with('.tmp-') { @found.push("a write was left half done: {$f.relative($place)}"); next }
-                next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
-                my %tr = read-doc($f) // do { @found.push("not a report: {$f.relative($place)}"); next };
-                my $want = report-address(%t<name>, %s<n>, $f.basename.substr(0, 6).Int);
-                @found.push("{$f.relative($place)} says it is %tr<address>") if %tr<address> ne $want;
-                @found.push("$want: its dossier no longer matches {%tr<dossier>}") if %tr<dossier> && !get-object($place, %tr<dossier>).defined;
-                @found.push("$want: its manifest no longer matches {%tr<manifest>}") if %tr<manifest> && !get-object($place, %tr<manifest>).defined;
-                %ids{%tr<id>} = $want;
-            }
-        }
+        $look.look-over-step(%t<name>, .<n>) for steps($place, %t<name>);
     }
-    for all-reports($place) -> %tr {
-        for @(%tr<links> // []) -> %l {
-            @found.push("%tr<address>: its %l<rel> link points at a report that is not here (%l<address>)") unless %ids{%l<to>}:exists;
-        }
-    }
-    @found.List;
+    $look.look-over-links;
+    $look.found.List;
 }

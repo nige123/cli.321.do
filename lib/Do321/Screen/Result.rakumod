@@ -85,10 +85,17 @@ sub result-document(
     %doc<dataSchema> = $dataSchema if $dataSchema ne '';
     %doc<words> = [|@words] if @words;
     %doc<next>  = [|@next.map({ %( advice => .advice, command => .command ) })] if @next;
-    %doc<error> = $error
-        ?? %( code => $error.code, message => $error.message, |($error.detail ne '' ?? (detail => $error.detail) !! ()) )
-        !! Nil;
+    %doc<error> = $error ?? error-fields($error) !! Nil;
     %doc;
+}
+
+#| An error as the envelope carries it: a detail only where it has one.
+my sub error-fields($error --> Hash) {
+    %(
+        code    => $error.code,
+        message => $error.message,
+        |($error.detail ne '' ?? (detail => $error.detail) !! ()),
+    )
 }
 
 sub result-json(%doc --> Str) is export { encode-json-pretty(%doc) }

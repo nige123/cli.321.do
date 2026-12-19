@@ -39,7 +39,13 @@ use Do321::Operations;
 constant SCHEMA-DIGEST is export = 'digest.v1';
 #| How much of each list a run is told at the summary level; the rest is
 #| one address away, and the text says where.
-constant SHOWN = %( decisions => 8, findings => 8, open => 6, contradictions => 5, steps => 6 );
+constant SHOWN = %(
+    decisions      => 8,
+    findings       => 8,
+    open           => 6,
+    contradictions => 5,
+    steps          => 6,
+);
 
 my sub stamp(--> Str) { DateTime.now.utc.Str.subst(/\.\d+/, '') }
 my sub key(Str $s --> Str) { $s.lc.subst(/<[\W_]>+/, ' ', :g).trim }
@@ -80,7 +86,12 @@ my class Standing {
         return unless %l<rel> eq 'contradicts';
         %!contradicted-by{%l<to>}.push(%o<address>);
         my %b = %by-id{%l<to>} // %( address => %l<address>, headline => '(not here)' );
-        @!contradictions.push(%( report => %o<address>, says => %o<headline>, contradicts => %b<address>, said => %b<headline> ));
+        @!contradictions.push(%(
+            report      => %o<address>,
+            says        => %o<headline>,
+            contradicts => %b<address>,
+            said        => %b<headline>,
+        ));
     }
 }
 
@@ -90,22 +101,48 @@ my sub said-once(@pairs --> Array) {
     my (%seen, @out);
     for @pairs -> ($text, $from, %extra) {
         my $k = key($text) ~ (%extra<basis> ?? "\t%extra<basis>" !! '');
-        if %seen{$k}:exists { @out[%seen{$k}]<from>.push($from) unless $from eq any(@out[%seen{$k}]<from>); next }
+        next if said-before(@out, %seen, $k, $from);
         %seen{$k} = @out.elems;
         @out.push(%( :$text, from => [$from], |%extra ));
     }
     @out;
 }
 
+#| Whether this was said before.  Where it was, the report it is from
+#| joins those that said it.
+my sub said-before(@out, %seen, Str $k, $from --> Bool) {
+    return False unless %seen{$k}:exists;
+    my $item = @out[%seen{$k}];
+    $item<from>.push($from) unless $from eq any($item<from>);
+    True;
+}
+
 #| A decision whose report was contradicted since is said to be, beside it.
 my sub decisions-said(@live, %contradicted-by --> Array) {
-    said-once(@live.map(-> %o { |%o<decisions>.map({ ($_, %o<address>, (%contradicted-by{%o<id>} ?? %( contested => %contradicted-by{%o<id>}.Array ) !! %())) }) }));
+    said-once(@live.map(-> %o {
+        |%o<decisions>.map({ ($_, %o<address>, contested(%o, %contradicted-by)) })
+    }));
+}
+
+#| What else is known of a decision: who contradicted its report since.
+my sub contested(%o, %contradicted-by --> Hash) {
+    %contradicted-by{%o<id>} ?? %( contested => %contradicted-by{%o<id>}.Array ) !! %();
 }
 
 #| What was found, the best-founded first.
 my sub findings-said(@live --> Array) {
-    said-once(@live.map(-> %o { |%o<findings>.map({ (.<text>, %o<address>, %( basis => .<basis>, |(.<evidence> ?? (evidence => .<evidence>.Array) !! ()) )) }) }))
-        .sort({ BASES.first(* eq .<basis>, :k) // 9 }).Array;
+    said-once(@live.map(-> %o {
+        |%o<findings>.map({ (.<text>, %o<address>, what-is-known-of($_)) })
+    })).sort({ BASES.first(* eq .<basis>, :k) // 9 }).Array;
+}
+
+#| What else is known of a finding: its basis, and its evidence where it
+#| has some.
+my sub what-is-known-of($finding --> Hash) {
+    %(
+        basis => $finding<basis>,
+        |($finding<evidence> ?? (evidence => $finding<evidence>.Array) !! ()),
+    );
 }
 
 #| A plain list the reports keep (what is unresolved, a lesson suggested), said once.
@@ -120,14 +157,25 @@ my sub step-states(Str $place, Str $name, @steps --> Array) {
         my @ts = reports($place, $name, %s<n>.Int);
         next unless @ts;
         my %l = @ts.tail;
-        @states.push(%( step => %s<address>, objective => %s<objective>, status => %l<status>, headline => %l<headline>, latest => %l<address>, reports => @ts.elems ));
+        @states.push(%(
+            step      => %s<address>,
+            objective => %s<objective>,
+            status    => %l<status>,
+            headline  => %l<headline>,
+            latest    => %l<address>,
+            reports   => @ts.elems,
+        ));
     }
     @states;
 }
 
 my sub superseded-reports(@reports, %superseded-by --> Array) {
-    @reports.grep({ %superseded-by{.<id>} }).map({ %( report => .<address>, headline => .<headline>, by => %superseded-by{.<id>}.List,
-        decisions => .<decisions> ) }).Array;
+    @reports.grep({ %superseded-by{.<id>} }).map({ %(
+        report    => .<address>,
+        headline  => .<headline>,
+        by        => %superseded-by{.<id>}.List,
+        decisions => .<decisions>,
+    ) }).Array;
 }
 
 #| Consolidate one operation.  Returns the digest made, or why none was:
@@ -140,31 +188,52 @@ sub sweep-operation(Str $place, Str $name --> Hash) is export {
     my @ids = @reports.map(*<id>).sort;
     my $covers-digest = 'sha256:' ~ sha256-hex(@ids.join("\n").encode);
     my %last = latest-digest($place, $name) // %();
-    return %( unchanged => True, why => "{digest-address($name, %last<seq>.Int)} already covers all {@ids.elems}", digest => %last )
-        if %last && %last<coversDigest> eq $covers-digest;
+    if %last && %last<coversDigest> eq $covers-digest {
+        my $why = "{digest-address($name, %last<seq>.Int)} already covers all {@ids.elems}";
+        return %( unchanged => True, :$why, digest => %last );
+    }
 
+    my %said = what-the-reports-say($place, $name, @steps, @reports);
+    my $headline = "%t<name>: {many(@reports.elems, 'report')} over {many(%said<steps>.elems, 'step')}: "
+        ~ "{many(%said<decisions>.elems, 'decision')}, {%said<open>.elems} open, "
+        ~ "{many(%said<contradictions>.elems, 'contradiction')}";
+    my %in =
+        schema        => SCHEMA-DIGEST,
+        operation     => %t<id>,
+        operationName => $name,
+        by            => %( kind => 'runtime', name => '321 sweep' ),
+        :$headline,
+        covers        => @ids,
+        coversDigest  => $covers-digest,
+        coversCount   => @ids.elems,
+        span          => %( from => @reports.map(*<recorded>).min, to => @reports.map(*<recorded>).max ),
+        |%said,
+        note          => 'Made by 321 from what the reports say: each item is the word of the reports it names, '
+                       ~ 'not a finding of its own. '
+                       ~ 'Suggested lessons are suggestions; only a person makes one a lesson.',
+        |(%last ?? (replaces => %( id => %last<id>, address => %last<address> )) !! ());
+    publish-digest($place, $name, %in);
+}
+
+#| What an operation's reports say, consolidated: where each step stands,
+#| what was decided, found and left open, what contradicts what, what was
+#| superseded, and the lessons suggested.  A superseded report's word is
+#| kept apart from the live ones.
+my sub what-the-reports-say(Str $place, Str $name, @steps, @reports --> Hash) {
     my %by-id = all-reports($place).map({ .<id> => $_ });
     my $standing = Standing.of(@reports, %by-id);
     my %superseded-by = $standing.superseded-by;
     my @contradictions = $standing.contradictions;
     my @live = @reports.sort(*<recorded>).reverse.grep({ !%superseded-by{.<id>} });
-    my @decisions = decisions-said(@live, $standing.contradicted-by);
-    my @step-states = step-states($place, $name, @steps);
-    my @open = listed(@live, 'unresolved');
-    my @superseded = superseded-reports(@reports, %superseded-by);
-
-    my $headline = "%t<name>: {many(@reports.elems, 'report')} over {many(@step-states.elems, 'step')}: "
-        ~ "{many(@decisions.elems, 'decision')}, {@open.elems} open, {many(@contradictions.elems, 'contradiction')}";
-    my %in = schema => SCHEMA-DIGEST, operation => %t<id>, operationName => $name,
-        by => %( kind => 'runtime', name => '321 sweep' ),
-        :$headline, covers => @ids, coversDigest => $covers-digest, coversCount => @ids.elems,
-        span => %( from => @reports.map(*<recorded>).min, to => @reports.map(*<recorded>).max ),
-        steps => @step-states, decisions => @decisions, findings => findings-said(@live), open => @open,
-        :@contradictions, :@superseded, suggested => listed(@live, 'suggestedLessons'),
-        note => 'Made by 321 from what the reports say: each item is the word of the reports it names, not a finding of its own. '
-              ~ 'Suggested lessons are suggestions; only a person makes one a lesson.',
-        |(%last ?? (replaces => %( id => %last<id>, address => %last<address> )) !! ());
-    publish-digest($place, $name, %in);
+    %(
+        steps          => step-states($place, $name, @steps),
+        decisions      => decisions-said(@live, $standing.contradicted-by),
+        findings       => findings-said(@live),
+        open           => listed(@live, 'unresolved'),
+        :@contradictions,
+        superseded     => superseded-reports(@reports, %superseded-by),
+        suggested      => listed(@live, 'suggestedLessons'),
+    );
 }
 
 my sub many(Int $n, Str $w --> Str) { "$n $w" ~ ($n == 1 ?? '' !! 's') }
@@ -174,7 +243,13 @@ my sub publish-digest(Str $place, Str $name, %in --> Hash) {
     $d.mkdir;
     my $n = (digests($place, $name).map(*<seq>.Int).max max 0) + 1;
     loop {
-        my %doc = %( |%in, id => new-ulid(), seq => $n, address => digest-address($name, $n), recorded => stamp() );
+        my %doc = %(
+            |%in,
+            id       => new-ulid(),
+            seq      => $n,
+            address  => digest-address($name, $n),
+            recorded => stamp(),
+        );
         my $f = $d.add(sprintf('%06d.json', $n));
         my $tmp = $d.add('.tmp-' ~ new-ulid());
         $tmp.spurt(encode-json-pretty(%doc) ~ "\n");
@@ -191,6 +266,16 @@ sub sweep(Str $place, Str :$operation = '' --> List) is export {
     @names.map(-> $n { %( operation => $n, |sweep-operation($place, $n) ) }).List;
 }
 
+#| How each kind of item reads in a digest's summary, every one with the
+#| reports it came from.
+my sub decided-words($item --> Str) {
+    my $since = $item<contested> ?? "(contradicted since by {$item<contested>.map(&short).join(', ')}) " !! '';
+    $since ~ "$item<text> ({$item<from>.map(&short).join(', ')})";
+}
+my sub found-words($item --> Str) { "$item<text> ($item<basis>, {$item<from>.map(&short).head(2).join(', ')})" }
+my sub open-words($item --> Str) { "$item<text> ({short($item<from>[0])})" }
+my sub contradicted-words($item --> Str) { "{short($item<report>)} contradicts {short($item<contradicts>)}" }
+
 #| A digest as a run reads it.  At the summary level each list is cut to
 #| a few, newest first, and says how many more there are and where.
 sub digest-text(%d, Str $level = 'summary' --> Str) is export {
@@ -205,10 +290,10 @@ sub digest-text(%d, Str $level = 'summary' --> Str) is export {
         @items.head($k).map(&say).join('; ') ~ $more;
     }
     my @bits;
-    @bits.push('Decided: ' ~ cut('decisions', %d<decisions>, { (.<contested> ?? "(contradicted since by {.<contested>.map(&short).join(', ')}) " !! '') ~ "$_<text> ({.<from>.map(&short).join(', ')})" })) if %d<decisions>;
-    @bits.push('Found: ' ~ cut('findings', %d<findings>, { "$_<text> ($_<basis>, {.<from>.map(&short).head(2).join(', ')})" })) if %d<findings>;
-    @bits.push('Open: ' ~ cut('open', %d<open>, { "$_<text> ({short(.<from>[0])})" })) if %d<open>;
-    @bits.push('Contradicted: ' ~ cut('contradictions', %d<contradictions>, { "{short(.<report>)} contradicts {short(.<contradicts>)}" })) if %d<contradictions>;
+    @bits.push('Decided: ' ~ cut('decisions', %d<decisions>, &decided-words)) if %d<decisions>;
+    @bits.push('Found: ' ~ cut('findings', %d<findings>, &found-words)) if %d<findings>;
+    @bits.push('Open: ' ~ cut('open', %d<open>, &open-words)) if %d<open>;
+    @bits.push('Contradicted: ' ~ cut('contradictions', %d<contradictions>, &contradicted-words)) if %d<contradictions>;
     @bits.push("Superseded: {%d<superseded>.elems} reports, at $at#superseded") if %d<superseded>;
     @bits.push("Suggested lessons (not adopted): {%d<suggested>.elems}, at $at#suggested") if %d<suggested>;
     ($s, |@bits).join('. ').subst(/\s+/, ' ', :g) ~ " [runtime's digest of the reports' words]";
@@ -217,16 +302,23 @@ sub digest-text(%d, Str $level = 'summary' --> Str) is export {
 #| A digest whole, every item with the reports it came from: what a run
 #| that must judge the digest itself (n1on's review) is told.
 sub digest-full(%d --> Str) is export {
-    my @l = "%d<headline> (covers {%d<coversCount>} reports to {%d<span><to>}) [runtime's digest of the reports' words]";
+    my @l = "%d<headline> (covers {%d<coversCount>} reports to {%d<span><to>}) "
+          ~ "[runtime's digest of the reports' words]";
     my sub from(@f) { @f.map(&short).join(', ') }
     @l.push("Step {short(.<step>)} {.<status>}: {.<headline>}") for @(%d<steps> // []);
-    @l.push(.<contested> ?? "Decided, and contradicted since by {from(.<contested>)}: $_<text> ({from(.<from>)})" !! "Decided: $_<text> ({from(.<from>)})") for @(%d<decisions> // []);
+    for @(%d<decisions> // []) {
+        @l.push(.<contested>
+            ?? "Decided, and contradicted since by {from(.<contested>)}: $_<text> ({from(.<from>)})"
+            !! "Decided: $_<text> ({from(.<from>)})");
+    }
     for @(%d<findings> // []) -> %f {
         my $ev = %f<evidence> ?? ': ' ~ %f<evidence>.join(', ') !! '';
         @l.push("Found (%f<basis>$ev): %f<text> ({from(%f<from>)})");
     }
     @l.push("Open: $_<text> ({from(.<from>)})") for @(%d<open> // []);
-    @l.push("Contradiction: {short(.<report>)} ({.<says>}) contradicts {short(.<contradicts>)} ({.<said>})") for @(%d<contradictions> // []);
+    for @(%d<contradictions> // []) {
+        @l.push("Contradiction: {short(.<report>)} ({.<says>}) contradicts {short(.<contradicts>)} ({.<said>})");
+    }
     @l.push("Superseded: {short(.<report>)} ({.<headline>}) by {from(.<by>)}") for @(%d<superseded> // []);
     @l.push("Suggested lesson, not adopted: $_<text> ({from(.<from>)})") for @(%d<suggested> // []);
     @l.join("\n");
@@ -238,17 +330,27 @@ sub check-digests(Str $place --> List) is export {
     my @found;
     my %ids = all-reports($place).map({ .<id> => True });
     for operations($place) -> %t {
-        my $d = digests-dir($place, %t<name>);
-        next unless $d.d;
-        for $d.dir -> $f {
-            if $f.basename.starts-with('.tmp-') { @found.push("a write was left half done: {$f.relative($place)}"); next }
-            next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
-            my %g = (try parse-json($f.slurp)) // do { @found.push("not a digest: {$f.relative($place)}"); next };
-            my $want = digest-address(%t<name>, $f.basename.substr(0, 6).Int);
-            @found.push("{$f.relative($place)} says it is %g<address>") if %g<address> ne $want;
-            my @gone = @(%g<covers> // []).grep({ !%ids{$_} });
-            @found.push("$want covers {many(@gone.elems, 'report')} no longer here") if @gone;
-        }
+        @found.append(digest-problems($place, %t<name>, %ids));
+    }
+    @found.List;
+}
+
+#| What is wrong among one operation's digests: a write left half done, a
+#| file that is not a digest, one not where its address says, or one that
+#| covers reports no longer here.  A half-done write is said, then passed
+#| over with anything else that is not a digest.
+my sub digest-problems(Str $place, $name, %ids --> List) {
+    my $d = digests-dir($place, $name);
+    return () unless $d.d;
+    my @found;
+    for $d.dir -> $f {
+        @found.push("a write was left half done: {$f.relative($place)}") if $f.basename.starts-with('.tmp-');
+        next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
+        my %g = (try parse-json($f.slurp)) // do { @found.push("not a digest: {$f.relative($place)}"); next };
+        my $want = digest-address($name, $f.basename.substr(0, 6).Int);
+        @found.push("{$f.relative($place)} says it is %g<address>") if %g<address> ne $want;
+        my @gone = @(%g<covers> // []).grep({ !%ids{$_} });
+        @found.push("$want covers {many(@gone.elems, 'report')} no longer here") if @gone;
     }
     @found.List;
 }

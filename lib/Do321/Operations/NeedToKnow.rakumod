@@ -35,16 +35,16 @@ constant DEFAULT-BUDGET is export = 1200;
 
 #| What a reason is called, in the order a report is wanted.
 constant WHY = %(
-    named     => 'named for this action',
-    waits-on  => 'left by a step this one waits on',
-    this-step => 'left earlier on this step',
-    linked    => 'linked from a report taken',
-    words     => 'says words this step is about',
-    digest    => 'the operation\'s reports, consolidated by sweep',
-    named-by  => 'named by a report taken',
+    named          => 'named for this action',
+    waits-on       => 'left by a step this one waits on',
+    this-step      => 'left earlier on this step',
+    linked         => 'linked from a report taken',
+    words          => 'says words this step is about',
+    digest         => 'the operation\'s reports, consolidated by sweep',
+    named-by       => 'named by a report taken',
     waited-routine => 'left by a step this one waits on: routine, with no decision, finding or question',
-    upstream  => 'left further back along what this step waits on: what it decided, found or left open',
-    superseding => 'supersedes a report this step would be told: what stands in its place',
+    upstream       => 'left further back along what this step waits on: what it decided, found or left open',
+    superseding    => 'supersedes a report this step would be told: what stands in its place',
 );
 constant MANDATORY = <named waits-on>;
 #| Mandatory understanding beyond this many times the budget is not
@@ -57,8 +57,16 @@ sub tokens-of(Str $s --> Int) is export { ($s.chars / 4).ceiling }
 #| The reason a thing was taken, as the dossier line says it: short,
 #| since it is on every line the action reads.
 constant WHY-SHORT is export = %(
-    named => 'named', waits-on => 'waited on', this-step => 'this step', linked => 'linked', words => 'related',
-    digest => 'digest', named-by => 'named by a report', waited-routine => 'waited on, routine', upstream => 'further back', superseding => 'supersedes one',
+    named          => 'named',
+    waits-on       => 'waited on',
+    this-step      => 'this step',
+    linked         => 'linked',
+    words          => 'related',
+    digest         => 'digest',
+    named-by       => 'named by a report',
+    waited-routine => 'waited on, routine',
+    upstream       => 'further back',
+    superseding    => 'supersedes one',
 );
 
 #| What one thing costs the action: its text and the line that carries it.
@@ -83,15 +91,21 @@ sub report-text(%t, Str $level --> Str) is export {
     if $level ne 'headline' {
         $s ~= ". %t<summary>" if %t<summary> ne '' && %t<summary> ne %t<headline>;
         # a finding with its basis, and where its evidence is, so it can be checked
-        $s ~= '. Found: ' ~ %t<findings>.map({ "$_<text> ($_<basis>" ~ (.<evidence> ?? ": {.<evidence>.join(', ')}" !! '') ~ ')' }).join('; ') if %t<findings>;
+        $s ~= '. Found: ' ~ %t<findings>.map({ finding-text($_) }).join('; ') if %t<findings>;
         $s ~= '. Decided: ' ~ %t<decisions>.join('; ') if %t<decisions>;
         $s ~= '. Open: ' ~ %t<unresolved>.join('; ') if %t<unresolved>;
     }
     # what it says of other reports, so a disagreement is told as one
     for @(%t<links> // []).grep({ .<rel> eq any(<contradicts supersedes>) }) -> %l {
-        $s ~= ". {%l<rel> eq 'contradicts' ?? 'Contradicts' !! 'Supersedes'} {(%l<address> // %l<to>).subst('local/operation/', '')}";
+        my $says = %l<rel> eq 'contradicts' ?? 'Contradicts' !! 'Supersedes';
+        $s ~= ". $says {(%l<address> // %l<to>).subst('local/operation/', '')}";
     }
     $s.subst(/\s+/, ' ', :g).trim ~ " [$basis]";
+}
+
+#| A finding with its basis, and where its evidence is, so it can be checked.
+my sub finding-text($f --> Str) {
+    "$f<text> ($f<basis>" ~ ($f<evidence> ?? ": {$f<evidence>.join(', ')}" !! '') ~ ')';
 }
 
 #| The links of a report that say one of these things of another.
@@ -184,7 +198,11 @@ my class Wanted {
     }
 
     method !leave-to-digest(%report, %digest) {
-        @!in-digest.push(%( address => %report<address>, id => %report<id>, why => "in the digest {%!covered-by{%report<id>}<address>}" ));
+        @!in-digest.push(%(
+            address => %report<address>,
+            id      => %report<id>,
+            why     => "in the digest {%!covered-by{%report<id>}<address>}",
+        ));
         @!candidates.push(%( digest => %digest, why => 'digest' )) unless %!seen{%digest<id>}++;
     }
 
@@ -204,29 +222,39 @@ my class Wanted {
     }
 
     method want-digests-named-by(%report, Bool $mandatory) {
-        for @(%report<digests> // []) -> $address {
-            my %found = resolve($!place, $address);
-            if %found<kind> && %found<kind> eq 'digest' { self.want-digest(%found<digest>, 'named-by', :$mandatory); next }
-            @!problems.push("%report<address> names $address: " ~ (%found<error> // 'not a digest'));
-        }
+        self!want-digest-named-by(%report, $_, $mandatory) for @(%report<digests> // []);
+    }
+
+    #| One digest a report names, or the problem with the name.
+    method !want-digest-named-by(%report, $address, Bool $mandatory) {
+        my %found = resolve($!place, $address);
+        return self.want-digest(%found<digest>, 'named-by', :$mandatory) if %found<kind> && %found<kind> eq 'digest';
+        @!problems.push("%report<address> names $address: " ~ (%found<error> // 'not a digest'));
     }
 
     #| What the caller named: taken whatever else is chosen.  A name that is
     #| no report or digest here is a problem said, never dropped in silence.
     method !take-named(@named) {
-        for @named -> $n {
-            my %found = resolve($!place, ~$n, current => %( operation => %!operation<name> ));
-            if %found<kind> && %found<kind> eq 'digest' { self.want-digest(%found<digest>, 'named', :mandatory); next }
-            if %found<error> || %found<kind> ne 'report' { @!problems.push("$n: " ~ (%found<error> // "a %found<kind>, not a report or a digest")); next }
-            self.want(%found<report>, 'named');
+        self!take-one-named($_) for @named;
+    }
+
+    #| One name: a digest, a report, or a problem said.
+    method !take-one-named($n) {
+        my %found = resolve($!place, ~$n, current => %( operation => %!operation<name> ));
+        return self.want-digest(%found<digest>, 'named', :mandatory) if %found<kind> && %found<kind> eq 'digest';
+        if %found<error> || %found<kind> ne 'report' {
+            @!problems.push("$n: " ~ (%found<error> // "a %found<kind>, not a report or a digest"));
+            return;
         }
+        self.want(%found<report>, 'named');
     }
 
     #| What the steps this one waits on left.
     method !take-waited-on() {
         for @(%!step<after> // []) -> $n {
             my @left = reports($!place, %!operation<name>, $n.Int);
-            @!problems.push("{step-address(%!operation<name>, $n.Int)} is waited on and has left no report yet") unless @left;
+            @!problems.push("{step-address(%!operation<name>, $n.Int)} is waited on and has left no report yet")
+                unless @left;
             self!take-left-by-waited-step($_.value, latest => $_.key == 0) for @left.reverse.pairs;
         }
     }
@@ -293,12 +321,18 @@ my class Wanted {
         @!placed.push(%candidate);
         return unless %candidate<report> && %!superseded-by{%candidate<report><id>} && %candidate<why> ne 'named';
         my $must = %candidate<why> eq any(MANDATORY) || so %candidate<mandatory>;
-        for @(%!superseded-by{%candidate<report><id>}) -> $address {
-            my %newer = %!by-address{$address} // next;
-            with @!candidates.first({ .<report> && .<report><id> eq %newer<id> }) { .<mandatory> ||= $must; next }
-            next if %!seen{%newer<id>}++;
-            self!place(%( report => %newer, why => 'superseding', mandatory => $must ));
-        }
+        self!place-newer($_, $must) for @(%!superseded-by{%candidate<report><id>});
+    }
+
+    #| The report at an address that supersedes one just placed: made a
+    #| must where it is already wanted, otherwise placed right after it.
+    #| $must may be a junction (from `eq any(MANDATORY)`): Mu keeps it
+    #| whole rather than calling this once for each of its values.
+    method !place-newer($address, Mu $must) {
+        my %newer = %!by-address{$address} // return;
+        with @!candidates.first({ .<report> && .<report><id> eq %newer<id> }) { .<mandatory> ||= $must; return }
+        return if %!seen{%newer<id>}++;
+        self!place(%( report => %newer, why => 'superseding', mandatory => $must ));
     }
 }
 
@@ -337,10 +371,21 @@ my class Fitting {
         return self!leave-out(%d, 'every report it covers is taken itself') if !$mandatory && $adds-nothing;
         # whole when it fits: the digest is the entry point to everything before
         my ($level, $text) = self!fullest-that-fits(%c);
-        return self!leave-out(%d, "over the budget of $!budget tokens; " ~ WHY{%c<why>}) if !$mandatory && self!over-budget(%c, $text);
+        return self!leave-out(%d, "over the budget of $!budget tokens; " ~ WHY{%c<why>})
+            if !$mandatory && self!over-budget(%c, $text);
         $!used += cost(%c, $text);
-        @!done.push(%( address => %d<address>, id => %d<id>, why => %c<why>, reason => WHY{%c<why>}, :$level, :$text,
-                       tokens => cost(%c, $text), :$mandatory, covers => %d<coversCount>, kind => 'digest' ));
+        @!done.push(%(
+            address => %d<address>,
+            id      => %d<id>,
+            why     => %c<why>,
+            reason  => WHY{%c<why>},
+            :$level,
+            :$text,
+            tokens  => cost(%c, $text),
+            :$mandatory,
+            covers  => %d<coversCount>,
+            kind    => 'digest',
+        ));
     }
 
     #| A digest at the fullest level there is room for; its headline when
@@ -362,12 +407,21 @@ my class Fitting {
         my $level = %c<why> eq 'waited-routine' ?? 'headline' !! 'summary';
         $level = 'headline' if self!over-budget(%c, report-text(%t, $level));
         my $text = report-text(%t, $level);
-        return self!leave-out(%t, "over the budget of $!budget tokens; " ~ WHY{%c<why>}) if !$mandatory && self!over-budget(%c, $text);
+        return self!leave-out(%t, "over the budget of $!budget tokens; " ~ WHY{%c<why>})
+            if !$mandatory && self!over-budget(%c, $text);
         $!used += cost(%c, $text);
         my @contradicted-by = @($!wanted.contradicted-by{%t<id>} // []);
-        @!done.push(%( address => %t<address>, id => %t<id>, why => %c<why>, reason => WHY{%c<why>}, :$level, :$text,
-                       tokens => cost(%c, $text), :$mandatory,
-                       |(@contradicted-by ?? (contradictedBy => @contradicted-by.List) !! ()) ));
+        @!done.push(%(
+            address => %t<address>,
+            id      => %t<id>,
+            why     => %c<why>,
+            reason  => WHY{%c<why>},
+            :$level,
+            :$text,
+            tokens  => cost(%c, $text),
+            :$mandatory,
+            |(@contradicted-by ?? (contradictedBy => @contradicted-by.List) !! ()),
+        ));
     }
 }
 
@@ -376,15 +430,40 @@ my class Fitting {
 my sub what-comes-next(Wanted $wanted, @done --> List) {
     my %step = $wanted.step;
     my @next;
-    for steps($wanted.place, $wanted.operation<name>).grep({ (%step<n>.Int) ∈ @(.<after> // []).map(*.Int) }) -> %s {
-        @next.push(%( address => %s<address>, text => "%s<objective> (waits on this step)", why => 'waits on this step' ));
+    my @waiting = steps($wanted.place, $wanted.operation<name>).grep({ (%step<n>.Int) ∈ @(.<after> // []).map(*.Int) });
+    for @waiting -> %s {
+        @next.push(%(
+            address => %s<address>,
+            text    => "%s<objective> (waits on this step)",
+            why     => 'waits on this step',
+        ));
     }
     for @done.grep({ !.<kind> }) -> %d {
         my %t = $wanted.by-id{%d<id>};
-        @next.push(%( address => %d<address>, text => ~$_, why => 'left open by a report taken', open => True )) for @(%t<unresolved> // []);
-        @next.push(%( address => %d<address>, text => "said to come next: $_", why => 'named next by a report taken' )) for @(%t<next> // []);
+        @next.append(left-for-later(%d<address>, %t));
     }
     @next.List;
+}
+
+#| What one report taken left open, then what it said comes next.
+my sub left-for-later($address, %t --> List) {
+    my @later;
+    for @(%t<unresolved> // []) {
+        @later.push(%(
+            address => $address,
+            text    => ~$_,
+            why     => 'left open by a report taken',
+            open    => True,
+        ));
+    }
+    for @(%t<next> // []) {
+        @later.push(%(
+            address => $address,
+            text    => "said to come next: $_",
+            why     => 'named next by a report taken',
+        ));
+    }
+    @later.List;
 }
 
 #| The dossier of one step.  @named are addresses or ids the caller wants
@@ -407,18 +486,59 @@ sub need-to-know(Str $place, Str $step-address, :@named = (), Int :$budget = DEF
     # what is mandatory may go past the budget; that is said, never silent
     my $mand = @done.grep(*<mandatory>).map(*<tokens>).sum;
     my @problems = $wanted.problems;
-    @problems.push("what it must have is $mand tokens (an estimate), over the budget of $budget; each such item is at its shortest") if $mand > $budget;
+    @problems.push("what it must have is $mand tokens (an estimate), over the budget of $budget; "
+                 ~ "each such item is at its shortest") if $mand > $budget;
     my %operation = $wanted.operation;
     my %step = $wanted.step;
-    %( schema => 'dossier.v1', place => $place.IO.basename,
-       core => %( operation => %operation<address>, title => %operation<title> // '', step => %step<address>, objective => %step<objective>,
-                  iz4 => %( file => ($place.IO.add('IZ4').e ?? 'IZ4' !! Nil), told => 'whole, by the runtime, on every run' ) ),
-       done => @done, omitted => @omitted, next => @next,
-       now => %( step => %step<address>, objective => %step<objective>, inFlight => in-flight($place, :not(%step<address>)) ),
-       considered => $wanted.all.elems, tokens => $fitting.used + tokens-of(%step<objective>) + @next.map({ tokens-of(.<text>) }).sum,
-       tokenBasis => TOKEN-BASIS, budget => $budget, problems => @problems, mandatoryTokens => $mand,
-       |($mand > $budget * CEILING-FACTOR ?? (error => "what this step must have is $mand tokens (an estimate), past {CEILING-FACTOR} times the budget of $budget: name fewer reports, or sweep the operations it waits on, and ask again") !! ()),
-       ms => ((now - $t0) * 1000).round );
+    %(
+        schema          => 'dossier.v1',
+        place           => $place.IO.basename,
+        core            => core-of($place, %operation, %step),
+        done            => @done,
+        omitted         => @omitted,
+        next            => @next,
+        now             => now-of($place, %step),
+        considered     => $wanted.all.elems,
+        tokens          => $fitting.used + tokens-of(%step<objective>) + @next.map({ tokens-of(.<text>) }).sum,
+        tokenBasis      => TOKEN-BASIS,
+        budget          => $budget,
+        problems        => @problems,
+        mandatoryTokens => $mand,
+        |past-the-ceiling($mand, $budget),
+        ms              => ((now - $t0) * 1000).round,
+    );
+}
+
+#| CORE: what the step is for, on what operation, and the project's IZ4,
+#| which the runtime tells whole and is only named here.
+my sub core-of(Str $place, %operation, %step --> Hash) {
+    %(
+        operation => %operation<address>,
+        title     => %operation<title> // '',
+        step      => %step<address>,
+        objective => %step<objective>,
+        iz4       => %(
+            file => ($place.IO.add('IZ4').e ?? 'IZ4' !! Nil),
+            told => 'whole, by the runtime, on every run',
+        ),
+    );
+}
+
+#| NOW: this step, and the other actions in flight in this place.
+my sub now-of(Str $place, %step --> Hash) {
+    %(
+        step      => %step<address>,
+        objective => %step<objective>,
+        inFlight  => in-flight($place, :not(%step<address>)),
+    );
+}
+
+#| Past the ceiling, what the step must have is refused with the reason:
+#| never a context the action cannot hold.
+my sub past-the-ceiling($mand, $budget --> List) {
+    return () unless $mand > $budget * CEILING-FACTOR;
+    (error => "what this step must have is $mand tokens (an estimate), past {CEILING-FACTOR} times the budget "
+            ~ "of $budget: name fewer reports, or sweep the operations it waits on, and ask again",);
 }
 
 #| Actions compiled for a step here and not yet ended: other work in

@@ -251,7 +251,10 @@ my sub table-lines(Table $t, Int $width, Bool :$colour, Bool :$utf8 --> List) {
     my @wide = (^$count).map(-> $i {
         ((@rows.map({ cell-text(.[$i], :$utf8).chars }), ($t.heads[$i] // '').chars).flat).max
     });
-    my $columns = Columns.new(:$count, :$colour, :$utf8, span => (^$count).map(-> $i { @wide[$i] + ($i == $count - 1 ?? 0 !! 2) }).Array);
+    # each column's room is its widest cell and the gap to the next; the
+    # last column has no next
+    my @span = (^$count).map(-> $i { @wide[$i] + ($i == $count - 1 ?? 0 !! 2) }).Array;
+    my $columns = Columns.new(:$count, :$colour, :$utf8, :@span);
     $columns.fit-into($width - 2);
     my @out;
     @out.push($columns.lay($t.heads, :head)) if $t.heads;
@@ -337,7 +340,8 @@ my sub said-lines(Said $s, Int $width, Bool :$colour, Bool :$utf8 --> List) {
 my sub byline-lines(Byline $b, Int $width, Bool :$colour, Bool :$utf8 --> List) {
     my $dot = $utf8 ?? '·' !! '-';
     my $mark = $b.mark ne '' ?? ($utf8 ?? $b.mark !! $b.name.substr(0, 1).uc) ~ ' ' !! '';
-    my @tail = $b.byline, ("{$b.id} {$b.version}".trim ~ ($b.id ne '' ?? ($b.signed ?? ', signed' !! ', unsigned') !! ''));
+    my $signed = $b.id ne '' ?? ($b.signed ?? ', signed' !! ', unsigned') !! '';
+    my @tail = $b.byline, "{$b.id} {$b.version}".trim ~ $signed;
     my $rest = @tail.grep(* ne '').join(" $dot ");
     my $who  = $mark ~ $b.name;
     # the name stays with the mark; the words that describe it give way to
@@ -361,7 +365,10 @@ my sub step-lines(Str $label, Step $s, Int $width, Bool :$colour --> List) {
 
 #| A screen as lines.  The words are the same whatever the switches say;
 #| only the ink and the marks change.
-sub screen-lines(Screen $s, Int :$width = screen-width(), Bool :$colour = False, Bool :$utf8 = True --> List) is export {
+sub screen-lines(Screen $s,
+                 Int  :$width  = screen-width(),
+                 Bool :$colour = False,
+                 Bool :$utf8   = True --> List) is export {
     my $dot = $utf8 ?? '·' !! '-';
     my @out;
     # the lockup, then the words the person typed.  '321' alone is the
@@ -373,19 +380,13 @@ sub screen-lines(Screen $s, Int :$width = screen-width(), Bool :$colour = False,
     my @title = wrap($words, $width - 4);
     @out.push($lockup ~ ' ' ~ ink(@title[0], 'bold', :$colour));
     @out.push('    ' ~ ink($_, 'bold', :$colour)) for @title[1 .. *];
-    @out.append(wrap($s.subtitle.grep(* ne '').join(" $dot "), $width - 4).map({ ink('    ' ~ $_, 'dim', :$colour) })) if $s.subtitle.grep(* ne '');
+    my $subtitle = $s.subtitle.grep(* ne '').join(" $dot ");
+    @out.append(wrap($subtitle, $width - 4).map({ ink('    ' ~ $_, 'dim', :$colour) })) if $subtitle ne '';
     @out.append(byline-lines($s.byline, $width, :$colour, :$utf8)) with $s.byline;
 
     for $s.blocks -> $b {
         @out.push('');
-        given $b {
-            when Rows    { @out.append(row-lines($_, $width, :$colour)) for .rows }
-            when Table   { @out.append(table-lines($_, $width, :$colour, :$utf8)) }
-            when Upshot { @out.append(upshot-lines($_, $width, :$colour, :$utf8)) }
-            when Said    { @out.append(said-lines($_, $width, :$colour, :$utf8)) }
-            when Note    { @out.append(wrap(.text, $width - 2).map({ '  ' ~ ink($_, 'dim', :$colour) })) }
-            when Legend  { @out.append(.marks.map(-> $m { '  ' ~ $m.label ~ ' ' ~ ink($m.value, 'dim', :$colour) })) }
-        }
+        @out.append(block-lines($b, $width, :$colour, :$utf8));
     }
 
     if $s.next || $s.then {
@@ -400,9 +401,27 @@ sub screen-lines(Screen $s, Int :$width = screen-width(), Bool :$colour = False,
     @out.List;
 }
 
+#| One block of a screen as lines, each kind drawn in its own way.
+my sub block-lines($b, Int $width, Bool :$colour, Bool :$utf8 --> List) {
+    my @out;
+    given $b {
+        when Rows    { @out.append(row-lines($_, $width, :$colour)) for .rows }
+        when Table   { @out.append(table-lines($_, $width, :$colour, :$utf8)) }
+        when Upshot  { @out.append(upshot-lines($_, $width, :$colour, :$utf8)) }
+        when Said    { @out.append(said-lines($_, $width, :$colour, :$utf8)) }
+        when Note    { @out.append(wrap(.text, $width - 2).map({ '  ' ~ ink($_, 'dim', :$colour) })) }
+        when Legend  { @out.append(.marks.map(-> $m { '  ' ~ $m.label ~ ' ' ~ ink($m.value, 'dim', :$colour) })) }
+    }
+    @out.List;
+}
+
 #| A screen onto a handle: air above and below where a person is reading,
 #| nothing added where a tool is.
-sub say-screen($w, Screen $s, Int :$width = screen-width(), Bool :$colour = False, Bool :$utf8 = True, Bool :$air = False) is export {
+sub say-screen($w, Screen $s,
+               Int  :$width  = screen-width(),
+               Bool :$colour = False,
+               Bool :$utf8   = True,
+               Bool :$air    = False) is export {
     $w.say('') if $air;
     $w.say($_) for screen-lines($s, :$width, :$colour, :$utf8);
     $w.say('') if $air;
@@ -419,7 +438,11 @@ sub took(Duration $d --> Str) is export {
 #| One line for work whose size is known: the stage, a bar of that share,
 #| the count, how long so far, and what it is on right now.  The share is
 #| only ever done over total; nothing is invented.
-sub bar-line(Str $stage, Int $done, Int $total, Duration $elapsed, Str :$detail = '', Int :$width = screen-width(), Bool :$utf8 = True, Bool :$colour = False --> Str) is export {
+sub bar-line(Str $stage, Int $done, Int $total, Duration $elapsed,
+             Str  :$detail = '',
+             Int  :$width  = screen-width(),
+             Bool :$utf8   = True,
+             Bool :$colour = False --> Str) is export {
     die 'a bar needs a total above zero; use a spinner where the size is unknown' if $total <= 0;
     my $cells = 12;
     my $full = ($done / $total * $cells).Int;
@@ -439,7 +462,12 @@ my constant @SPIN-PLAIN = '|', '/', '-', '\\';
 #| One line for work whose size is not known: a turning mark, the stage it
 #| is in by name, and how long it has been there.  A spinner without a
 #| stage name says only that something is happening, which is not news.
-sub spin-line(Str $stage, Int $tick, Duration $elapsed, Str :$detail = '', Str :$hint = '', Int :$width = screen-width(), Bool :$utf8 = True, Bool :$colour = False --> Str) is export {
+sub spin-line(Str $stage, Int $tick, Duration $elapsed,
+              Str  :$detail = '',
+              Str  :$hint   = '',
+              Int  :$width  = screen-width(),
+              Bool :$utf8   = True,
+              Bool :$colour = False --> Str) is export {
     die 'a spinner needs the name of the stage it is in' if $stage.trim eq '';
     my @f = $utf8 ?? @SPIN !! @SPIN-PLAIN;
     my $plain = "  {@f[0]} $stage  {took($elapsed)}";
