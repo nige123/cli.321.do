@@ -235,6 +235,13 @@
     "Do321::Operations::Schedule::Words": "lib/Do321/Operations/Schedule/Words.rakumod",
     "Do321::Learn::Words": "lib/Do321/Learn/Words.rakumod",
     "Do321::Sys::Words": "lib/Do321/Sys/Words.rakumod",
+    "Do321::Harness::Words": "lib/Do321/Harness/Words.rakumod",
+    "Do321::Harness::Enforcement::Words": "lib/Do321/Harness/Enforcement/Words.rakumod",
+    "Do321::Harness::Names::Words": "lib/Do321/Harness/Names/Words.rakumod",
+    "Do321::Harness::Models::Words": "lib/Do321/Harness/Models/Words.rakumod",
+    "Do321::Harness::Recommend::Words": "lib/Do321/Harness/Recommend/Words.rakumod",
+    "Do321::Bench::Words": "lib/Do321/Bench/Words.rakumod",
+    "Do321::Bench::Terrain::Words": "lib/Do321/Bench/Terrain/Words.rakumod",
     "Do321::CLI::Wire": "lib/Do321/CLI/Wire.rakumod"
   }
 }

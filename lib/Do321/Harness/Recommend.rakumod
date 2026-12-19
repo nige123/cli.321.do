@@ -2,6 +2,7 @@ unit module Do321::Harness::Recommend;
 
 use Do321::Learn;
 use Do321::Figures;
+use Do321::Harness::Recommend::Words;
 
 #| Which harness to run an agent on, as advice.
 #|
@@ -63,7 +64,7 @@ sub recommend-harness(@may, @work --> Hash) is export {
         pick      => '',
         basis     => 'none',
         why       => '';
-    return %( |%r, why => 'no harness here may have this work' ) unless @may;
+    return %( |%r, why => NO-HARNESS-MAY-HAVE-THIS-WORK ) unless @may;
     my $first = @may[0];
     my @enough = @rows.grep(*<enough>);
     return %( |%r, pick => $first, basis => 'order', why => why-in-order(@may) ) if @enough.elems == 0;
@@ -73,20 +74,13 @@ sub recommend-harness(@may, @work --> Hash) is export {
 
 #| Why the order is the advice when no harness has enough judged runs.
 my sub why-in-order(@may --> Str) {
-    @may.elems == 1
-        ?? 'it is the only harness here that may have this work'
-        !! "no harness has {MIN-SAMPLE} judged runs of this agent yet, so there is nothing to tell them apart; "
-           ~ "this is the order 321 takes them in";
+    @may.elems == 1 ?? THE-ONLY-HARNESS-THAT-MAY !! nothing-to-tell-them-apart-yet(MIN-SAMPLE);
 }
 
 #| Why the order is the advice when only one harness has enough judged
 #| runs: one alone is not a comparison.
 my sub why-only-one(@may, %e --> Str) {
-    @may.elems == 1
-        ?? "it is the only harness here that may have this work; "
-           ~ "%e<accepted> of %e<judged> judged runs on it were accepted"
-        !! "only %e<harness> has enough judged runs to say anything (%e<accepted> of %e<judged> accepted), "
-           ~ "and one harness alone is not a comparison; this is the order 321 takes them in";
+    @may.elems == 1 ?? the-only-harness-and-its-record(%e) !! only-one-has-enough-judged-runs(%e);
 }
 
 #| Two or more have enough judged runs: the pick, the basis and why.
@@ -97,13 +91,12 @@ my sub weighed($first, @enough --> Hash) {
     my @best = @enough.sort({ -share($_) });
     my ($a, $b) = @best[0], @best[1];
     if share($a) == share($b) {
-        my $said = @enough.map({ "{.<harness>} {.<accepted>} of {.<judged>} accepted" }).join(', ');
-        my $why = "nothing between them on what was said: " ~ $said ~ '; this is the order 321 takes them in';
+        my $said = @enough.map({ its-runs-accepted($_) }).join(', ');
+        my $why = nothing-between-them($said);
         return %( pick => $first, basis => 'level', :$why );
     }
     my $thin = @enough.map(*<judged>).min < 10;
-    my $against = @best[1 .. *].map({ "{.<harness>} {.<accepted>} of {.<judged>}" }).join(', ');
-    my $why = "{$a<harness>} {$a<accepted>} of {$a<judged>} judged runs accepted, against " ~ $against
-        ~ ($thin ?? '; few runs, so a lean and not a finding' !! '');
+    my $against = @best[1 .. *].map({ its-runs-against($_) }).join(', ');
+    my $why = ahead-on-judged-runs($a, $against, few-runs => $thin);
     %( pick => $a<harness>, basis => 'evidence', :$why );
 }

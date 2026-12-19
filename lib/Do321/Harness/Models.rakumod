@@ -20,6 +20,7 @@ unit module Do321::Harness::Models;
 #| is used only to estimate; what a run cost is what its harness reported.
 
 use Do321::JSON;
+use Do321::Harness::Models::Words;
 
 constant SCHEMA-MODEL-CONNECTOR is export = 'model-connector.v1';
 constant ACCESS-HARNESS is export = 'harness';
@@ -129,35 +130,35 @@ sub secret-keys($doc --> List) { $doc.keys.grep({ .lc eq 'apikey' | 'key' | 'tok
 #| A connector document, checked.  Returns the problems, none when sound.
 sub connector-problems(%c --> List) is export {
     my @p;
-    @p.push("schema must be {SCHEMA-MODEL-CONNECTOR}") unless (%c<schema> // '') eq SCHEMA-MODEL-CONNECTOR;
-    @p.push('provider must be a lower-case name')
+    @p.push(schema-must-be(SCHEMA-MODEL-CONNECTOR)) unless (%c<schema> // '') eq SCHEMA-MODEL-CONNECTOR;
+    @p.push(PROVIDER-MUST-BE-A-LOWER-CASE-NAME)
         unless (%c<provider> // '') ~~ Str && (%c<provider> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
-    @p.push('access must be harness or runtime') unless (%c<access> // '') eq ACCESS-HARNESS | ACCESS-RUNTIME;
-    @p.push('auth.kind must be stated') unless (%c<auth> // {}) ~~ Associative && ((%c<auth> // {})<kind> // '') ne '';
+    @p.push(ACCESS-MUST-BE-HARNESS-OR-RUNTIME) unless (%c<access> // '') eq ACCESS-HARNESS | ACCESS-RUNTIME;
+    @p.push(AUTH-KIND-MUST-BE-STATED) unless (%c<auth> // {}) ~~ Associative && ((%c<auth> // {})<kind> // '') ne '';
     my @m = @(%c<models> // []);
-    @p.push('models must list at least one model') unless @m;
+    @p.push(MODELS-MUST-LIST-ONE) unless @m;
     for @m.kv -> $i, $m { @p.append(problems-of-a-model($m, $i)) }
-    @p.push('a connector names where a credential is kept and never holds one')
+    @p.push(A-CONNECTOR-HOLDS-NO-CREDENTIAL)
         if (%c<auth> // {}) ~~ Associative && secret-keys(%c<auth> // {});
     @p.List;
 }
 
 #| What is wrong with the model at place $i of a connector's list.
 my sub problems-of-a-model($m, $i --> List) {
-    return ("models[$i] must be an object",) unless $m ~~ Associative;
+    return (a-model-must-be-an-object($i),) unless $m ~~ Associative;
     my @p;
-    @p.push("models[$i].tier must be one of {tiers().join(', ')}") unless tier-rank(($m<tier> // '').Str) >= 0;
-    @p.push("models[$i] needs an id or an alias") if ($m<id> // '') eq '' && ($m<alias> // '') eq '';
+    @p.push(its-tier-must-be-one-of($i, tiers())) unless tier-rank(($m<tier> // '').Str) >= 0;
+    @p.push(a-model-needs-an-id-or-an-alias($i)) if ($m<id> // '') eq '' && ($m<alias> // '') eq '';
     for @($m<efforts> // []) -> $e {
-        @p.push("models[$i].efforts: '$e' is not an effort setting") unless effort-rank($e.Str) >= 0;
+        @p.push(is-not-an-effort-setting($i, $e)) unless effort-rank($e.Str) >= 0;
     }
     with $m<price> -> $pr {
         my $priced = $pr ~~ Associative && $pr<input> ~~ Numeric && $pr<output> ~~ Numeric;
-        @p.push("models[$i].price needs input and output") unless $priced;
+        @p.push(its-price-needs-input-and-output($i)) unless $priced;
     }
     # A secret never belongs in a connector: it names where a credential
     # is, and holds none.
-    @p.push("models[$i] must not carry a key") if secret-keys($m);
+    @p.push(a-model-must-not-carry-a-key($i)) if secret-keys($m);
     @p.List;
 }
 
@@ -199,7 +200,7 @@ sub catalogue(IO::Path $home --> List) is export {
     my @files = $dir.d ?? $dir.dir.grep({ .basename.ends-with('.json') }).sort(*.basename) !! ();
     for @files -> $f {
         my $c = try parse-json($f.slurp);
-        unless $c ~~ Associative { @skipped.push("{$f.basename}: not a JSON object"); next }
+        unless $c ~~ Associative { @skipped.push(is-not-a-json-object($f.basename)); next }
         my @p = connector-problems($c);
         if @p { @skipped.push("{$f.basename}: {@p[0]}"); next }
         @order.push($c<provider>) unless %by{$c<provider>}:exists;

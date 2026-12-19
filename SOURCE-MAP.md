@@ -63,6 +63,8 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Async.rakumod` | the two concurrency primitives the runtime is built on |
 | `lib/Do321/Bench.rakumod` | the benchmark: the same work from the same start, compared |
 | `lib/Do321/Bench/Terrain.rakumod` | what an agent is told of earlier work, measured without a model |
+| `lib/Do321/Bench/Terrain/Words.rakumod` | what the offline measurement of Terrain says: the title of its table and the words to read it by |
+| `lib/Do321/Bench/Words.rakumod` | what the benchmark says: a task or arm that is not well made, the history an arm is told, the reports of results and of harness versions |
 | `lib/Do321/CLI.rakumod` | the front door: which command was asked for, and the module that answers it |
 | `lib/Do321/CLI/AgentNamed.rakumod` | loading the agent a person named, and its byline |
 | `lib/Do321/CLI/Command/Agent.rakumod` | 321 AGENT REQUEST, a run typed by hand |
@@ -181,13 +183,18 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Harness/Codex.rakumod` | driving OpenAI's codex CLI |
 | `lib/Do321/Harness/Command.rakumod` | a harness taught by describing its command line |
 | `lib/Do321/Harness/Enforcement.rakumod` | what actually protects a piece of work on one harness |
+| `lib/Do321/Harness/Enforcement/Words.rakumod` | what a status of enforcement says: its lines, the one-row verdict, the warnings, what an install came to |
 | `lib/Do321/Harness/Models.rakumod` | what the runtime knows about the models a harness can be asked for |
+| `lib/Do321/Harness/Models/Words.rakumod` | what is wrong with a model connector: the problems a connector document is checked for |
 | `lib/Do321/Harness/Names.rakumod` | harnesses as Mission Control names and shows them |
+| `lib/Do321/Harness/Names/Words.rakumod` | what is said of a harness where it is named and shown: a steer, what it was held to, its native capabilities, why it cannot be asked for, the matrix cells |
 | `lib/Do321/Harness/Notes.rakumod` | what 321 has learnt about driving each harness |
 | `lib/Do321/Harness/Pi.rakumod` | driving the Pi coding agent |
 | `lib/Do321/Harness/Reading.rakumod` | reading what a harness says: a field that may not be text, a first line cut to length |
 | `lib/Do321/Harness/Recommend.rakumod` | which harness to run an agent on, as advice |
+| `lib/Do321/Harness/Recommend/Words.rakumod` | why a harness is the advice: the why of a harness recommendation |
 | `lib/Do321/Harness/Versions.rakumod` | which version of a harness is trusted here |
+| `lib/Do321/Harness/Words.rakumod` | what the harness adapters say (ACP, Command, Codex, Pi): what a harness is, why it cannot hold a set of grants, a refusal in the protocol, the result asked for again, how an attempt ended |
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |
 | `lib/Do321/Learn.rakumod` | the lessons: where they are kept, whose they are, which a run is told |
 | `lib/Do321/Learn/Measures.rakumod` | the work done, read from the runs' receipts and summed |

@@ -29,6 +29,7 @@ use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
 use Do321::Harness::Reading;
+use Do321::Harness::Words;
 
 #| What a run has said so far.  `read` is handed one of these with each
 #| line the harness prints, and tells it what the line meant.
@@ -65,7 +66,7 @@ class Reading is export {
     method add-turn() { $!turns++ }
     method cost-usd(Numeric $usd) { $!usd = ($!usd // 0) + $usd }
     #| The harness said it failed, in its own words.
-    method failed(Str $why) { $!failure = $why ne '' ?? $why !! 'the harness reported a failure' }
+    method failed(Str $why) { $!failure = $why ne '' ?? $why !! THE-HARNESS-REPORTED-A-FAILURE }
     #| The harness said its turn is over.  Only matters where `needs-finish` is True.
     method finish() { $!finished = True }
 }
@@ -78,7 +79,7 @@ class CommandHarness does Adapter is export {
 
     # ---- what an author says ------------------------------------------------
 
-    my sub unsaid(Str $what) { die "a harness adapter must say its $what" }
+    my sub unsaid(Str $what) { die an-adapter-must-say-its($what) }
     #| Its name in 321: a short lower-case word, as trust files and --harness spell it.
     method name(--> Str) { unsaid('name') }
     #| The command a person would type, as found on PATH.
@@ -171,7 +172,7 @@ class CommandHarness does Adapter is export {
         if $problem ne '' {
             $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
             my $twice = $out.session-ref ne '' && !$spec.no-state;
-            $out.errors.push("{self.name}: no result document: $problem" ~ ($twice ?? ', asked for twice' !! ''));
+            $out.errors.push(no-result-document(self.name, $problem, asked-twice => $twice));
         }
         $out;
     }
@@ -179,13 +180,9 @@ class CommandHarness does Adapter is export {
     #| The result was not the document asked for: the same conversation is
     #| asked once more, and both turns' cost and words are the run's.
     method ask-once-more(Cancel $cancel, Spec $spec, Control $ctl, Outcome $out, Str $problem --> List) {
-        $ctl.emit.(EVENT-PROGRESS, %(
-            notice => "the result was not the document asked for ($problem); asking once more",
-        ));
+        $ctl.emit.(EVENT-PROGRESS, %( notice => not-the-document-asking-once-more($problem) ));
         my $again = $spec.clone(:session-ref($out.session-ref),
-            :prompt("Your last message was not the result document: $problem. "
-                ~ "Reply with the JSON document alone, nothing before or after it, "
-                ~ "in this shape:\n{$spec.output-schema}"));
+            :prompt(reply-with-the-document-alone($problem, $spec.output-schema)));
         my ($o2, $l2) = self.run-once($cancel, $again, $ctl);
         $o2.cost = cost-of-both($out.cost, $o2.cost);
         $o2.final-words = cap-tail($out.final-words ~ "\n\n" ~ $o2.final-words, 32 * 1024);
@@ -238,7 +235,7 @@ class CommandHarness does Adapter is export {
     method did-not-start($why --> Outcome) {
         my $out = Outcome.new;
         $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-        $out.errors.push("{self.name}: process did not start: {$why.message}");
+        $out.errors.push(process-did-not-start(self.name, $why.message));
         $out;
     }
 
@@ -263,7 +260,7 @@ class CommandHarness does Adapter is export {
     method give-verdict(Outcome $out, $doc, :$stopped, :$failure, :$ended, :$exit, :$err) {
         if $stopped {
             $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
-            $out.summary = 'stopped before the harness finished' if $out.summary eq '';
+            $out.summary = STOPPED-BEFORE-THE-HARNESS-FINISHED if $out.summary eq '';
             return;
         }
         if $failure ne '' {
@@ -273,8 +270,8 @@ class CommandHarness does Adapter is export {
         }
         unless $ended {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
-            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048)
-                                        !! 'the harness exited without finishing its turn');
+            $out.errors.push($exit != 0 ?? exited-with($exit, cap-tail($err, 2048))
+                                        !! EXITED-WITHOUT-FINISHING-ITS-TURN);
             return;
         }
         given $doc ~~ Associative ?? str-of($doc<status>) !! '' {

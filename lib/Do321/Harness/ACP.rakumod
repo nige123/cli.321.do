@@ -45,6 +45,7 @@ use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
 use Do321::Harness::Reading;
+use Do321::Harness::Words;
 
 constant ACP-PROTOCOL is export = 1;
 
@@ -116,7 +117,7 @@ sub gemini-hold(@grants, IO::Path $dir, *% --> Hash) is export {
     my $allow = "[[rule]]\ntoolName = [{@tools.map({ toml-str($_) }).join(', ')}]\n"
         ~ "decision = \"allow\"\npriority = 900\n\n";
     my $deny = "[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 100\n"
-        ~ "denyMessage = \"321 gave this run no such tool\"\n";
+        ~ "denyMessage = \"{NO-SUCH-TOOL-FOR-THIS-RUN}\"\n";
     $policy.spurt((@tools ?? $allow !! '') ~ $deny);
     %( argv => [ '--admin-policy', $policy.Str ], env => %() );
 }
@@ -127,7 +128,7 @@ sub gemini-hold(@grants, IO::Path $dir, *% --> Hash) is export {
 sub gemini-lacks(--> Str) is export {
     my $d = '/etc/gemini-cli/policies'.IO;
     ($d.d && (try $d.dir.first({ .extension eq 'toml' })).defined)
-        ?? "$d holds policies of the machine's own, which replace the ones 321 would give a run" !! '';
+        ?? the-machine-has-policies-of-its-own($d) !! '';
 }
 
 #| How OpenCode is held to these grants for one run.  Its configuration
@@ -245,13 +246,13 @@ sub said-by(Str $path, *@args --> Str) {
 #| Why OpenCode, installed, still cannot run: it reaches no provider
 #| anyone signed it in to.
 sub opencode-ready(Str $path --> Str) is export {
-    opencode-reaches($path) ?? '' !! 'not signed in to any provider (run opencode auth login)';
+    opencode-reaches($path) ?? '' !! OPENCODE-IS-NOT-SIGNED-IN;
 }
 
 #| Why a harness with these tools cannot hold a set of grants, or ''.
 my sub table-cannot-hold(@grants, %table --> Str) {
     my @known = |%table.keys, CAP-MODEL-TEXT;
-    if @grants.sort.first({ $_ !(elem) @known }) -> $c { return "it has no tool for $c" }
+    if @grants.sort.first({ $_ !(elem) @known }) -> $c { return it-has-no-tool-for($c) }
     '';
 }
 
@@ -264,7 +265,7 @@ class ACPTalk is export {
     has Str $.prompt = '';
     has Str $.schema = '';
     has @.grants;
-    has Str $.label = 'the agent';
+    has Str $.label = AN-AGENT-WITH-NO-NAME;
 
     has Int $!next = 0;
     has %!waiting;               # our request id => what it was
@@ -308,7 +309,7 @@ class ACPTalk is export {
                 title   => '321',
                 version => '1',
             );
-        (self!request('initialize', %params, 'initialize'),);
+        (self!request('initialize', %params, ASKED-TO-INITIALIZE),);
     }
 
     #| What to send to end the turn in progress: the cancel, and a
@@ -352,9 +353,9 @@ class ACPTalk is export {
         return self!refused($what, $m<error>) if $m<error> ~~ Associative;
         my %r = $m<result> ~~ Associative ?? %($m<result>) !! %();
         given $what {
-            when 'initialize'    { return self!initialized(%r) }
-            when 'a new session' { return self!session-opened(%r) }
-            when 'the prompt'    { return self!prompt-answered(%r) }
+            when ASKED-TO-INITIALIZE     { return self!initialized(%r) }
+            when ASKED-FOR-A-NEW-SESSION { return self!session-opened(%r) }
+            when ASKED-THE-PROMPT        { return self!prompt-answered(%r) }
         }
         ();
     }
@@ -362,10 +363,9 @@ class ACPTalk is export {
     #| The agent refused what was asked: most often because nobody has
     #| signed it in.
     method !refused(Str $what, $error --> List) {
-        my $text = str-of($error<message>) || 'an error with no message';
+        my $text = str-of($error<message>) || AN-ERROR-WITH-NO-MESSAGE;
         my $auth = ($error<code> // 0) == -32000 || $text.lc.contains('auth');
-        self!fail($auth ?? "$!label is not signed in ($text); sign in with $!label itself, then run this again"
-                        !! "$!label refused $what: $text");
+        self!fail($auth ?? is-not-signed-in($!label, $text) !! refused-what-was-asked($!label, $what, $text));
         ();
     }
 
@@ -374,18 +374,18 @@ class ACPTalk is export {
     method !initialized(%r --> List) {
         my $v = %r<protocolVersion> // 0;
         if $v != ACP-PROTOCOL {
-            self!fail("$!label speaks version $v of the protocol and this 321 speaks {ACP-PROTOCOL}");
+            self!fail(speaks-another-version($!label, $v, ACP-PROTOCOL));
             return ();
         }
         $!agent-name = str-of((%r<agentInfo> // {})<name>);
         $!stage = 'session';
-        (self!request('session/new', %( cwd => $!cwd, mcpServers => [] ), 'a new session'),);
+        (self!request('session/new', %( cwd => $!cwd, mcpServers => [] ), ASKED-FOR-A-NEW-SESSION),);
     }
 
     #| A session is open: the prompt goes next.
     method !session-opened(%r --> List) {
         $!session = str-of(%r<sessionId>);
-        if $!session eq '' { self!fail("$!label opened no session"); return () }
+        if $!session eq '' { self!fail(opened-no-session($!label)); return () }
         $!stage = 'prompt';
         (self!prompt($!prompt),);
     }
@@ -402,7 +402,7 @@ class ACPTalk is export {
         my %params =
             sessionId => $!session,
             prompt    => [ %( type => 'text', text => $text ), ];
-        self!request('session/prompt', %params, 'the prompt');
+        self!request('session/prompt', %params, ASKED-THE-PROMPT);
     }
 
     method !close-message() {
@@ -421,11 +421,8 @@ class ACPTalk is export {
         my $problem = result-problem(@!said.tail // '', $!schema);
         if $problem eq '' || $!asked-again { $!stage = 'done'; return () }
         $!asked-again = True;
-        self!emit(EVENT-PROGRESS, %(
-            notice => "the result was not the document asked for ($problem); asking once more",
-        ));
-        (self!prompt("Your last message was not the result document: $problem. "
-            ~ "Reply with the JSON document alone, nothing before or after it, in this shape:\n{$!schema}"),);
+        self!emit(EVENT-PROGRESS, %( notice => not-the-document-asking-once-more($problem) ));
+        (self!prompt(reply-with-the-document-alone($problem, $!schema)),);
     }
 
     #| The agent asks 321 for something.
@@ -434,7 +431,7 @@ class ACPTalk is export {
         my %p = $m<params> ~~ Associative ?? %($m<params>) !! %();
         unless str-of($m<method>) eq 'session/request_permission' {
             # 321 offered no file, terminal or other service
-            my %error = code => -32601, message => "321 does not provide {str-of($m<method>)}";
+            my %error = code => -32601, message => does-not-provide(str-of($m<method>));
             return (encode-json(%( jsonrpc => '2.0', :$id, :%error )),);
         }
         my %tool = %p<toolCall> ~~ Associative ?? %(%p<toolCall>) !! %();
@@ -450,13 +447,13 @@ class ACPTalk is export {
             self!emit(EVENT-DENIED, %(
                 tool   => $kind,
                 target => $title,
-                reason => 'no grant covers it',
+                reason => NO-GRANT-COVERS-IT,
             ));
         }
         my %outcome = $pick.defined
             ?? %( outcome => 'selected', optionId => $pick<optionId> )
             !! %( outcome => 'cancelled' );
-        @!denials.push("$kind: $title (it offered no way to allow it once)") if $allow && !$pick.defined;
+        @!denials.push(offered-no-way-to-allow-it-once($kind, $title)) if $allow && !$pick.defined;
         my %result = outcome => %outcome;
         (encode-json(%( jsonrpc => '2.0', :$id, :%result )),);
     }
@@ -548,9 +545,7 @@ class ACP does Adapter is export {
     method label(--> Str) { $!title ne '' ?? $!title !! $!id }
     method note(--> Str) {
         return $!about if $!about ne '';
-        'through the Agent Client Protocol; ' ~ (&!hold.defined
-            ?? 'held to a list of tools by its own configuration, with no sandbox'
-            !! 'it shows its tools, and nothing holds it to a list of them');
+        through-the-agent-client-protocol(held => &!hold.defined);
     }
 
     method !bin(--> Str) { $!binary ne '' ?? $!binary !! @!argv[0] }
@@ -618,8 +613,7 @@ class ACP does Adapter is export {
         # never run unheld what was placed here because it would be held
         my $out = Outcome.new;
         $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-        $out.errors.push("{self.name}: its configuration for this run could not be written"
-            ~ ($! ?? ": {$!.message}" !! ''));
+        $out.errors.push(its-configuration-could-not-be-written(self.name, $! ?? $!.message !! Str));
         with $dir { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm }
         ($dir, $out);
     }
@@ -628,7 +622,7 @@ class ACP does Adapter is export {
     method !did-not-start($e --> Outcome) {
         my $out = Outcome.new;
         $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-        $out.errors.push("{self.name}: process did not start: {$e.message}");
+        $out.errors.push(process-did-not-start(self.name, $e.message));
         $out;
     }
 
@@ -702,11 +696,11 @@ class ACP does Adapter is export {
         if $outside ne '' {
             # before a stop of 321's own making is read as the person's
             $out.status = STATUS-FAILED; $out.end-reason = 'outside_grants';
-            $out.errors.push("{self.name}: the agent used a tool no grant covers ($outside); the attempt was ended");
+            $out.errors.push(used-a-tool-no-grant-covers(self.name, $outside));
         }
         elsif $cancel.done {
             $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
-            $out.summary = 'stopped before the harness finished' if $out.summary eq '';
+            $out.summary = STOPPED-BEFORE-THE-HARNESS-FINISHED if $out.summary eq '';
         }
         elsif $failure ne '' {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
@@ -714,16 +708,16 @@ class ACP does Adapter is export {
         }
         elsif !$finished {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
-            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048)
-                                        !! 'the harness left before finishing its turn');
+            $out.errors.push($exit != 0 ?? exited-with($exit, cap-tail($err, 2048))
+                                        !! LEFT-BEFORE-FINISHING-ITS-TURN);
         }
         elsif $stop ne 'end_turn' {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
-            $out.errors.push("{self.name}: the turn ended as '{$stop || 'nothing'}', not as finished");
+            $out.errors.push(the-turn-ended-otherwise(self.name, $stop));
         }
         elsif $problem ne '' {
             $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
-            $out.errors.push("{self.name}: no result document: $problem, asked for twice");
+            $out.errors.push(no-result-document(self.name, $problem, :asked-twice));
         }
         elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' {
             $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
@@ -870,8 +864,7 @@ my sub copilot-through-acp($stderr --> ACP) {
         :argv(<copilot --acp --stdio>),
         :model-flag<--model>,
         :providers(['github']),
-        :about('GitHub Copilot CLI, through the Agent Client Protocol; '
-            ~ 'held to a list of tools by the flags it is started with, with no sandbox asked of it'),
+        :about(WHAT-COPILOT-IS),
         # a run through 321: granted reading only it had no tool to write or run with; granted more it mended a test
         :seen(%(
             FEAT-TOOL-ALLOWLIST,    %( version => '1.0.119', on => '2026-12-03' ),

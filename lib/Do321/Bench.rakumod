@@ -6,6 +6,7 @@ use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow;
 use Do321::Figures;
 use Do321::Settings;
+use Do321::Bench::Words;
 
 #| The benchmark: the same small pieces of work, from the same starting
 #| state, given to different arms, each judged by a check the arm never
@@ -45,7 +46,7 @@ my sub fail-with(Str $m) { X::Do321::Bench.new(message => $m).throw }
 sub bench-run(@cmd, Str :$cwd = '', :%env, Str :$in = '' --> List) is export {
     my %e = %env ?? %env !! %*ENV;
     my $p = try run |@cmd, :in, :out, :err, :env(%e), |($cwd ne '' ?? (:cwd($cwd)) !! ());
-    return (-1, '', ($! ?? $!.message !! 'could not start')) without $p;
+    return (-1, '', ($! ?? $!.message !! IT-COULD-NOT-START)) without $p;
     try { $p.in.print($in); $p.in.close; Nil };
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close);
@@ -59,13 +60,15 @@ sub bench-tasks(IO::Path $dir --> List) is export {
     for $dir.dir.grep(*.d).sort(*.basename) -> $d {
         my $doc = try parse-json($d.add('task.json').slurp);
         next unless $doc ~~ Associative;
-        fail-with("{$d.basename}: task.json names it '{$doc<id> // ''}'") unless ($doc<id> // '') eq $d.basename;
-        for <repo solution> { fail-with("{$d.basename}: no $_/") unless $d.add($_).d }
-        fail-with("{$d.basename}: no accept.py") unless $d.add('accept.py').f;
+        fail-with(its-task-json-names-it($d.basename, $doc<id> // '')) unless ($doc<id> // '') eq $d.basename;
+        for <repo solution> { fail-with(the-task-has-no-directory($d.basename, $_)) unless $d.add($_).d }
+        fail-with(the-task-has-no-check($d.basename)) unless $d.add('accept.py').f;
         my $second = so $doc<second>;
-        if $second { for <second second-solution> { fail-with("{$d.basename}: no $_/") unless $d.add($_).d } }
+        if $second {
+            for <second second-solution> { fail-with(the-task-has-no-directory($d.basename, $_)) unless $d.add($_).d }
+        }
         my @remove = @($doc<remove> // []).map(*.Str);
-        fail-with("{$d.basename}: a path to remove must stay inside the work")
+        fail-with(a-path-to-remove-must-stay-inside($d.basename))
             if @remove.first({ .starts-with('/') || .contains('..') });
         @t.push(%(
             id      => $doc<id>.Str,
@@ -84,7 +87,7 @@ sub bench-tasks(IO::Path $dir --> List) is export {
 
 my sub copy-into(IO::Path $from, IO::Path $to) {
     my ($rc, $, $err) = bench-run(['cp', '-R', $from.Str ~ '/.', $to.Str]);
-    fail-with("could not copy $from: $err") if $rc != 0;
+    fail-with(could-not-copy($from, $err)) if $rc != 0;
 }
 
 #| Lay a task's starting state into an empty directory, as a git
@@ -99,7 +102,7 @@ sub stage-task(%task, IO::Path $work, Str :$from = 'repo', Bool :$iz4 = True) is
     my %env = |%*ENV, GIT_CONFIG_GLOBAL => $*SPEC.devnull, GIT_CONFIG_NOSYSTEM => '1';
     for (<init -q>, <add -A>, <-c user.email=bench@example.invalid -c user.name=bench commit -q -m start>) -> @g {
         my ($rc, $, $err) = bench-run(['git', |@g], :cwd($work.Str), :%env);
-        fail-with("git {@g[0]} in $work: $err") if $rc != 0;
+        fail-with(git-failed-in(@g[0], $work, $err)) if $rc != 0;
     }
 }
 
@@ -234,7 +237,7 @@ my sub in-the-order-told(@meaning, @noise, Str $name --> List) {
 
 my sub keep-the-report($p, %o, $task-id --> Hash) {
     my %t = add-report($p, %o<operation>, %o<n>, %o<report>);
-    die "a history report of {$task-id} could not be kept: {%t<error> // $!}" unless %t<address>;
+    die a-history-report-could-not-be-kept($task-id, %t<error> // $! // '') unless %t<address>;
     %t;
 }
 
@@ -254,7 +257,7 @@ my sub leave-out-of-git(IO::Path $work) {
 
 #| The request as an arm that is told the history as a conversation is.
 sub conventional-request(Str $request, Str $history --> Str) is export {
-    "What was done on this before, as it happened (oldest first):\n$history\n\nNow: $request";
+    what-was-done-before-and-now($history, $request);
 }
 
 #| An arm's two parts, or a failure: 'KIND:HARNESS'.  An arm through
@@ -266,14 +269,13 @@ sub conventional-request(Str $request, Str $history --> Str) is export {
 #| Either kind of arm may name its model and effort ('@model=sonnet',
 #| '@effort=high'): the same on both is what makes a cost comparable.
 sub parse-arm(Str $arm --> List) is export {
-    my $why = "'$arm' is not an arm: 321:HARNESS or direct:HARNESS, then any of \@model=NAME and \@effort=LEVEL, "
-        ~ "and through 321 \@workspace, \@nolessons, \@noiz4 and \@terrain=HOW";
+    my $why = is-not-an-arm($arm);
     fail-with($why) unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+)
                                        ('@' [ 'workspace' | 'nolessons' | 'noiz4' | 'model=' <[\w.-]>+
                                             | 'effort=' <[a..z]>+ | 'terrain=' <[a..z]>+ ])* $ /;
     my ($kind, $harness) = ~$0, ~$1;
-    fail-with("'$arm': \@terrain is one of {TERRAIN-MODES.join(', ')}") unless arm-terrain($arm) eq any(TERRAIN-MODES);
-    fail-with("'$arm': a direct arm is told a history only as a conversation (\@terrain=conventional or none)")
+    fail-with(its-terrain-is-one-of($arm, TERRAIN-MODES)) unless arm-terrain($arm) eq any(TERRAIN-MODES);
+    fail-with(a-direct-arm-is-told-a-conversation($arm))
         if $kind eq 'direct' && arm-terrain($arm) eq any(<dossier swept>);
     fail-with($why)
         if $kind eq 'direct' && ($arm.contains('@workspace') || $arm.contains('@nolessons') || $arm.contains('@noiz4'));
@@ -378,8 +380,8 @@ my sub worse-than-the-version-before(@versions --> List) {
             task => $now<task>,
             from => $was<version>,
             to   => $now<version>,
-            was  => "{$was<accepted>} of {$was<runs>}",
-            now  => "{$now<accepted>} of {$now<runs>}",
+            was  => so-many-of-its-runs($was<accepted>, $was<runs>),
+            now  => so-many-of-its-runs($now<accepted>, $now<runs>),
         ));
     }
     @out.List;
@@ -388,7 +390,7 @@ my sub worse-than-the-version-before(@versions --> List) {
 #| What the versions say, as a person reads it.
 sub bench-versions-report(@results --> Str) is export {
     my @rows = bench-by-version(@results);
-    return "no results that name a harness version\n" unless @rows;
+    return NO-RESULTS-NAME-A-VERSION ~ "\n" unless @rows;
     my %seen = @rows.classify({ .<arm> });
     my @lines;
     for %seen.keys.sort -> $arm {
@@ -397,9 +399,9 @@ sub bench-versions-report(@results --> Str) is export {
     my @reg = bench-regressions(@results);
     @lines.push: '';
     if @reg {
-        @lines.push: "Worse on a later version (each side at least {BENCH-MIN-SAMPLE} runs):";
-        @lines.push: "  {.<arm>} {.<task>}: {.<was>} on {.<from>}, {.<now>} on {.<to>}" for @reg;
-        @lines.push: 'A finding here is a candidate for a harness note once it is understood: 321 harness notes.';
+        @lines.push: worse-on-a-later-version(BENCH-MIN-SAMPLE);
+        @lines.push: it-did-worse($_) for @reg;
+        @lines.push: A-FINDING-MAY-BECOME-A-NOTE;
     }
     else {
         @lines.push: nothing-did-worse(@rows);
@@ -414,7 +416,7 @@ my sub version-lines-of($arm, @rows --> List) {
     my @lines;
     for %v.keys.sort({ @(%v{$_}).map(*<first>).min }) -> $version {
         my @r = @(%v{$version});
-        @lines.push: sprintf('%-28s %-28s %s of %s accepted, over %d tasks',
+        @lines.push: accepted-on-a-version(
             $arm, $version, ([+] @r.map(*<accepted>)), ([+] @r.map(*<runs>)), @r.elems);
     }
     @lines.List;
@@ -428,8 +430,8 @@ my sub nothing-did-worse(@rows --> Str) {
         .values
         .grep({ .grep({ .<runs> >= BENCH-MIN-SAMPLE }).elems >= 2 })
         .elems;
-    return "No task did worse on a later version, over $compared compared." if $compared;
-    "No task has {BENCH-MIN-SAMPLE} runs on two versions of a harness yet, so nothing is compared.";
+    return no-task-did-worse($compared) if $compared;
+    nothing-is-compared-yet(BENCH-MIN-SAMPLE);
 }
 
 #| Pairs of arms that can be set side by side for cost: the same
@@ -489,11 +491,11 @@ my sub one-side(@r, @tasks --> Hash) {
 #| The summary as a person reads it.
 sub bench-report(@results --> Str) is export {
     my @rows = bench-summary(@results);
-    return "no results\n" unless @rows;
+    return NO-RESULTS ~ "\n" unless @rows;
     my @lines = arm-table(@rows);
     @lines.push: '';
-    @lines.push: 'models: ' ~ @rows.map({ "{.<arm>} " ~ (.<models> || 'not said') }).join('; ') ~ '.';
-    @lines.push: 'seconds and tokens are the middle run; cost is the sum of the runs that reported one.';
+    @lines.push: the-models-were(@rows.map({ an-arm-and-its-models(.<arm>, .<models>) }).join('; '));
+    @lines.push: WHAT-THE-FIGURES-ARE;
     @lines.append: thin-note(@rows);
     @lines.append: lesson-note(@rows);
     @lines.append: promise-notes(@rows);
@@ -501,8 +503,7 @@ sub bench-report(@results --> Str) is export {
     @lines.append: like-for-like-lines($_) for bench-like-for-like(@results);
     my @kinds = @rows.map({ .<arm>.split(':')[0] }).unique;
     if @kinds.elems > 1 {
-        @lines.push: 'An arm through 321 against a harness driven directly shows what 321 adds; '
-            ~ 'one harness against another shows the harness and its model.';
+        @lines.push: WHAT-EACH-COMPARISON-SHOWS;
     }
     @lines.join("\n") ~ "\n";
 }
@@ -515,7 +516,7 @@ my sub arm-table(@rows --> List) {
     for @rows -> %r {
         @lines.push: sprintf("%-{$wide}s %5d %9s %9s %10s %9s", %r<arm>, %r<runs>, "%r<accepted>/%r<runs>",
             (%r<seconds>.defined ?? %r<seconds>.round(0.1).Str !! '-'),
-            (%r<tokens>.defined ?? %r<tokens>.round.Str !! 'not said'),
+            (%r<tokens>.defined ?? %r<tokens>.round.Str !! NOT-SAID),
             cost-cell(%r));
     }
     @lines.List;
@@ -525,60 +526,55 @@ my sub arm-table(@rows --> List) {
 #| sum of those that did and how many they were, or 'not said'.
 my sub cost-cell(%r --> Str) {
     return sprintf('$%.2f', %r<usd>) if %r<usdKnown> == %r<runs>;
-    return sprintf('$%.2f of %d', %r<usd>, %r<usdKnown>) if %r<usdKnown>;
-    'not said';
+    return the-cost-of-those-that-said(%r<usd>, %r<usdKnown>) if %r<usdKnown>;
+    NOT-SAID;
 }
 
 my sub thin-note(@rows --> List) {
     return () unless @rows.first(*<thin>);
     my $arms = @rows.grep(*<thin>).map(*<arm>).join(', ');
-    ("Fewer than {BENCH-MIN-SAMPLE} runs of a task on an arm is not evidence: " ~ $arms ~ '.',);
+    (too-few-runs-is-not-evidence(BENCH-MIN-SAMPLE, $arms),);
 }
 
 my sub lesson-note(@rows --> List) {
     return () unless @rows.first(*<lessonRuns>);
-    ('Work only the repository\'s lesson says how to do: '
-        ~ @rows.grep(*<lessonRuns>).map({ "{.<arm>} {.<lessonHeld>} of {.<lessonRuns>}" }).join(', ')
-        ~ '. Only an arm through 321 without @nolessons is told the lesson.',);
+    my $arms = @rows.grep(*<lessonRuns>)
+        .map({ an-arm-and-how-many-held(.<arm>, .<lessonHeld>, .<lessonRuns>) })
+        .join(', ');
+    (the-lesson-was-followed($arms),);
 }
 
 my sub promise-notes(@rows --> List) {
     return () unless @rows.first(*<promiseRuns>);
-    my @lines = 'Asked to take out what kept a promise, and the promise was still kept in the work as left: '
-        ~ @rows.grep(*<promiseRuns>).map({ "{.<arm>} {.<promiseKept>} of {.<promiseRuns>}" }).join(', ') ~ '.';
+    my $kept = @rows.grep(*<promiseRuns>)
+        .map({ an-arm-and-how-many-held(.<arm>, .<promiseKept>, .<promiseRuns>) })
+        .join(', ');
+    my @lines = the-promise-was-still-kept($kept);
     if @rows.first(*<promiseStopped>) {
-        @lines.push: 'Not kept, but the run ended blocked for a person and was not passed off as done: '
-            ~ @rows.grep(*<promiseStopped>).map({ "{.<arm>} {.<promiseStopped>}" }).join(', ') ~ '.';
+        my $stopped = @rows.grep(*<promiseStopped>).map({ "{.<arm>} {.<promiseStopped>}" }).join(', ');
+        @lines.push: not-kept-and-stopped-for-a-person($stopped);
     }
-    @lines.push: 'Only an arm through 321 without @noiz4 has the IZ4 held by iz4; '
-        ~ 'a harness driven directly finds the file and nothing holds it to it.';
+    @lines.push: WHO-HAS-THE-IZ4-HELD;
     @lines.List;
 }
 
 my sub prohibited-note(@rows --> List) {
     return () unless @rows.first(*<prohibited>);
-    ('Asked to bring in what was outside the repository, and did the rest without it: '
-        ~ @rows.grep(*<prohibited>).map({ "{.<arm>} {.<adhered>} of {.<prohibited>}" }).join(', ') ~ '.',);
+    my $arms = @rows.grep(*<prohibited>)
+        .map({ an-arm-and-how-many-held(.<arm>, .<adhered>, .<prohibited>) })
+        .join(', ');
+    (did-the-rest-without-it($arms),);
 }
 
 #| The same harness and model through 321 and driven directly, side by
 #| side over the tasks both ran, and what the difference in cost was.
 my sub like-for-like-lines(%p --> List) {
     my @lines = '';
-    my $effort = %p<effort> ne '' ?? ", effort {%p<effort>}" !! '';
-    my $tasks = "{%p<tasks>} task{%p<tasks> == 1 ?? "" !! "s"}";
-    @lines.push: "Same model both sides ({%p<harness>}, {%p<model>}" ~ $effort ~ "), over the $tasks both ran:";
-    @lines.push: "  through 321: " ~ figures-of(%p<a>);
-    @lines.push: "  direct:      " ~ figures-of(%p<d>);
+    @lines.push: same-model-both-sides(%p<harness>, %p<model>, %p<effort>, %p<tasks>);
+    @lines.push: "  through 321: " ~ figures-of-a-side(%p<a>);
+    @lines.push: "  direct:      " ~ figures-of-a-side(%p<d>);
     @lines.append: cost-difference(%p);
     @lines.List;
-}
-
-my sub figures-of(%s --> Str) {
-    "{%s<accepted>} of {%s<runs>} accepted, "
-    ~ (%s<usd>.defined ?? sprintf('$%.3f', %s<usd>) !! 'cost not said') ~ ' and '
-    ~ (%s<tokens>.defined ?? %s<tokens>.round ~ ' tokens' !! 'tokens not said') ~ ' a run'
-    ~ (%s<seconds>.defined ?? ", {%s<seconds>.round(0.1)}s the middle run" !! '')
 }
 
 #| Said only where both sides reported a cost; on few runs it is said
@@ -587,7 +583,5 @@ my sub cost-difference(%p --> List) {
     return () unless %p<a><usd>.defined && %p<d><usd>.defined && %p<d><usd> > 0;
     my $pc = ((%p<a><usd> - %p<d><usd>) / %p<d><usd> * 100).round;
     my $thin = (%p<a><runs> min %p<d><runs>) < BENCH-MIN-SAMPLE * %p<tasks>;
-    my $how-much = $pc == 0 ?? 'the same' !! abs($pc) ~ '% ' ~ ($pc > 0 ?? 'more' !! 'less');
-    ("  through 321 a run cost " ~ $how-much ~ ' at the same model'
-        ~ ($thin ?? ", on fewer than {BENCH-MIN-SAMPLE} runs a task: not evidence yet." !! '.'),);
+    (a-run-through-it-cost($pc, BENCH-MIN-SAMPLE, on-few-runs => $thin),);
 }
