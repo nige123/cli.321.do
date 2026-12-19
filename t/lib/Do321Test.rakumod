@@ -30,6 +30,23 @@ sub temp-dir(--> IO::Path) is export {
 
 sub repo-root(--> IO::Path) is export { $?FILE.IO.resolve.parent(3) }
 
+#| Every module of the library, in whatever subdirectory it lives, in
+#| path order: for a test that reads the whole source.
+sub library-modules(--> List) is export {
+    my @found;
+    my @to-visit = repo-root().add('lib').add('Do321');
+    while @to-visit {
+        for @to-visit.shift.dir -> $entry {
+            @to-visit.push($entry) if $entry.d;
+            @found.push($entry) if $entry.f && $entry.extension eq 'rakumod';
+        }
+    }
+    @found.sort(*.Str).List;
+}
+
+#| A module's path as the repo names it: lib/Do321/Deck/Crew.rakumod.
+sub in-the-repo(IO::Path $f --> Str) is export { $f.relative(repo-root()) }
+
 sub fixture(Str $rel --> IO::Path) is export { repo-root().add('testdata/packages').add($rel) }
 
 sub fake-claude(--> IO::Path) is export { repo-root().add('testdata/fakeclaude/claude') }

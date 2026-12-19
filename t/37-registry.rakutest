@@ -64,11 +64,11 @@ subtest 'the registry is read, a copy is kept, and a failure keeps the copy' => 
 subtest 'the registry keeps agents and skills, and is asked for nothing about lessons or places' => {
     # no line of the runtime names a lesson or a context endpoint
     my @paths = 'api/' ~ 'lessons', 'api/' ~ 'lesson-uses', 'api/' ~ 'contexts';
-    my @src = |repo-root().add('lib').add('Do321').dir(test => / '.rakumod' $ /), repo-root().add('bin').add('321');
-    ok @src.elems > 40, 'the whole library is read';
-    for @src.sort -> $f {
+    my @src = |library-modules(), repo-root().add('bin').add('321');
+    ok @src.elems > 70, 'the whole library is read, its subdirectories too';
+    for @src -> $f {
         my $text = $f.slurp;
-        nok @paths.first({ $text.contains($_) }), "{$f.basename} asks the registry for no lesson and no context";
+        nok @paths.first({ $text.contains($_) }), "{in-the-repo($f)} asks the registry for no lesson and no context";
     }
 
     # a stand-in for curl that keeps every address it was asked for and answers as a registry would

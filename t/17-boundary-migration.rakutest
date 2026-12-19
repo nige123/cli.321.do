@@ -32,10 +32,11 @@ sub commands(IO::Path $ws --> List) {
 
 # ---------------------------------------------------------------- the boundary
 # One module, and only one, runs iz4.
-for $lib.dir.grep(*.extension eq 'rakumod').sort -> $f {
-    next if $f.basename eq 'Controller.rakumod';
-    nok $f.slurp ~~ / 'iz4-binary()' <-[\n]>* 'run' | "run 'iz4'" | 'run "iz4"' /, "{$f.basename} does not run iz4 itself";
-    nok $f.slurp ~~ / 'DO_321_IZ4' /, "{$f.basename} does not look for the iz4 executable" unless $f.basename eq 'Run.rakumod';
+for library-modules() -> $f {
+    my $name = in-the-repo($f);
+    next if $name eq 'lib/Do321/Controller.rakumod';
+    nok $f.slurp ~~ / 'iz4-binary()' <-[\n]>* 'run' | "run 'iz4'" | 'run "iz4"' /, "$name does not run iz4 itself";
+    nok $f.slurp ~~ / 'DO_321_IZ4' /, "$name does not look for the iz4 executable" unless $name eq 'lib/Do321/Run.rakumod';
 }
 # And it asks only the five documented things.  Every argv it can build:
 my $controller = $lib.add('Controller.rakumod').slurp;

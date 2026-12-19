@@ -130,7 +130,7 @@ is verdict-from(POINT-CHANGE, '{"schema":"iz4-check/1","result":"splendid"}', 'x
     my $numbered = verdict-from(POINT-CHANGE, encode-json(%( schema => 'iz4-check/1', result => 'needs_human', reason => 'r',
         proposed_invariant_change => %( kind => 'change', changes => [ %( kind => 'revised', number => 5, text => 'Old shape.' ), ] ) )), 'x');
     ok $numbered.proposal.contains('  - revised Invariant 5: Old shape.'), 'a document from an iz4 that still numbers is shown as it always was' or diag $numbered.proposal;
-    my $src = $?FILE.IO.parent(2).add('lib/Do321').dir.grep(*.extension eq 'rakumod').map(*.slurp).join("\n");
+    my $src = library-modules().map(*.slurp).join("\n");
     nok $src ~~ / 'iz4.you' /, 'no 321 source names the foundation or its namespace';
     nok $src ~~ / 'humans-first' | 'foundation-holds' | 'legacy_foundation_number' /, 'nor any invariant, nor the mapping from the old numbers';
 }
