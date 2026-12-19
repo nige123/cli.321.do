@@ -1,0 +1,28 @@
+use Test;
+
+# 321 reads the one command it was asked for, not all of them.  A command's
+# module is named by a `require` in the dispatch and never by a `use`: a
+# `use` there is read at every start, and from source that is seconds for
+# every 321 a test begins (docs/decisions/0010).
+
+my $root       = $*PROGRAM.parent.parent;
+my $front-door = $root.add('lib/Do321/CLI.rakumod').slurp;
+my $entry      = $root.add('bin/321').slurp;
+my $mission    = $root.add('lib/Do321/CLI/Mission.rakumod').slurp;
+
+plan 4;
+
+my @read-at-start = $front-door.lines.grep({ .starts-with('use Do321::CLI::Command::') })
+                                     .grep({ $_ ne 'use Do321::CLI::Command::Mission;' });
+is-deeply @read-at-start, [], 'the dispatch uses no command module: each is required when its word is asked for';
+
+nok $entry.lines.first({ .starts-with('use Do321::CLI::Mission;') }).defined,
+    'bin/321 hands Mission Control in as a loader, and does not read it at the start';
+
+nok $mission.lines.first({ .starts-with('use Do321::Deck;') }).defined,
+    'the words of Mission Control answer without reading the screen';
+
+# A module named by a require has to be there: the build embeds what it finds.
+my @required = ($front-door, $entry, $mission).map({ |.comb(/ 'require ' <( 'Do321::' <[\w:]>+ )> /) }).unique;
+my @missing  = @required.grep({ !$root.add('lib/' ~ .subst('::', '/', :g) ~ '.rakumod').e });
+is-deeply @missing, [], "each of the {@required.elems} modules a require names is in lib";
