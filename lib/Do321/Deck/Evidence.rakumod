@@ -19,15 +19,16 @@ use Do321::Deck::Welcome;
 use Do321::Deck::Crew;
 use Do321::Deck::Marks;
 use Do321::Settings;
+use Do321::Deck::Words;
 
 #| A set of runs in a line: how many, how many finished, the middle time,
 #| and what cost was reported, on how many of them.  '' for none.
 sub work-words(@w --> Str) is export {
     return '' unless @w;
     my %s = sums(@w);
-    my @p = "{%s<runs>} run{%s<runs> == 1 ?? '' !! 's'}", "{%s<finished>} finished";
-    @p.push("median {duration(%s<median-seconds>)}") if %s<median-seconds>.defined && %s<median-seconds> > 0;
-    @p.push(%s<priced-runs> ?? "{money(%s<usd>)} reported on {%s<priced-runs>}" !! 'no cost reported');
+    my @p = so-many-runs(%s<runs>), so-many-finished(%s<finished>);
+    @p.push(the-median-time(duration(%s<median-seconds>))) if %s<median-seconds>.defined && %s<median-seconds> > 0;
+    @p.push(%s<priced-runs> ?? cost-reported-on(money(%s<usd>), %s<priced-runs>) !! NO-COST-REPORTED);
     @p.join(' · ');
 }
 
@@ -37,10 +38,10 @@ sub outcome-words(@w --> Str) is export {
     return '' unless @w;
     my %s = sums(@w);
     my @p;
-    @p.push("{%s<accepted>} accepted") if %s<accepted>;
-    @p.push("{%s<corrected>} corrected") if %s<corrected>;
-    @p.push("{%s<rejected>} rejected") if %s<rejected>;
-    @p.push("{%s<unknown>} not said");
+    @p.push(so-many-accepted(%s<accepted>)) if %s<accepted>;
+    @p.push(so-many-corrected(%s<corrected>)) if %s<corrected>;
+    @p.push(so-many-rejected(%s<rejected>)) if %s<rejected>;
+    @p.push(so-many-not-said(%s<unknown>));
     @p.join(' · ');
 }
 
@@ -52,13 +53,13 @@ sub lesson-words(Model $m, Str $id, @w --> Str) is export {
     my @l = @places.map({ |lessons($_) }).grep({
         lesson-applies($_, agent => $id) || (.<state> // '') eq 'reverted'
     });
-    return @places ?? 'none yet, in the places it worked' !! '' unless @l;
+    return @places ?? NO-LESSONS-YET-THERE !! '' unless @l;
     my %n = @l.classify({ .<state> // 'trial' }).map({ .key => .value.elems });
     (
-        ("{%n<kept>} kept" if %n<kept>),
-        ("{%n<trial>} on trial" if %n<trial>),
-        ("{%n<reverted>} reverted" if %n<reverted>),
-    ).join(' · ') ~ " · in {@places.elems} place{@places == 1 ?? '' !! 's'}";
+        (lessons-kept(%n<kept>) if %n<kept>),
+        (lessons-on-trial(%n<trial>) if %n<trial>),
+        (lessons-reverted(%n<reverted>) if %n<reverted>),
+    ).join(' · ') ~ ' · ' ~ in-so-many-places(@places.elems);
 }
 
 #| The receipt view, in the lens's window: a run that has ended, read
@@ -78,7 +79,7 @@ sub draw-receipt(Canvas $cv, Model $m, Crew $sc, Int $top, Int $bottom, Int $lef
         $row = draw-receipt-rows($cv, %s<rows>.list, $row, $bottom, $left, $w);
     }
     return unless $row >= $bottom - 1;
-    $cv.put($bottom - 1, $left, fit("all of it: 321 receipt show {$sc.short}  ·  e puts it away", $w), 'dim');
+    $cv.put($bottom - 1, $left, fit(all-of-the-receipt($sc.short), $w), 'dim');
 }
 
 #| A section's rows, each marked by its tone, as far down as there is
@@ -105,18 +106,18 @@ sub draw-ending(Canvas $cv, Crew $sc, Int $top, Int $cols, Int :$left = 0 --> In
     return $row unless $sc.phase eq 'ended';
     my %r = $sc.rd.receipt;
     if $sc.outcome eq 'blocked' {
-        my $c = $cv.put($row, $left + 3, '◧ NEEDS YOU', 'bold+wait');
+        my $c = $cv.put($row, $left + 3, IT-NEEDS-YOU, 'bold+wait');
         my $ask = ($sc.state.summary || %r<summary> // '').subst(/\s+/, ' ', :g);
         $cv.put($row, $c + 2, fit($ask, $cols - $c - 3), 'bold') if $ask ne '';
         $row++;
-        $cv.put($row++, $left + 5, fit('nothing goes on until you answer; [1] answers it', $cols - $left - 6), 'dim');
+        $cv.put($row++, $left + 5, fit(NOTHING-GOES-ON-UNTIL-YOU-ANSWER, $cols - $left - 6), 'dim');
         return $row;
     }
     return $row unless %r;
     my $signed = (%r<signature> // '') ne '';
     my $said = (%r<summary> // '').subst(/\s+/, ' ', :g);
-    my $c = $cv.put($row, $left + 3, $signed ?? '✓ receipt, signed' !! '· receipt, unsigned', $signed ?? 'ok' !! 'dim');
-    $cv.put($row, $c, fit("  {$sc.display} said: $said", $cols - $c - 1), 'dim') if $said ne '';
+    my $c = $cv.put($row, $left + 3, $signed ?? RECEIPT-SIGNED !! RECEIPT-UNSIGNED, $signed ?? 'ok' !! 'dim');
+    $cv.put($row, $c, fit(the-agent-said-of-it($sc.display, $said), $cols - $c - 1), 'dim') if $said ne '';
     $row + 1;
 }
 
@@ -132,14 +133,16 @@ my sub rows-on-how-it-stands(Crew $c --> Array) {
     my @r;
     @r.push(['phase', $c.phase ~ ($c.outcome ne '' ?? ", {$c.outcome}" !! ''), '']);
     my $h = $c.harness;
-    my $harness = $h ne '' ?? harness-name($h) ~ ($s.harness eq '' ?? ', asked for' !! '') !! 'not chosen yet';
+    my $harness = $h ne ''
+        ?? the-harness-it-is-on(harness-name($h), asked-for => $s.harness eq '')
+        !! HARNESS-NOT-CHOSEN-YET;
     @r.push(['harness', $harness, '']);
     with known-registry().get($h) -> $a {
         my %ab = abilities($a);
         @r.push(['cannot', %ab<cannot>.join(', '), 'wait']) if %ab<cannot>;
     }
     my $held = held-words($c.rd.receipt);
-    @r.push(['held to', $held ~ ', by policy', '']) if $held ne '';
+    @r.push(['held to', held-to-by-policy($held), '']) if $held ne '';
     @r.push(['ran on', $s.ran-on ~ ($s.profile ne '' ?? " ({$s.profile})" !! ''), '']) if $s.ran-on ne '';
     @r;
 }
@@ -148,9 +151,9 @@ my sub rows-on-what-it-used(Crew $c --> Array) {
     my $s = $c.state;
     my @r;
     @r.push(['attempts', $s.attempts.Str, '']);
-    @r.push(['tools', many-of($s.tools, 'call'), '']);
-    @r.push(['cost', $s.cost-reported ?? "{$s.cost-text}, as the harness reported it" !! 'none reported yet', '']);
-    @r.push(['tokens', $s.tokens-text ne '' ?? $s.tokens-text !! 'not reported', $s.tokens-text ne '' ?? '' !! 'dim']);
+    @r.push(['tools', so-many-tool-calls($s.tools), '']);
+    @r.push(['cost', $s.cost-reported ?? cost-as-the-harness-reported($s.cost-text) !! NO-COST-REPORTED-YET, '']);
+    @r.push(['tokens', $s.tokens-text ne '' ?? $s.tokens-text !! NOT-REPORTED, $s.tokens-text ne '' ?? '' !! 'dim']);
     @r;
 }
 
@@ -160,13 +163,13 @@ my sub rows-on-what-it-knew(Crew $c --> Array) {
     my %ap = runs-applied($c.rd.dir.parent.parent){$c.id} // {};
     @r.push(['place', %ap<place>, '']) if (%ap<place> // '') ne '';
     my @lessons = @(%ap<lessons> // []);
-    @r.push(['lessons', @lessons.join(', ') ~ ', given as advice', '']) if @lessons;
+    @r.push(['lessons', lessons-given-as-advice(@lessons), '']) if @lessons;
     if $c.phase eq 'ended' {
         my %oc = run-outcomes($c.rd.dir.parent.parent){$c.id} // {};
         my $said = (%oc<outcome> // '') ne '';
         my $outcome = $said
-            ?? "{%oc<outcome>}, said by {%oc<by> // '?'}"
-            !! 'not yet said: 321 outcome ' ~ $c.short ~ ' accepted';
+            ?? outcome-said-by(%oc<outcome>, %oc<by> // '?')
+            !! outcome-not-yet-said($c.short);
         @r.push(['outcome', $outcome, $said ?? '' !! 'dim']);
     }
     @r;
@@ -176,13 +179,12 @@ my sub rows-on-its-host(Crew $c --> Array) {
     my %h = $c.rd.host;
     my $hb = $c.heartbeat-age;
     my @r;
-    my $heartbeat = $hb >= 0 ?? ", heartbeat {$hb}s ago" !! '';
-    my $host = %h<pid> ?? "pid {%h<pid>}" ~ $heartbeat !! 'not started yet';
+    my $host = the-host-in-words(%h<pid>, $hb);
     @r.push(['host', $host, $hb > HEARTBEAT-STALE && $c.active ?? 'wait' !! '']);
     my $u = $c.status<usage>;
     if $u ~~ Associative && $c.active {
         my $n = ($u<processes> // 0).Int;
-        @r.push(['below it', "$n process{$n == 1 ?? '' !! 'es'}", '']);
+        @r.push(['below it', so-many-processes($n), '']);
         my $seconds = ($u<cpuSeconds> // 0).Num;
         my $megabytes = (($u<rssBytes> // 0) / 1_048_576).Int;
         @r.push(['cpu, mem', sprintf('%.1fs, %d MB', $seconds, $megabytes), '']);
@@ -195,8 +197,7 @@ my sub rows-on-where-it-works(Crew $c --> Array) {
     @r.push(['workspace', ($c.run<workspace> // '') || 'none', '']);
     # where the work came from: the issuer's own references, or this machine
     my $in-mission-control = (($c.run<launchedBy> // {})<via> // '') eq 'mission-control';
-    my $here = 'started here' ~ ($in-mission-control ?? ', in Mission Control' !! '');
-    @r.push(['from', $c.origin ne '' ?? $c.origin !! $here, '']);
+    @r.push(['from', $c.origin ne '' ?? $c.origin !! started-here($in-mission-control), '']);
     # iz4's last word on that workspace, in its own words, as the status line shows it
     with iz4-last-line(($c.run<workspace> // '') ~~ Str ?? ($c.run<workspace> // '') !! '') -> $iz4 {
         my $tone = $iz4.starts-with('◈') ?? 'ok' !! $iz4.starts-with('✗') ?? 'bad' !! 'wait';
@@ -209,17 +210,17 @@ my sub rows-on-its-record(Crew $c --> Array) {
     my $s = $c.state;
     my @r;
     my $ctl = control-note($c) || $s.open-control;
-    @r.push(['control', $ctl || 'none open', $ctl.contains('unconfirmed') ?? 'wait' !! '']);
-    my $receipt = $c.rd.receipt-file.e ?? 'written by the runtime'
-               !! $c.rd.ended-file.e    ?? 'none; ended.json has the basis'
-               !!                          'not yet';
+    @r.push(['control', $ctl || NO-CONTROL-OPEN, $ctl.contains('unconfirmed') ?? 'wait' !! '']);
+    my $receipt = $c.rd.receipt-file.e ?? RECEIPT-WRITTEN-BY-THE-RUNTIME
+               !! $c.rd.ended-file.e    ?? NO-RECEIPT-BUT-ENDED-JSON
+               !!                          NO-RECEIPT-YET;
     @r.push(['receipt', $receipt, '']);
-    @r.push(['log', many-of($c.total, 'line') ~ ($s.dropped ?? ", {$s.dropped} only in events.jsonl" !! ''), '']);
+    @r.push(['log', so-many-log-lines($c.total, $s.dropped), '']);
     @r;
 }
 
 sub draw-evidence(Canvas $cv, Crew $c, Int $top, Int $bottom, Int $left, Int $w) is export {
-    $cv.put($top, $left, 'EVIDENCE', 'dim');
+    $cv.put($top, $left, EVIDENCE-HEADING, 'dim');
     my $r = $top + 1;
     for evidence-rows($c) -> @e {
         last if $r >= $bottom;

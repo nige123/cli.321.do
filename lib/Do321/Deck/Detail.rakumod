@@ -14,6 +14,7 @@ use Do321::Learn::Measures;
 use Do321::Deck::Crew;
 use Do321::Deck::Marks;
 use Do321::Deck::Evidence;
+use Do321::Deck::Words;
 
 #| The lower window is the focus lens: it says in full what the lens is
 #| on, run, agent or harness, under a title bar in reverse, so it reads as
@@ -71,16 +72,15 @@ my class LensWindow {
         self.title(
             (%h<display>, 'bold'),
             (%h<version> ?? "  {%h<version>}" !! '', ''),
-            (%h<available> ?? '  · here' !! %h<adapter> ?? '  · not here' !! '', ''),
+            (%h<available> ?? HARNESS-IS-HERE !! %h<adapter> ?? HARNESS-IS-NOT-HERE !! '', ''),
         );
         my @on = $!m.crew.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
         my $at = @on.grep({ %!zone{.id} eq 'now' }).elems;
-        my $today = @on ?? " · {@on.elems} today" !! '';
-        self.line('now', "$at run{$at == 1 ?? '' !! 's'} at work" ~ $today);
+        self.line('now', runs-at-work-on-it($at, @on.elems));
         self.say-what-it-holds-to($_) with %h<adapter>;
         my @w = $!m.work.grep({ .harness ne '' && harness-name(.harness) eq %h<display> });
         self.line('30 days', work-words(@w));
-        self.line('', "more: 321 harness can {%h<adapter> // ''}".trim, 'dim');
+        self.line('', more-on-the-harness(%h<adapter> // ''), 'dim');
         $!row;
     }
 
@@ -110,9 +110,9 @@ my class LensWindow {
         my $at = @its.grep({ %!zone{.id} eq 'now' }).elems;
         my $next = @its.grep({ %!zone{.id} eq 'next' }).elems;
         my $waits = @its.grep({ needs-you($_) }).elems;
-        my $now = ($at ?? "$at at work" !! 'nothing at work')
-            ~ ($next ?? " · $next next" !! '')
-            ~ ($waits ?? " · $waits wait{$waits == 1 ?? 's' !! ''} on you" !! '');
+        my $now = so-many-at-work($at)
+            ~ ($next ?? ' · ' ~ so-many-next($next) !! '')
+            ~ ($waits ?? ' · ' ~ so-many-wait-on-you($waits) !! '');
         self.line('now', $now);
         self.say-its-record($who, $id);
         $!row;
@@ -127,7 +127,7 @@ my class LensWindow {
         self.line('outcomes', outcome-words(@w));
         my %s = sums(@w);
         self.line('stepped in', %s<driven-runs>
-            ?? "on {%s<stepped-in-runs>} of the {%s<driven-runs>} runs an outcome counted"
+            ?? stepped-in-on(%s<stepped-in-runs>, %s<driven-runs>)
             !! '');
         self.line('lessons', lesson-words($!m, $id, @w));
         # against its 30 days before, like with like, where both have enough
@@ -138,7 +138,7 @@ my class LensWindow {
         my %by;
         %by{harness-name(.harness)}.push($_) for @w.grep(*.harness ne '');
         my @by-harness = %by.keys.sort({ -%by{$_}.elems }).map({
-            "$_ {%by{$_}.elems}, {%by{$_}.grep(*.finished).elems} finished"
+            harness-tally($_, %by{$_}.elems, %by{$_}.grep(*.finished).elems)
         });
         self.line('harnesses', @by-harness.join(' · '));
     }
@@ -160,9 +160,9 @@ my class LensWindow {
         my $time = met($!sc);
         my $rest = ($time ne '' ?? " · $time" !! '')
             ~ ($!sc.state.cost-reported ?? " · {$!sc.state.cost-text}" !! '')
-            ~ ($!sc.harness ne '' ?? " · on {harness-name($!sc.harness)}" !! '')
+            ~ ($!sc.harness ne '' ?? ' · ' ~ on-the-harness(harness-name($!sc.harness)) !! '')
             ~ ($!sc.state.model ne '' && $!cols - $!left >= 110 ?? ", {$!sc.state.model}" !! '');
-        my $from = $!sc.origin ne '' ?? " · from {$!sc.origin}" !! '';
+        my $from = $!sc.origin ne '' ?? ' · ' ~ from-where($!sc.origin) !! '';
         my $room = ($!cols - $!left - 4 - text-width($rest)) max 12;
         my $c = $!cv.put($!row, $!left + 3, fit($word, $room), $wt eq 'ok' | 'now' ?? '' !! $wt);
         $c = $!cv.put($!row, $c, fit($rest, $!cols - $c - 1));
@@ -182,8 +182,8 @@ sub draw-detail(Canvas $cv, Model $m, Int $top, Int $cols, Int :$left = 0, Bool 
 my sub since-before(%c --> Str) {
     my sub fig($v) { %c<rate> ?? (($v * 100).round ~ '%') !! duration($v.Int) }
     my $arrow = %c<before> == %c<now> ?? '=' !! %c<now> < %c<before> ?? '↓' !! '↑';
-    my $runs = "({%c<runsBefore>} and {%c<runsNow>} runs)";
-    "{%c<measure>} $arrow {fig(%c<before>)} to {fig(%c<now>)} $runs, {%c<group>.subst(/^ \S+ ' on '/, '')}";
+    my $group = %c<group>.subst(/^ \S+ ' on '/, '');
+    measured-against-before(%c<measure>, $arrow, fig(%c<before>), fig(%c<now>), %c<runsBefore>, %c<runsNow>, $group);
 }
 
 #| An agent's role as the registry this machine synced gives it, or ''.

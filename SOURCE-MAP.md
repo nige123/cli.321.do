@@ -143,6 +143,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Deck/Terrain.rakumod` | Mission Control's view of operations, steps and dossiers |
 | `lib/Do321/Deck/Tracklines.rakumod` | the tracklines view (a line an agent) and its panel |
 | `lib/Do321/Deck/Welcome.rakumod` | the welcome shown the first time Mission Control opens |
+| `lib/Do321/Deck/Words.rakumod` | what Mission Control says: the header, the lens, a run's evidence, the terrain, the 3 2 1, the palette, what is said back, and its own log |
 | `lib/Do321/Figures.rakumod` | the sums 321 does on a list of figures: the median |
 | `lib/Do321/Harness/ACP.rakumod` | driving any agent that speaks the Agent Client Protocol |
 | `lib/Do321/Harness/Adapter.rakumod` | what a harness adapter is and may claim to enforce; the Claude Code adapter |

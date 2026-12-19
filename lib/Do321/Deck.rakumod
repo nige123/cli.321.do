@@ -34,6 +34,7 @@ use Do321::Deck::Slash;
 use Do321::Deck::Prompt;
 use Do321::Deck::Keys;
 use Do321::Deck::Frame;
+use Do321::Deck::Words;
 
 # ------------------------------------------------------------ render
 
@@ -66,7 +67,7 @@ sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
     my $cv = render($m, $rows, $cols);
     my $text = (
         '=== pft ' ~ DateTime.now(:timezone(0)).truncated-to('second'),
-        'said: ' ~ (%note<words> || '(nothing more)'),
+        'said: ' ~ (%note<words> || NOTHING-MORE-SAID),
         where-the-person-was($m, $c, $rows, $cols),
         'said back before: ' ~ (%note<said> // ''),
         'keys:', |@tail.map({ '  ' ~ $_ }),
@@ -77,8 +78,8 @@ sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
     try {
         private-dir($file.parent);
         my $h = open($file, :a); $h.print($text); $h.close; $file.chmod(0o600);
-        $m.tell("noted for fixing · {$file}");
-        CATCH { default { $m.tell("the note could not be written to {$file}: {.message.lines.head}") } }
+        $m.tell(noted-for-fixing($file));
+        CATCH { default { $m.tell(note-could-not-be-written($file, .message.lines.head)) } }
     }
 }
 
@@ -138,7 +139,7 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False --> I
     my $*ERR = (try open(tui-log-path(), :a)) // $*ERR;
     LEAVE { try $*ERR.close if $*ERR !=== $PROCESS::ERR }
     $t.size;                                   # the real size, not the defaults, in the log
-    $log.note("open {$t.cols}x{$t.rows}, {+$m.crew} runs{$focus ne '' ?? ', on ' ~ $focus !! ''}");
+    $log.note(log-opened($t.cols, $t.rows, +$m.crew, $focus));
     $t.enter;
     LEAVE $t.leave;
     signal(SIGTERM, SIGHUP).tap({ $t.leave; exit 0 });
@@ -181,24 +182,23 @@ sub the-welcome-if-owed(Model $m, $log, Bool $welcome --> WelcomeShow) {
     return WelcomeShow unless $welcome || welcome-owed();
     my $show = WelcomeShow.new(name => welcome-name(), agents => welcome-agents($m.home));
     welcome-given();
-    $log.note('welcome' ~ ($show.still ?? ', still' !! ''));
+    $log.note(log-welcome($show.still));
     $show;
 }
 
 sub christmas-eve-is-over($log --> Int) {
-    $log.note('leave the demo');
+    $log.note(LOG-LEFT-THE-DEMO);
     $log.close;
-    say "{icon()} 321 tui demo: Christmas Eve is over; no agent ran, and its home is gone";
+    say the-demo-is-over();
     0;
 }
 
 sub say-mission-control-is-left(Model $m, $log --> Int) {
     my $live = $m.crew.grep(*.active).elems;
-    $log.note("leave, {$live} still going");
+    $log.note(log-left($live));
     $log.close;
-    my $going = $live ?? "{many-of($live, 'run')} still going" !! 'nothing is running';
-    say "{icon()} 321 tui: left Mission Control; " ~ $going;
-    say next-text('come back to them', '321 tui') if $live;
+    say left-mission-control($live);
+    say next-text(COME-BACK-TO-THEM, '321 tui') if $live;
     0;
 }
 
@@ -248,29 +248,29 @@ my class MissionControlAtWork {
     method !take-a-key($k) {
         my ($rows, $cols) = ($!t.rows, $!t.cols);
         my $name = $k.name eq 'char'  ?? 'typed'
-                !! $k.name eq 'paste' ?? "paste of {$k.text.chars} characters"
+                !! $k.name eq 'paste' ?? a-paste-of($k.text.chars)
                 !!                       $k.name;
         return self!end-the-welcome-with-a-key if $!show.defined;
         my $before = self!seen;
         try {
             handle-key($!m, $k, :page(($rows - 12) max 5));
             CATCH { default {
-                $!log.note("error after key $name: {.message}\n{.backtrace.Str}");
-                $!m.tell("that went wrong: {.message.lines.head}; {$!log.path} has the detail");
+                $!log.note(log-error-after-key($name, .message, .backtrace.Str));
+                $!m.tell(that-went-wrong(.message.lines.head, $!log.path));
             } }
         }
         # a note for fixing is written with the screen as it stood when it was said
-        while $!m.pft { write-pft($!m, $!m.pft.shift, $rows, $cols); $!log.note('pft noted') }
+        while $!m.pft { write-pft($!m, $!m.pft.shift, $rows, $cols); $!log.note(LOG-PFT-NOTED) }
         my $after = self!seen;
         # a letter typed is logged only when it changed what is shown
-        $!log.note("key $name" ~ ($after ne $before ?? " → $after" !! '')) if $name ne 'typed' || $after ne $before;
+        $!log.note(log-key($name, $after ne $before ?? $after !! Str)) if $name ne 'typed' || $after ne $before;
         $!dirty = True;
     }
 
     #| A key ends the welcome and is spent doing so: it reaches nothing on the screen under it.
     method !end-the-welcome-with-a-key {
         $!show.key;
-        $!log.note("welcome ended by a key at {$!show.ms}ms");
+        $!log.note(log-welcome-ended-by-a-key($!show.ms));
         $!show = WelcomeShow;
         $!t.invalidate;
         $!dirty = True;
@@ -280,20 +280,20 @@ my class MissionControlAtWork {
     method !hand-the-screen-to-the-editor {
         $!m.want-editor = False;
         my $ed = editor-command();
-        $!log.note("editor: $ed");
+        $!log.note(log-editor($ed));
         $!t.leave;
         sleep 0.2;
         my $why = edit-draft($!m, -> $f {
             my $p = shell("$ed '{$f.Str.subst("'", "'\\''", :g)}'");
-            die "$ed ended {$p.exitcode}" if $p.exitcode != 0;
+            die editor-ended-with($ed, $p.exitcode) if $p.exitcode != 0;
         });
         $!t.enter;
         while $!keys.poll { }
         $!t.key-reader($!keys);
         $!t.invalidate;
-        $!m.tell($why.defined     ?? "the editor did not finish: $why"
-              !! $!m.input eq '' ?? 'nothing was written'
-              !!                    'written; Enter sends it');
+        $!m.tell($why.defined     ?? editor-did-not-finish($why)
+              !! $!m.input eq '' ?? NOTHING-WAS-WRITTEN
+              !!                    WRITTEN-ENTER-SENDS-IT);
         $!dirty = True;
     }
 
@@ -316,7 +316,7 @@ my class MissionControlAtWork {
             $!dirty = True if $!m.crew.first(*.active) || $!last-tick.Int != $!last-draw.Int;
         }
         if $!show.defined && $!show.over {
-            $!log.note('welcome played to its end');
+            $!log.note(LOG-WELCOME-PLAYED-OUT);
             $!show = WelcomeShow;
             $!t.invalidate;
             $!dirty = True;
@@ -333,7 +333,7 @@ my class MissionControlAtWork {
         $!t.size;
         $!t.invalidate;
         $!dirty = True;
-        $!log.note("resize {$!t.cols}x{$!t.rows}");
+        $!log.note(log-resized($!t.cols, $!t.rows));
     }
 
     #| At most thirty frames a second, and only when something changed.
@@ -364,7 +364,7 @@ my class MissionControlAtWork {
         $!show = WelcomeShow;
         my $msg = $e.message.lines.head;
         return if $!m.flash.contains($msg);
-        $!log.note("error drawing {$cols}x{$rows}: {$e.message}\n{$e.backtrace.Str}");
-        $!m.tell("the screen could not be drawn: $msg; {$!log.path} has the detail");
+        $!log.note(log-error-drawing($cols, $rows, $e.message, $e.backtrace.Str));
+        $!m.tell(screen-could-not-be-drawn($msg, $!log.path));
     }
 }

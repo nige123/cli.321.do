@@ -12,6 +12,7 @@ use Do321::Run::Host::Stopping;
 use Do321::Harness::Names;
 use Do321::Run::Words;
 use Do321::Deck::Crew;
+use Do321::Deck::Words;
 
 #| A control nobody acknowledged, a run lost, or one that will not end:
 #| the way out is to force it.
@@ -29,11 +30,11 @@ my constant %NEXT-FILTER =
 sub actions-for(Model $m --> List) is export {
     my $c = $m.selected;
     my @a = $c.defined ?? actions-on-the-run($c) !! ();
-    @a.push(an-action('new', 'New run', 'start an agent on something; it keeps going when you leave'));
+    @a.push(an-action('new', |ACTION-NEW-RUN));
     my $next = %NEXT-FILTER{$m.filter};
-    @a.push(an-action('view', "Show {filter-word($next)}", "the deck shows {filter-word($m.filter)} now"));
-    @a.push(an-action('follow', 'Follow live', 'scroll to the newest line and stay there')) if $c.defined;
-    @a.push(an-action('quit', 'Leave', 'close Mission Control; every run keeps going'));
+    @a.push(an-action('view', |action-show-view(filter-word($next), filter-word($m.filter))));
+    @a.push(an-action('follow', |ACTION-FOLLOW-LIVE)) if $c.defined;
+    @a.push(an-action('quit', |ACTION-LEAVE));
     @a.List;
 }
 
@@ -42,29 +43,26 @@ my sub actions-on-the-run(Crew $c --> List) {
     my @a;
     given $c.phase {
         when 'running' {
-            @a.push(an-action('hold', 'Hold',
-                'ends the current step now and waits; Resume continues the conversation'));
-            @a.push(an-action('stop', 'Stop', "ends this run; the others keep running"));
+            @a.push(an-action('hold', |ACTION-HOLD));
+            @a.push(an-action('stop', |ACTION-STOP));
         }
         when 'held' {
-            @a.push(an-action('resume', 'Resume', 'continues the conversation where it was held'));
-            @a.push(an-action('stop', 'Stop', 'ends this run; the others keep running'));
+            @a.push(an-action('resume', |ACTION-RESUME));
+            @a.push(an-action('stop', |ACTION-STOP));
         }
         when 'queued' {
-            @a.push(an-action('go', 'Go now', 'starts it now, ahead of its turn'));
-            @a.push(an-action('stop', 'Stop', 'ends it before it starts; nothing will have run'));
+            @a.push(an-action('go', |ACTION-GO-NOW));
+            @a.push(an-action('stop', |ACTION-STOP-QUEUED));
         }
         when 'stopping' | 'starting' {
-            @a.push(an-action('stop', 'Stop', 'ends this run; the others keep running'));
+            @a.push(an-action('stop', |ACTION-STOP));
         }
     }
     if $c.phase eq 'ended' | 'lost' {
-        @a.push(an-action('restart', 'Run again',
-            'a new run of this request, with its own budget; this one stays as it ended'));
+        @a.push(an-action('restart', |ACTION-RUN-AGAIN));
     }
     if needs-forcing($c) {
-        @a.push(an-action('force', 'Force stop',
-            'stops its host and everything below it, checked by process identity'));
+        @a.push(an-action('force', |ACTION-FORCE-STOP));
     }
     @a.List;
 }
@@ -85,17 +83,17 @@ sub cli-hint(Str $verb, Crew $c, Str $rest = '' --> Str) is export {
     return '' if (%*ENV<DO_321_HINTS> // '1') eq '0';
     my $w = run-word($verb);
     return '' if !$w.defined || $w.screen-only;
-    " · CLI: 321 $verb {$c.short}" ~ ($rest ne '' ?? " $rest" !! '');
+    the-same-at-the-shell($verb, $c.short, $rest);
 }
 
 sub send-control(Model $m, Str $kind) {
     my $c = $m.selected // return;
     my $id = try send-directive($c.rd, $kind,
-        :reason("$kind from Mission Control"),
+        :reason(asked-from-mission-control($kind)),
         :client('mission-control'));
-    if $! { $m.tell("not sent: {$!.message}"); return }
+    if $! { $m.tell(not-sent($!.message)); return }
     $c.sent{$id} = [$kind, now.Num, ''];
-    $m.tell("{$kind} requested for {$c.name} {$c.short}" ~ cli-hint($kind, $c));
+    $m.tell(control-requested($kind, $c) ~ cli-hint($kind, $c));
 }
 
 sub do-action(Model $m, Str $key) is export {
@@ -121,15 +119,13 @@ sub do-action(Model $m, Str $key) is export {
 my sub ask-before-stopping(Model $m, $c) {
     return unless $c.defined && $c.active;
     my @others = $m.crew.grep({ .active && .id ne $c.id }).map({ "{.name} {.short}" });
-    my $who = @others.head(3).join(', ') ~ (@others > 3 ?? ' and others' !! '');
-    my $rest = @others ?? " $who keep{@others == 1 ?? 's' !! ''} running." !! '';
-    $m.confirm = ["Stop {$c.name} {$c.short}?$rest", 'stop-now'];
+    $m.confirm = [stop-it-question($c, @others), 'stop-now'];
     $m.mode = 'confirm';
 }
 
 my sub ask-before-forcing(Model $m, $c) {
     return unless $c.defined;
-    $m.confirm = ["Force stop {$c.name} {$c.short}? Its processes are killed, checked by identity.", 'force-now'];
+    $m.confirm = [force-stop-question($c), 'force-now'];
     $m.mode = 'confirm';
 }
 
@@ -137,18 +133,18 @@ my sub ask-before-forcing(Model $m, $c) {
 #| when it is known.
 my sub force-it-now(Model $m, $c) {
     my $rd = $c.rd;
-    $m.tell("force stop of {$c.name} {$c.short} in progress");
+    $m.tell(force-stop-in-progress($c));
     start {
         my %f = force-stop($rd);
         $m.tell(%f<done>
-            ?? "force stopped {$c.short}: {+@(%f<signalled> // [])} processes signalled"
-            !! "not needed: {%f<why>}");
+            ?? force-stopped($c.short, +@(%f<signalled> // []))
+            !! force-not-needed(%f<why>));
     }
 }
 
 my sub ask-before-running-again(Model $m, $c) {
     return unless $c.defined;
-    with restart-refusal($c.rd) { $m.tell("not now: $_"); return }
+    with restart-refusal($c.rd) { $m.tell(not-now($_)); return }
     $m.pick-harness = '';
     $m.pick-more = %();
     $m.confirm = [restart-question($c.rd), 'restart-now'];
@@ -163,12 +159,12 @@ my sub run-it-again-now(Model $m, $c) {
         grant => @($m.pick-more<grant> // []),
         skill => @($m.pick-more<skill> // []));
     $m.pick-more = %();
-    with $err { $m.tell("not started: $_"); return }
+    with $err { $m.tell(not-started($_)); return }
     $m.filter = 'all';
     $m.scan;
     $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
-    my $on = $m.pick-harness ne '' ?? ' on ' ~ harness-name($m.pick-harness) !! '';
-    $m.tell("started {$rd.short}, again of {$c.short}$on; it has its own budget");
+    my $harness = $m.pick-harness ne '' ?? harness-name($m.pick-harness) !! Str;
+    $m.tell(started-again($rd.short, $c.short, $harness));
 }
 
 #| The same runs as a line an agent, or as a table a run; the cursor
@@ -180,31 +176,21 @@ sub set-layout(Model $m, Str $layout) is export {
     $m.only = '';
     $m.layout = $layout;
     $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
-    $m.tell(do given $layout {
-        when 'flow'    { 'the flow: agents, harnesses at work, done   the arrows walk it all' }
-        when 'lines'   {
-            'a line for each agent: done, now, next   ←→ through time   ↑↓ between agents   /view flow, /view table'
-        }
-        when 'terrain' {
-            'operations and steps, and the dossier of the step under the lens'
-                ~ '   [enter] why   [o] its report   /view flow'
-        }
-        default        { 'a row for each run   /view flow, /view lines' }
-    });
+    $m.tell(what-the-view-shows($layout));
 }
 
 #| The evidence for the run under the cursor, shown or put away.  It is
 #| detail: there for a person who wants to look, out of the way otherwise.
 sub show-evidence(Model $m) is export {
     $m.evidence = !$m.evidence;
-    $m.tell($m.evidence ?? 'the evidence for the job under the cursor' !! 'the evidence is put away');
+    $m.tell($m.evidence ?? EVIDENCE-IS-SHOWN !! EVIDENCE-IS-PUT-AWAY);
 }
 
 sub cycle-filter(Model $m) is export {
     my $keep = $m.selected;
     $m.filter = %NEXT-FILTER{$m.filter};
     $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
-    $m.tell("showing {filter-word($m.filter)}: {+$m.visible} of {+$m.crew}");
+    $m.tell(showing-so-many(filter-word($m.filter), +$m.visible, +$m.crew));
 }
 
 #| Bring the next older line that says what was typed into view; past the
@@ -212,19 +198,19 @@ sub cycle-filter(Model $m) is export {
 sub find-next(Model $m) is export {
     my $c = $m.selected // return;
     my $q = $m.input.trim.lc;
-    if $q eq '' { $m.tell('type what to look for'); return }
+    if $q eq '' { $m.tell(TYPE-WHAT-TO-LOOK-FOR); return }
     my @lines = $c.state.lines;
     my $d = $c.state.dropped;
     my @hits = @lines.grep({ .text.lc.contains($q) }, :k);
-    unless @hits { $m.tell("no line of {$c.name} {$c.short} says '{$m.input.trim}'"); return }
+    unless @hits { $m.tell(no-line-says($c, $m.input.trim)); return }
     my $from = $c.hit.defined ?? $c.hit - $d !! @lines.elems;
     my @older = @hits.grep(* < $from);
     my $i = @older ?? @older.tail !! @hits.tail;
     $c.hit = $i + $d;
     $c.find-at = $i;
     my $nth = @hits.elems - @hits.first({ $_ == $i }, :k);
-    my $again = @older ?? '' !! (@hits > 1 && $from <= @hits.head ?? '; back to the newest' !! '');
-    $m.tell("match $nth of {+@hits}, {hhmm(@lines[$i].at)}" ~ $again);
+    my $again = @older ?? '' !! (@hits > 1 && $from <= @hits.head ?? BACK-TO-THE-NEWEST !! '');
+    $m.tell(match-found($nth, +@hits, hhmm(@lines[$i].at)) ~ $again);
 }
 
 #| The run a word names: '' is the one you are on; otherwise its id, or
@@ -233,7 +219,7 @@ sub pick-run(Model $m, Str $ref --> Crew) is export {
     return $m.selected if $ref eq '';
     my $want = $ref.uc;
     my $c = $m.crew.first({ .id eq $want || .id.ends-with($want) });
-    without $c { $m.tell("no run here ends in '$ref'"); return Crew }
+    without $c { $m.tell(no-run-ends-in($ref)); return Crew }
     unless $m.visible.first({ .id eq $c.id }) { $m.filter = 'all' }
     $m.sel = $m.visible.first({ .id eq $c.id }, :k) // $m.sel;
     $c;

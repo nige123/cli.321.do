@@ -11,6 +11,7 @@ use Do321::Deck::Flow;
 use Do321::Deck::Input;
 use Do321::Deck::Actions;
 use Do321::Deck::Line;
+use Do321::Deck::Words;
 
 #| The rows kept for the 3 2 1: three, always, so nothing moves as the
 #| cursor goes from run to run, and on a tall screen an empty row under
@@ -45,7 +46,7 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) is export
 sub choices-for(Model $m --> List) is export {
     return choices-for-an-agent($m) if $m.layout eq 'flow' && $m.on-agent ne '';
     my $c = $m.selected;
-    return (%( label => 'Start an agent on something', type => '/start ' ),).List unless $c.defined;
+    return (%( label => START-AN-AGENT-ON-SOMETHING, type => '/start ' ),).List unless $c.defined;
     RunChoices.new(:$m, :$c).three;
 }
 
@@ -56,9 +57,9 @@ my sub choices-for-an-agent(Model $m --> List) {
     my $n = $who.defined ?? $who.display !! $m.on-agent;
     (
         $m.only eq $m.on-agent
-            ?? %( label => "Every agent's runs", act => 'all' )
-            !! %( label => "Only {$n}'s runs", act => 'only' ),
-        %( label => "Start $n on something", type => "/start {$m.on-agent.lc} " ),
+            ?? %( label => EVERY-AGENTS-RUNS, act => 'all' )
+            !! %( label => only-their-runs($n), act => 'only' ),
+        %( label => start-them-on-something($n), type => "/start {$m.on-agent.lc} " ),
     ).List;
 }
 
@@ -69,19 +70,19 @@ my class RunChoices {
     has Crew $.c;
 
     method watch {
-        return %( label => 'Back to every line', act => 'unzoom' ) if $!m.zoom;
-        %( label => "Watch {$!c.display} alone", act => 'zoom' );
+        return %( label => BACK-TO-EVERY-LINE, act => 'unzoom' ) if $!m.zoom;
+        %( label => watch-them-alone($!c.display), act => 'zoom' );
     }
     method look {
-        return %( label => 'Put the evidence away', act => 'evidence' ) if $!m.evidence;
-        %( label => 'See the evidence', act => 'evidence' );
+        return %( label => PUT-THE-EVIDENCE-AWAY, act => 'evidence' ) if $!m.evidence;
+        %( label => SEE-THE-EVIDENCE, act => 'evidence' );
     }
-    method stop  { %( label => 'Stop it', word => '/stop' ) }
-    method again { %( label => 'Run it again', word => '/restart' ) }
-    method force { %( label => 'Force stop it', act => 'force' ) }
-    method anew  { %( label => "Start {$!c.display} on something new", type => "/start {$!c.name.lc} " ) }
-    method answer { %( label => "Answer {$!c.display}", type => '' ) }
-    method more   { %( label => "Ask {$!c.display} for more", type => '' ) }
+    method stop  { %( label => STOP-IT, word => '/stop' ) }
+    method again { %( label => RUN-IT-AGAIN, word => '/restart' ) }
+    method force { %( label => FORCE-STOP-IT, act => 'force' ) }
+    method anew  { %( label => start-them-on-something-new($!c.display), type => "/start {$!c.name.lc} " ) }
+    method answer { %( label => answer-them($!c.display), type => '' ) }
+    method more   { %( label => ask-them-for-more($!c.display), type => '' ) }
 
     #| A control nobody acknowledged, a run lost, or one that will not
     #| end: the way out is to force it.
@@ -96,9 +97,9 @@ my class RunChoices {
 
     method for-its-phase(--> List) {
         given $!c.phase {
-            when 'running'  { (self.watch, %( label => 'Hold it', word => '/hold' ), self.stop) }
-            when 'held'     { (%( label => 'Carry on', word => '/resume' ), self.stop, self.watch) }
-            when 'queued'   { (%( label => 'Start it now', word => '/resume' ), self.stop, self.watch) }
+            when 'running'  { (self.watch, %( label => HOLD-IT, word => '/hold' ), self.stop) }
+            when 'held'     { (%( label => CARRY-ON, word => '/resume' ), self.stop, self.watch) }
+            when 'queued'   { (%( label => START-IT-NOW, word => '/resume' ), self.stop, self.watch) }
             when 'starting' { (self.watch, self.stop, self.look) }
             when 'stopping' {
                 self.must-be-forced ?? (self.force, self.watch, self.look) !! (self.watch, self.look, self.anew)
@@ -126,7 +127,7 @@ my class RunChoices {
         my $grants = @(%a<grant>).map({ " --grant $_" }).join;
         my $skills = @(%a<skill>).map({ " --skill $_" }).join;
         my $word = '/restart' ~ $grants ~ $skills;
-        (%( label => "Run it again with {@more.join(', ')}", word => $word ), self.answer, self.look);
+        (%( label => run-it-again-with(@more), word => $word ), self.answer, self.look);
     }
 }
 
@@ -136,26 +137,26 @@ sub do-choice(Model $m, Int $n --> Bool) is export {
     my $c = $m.selected;
     my $back = $m.mode eq 'nav' ?? 'nav' !! 'input';
     $m.lit = 0;
-    .note("choice $n: {%c<label>}") with $m.log;
+    .note(log-choice($n, %c<label>)) with $m.log;
     with %c<type> {
         $m.mode = 'input';
         $m.input = $_; $m.cursor = $_.chars;
-        $m.tell($_ eq '' ?? "say it to {$c.display}; Enter sends" !! 'say what it should do; Enter starts it');
+        $m.tell($_ eq '' ?? say-it-to($c.display) !! SAY-WHAT-IT-SHOULD-DO);
         return True;
     }
     $m.mode = $back;
     with %c<word> { run-line($m, $_); return True }
     given %c<act> {
-        when 'zoom'     { $m.zoom = True; $m.tell("{$c.name} {$c.short} alone   Esc for every line") }
+        when 'zoom'     { $m.zoom = True; $m.tell(watching-it-alone($c)) }
         when 'unzoom'   { $m.zoom = False }
         when 'evidence' { show-evidence($m) }
         when 'force'    { do-action($m, 'force') }
         when 'only' {
             $m.only = $m.on-agent;
             flow-go($m, "agent:{$m.on-agent}");
-            $m.tell("{$m.only}'s runs alone   [esc] every agent's");
+            $m.tell(their-runs-alone($m.only));
         }
-        when 'all'      { $m.only = ''; flow-go($m, "agent:{$m.on-agent}"); $m.tell("every agent's runs") }
+        when 'all'      { $m.only = ''; flow-go($m, "agent:{$m.on-agent}"); $m.tell(EVERY-AGENTS-RUNS-AGAIN) }
     }
     True;
 }

@@ -13,6 +13,7 @@ use Do321::Deck::Crew;
 use Do321::Deck::Input;
 use Do321::Deck::Slash;
 use Do321::Deck::Actions;
+use Do321::Deck::Words;
 
 #| Whether a line is a please-fix-this note: the token pft anywhere in
 #| it, a word by itself, in either case, as 123 takes it.
@@ -23,7 +24,7 @@ sub is-pft(Str $line --> Bool) is export { so $line ~~ /:i [^ | <-alnum>] 'pft' 
 sub run-line(Model $m, Str $line) is export {
     # what a person says to a run is theirs: the log keeps the word of a
     # /word and, of anything else, only how long it was
-    .note($line.starts-with('/') ?? "line: {$line.words.head}" !! "line: {$line.chars} characters") with $m.log;
+    .note($line.starts-with('/') ?? log-line-word($line.words.head) !! log-line-length($line.chars)) with $m.log;
     return note-for-fixing($m, $line) if is-pft($line);
     my $said = as-work-for-an-agent-named($line);
     with a-command-not-of-this-screen($m, $said) -> $c {
@@ -41,7 +42,7 @@ sub run-line(Model $m, Str $line) is export {
         when 'find'    { find-as-said($m, %w<words>) }
         when 'view'    { clear-the-field($m); view-as-said($m, %w<view>) }
         when 'edit'    { edit-as-said($m, %w<words>) }
-        when 'help'    { clear-the-field($m); $m.help = True; .note('help shown') with $m.log }
+        when 'help'    { clear-the-field($m); $m.help = True; .note(LOG-HELP-SHOWN) with $m.log }
         when 'quit' { $m.quit = True }
     }
 }
@@ -61,12 +62,12 @@ my sub a-command-not-of-this-screen(Model $m, Str $said) {
 my sub attach-as-said(Model $m, %w) {
     my $c = pick-run($m, %w<run>) // return;
     clear-the-field($m);
-    $m.tell("on {$c.name} {$c.short}");
+    $m.tell(now-on-the-run($c));
 }
 
 #| /find WORDS: the words looked for in the run under the lens.
 my sub find-as-said(Model $m, Str $words) {
-    return $m.tell('no run is selected') unless $m.selected.defined;
+    return $m.tell(NO-RUN-IS-SELECTED) unless $m.selected.defined;
     $m.draft = '';
     $m.mode = 'find'; $m.input = $words; $m.cursor = $m.input.chars;
     find-next($m);
@@ -100,19 +101,19 @@ my sub as-work-for-an-agent-named(Str $line --> Str) {
 #| over, the beginning of the agent's next run.
 my sub steer-as-said(Model $m, Str $words) {
     my $c = $m.selected;
-    return $m.tell('no run is selected; /start begins one') unless $c.defined;
+    return $m.tell(NO-RUN-IS-SELECTED-START-ONE) unless $c.defined;
     unless $c.phase eq 'running' | 'held' | 'starting' | 'queued' {
         # the run is over, so the words begin the agent's next one:
         # same agent, same workspace, its conversation carried on
-        return $m.tell("{$c.name} {$c.short} has been lost; /restart runs its request again") if $c.phase eq 'lost';
+        return $m.tell(run-has-been-lost($c)) if $c.phase eq 'lost';
         return follow-up($m, $c, $words, { clear-the-field($m) });
     }
     my $id = try send-directive($c.rd, 'steer', :text($words), :client('mission-control'));
-    if $! { $m.tell("not sent: {$!.message}"); return }
+    if $! { $m.tell(not-sent($!.message)); return }
     $c.sent{$id} = ['steer', now.Num, $words];
     clear-the-field($m);
     $c.scroll = 0;
-    my $note = $c.phase eq 'queued' ?? 'kept; it gets your words when its turn comes' !! steer-note($c.harness);
+    my $note = $c.phase eq 'queued' ?? KEPT-FOR-ITS-TURN !! steer-note($c.harness);
     $m.tell($note ~ cli-hint('steer', $c, '<words>'));
 }
 
@@ -127,13 +128,13 @@ my sub start-as-said(Model $m, %w) {
     my ($harness, $why) = harness-as-said(%w<harness>);
     with $why { $m.tell($why); return }
     clear-the-field($m);
-    $m.tell("starting {%w<agent>}…");
+    $m.tell(starting-the-agent(%w<agent>));
     my ($rd, $err) = launch($m, %w<agent>, %w<words>, :via('mission-control'), :$harness,
         :workspace(%w<workspace>), :isolate(%w<isolate>));
-    with $err { $m.tell("not started: $_"); return }
+    with $err { $m.tell(not-started($_)); return }
     $m.filter = 'all'; $m.scan;
     $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
-    $m.tell("started {%w<agent>} {$rd.short}; it keeps going when you leave");
+    $m.tell(started-the-agent(%w<agent>, $rd.short));
 }
 
 #| Stop, hold or resume the run named, or the one under the lens; said
@@ -143,11 +144,11 @@ my sub control-as-said(Model $m, %w, Str $said) {
     clear-the-field($m);
     my $verb = %w<force> ?? 'force' !! $said;
     if $verb eq 'hold' && $c.phase ne 'running' {
-        return $m.tell("{$c.name} {$c.short} is not running; nothing to hold");
+        return $m.tell(nothing-to-hold($c));
     }
     if $verb eq 'resume' && $c.phase eq 'queued' { return do-action($m, 'go') }
-    if $verb eq 'resume' && $c.phase ne 'held' { return $m.tell("{$c.name} {$c.short} is not held") }
-    if $verb eq 'stop' && !$c.active { return $m.tell("{$c.name} {$c.short} has already ended") }
+    if $verb eq 'resume' && $c.phase ne 'held' { return $m.tell(run-is-not-held($c)) }
+    if $verb eq 'stop' && !$c.active { return $m.tell(run-has-already-ended($c)) }
     do-action($m, $verb);
 }
 
@@ -156,7 +157,7 @@ my sub control-as-said(Model $m, %w, Str $said) {
 my sub ask-to-restart(Model $m, %w) {
     my $c = pick-run($m, %w<run>) // return;
     clear-the-field($m);
-    with restart-refusal($c.rd) { $m.tell("not now: $_"); return }
+    with restart-refusal($c.rd) { $m.tell(not-now($_)); return }
     my ($harness, $why) = harness-as-said(%w<harness>);
     with $why { $m.tell($why); return }
     $m.pick-harness = $harness;
@@ -176,7 +177,7 @@ my sub view-as-said(Model $m, Str $view) {
             my $keep = $m.selected;
             $m.filter = $view;
             $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
-            $m.tell("showing {filter-word($m.filter)}: {+$m.visible} of {+$m.crew}");
+            $m.tell(showing-so-many(filter-word($m.filter), +$m.visible, +$m.crew));
         }
     }
 }
@@ -189,13 +190,13 @@ my sub view-as-said(Model $m, Str $view) {
 sub follow-up(Model $m, Crew $c, Str $words, &clear) {
     my %run = $c.run;
     my $name = %run<agent><name> // '';
-    return $m.tell("{$c.name} {$c.short} has ended; its run names no agent to ask") if $name eq '';
+    return $m.tell(run-names-no-agent($c)) if $name eq '';
     clear();
-    $m.tell("asking {$c.display}…");
+    $m.tell(asking-the-agent($c.display));
     my ($rd, $err) = launch($m, $name, $words, :via('mission-control'), :follows($c.rd),
         :workspace((%run<workspace> // '').Str), :harness(((%run<harness> // {})<requested> // '').Str));
-    with $err { $m.tell("not asked: $_"); return }
+    with $err { $m.tell(not-asked($_)); return }
     $m.filter = 'all'; $m.scan;
     $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // $m.sel;
-    $m.tell("{$c.display} {$rd.short} goes on from {$c.short}; it answers here");
+    $m.tell(goes-on-from($c.display, $rd.short, $c.short));
 }

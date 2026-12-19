@@ -8,6 +8,7 @@ use Do321::Operations::Schedule;
 use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow;
 use Do321::Settings;
+use Do321::Deck::Words;
 
 #| Mission Control's view of the understanding agents work in: the operations
 #| of the places in sight, their steps and where each stands, and for the
@@ -44,7 +45,7 @@ sub step-state(Str $place, %t, %s, @pending, %runs --> Hash) is export {
         return %scheduled if %scheduled;
     }
     my @tr = reports($place, %t<name>, %s<n>.Int);
-    return shown-as('open', 'no report yet', '□', 'dim') unless @tr;
+    return shown-as('open', STEP-STANDS<open>, '□', 'dim') unless @tr;
     # what it last said, so a step that waits on the person says what it asks
     my %said =
         said   => (@tr.tail<blocked_on> || @tr.tail<blockedOn> || @tr.tail<headline> // ''),
@@ -66,7 +67,7 @@ my sub shown-as($state, $word, $mark, $tone --> Hash) {
 my sub in-hand-state(%p, %runs --> Hash) {
     my %r = %runs{%p<packageId>} // %();
     %(
-        |shown-as('running', 'in hand', '▣', 'now'),
+        |shown-as('running', STEP-STANDS<in-hand>, '▣', 'now'),
         run     => %p<packageId>,
         who     => (%r<agent><name> // ''),
         harness => ((%r<harness> // {})<requested> // ''),
@@ -77,10 +78,10 @@ my sub in-hand-state(%p, %runs --> Hash) {
 #| nothing to say and its reports decide.
 my sub scheduled-state(%b --> Hash) {
     my %shown = do given %b<state> {
-        when 'due'     { shown-as('due',       'due',             '□', 'wait') }
-        when 'waiting' { shown-as('scheduled', 'scheduled',       '◷', 'dim')  }
-        when 'blocked' { shown-as('blocked',   'waits on a step', '◫', 'wait') }
-        when 'held'    { shown-as('held',      'held',            '◫', 'wait') }
+        when 'due'     { shown-as('due',       STEP-STANDS<due>,       '□', 'wait') }
+        when 'waiting' { shown-as('scheduled', STEP-STANDS<scheduled>, '◷', 'dim')  }
+        when 'blocked' { shown-as('blocked',   STEP-STANDS<blocked>,   '◫', 'wait') }
+        when 'held'    { shown-as('held',      STEP-STANDS<held>,      '◫', 'wait') }
         default        { return %() }
     };
     %(|%shown, why => %b<why>);
@@ -89,14 +90,14 @@ my sub scheduled-state(%b --> Hash) {
 #| A step's state from the status of its latest report.
 my sub reported-state($status --> Hash) {
     given $status {
-        when 'completed' | 'done' { return shown-as('done',     'done',         '■', 'ok')   }
-        when 'no_change'          { return shown-as('done',     'no change',    '▪', 'ok')   }
-        when 'blocked'            { return shown-as('waits',    'waits on you', '◧', 'wait') }
+        when 'completed' | 'done' { return shown-as('done',     STEP-STANDS<done>,      '■', 'ok')   }
+        when 'no_change'          { return shown-as('done',     STEP-STANDS<no-change>, '▪', 'ok')   }
+        when 'blocked'            { return shown-as('waits',    STEP-STANDS<waits>,     '◧', 'wait') }
         when 'failed' | 'interrupted' | 'abandoned' | 'lost' {
             return shown-as('bad', $status, '⊠', 'bad');
         }
-        when 'stopped'            { return shown-as('stopped',  'stopped',      '⊟', 'dim')  }
-        default                   { return shown-as('recorded', $status,        '■', 'dim')  }
+        when 'stopped'            { return shown-as('stopped',  STEP-STANDS<stopped>,   '⊟', 'dim')  }
+        default                   { return shown-as('recorded', $status,                '■', 'dim')  }
     }
 }
 
@@ -174,7 +175,7 @@ class TerrainView is export {
                 address => %s<address>,
                 place   => %s<place>,
                 at      => now.Num,
-                h       => (try need-to-know(%s<place>, %s<address>)) // %( error => 'its dossier could not be read' );
+                h       => (try need-to-know(%s<place>, %s<address>)) // %( error => DOSSIER-COULD-NOT-BE-READ );
         }
         %!dossier<h>;
     }
@@ -253,24 +254,17 @@ sub draw-terrain(Canvas $cv, TerrainView $v, Int $top, Int $bottom, Int $cols, B
 
 #| With no operation yet, the screen says how to begin one.
 my sub draw-how-to-begin(Canvas $cv, Int $top, Int $cols) {
-    $cv.put($top + 1, 2,
-        'No operations here yet.  A step is where agents leave what they found, for the next to build on:',
-        'dim', :max($cols - 3));
-    $cv.put($top + 2, 4,
-        '321 operations new NAME   then   321 operations step NAME "what it is for"',
-        '', :max($cols - 5));
-    $cv.put($top + 3, 4,
-        '321 --step NAME/1 <agent> <request...>   runs on it, told its dossier',
-        'dim', :max($cols - 5));
+    $cv.put($top + 1, 2, NO-OPERATIONS-HERE-YET, 'dim', :max($cols - 3));
+    $cv.put($top + 2, 4, HOW-TO-BEGIN-AN-OPERATION, '', :max($cols - 5));
+    $cv.put($top + 3, 4, HOW-TO-RUN-ON-A-STEP, 'dim', :max($cols - 5));
 }
 
 #| At a glance: done, in hand, next, and what needs the person.
 my sub draw-glance(Canvas $cv, %g, Int $top, Int $lw) {
-    my $gx = $cv.put($top, 1, "■ {%g<done>} done", 'ok');
-    $gx = $cv.put($top, $gx + 2, "▣ {%g<now>} in hand", %g<now> ?? 'now' !! 'dim');
-    $gx = $cv.put($top, $gx + 2, "□ {%g<next>} next", 'dim');
-    my $you = %g<you> ?? "◧ {%g<you>} {%g<you> == 1 ?? 'needs' !! 'need'} you" !! 'nothing needs you';
-    $cv.put($top, $gx + 2, $you, %g<you> ?? 'bold+wait' !! 'ok', :max($lw - $gx - 3));
+    my $gx = $cv.put($top, 1, glance-done(%g<done>), 'ok');
+    $gx = $cv.put($top, $gx + 2, glance-in-hand(%g<now>), %g<now> ?? 'now' !! 'dim');
+    $gx = $cv.put($top, $gx + 2, glance-next(%g<next>), 'dim');
+    $cv.put($top, $gx + 2, glance-needs-you(%g<you>), %g<you> ?? 'bold+wait' !! 'ok', :max($lw - $gx - 3));
 }
 
 #| The list, scrolled to keep the lens in sight.  Past the room, the last
@@ -290,7 +284,7 @@ my sub draw-rows(Canvas $cv, TerrainView $v, Int $top, Int $list-bottom, Int $lw
             when 'step'      { draw-step-row($cv, $y, %r, $lw, on => $i == $v.sel, :$nav) }
         }
     }
-    $cv.put($top + 1 + $room, 3, "↓ {$v.rows.elems - $first - $room} more", 'dim') if $more;
+    $cv.put($top + 1 + $room, 3, more-rows-below($v.rows.elems - $first - $room), 'dim') if $more;
 }
 
 #| An operation: its mark, its name, and what it is (or whose), with its digest.
@@ -299,7 +293,7 @@ my sub draw-operation-row(Canvas $cv, Int $y, %r, Int $lw) {
     my $c = $cv.put($y, 1, %t<kind> eq 'personal' ?? '◇ ' !! '◆ ', %t<kind> eq 'personal' ?? 'now' !! 'brand');
     $c = $cv.put($y, $c, %t<name>, 'bold', :max($lw - $c - 1));
     my $what = %t<kind> eq 'personal'
-        ?? ((%t<agent> // '') eq %t<name> ?? 'personal' !! "{%t<agent>}'s own")
+        ?? ((%t<agent> // '') eq %t<name> ?? A-PERSONAL-OPERATION !! an-agents-own(%t<agent>))
         !! (%t<title> || '');
     $what ~= ($what ne '' ?? ' · ' !! '') ~ short-address(%r<digest>) if %r<digest>;
     $cv.put($y, $c + 1, $what, 'dim', :max($lw - $c - 2)) if $what ne '';
@@ -360,13 +354,11 @@ my sub write-centre(Pen $pen, %s, %h) {
     my ($cv, $x, $w, $y) = $pen.cv, $pen.x, $pen.w, $pen.y;
     my $c = $cv.put($y, $x, '◈ ', 'ok');
     $c = $cv.put($y, $c, 'IZ4', 'bold+ok');
-    my $promises = %h<core><iz4><file>
-        ?? 'the project\'s promises, told whole on every run'
-        !! 'no IZ4 in this place: the foundation alone';
+    my $promises = %h<core><iz4><file> ?? IZ4-PROMISES-TOLD-WHOLE !! NO-IZ4-FOUNDATION-ALONE;
     $cv.put($y, $c + 2, $promises, 'dim', :max($x + $w - $c - 2));
     $pen.down;
-    $pen.line("for   {%s<step><objective>}", 'bold');
-    $pen.line("on    {short-address(%h<core><operation>)}" ~ (%h<core><title> ne '' ?? " · {%h<core><title>}" !! ''), 'dim');
+    $pen.line(the-step-is-for(%s<step><objective>), 'bold');
+    $pen.line(the-step-is-on(short-address(%h<core><operation>), %h<core><title>), 'dim');
     $pen.down;
 }
 
@@ -374,12 +366,10 @@ my sub write-centre(Pen $pen, %s, %h) {
 my sub write-done(Pen $pen, %h) {
     my @d = @(%h<done>);
     my $nd = @d.grep({ .<kind> }).elems;
-    my $digests = $nd ?? " and {$nd == 1 ?? 'a digest' !! "$nd digests"}" !! '';
-    my $reports = "DONE  {@d.elems - $nd} of {%h<considered>} reports";
-    $pen.line($reports ~ $digests ~ " · {%h<tokens>} tokens, an estimate", 'ok');
+    $pen.line(what-was-taken-in(@d.elems - $nd, %h<considered>, $nd, %h<tokens>), 'ok');
     write-done-item($pen, $_) for @d.head(6);
-    $pen.line("  … {@d.elems - 6} more", 'dim') if @d > 6;
-    $pen.line('  nothing earlier bears on it', 'dim') unless @d;
+    $pen.line(and-so-many-more(@d.elems - 6), 'dim') if @d > 6;
+    $pen.line(NOTHING-EARLIER-BEARS-ON-IT, 'dim') unless @d;
 }
 
 #| One thing taken in: a mark for its kind, its address, why, and its first line.
@@ -394,30 +384,29 @@ my sub write-done-item(Pen $pen, %d) {
 
 #| NOW: the action in hand on it, and what else is in flight here.
 my sub write-now(Pen $pen, %s, %h) {
-    $pen.line('NOW', 'now');
+    $pen.line(NOW-HEADING, 'now');
     if %s<state> eq 'running' {
-        my $on = %s<harness> ?? " on {%s<harness>}" !! '';
-        $pen.line("  ▣ {%s<who> || 'a run'} {(%s<run> // '').substr(*-3)}" ~ $on ~ ', in hand', 'now');
+        $pen.line(a-run-has-it-in-hand(%s<who>, (%s<run> // '').substr(*-3), %s<harness>), 'now');
     }
     else {
         $pen.line("  {%s<mark>} {%s<word>}" ~ (%s<why> ?? ": {%s<why>}" !! ''), %s<tone> eq 'dim' ?? 'dim' !! %s<tone>);
     }
     # what needs the person, in the step's own last words, and where they are
     if %s<state> eq any(NEEDS-YOU) && %s<said> {
-        $pen.line("    {%s<state> eq 'waits' ?? 'asks' !! 'said'}: {%s<said>}", 'bold');
-        $pen.line("    o opens {short-address(%s<report>)}", 'dim');
+        $pen.line(%s<state> eq 'waits' ?? the-step-asks(%s<said>) !! the-step-said(%s<said>), 'bold');
+        $pen.line(o-opens-its-report(short-address(%s<report>)), 'dim');
     }
     my @f = @(%h<now><inFlight>);
-    $pen.line("  also in flight here: {@f.map({ short-address(.<step>) }).join(', ')}", 'dim') if @f;
+    $pen.line(also-in-flight-here(@f.map({ short-address(.<step>) }).List), 'dim') if @f;
 }
 
 #| NEXT: what waits on it and what was left open; care is not authority.
 my sub write-next(Pen $pen, %h) {
     my @n = @(%h<next>);
-    $pen.line('NEXT' ~ (@n ?? '   to understand, not to do unless asked' !! ''), 'wait');
+    $pen.line(what-comes-next-heading(?@n), 'wait');
     $pen.line("  {.<text>}", .<why>.starts-with('waits') ?? '' !! 'dim') for @n.head(4);
-    $pen.line("  … {@n.elems - 4} more", 'dim') if @n > 4;
-    $pen.line('  nothing waits on it', 'dim') unless @n;
+    $pen.line(and-so-many-more(@n.elems - 4), 'dim') if @n > 4;
+    $pen.line(NOTHING-WAITS-ON-IT, 'dim') unless @n;
 }
 
 #| How much was left out, counted by why, where two rows are free for it.
@@ -426,14 +415,14 @@ my sub write-left-out(Pen $pen, @o) {
     $pen.down;
     my %by;
     %by{left-out-because(.<why>)}++ for @o;
-    $pen.line("left out {@o.elems}: {%by.sort.map({ "{.value} {.key}" }).join(', ')}", 'dim');
+    $pen.line(left-out-of-the-dossier(@o.elems, %by.sort.map({ "{.value} {.key}" }).join(', ')), 'dim');
 }
 
 #| Why a thing was left out of a dossier, in the screen's words.
 my sub left-out-because($why --> Str) {
-    return 'in a digest' if $why.starts-with('in the digest');
-    return 'superseded'  if $why.starts-with('superseded');
-    'over the budget';
+    return LEFT-OUT-IN-A-DIGEST if $why.starts-with('in the digest');
+    return LEFT-OUT-SUPERSEDED  if $why.starts-with('superseded');
+    LEFT-OUT-OVER-THE-BUDGET;
 }
 
 #| Where the lens is, said as the command that shows it in full.
