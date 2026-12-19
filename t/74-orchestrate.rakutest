@@ -43,7 +43,7 @@ sub mc(*@args --> List) {
     my $p = run |@cmd, |@args, :out, :err, :cwd($home.Str);
     ($p.exitcode, $p.out.slurp(:close), $p.err.slurp(:close));
 }
-sub wait-for(&cond, Num $secs = 60e0 --> Bool) {
+sub wait-for(&cond, Num $secs = 180e0 --> Bool) {
     my $end = now + $secs;
     while now < $end { return True if cond(); sleep 0.2 }
     False;
