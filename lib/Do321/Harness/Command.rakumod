@@ -57,7 +57,9 @@ class Reading is export {
         self!emit(EVENT-PROGRESS, %( text => cap-tail($t, 500) ));
     }
     #| The agent used a tool: what kind, and on what.
-    method tool(Str $tool, Str $target = '') { self!emit(EVENT-TOOL-CALL, %( :$tool, target => first-line($target, 60) )) }
+    method tool(Str $tool, Str $target = '') {
+        self!emit(EVENT-TOOL-CALL, %( :$tool, target => first-line($target, 60) ));
+    }
     #| Something worth showing a person that is not the agent speaking.
     method notice(Str $text) { self!emit(EVENT-PROGRESS, %( notice => first-line($text, 160) )) }
     #| The harness's own id for the conversation, so a later attempt can go on with it.
@@ -151,13 +153,20 @@ class CommandHarness does Adapter is export {
     #| What it can be asked for.  The default asks for nothing: no model
     #| or effort is named, and no money is reported.
     method manifest(--> Hash) {
-        %( providers => [], access => 'harness', sets-model => False, efforts => [],
-           reports => %( usd => False, tokens => False ), spend-cap => False )
+        %(
+            providers  => [],
+            access     => 'harness',
+            sets-model => False,
+            efforts    => [],
+            reports    => %( usd => False, tokens => False ),
+            spend-cap  => False,
+        )
     }
 
     method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
         my ($out, $last) = self.run-once($cancel, $spec, $ctl);
-        return $out unless self.asks-again && $spec.output-schema ne '' && $out.end-reason eq 'completed' | 'blocked' | 'no_change';
+        my $answered = so $out.end-reason eq 'completed' | 'blocked' | 'no_change';
+        return $out unless self.asks-again && $spec.output-schema ne '' && $answered;
         my $problem = result-problem($last, $spec.output-schema);
         if $problem ne '' && $out.session-ref ne '' && !$spec.no-state && !$cancel.done {
             my ($o2, $l2) = self.ask-once-more($cancel, $spec, $ctl, $out, $problem);
@@ -166,7 +175,8 @@ class CommandHarness does Adapter is export {
         }
         if $problem ne '' {
             $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
-            $out.errors.push("{self.name}: no result document: $problem" ~ ($out.session-ref ne '' && !$spec.no-state ?? ', asked for twice' !! ''));
+            my $twice = $out.session-ref ne '' && !$spec.no-state;
+            $out.errors.push("{self.name}: no result document: $problem" ~ ($twice ?? ', asked for twice' !! ''));
         }
         $out;
     }
@@ -174,9 +184,13 @@ class CommandHarness does Adapter is export {
     #| The result was not the document asked for: the same conversation is
     #| asked once more, and both turns' cost and words are the run's.
     method ask-once-more(Cancel $cancel, Spec $spec, Control $ctl, Outcome $out, Str $problem --> List) {
-        $ctl.emit.(EVENT-PROGRESS, %( notice => "the result was not the document asked for ($problem); asking once more" ));
+        $ctl.emit.(EVENT-PROGRESS, %(
+            notice => "the result was not the document asked for ($problem); asking once more",
+        ));
         my $again = $spec.clone(:session-ref($out.session-ref),
-            :prompt("Your last message was not the result document: $problem. Reply with the JSON document alone, nothing before or after it, in this shape:\n{$spec.output-schema}"));
+            :prompt("Your last message was not the result document: $problem. "
+                ~ "Reply with the JSON document alone, nothing before or after it, "
+                ~ "in this shape:\n{$spec.output-schema}"));
         my ($o2, $l2) = self.run-once($cancel, $again, $ctl);
         $o2.cost = cost-of-both($out.cost, $o2.cost);
         $o2.final-words = cap-tail($out.final-words ~ "\n\n" ~ $o2.final-words, 32 * 1024);
@@ -188,7 +202,8 @@ class CommandHarness does Adapter is export {
         my $start = now;
         my @argv = self.args($spec);
         @argv.push($spec.prompt) unless self.prompt-on-stdin;
-        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, @argv, %!env, %( |$spec.hook-env, |self.extra-env($spec) )));
+        my %more = |$spec.hook-env, |self.extra-env($spec);
+        my $proc = Proc::Async.new(:w, |launch-argv(self!bin, @argv, %!env, %more));
         my $reading = Reading.new(:$ctl);
         my $err = '';
         my $lock = Lock.new;
@@ -200,8 +215,10 @@ class CommandHarness does Adapter is export {
         $ctl.delivered.(self.prompt-on-stdin ?? 'stdin' !! 'argv', $spec.prompt);
         try { await $proc.write($spec.prompt.encode) if self.prompt-on-stdin; $proc.close-stdin };
         my $exit = self.exit-of($proc, $started, $cancel);
-        my ($session, $said, $failure, $finished, $tokens, $turns, $usd) =
-            $lock.protect({ ($reading.session, $reading.said.List, $reading.failure, $reading.finished, $reading.tokens, $reading.turns, $reading.usd) });
+        my ($session, $said, $failure, $finished, $tokens, $turns, $usd) = $lock.protect({
+            ($reading.session, $reading.said.List, $reading.failure, $reading.finished, $reading.tokens,
+             $reading.turns, $reading.usd)
+        });
         my $out = Outcome.new(:session-ref($session));
         $out.final-words = cap-tail($said.join("\n\n"), 32 * 1024);
         $out.cost = cost-as-reported($usd, $turns, $tokens);
@@ -209,9 +226,18 @@ class CommandHarness does Adapter is export {
         take-result-into($out, $doc, $said);
         my $ended = $exit == 0 && (!self.needs-finish || $finished);
         self.give-verdict($out, $doc, stopped => $cancel.done, :$failure, :$ended, :$exit, :$err);
-        $ctl.emit.(EVENT-COST, %( turns => $turns, tokens => $tokens, durationMs => ((now - $start) * 1000).Int,
-                                  |($usd.defined ?? (usd => $usd) !! ()) ));
+        self!say-what-it-cost($ctl, $turns, $tokens, $usd, $start);
         ($out, ($said.tail // '').Str);
+    }
+
+    #| The turn's cost as the harness reported it, and how long it took.
+    method !say-what-it-cost(Control $ctl, $turns, $tokens, $usd, $start) {
+        $ctl.emit.(EVENT-COST, %(
+            turns      => $turns,
+            tokens     => $tokens,
+            durationMs => ((now - $start) * 1000).Int,
+            |($usd.defined ?? (usd => $usd) !! ()),
+        ));
     }
 
     method did-not-start($why --> Outcome) {
@@ -252,7 +278,8 @@ class CommandHarness does Adapter is export {
         }
         unless $ended {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
-            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048) !! 'the harness exited without finishing its turn');
+            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048)
+                                        !! 'the harness exited without finishing its turn');
             return;
         }
         given $doc ~~ Associative ?? str-of($doc<status>) !! '' {
@@ -269,15 +296,23 @@ my sub cost-of-both($first, $second) {
     my %a = $first;
     my %b = $second;
     my $both = (%a<basis> // '') eq COST-HARNESS && (%b<basis> // '') eq COST-HARNESS;
-    doc('Cost', usd => ($both ?? (%a<usd> // 0) + (%b<usd> // 0) !! 0), turns => (%a<turns> // 0) + (%b<turns> // 0),
-        tokens => (%a<tokens> // 0) + (%b<tokens> // 0), basis => ($both ?? COST-HARNESS !! COST-UNREPORTED));
+    doc('Cost',
+        usd    => ($both ?? (%a<usd> // 0) + (%b<usd> // 0) !! 0),
+        turns  => (%a<turns> // 0) + (%b<turns> // 0),
+        tokens => (%a<tokens> // 0) + (%b<tokens> // 0),
+        basis  => ($both ?? COST-HARNESS !! COST-UNREPORTED),
+    );
 }
 
 #| Money is the harness's own figure or it is unreported: never a guess.
 my sub cost-as-reported($usd, $turns, $tokens) {
-    $usd.defined
-        ?? doc('Cost', usd => $usd, turns => $turns, tokens => $tokens, basis => COST-HARNESS)
-        !! doc('Cost', usd => 0, turns => $turns, tokens => $tokens, basis => COST-UNREPORTED);
+    my $reported = $usd.defined;
+    doc('Cost',
+        usd    => $reported ?? $usd !! 0,
+        turns  => $turns,
+        tokens => $tokens,
+        basis  => $reported ?? COST-HARNESS !! COST-UNREPORTED,
+    );
 }
 
 #| Where the last message is a result document, it is read as one;
@@ -290,5 +325,6 @@ my sub take-result-into(Outcome $out, $doc, $said) {
     $out.summary = str-of($doc<summary>);
     $out.blocked-on = str-of($doc<blocked_on>);
     $out.needs = needs-of($doc);
-    $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
+    my @conditions = @($doc<conditions> // []).grep(Associative);
+    $out.conditions = [ @conditions.map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
 }

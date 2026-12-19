@@ -42,10 +42,14 @@ class Pi is CommandHarness is export {
     method command(--> Str) { 'pi' }
     method note(--> Str)    { 'the Pi coding agent; held to a list of tools, with no sandbox' }
     method help-argv(--> List)  { ('--help',) }
-    method flags-used(--> List) { <--print --mode --tools --no-tools --no-extensions --no-skills --no-prompt-templates --no-themes --offline --session --no-session --no-context-files --model --thinking> }
+    method flags-used(--> List) {
+        <--print --mode --tools --no-tools --no-extensions --no-skills --no-prompt-templates --no-themes
+         --offline --session --no-session --no-context-files --model --thinking>
+    }
     #| Pi lists no models until it is signed in to a provider.
     method ready(Str $path --> Str) {
-        my $p = try run $path, '--offline', '--list-models', :out, :err, :env(%( |%*ENV, PI_OFFLINE => '1', PI_TELEMETRY => '0' ));
+        my %env = |%*ENV, PI_OFFLINE => '1', PI_TELEMETRY => '0';
+        my $p = try run $path, '--offline', '--list-models', :out, :err, :%env;
         return '' without $p;
         my $said = $p.out.slurp(:close) ~ $p.err.slurp(:close);
         $said.contains('No models available') ?? 'not signed in to any provider (run pi, then /login)' !! '';
@@ -55,11 +59,18 @@ class Pi is CommandHarness is export {
     method cannot-hold(@grants --> Str) { pi-cannot-hold(@grants) }
 
     method enforcement(--> Hash) {
-        self.claims(FEAT-TOOL-ALLOWLIST, FEAT-STRUCTURED-OUTPUT, FEAT-TIMEOUT, FEAT-EVENT-STREAM, FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP);
+        self.claims(FEAT-TOOL-ALLOWLIST, FEAT-STRUCTURED-OUTPUT, FEAT-TIMEOUT, FEAT-EVENT-STREAM,
+                    FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP);
     }
     method manifest(--> Hash) {
-        %( providers => [], access => 'harness', sets-model => False, efforts => [],
-           reports => %( usd => True, tokens => True ), spend-cap => False )
+        %(
+            providers  => [],
+            access     => 'harness',
+            sets-model => False,
+            efforts    => [],
+            reports    => %( usd => True, tokens => True ),
+            spend-cap  => False,
+        )
     }
     #| No startup calls home, and no install telemetry.
     method extra-env(Spec $spec --> Hash) { %( PI_OFFLINE => '1', PI_TELEMETRY => '0' ) }
@@ -86,21 +97,28 @@ class Pi is CommandHarness is export {
                 my $args = $e<args> ~~ Associative ?? $e<args> !! {};
                 $r.tool(($e<toolName> // '').Str, (($args<command> // $args<path> // $args<pattern> // '')).Str);
             }
-            when 'message_end' {
-                my $m = $e<message>;
-                return unless $m ~~ Associative && ($m<role> // '') eq 'assistant';
-                my $text = @($m<content> // []).grep({ $_ ~~ Associative && (.<type> // '') eq 'text' }).map({ (.<text> // '').Str }).join;
-                $r.said-text($text);
-                $r.add-turn;
-                my $u = $m<usage>;
-                if $u ~~ Associative {
-                    $r.add-tokens(([+] <input output cacheRead cacheWrite>.map({ ($u{$_} // 0).Int })));
-                    $r.cost-usd($u<cost><total>) if $u<cost> ~~ Associative && $u<cost><total> ~~ Numeric;
-                }
-                $r.failed(($m<errorMessage> // 'the model call failed').Str) if ($m<stopReason> // '') eq 'error';
-            }
+            when 'message_end' { self!its-message($e<message>, $r) }
             when 'auto_retry_end' { $r.failed(($e<finalError> // 'the model call failed').Str) unless $e<success> }
             when 'agent_end' { $r.finish }
         }
+    }
+
+    #| A message ended: where it is the agent's, its words, the turn,
+    #| what it used, and whether the model call failed.
+    method !its-message($m, Reading $r) {
+        return unless $m ~~ Associative && ($m<role> // '') eq 'assistant';
+        my @text = @($m<content> // []).grep({ $_ ~~ Associative && (.<type> // '') eq 'text' });
+        $r.said-text(@text.map({ (.<text> // '').Str }).join);
+        $r.add-turn;
+        self!count-what-it-used($m<usage>, $r);
+        $r.failed(($m<errorMessage> // 'the model call failed').Str) if ($m<stopReason> // '') eq 'error';
+    }
+
+    #| The tokens a message used, every kind of them, and its cost where
+    #| Pi gives one.
+    method !count-what-it-used($u, Reading $r) {
+        return unless $u ~~ Associative;
+        $r.add-tokens(([+] <input output cacheRead cacheWrite>.map({ ($u{$_} // 0).Int })));
+        $r.cost-usd($u<cost><total>) if $u<cost> ~~ Associative && $u<cost><total> ~~ Numeric;
     }
 }

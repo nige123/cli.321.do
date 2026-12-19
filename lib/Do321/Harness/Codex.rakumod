@@ -79,7 +79,8 @@ sub codex-program-dir(Str $bin --> Str) is export {
 #| each resource.  What may be written: the workspace when writing is
 #| granted, each resource given to change, and a temporary directory of
 #| the run's own.  Nothing else, and no network.
-sub codex-profile(@grants, @resources, Str :$program-dir = '', Str :$tmp = '', Bool :$workspace = True, :@readable --> List) is export {
+sub codex-profile(@grants, @resources, Str :$program-dir = '', Str :$tmp = '', Bool :$workspace = True, :@readable
+                  --> List) is export {
     my %g = @grants.map({ $_ => True });
     my $write = so (%g{CAP-REPO-WRITE} || %g{CAP-FILES-WRITE});
     my $read = so ($write || %g{CAP-REPO-READ} || %g{CAP-FILES-READ} || %g{CAP-SHELL-RUN});
@@ -114,28 +115,35 @@ sub codex-strict-schema($s) is export {
     return $s unless $s ~~ Associative;
     my %o = $s.map({ .key => (.key eq 'properties' && .value ~~ Associative
         ?? %( .value.map({ .key => codex-strict-schema(.value) }) ) !! codex-strict-schema(.value)) });
-    if %o<properties> ~~ Associative {
-        my %was = @(%o<required> // []).map({ $_ => True });
-        for %o<properties>.keys -> $k {
-            next if %was{$k};
-            my $p = %o<properties>{$k};
-            next unless $p ~~ Associative;
-            my $t = $p<type>;
-            if $t ~~ Str { %o<properties>{$k} = %( |$p, type => [$t, 'null'] ) }
-            elsif $t ~~ Positional && !$t.first('null') { %o<properties>{$k} = %( |$p, type => [|$t, 'null'] ) }
-            %o<properties>{$k}<enum> = [ |%o<properties>{$k}<enum>, Any ] if %o<properties>{$k}<enum> ~~ Positional && $t.defined;
-        }
-        %o<required> = %o<properties>.keys.sort.Array;
-        %o<additionalProperties> = False;
+    return %o unless %o<properties> ~~ Associative;
+    my %was = @(%o<required> // []).map({ $_ => True });
+    for %o<properties>.keys -> $k {
+        next if %was{$k};
+        next unless %o<properties>{$k} ~~ Associative;
+        %o<properties>{$k} = may-be-null(%o<properties>{$k});
     }
+    %o<required> = %o<properties>.keys.sort.Array;
+    %o<additionalProperties> = False;
     %o;
+}
+
+#| A property the package left optional, as one that is required and may
+#| be null: its type and any list of values it allows take null too.
+my sub may-be-null($p) {
+    my $t = $p<type>;
+    my $q = $p;
+    if $t ~~ Str { $q = %( |$p, type => [$t, 'null'] ) }
+    elsif $t ~~ Positional && !$t.first('null') { $q = %( |$p, type => [|$t, 'null'] ) }
+    $q<enum> = [ |$q<enum>, Any ] if $q<enum> ~~ Positional && $t.defined;
+    $q;
 }
 
 #| The model a Codex thread ran on, as Codex recorded it in the thread's
 #| own session file; '' when that file cannot be found or does not say.
 #| Codex's --json stream never names the model, so this is the only
 #| place it is told.  Only the model is read from the file.
-sub codex-thread-model(Str $thread, Str :$home = (%*ENV<CODEX_HOME> // "{%*ENV<HOME> // ''}/.codex") --> Str) is export {
+sub codex-thread-model(Str $thread, Str :$home = (%*ENV<CODEX_HOME> // "{%*ENV<HOME> // ''}/.codex")
+                       --> Str) is export {
     return '' if $thread eq '' || $thread.contains('/');
     my $sessions = $home.IO.add('sessions');
     return '' unless $sessions.d;
@@ -144,13 +152,18 @@ sub codex-thread-model(Str $thread, Str :$home = (%*ENV<CODEX_HOME> // "{%*ENV<H
         my $dir = $sessions.add(sprintf('%04d/%02d/%02d', $d.year, $d.month, $d.day));
         next unless $dir.d;
         my $file = $dir.dir(test => *.ends-with("-$thread.jsonl")).head or next;
-        for $file.lines -> $l {
-            next unless $l.contains('"turn_context"');
-            my $o = try parse-json($l);
-            my $m = $o ~~ Associative && $o<payload> ~~ Associative ?? $o<payload><model> !! Any;
-            return $m if $m ~~ Str && $m ne '';
-        }
-        return '';
+        return model-recorded-in($file);
+    }
+    '';
+}
+
+#| The model a session file records for its turns, or ''.
+my sub model-recorded-in($file --> Str) {
+    for $file.lines -> $l {
+        next unless $l.contains('"turn_context"');
+        my $o = try parse-json($l);
+        my $m = $o ~~ Associative && $o<payload> ~~ Associative ?? $o<payload><model> !! Any;
+        return $m if $m ~~ Str && $m ne '';
     }
     '';
 }
@@ -184,10 +197,7 @@ class CodexStream is export {
             when 'turn.started'   { $!turns++ }
             when 'turn.completed' {
                 $!completed = True;
-                my $u = $ev<usage>;
-                if $u ~~ Associative {
-                    $!tokens += ($u<input_tokens> // 0).Int + ($u<output_tokens> // 0).Int;
-                }
+                self!count-the-tokens($ev<usage>);
             }
             when 'turn.failed' {
                 $!failure = str-of(($ev<error> // {})<message>) || 'the turn failed';
@@ -203,43 +213,57 @@ class CodexStream is export {
         }
     }
 
+    #| The tokens a finished turn used, going in and coming out.
+    method !count-the-tokens($u) {
+        return unless $u ~~ Associative;
+        $!tokens += ($u<input_tokens> // 0).Int + ($u<output_tokens> // 0).Int;
+    }
+
+    #| One item of the turn, as it starts or as it completes.  Only a
+    #| command is reported as it starts; the rest when they are done.
     method !item($item, Bool :$started = False) {
         return unless $item ~~ Associative;
-        given str-of($item<type>) {
-            when 'command_execution' {
-                if $started {
-                    self!emit(EVENT-TOOL-CALL, %( tool => 'shell', target => first-line(str-of($item<command>), 60) ));
-                }
-                elsif ($item<exit_code> // 0) ~~ Numeric && ($item<exit_code> // 0) != 0 {
-                    self!emit(EVENT-TOOL-RESULT, %( tool => 'shell', ok => False, exitCode => $item<exit_code> ));
-                }
-            }
+        my $type = str-of($item<type>);
+        if $started {
+            self!emit(EVENT-TOOL-CALL, %( tool => 'shell', target => first-line(str-of($item<command>), 60) ))
+                if $type eq 'command_execution';
+            return;
+        }
+        given $type {
+            when 'command_execution' { self!a-command-ended($item) }
             when 'file_change' {
-                return if $started;
                 my @paths = @($item<changes> // []).grep(Associative).map({ str-of(.<path>).IO.basename });
                 self!emit(EVENT-TOOL-CALL, %( tool => 'edit', target => @paths.join(', ') ));
             }
             when 'mcp_tool_call' {
-                return if $started;
                 self!emit(EVENT-TOOL-CALL, %( tool => "{str-of($item<server>)}.{str-of($item<tool>)}", target => '' ));
             }
             when 'web_search' {
-                return if $started;
                 self!emit(EVENT-TOOL-CALL, %( tool => 'web_search', target => first-line(str-of($item<query>), 60) ));
             }
-            when 'agent_message' {
-                return if $started;
-                my $t = str-of($item<text>).trim;
-                if $t ne '' {
-                    @!said.push($t);
-                    self!emit(EVENT-PROGRESS, %( text => cap-tail($t, 500) ));
-                }
-            }
+            when 'agent_message' { self!its-words($item) }
             when 'error' {
-                return if $started;
                 self!emit(EVENT-PROGRESS, %( notice => first-line(str-of($item<message>), 160) ));
             }
         }
+    }
+
+    #| A command that ended: said only where it failed.
+    method !a-command-ended($item) {
+        return unless ($item<exit_code> // 0) ~~ Numeric && ($item<exit_code> // 0) != 0;
+        self!emit(EVENT-TOOL-RESULT, %(
+            tool     => 'shell',
+            ok       => False,
+            exitCode => $item<exit_code>,
+        ));
+    }
+
+    #| What the agent said: kept in order, and said as progress.
+    method !its-words($item) {
+        my $t = str-of($item<text>).trim;
+        return if $t eq '';
+        @!said.push($t);
+        self!emit(EVENT-PROGRESS, %( text => cap-tail($t, 500) ));
     }
 }
 
@@ -261,7 +285,9 @@ class Codex does Adapter is export {
     }
     method command-name(--> Str) { 'codex' }
     method help-argv(--> List) { ('exec', '--help') }
-    method flags-used(--> List) { <--json --model --config --output-schema --skip-git-repo-check --disable --ignore-user-config --add-dir> }
+    method flags-used(--> List) {
+        <--json --model --config --output-schema --skip-git-repo-check --disable --ignore-user-config --add-dir>
+    }
 
     method detect(--> Detection) {
         my $bin = self!binary;
@@ -293,14 +319,21 @@ class Codex does Adapter is export {
         # the profile by t/52 on an installed Codex; the rest by runs through 321:
         # a result document, a session taken up again, a live run stopped
         # with its command, each on a signed receipt
-        %( (FEAT-NETWORK-DENY, FEAT-TOOL-ALLOWLIST, FEAT-REPO-SCOPE, FEAT-STRUCTURED-OUTPUT, FEAT-EVENT-STREAM,
-            FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP).map({ $_ => %( version => '0.164.0', on => '2026-12-02' ) }) )
+        my @features = FEAT-NETWORK-DENY, FEAT-TOOL-ALLOWLIST, FEAT-REPO-SCOPE, FEAT-STRUCTURED-OUTPUT,
+                       FEAT-EVENT-STREAM, FEAT-SESSION-CONTINUE, FEAT-GRACEFUL-STOP;
+        %( @features.map({ $_ => %( version => '0.164.0', on => '2026-12-02' ) }) )
     }
 
     method manifest(--> Hash) {
         # Codex reports tokens and no money, and holds no spend limit itself.
-        %( providers => ['openai'], access => 'harness', sets-model => True, efforts => [<low medium high>],
-           reports => %( usd => False, tokens => True ), spend-cap => False )
+        %(
+            providers  => ['openai'],
+            access     => 'harness',
+            sets-model => True,
+            efforts    => [<low medium high>],
+            reports    => %( usd => False, tokens => True ),
+            spend-cap  => False,
+        )
     }
 
     #| Whether its sandbox holds the agent to exactly these grants.
@@ -314,25 +347,35 @@ class Codex does Adapter is export {
         # profile aside.  The person's own config is not loaded: it could
         # set one, and it names MCP servers no grant covers.  Their login
         # is not in that file and still stands.
+        my @profile = codex-profile($spec.grants, $spec.resources,
+            :program-dir(codex-program-dir(self!binary)),
+            :$tmp,
+            :workspace($spec.workspace ne ''),
+            :readable($spec.readable));
         my @common = '--json', '--ignore-user-config', '-c', 'approval_policy="never"',
-                     |codex-profile($spec.grants, $spec.resources, :program-dir(codex-program-dir(self!binary)), :$tmp, :workspace($spec.workspace ne ''), :readable($spec.readable)),
+                     |@profile,
                      |codex-tool-switches($spec.grants);
         @common.push('--output-schema', $schema-file) if $schema-file ne '';
         @common.push('--skip-git-repo-check') if $spec.workspace eq '' || !$spec.workspace.IO.add('.git').e;
-        if $spec.model ne '' { @common.push('--model', $spec.model) }
-        else {
-            with $spec.overlay {
-                my $o = try parse-json($_);
-                @common.push('--model', $o<model>) if !$! && $o ~~ Associative && $o<model> ~~ Str && $o<model> ne '';
-            }
-        }
+        my $model = $spec.model ne '' ?? $spec.model !! self!model-the-overlay-names($spec.overlay);
+        @common.push('--model', $model) if $model ne '';
         @common.push('-c', "model_reasoning_effort=\"{$spec.effort}\"") if $spec.effort ne '';
         $spec.session-ref ne ''
             ?? ('exec', 'resume', |@common, $spec.session-ref, '-').List
             !! ('exec', |@common, '-').List;
     }
 
-    #| The shape its answer must have, in a file of the run's own, as Codex wants a shape written; '' where none was asked for.
+    #| The model a package's own overlay names, or '' where it names none:
+    #| the older way, standing only when no plan named one.
+    method !model-the-overlay-names($overlay --> Str) {
+        return '' without $overlay;
+        my $o = try parse-json($overlay);
+        return '' if $! || $o !~~ Associative || $o<model> !~~ Str;
+        $o<model>;
+    }
+
+    #| The shape its answer must have, in a file of the run's own, as Codex
+    #| wants a shape written; '' where none was asked for.
     method !schema-file-of-its-own(Spec $spec --> Str) {
         return '' if $spec.output-schema eq '';
         my $schema-file = $*TMPDIR.add("321-codex-schema-{$*PID}-{now.Num.Int}-{(^1e6).pick}.json").Str;
@@ -367,22 +410,25 @@ class Codex does Adapter is export {
         $exit;
     }
 
-    #| The last message is the structured result when a schema was asked for.
-    #| Gives it, where its last message is one; else that message's first line is the summary.
+    #| The last message is the structured result when a schema was asked
+    #| for.  Gives it, where its last message is one; else that message's
+    #| first line is the summary.
     method !take-its-answer(Outcome $out, $said) {
         my $doc = $said.elems ?? (try parse-json($said.tail)) !! Any;
         if $doc ~~ Associative {
             $out.summary = str-of($doc<summary>);
             $out.blocked-on = str-of($doc<blocked_on>);
             $out.needs = needs-of($doc);
-            $out.conditions = [ @($doc<conditions> // []).grep(Associative).map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
+            my @conditions = @($doc<conditions> // []).grep(Associative);
+            $out.conditions = [ @conditions.map({ %( met => so .<met>, proof => str-of(.<proof>) ) }) ];
         }
         else { $out.summary = first-line(($said.tail // ''), 300) }
         $doc;
     }
 
-    #| How the attempt ended, by the first of these that is so: it was stopped; the harness said it failed;
-    #| its turn never finished; it stopped to ask; nothing to change; done.
+    #| How the attempt ended, by the first of these that is so: it was
+    #| stopped; the harness said it failed; its turn never finished; it
+    #| stopped to ask; nothing to change; done.
     method !say-how-it-ended(Outcome $out, $doc, Str $failure, $completed, Int $exit, Str $err, Cancel $cancel) {
         if $cancel.done {
             $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
@@ -394,10 +440,15 @@ class Codex does Adapter is export {
         }
         elsif !$completed {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
-            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048) !! 'the harness exited without finishing its turn');
+            $out.errors.push($exit != 0 ?? "exit $exit: " ~ cap-tail($err, 2048)
+                                        !! 'the harness exited without finishing its turn');
         }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
+        elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' {
+            $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
+        }
+        elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' {
+            $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change';
+        }
         else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
     }
 
@@ -410,7 +461,8 @@ class Codex does Adapter is export {
             with $tmp { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm }
         }
         my %more = |$spec.hook-env, |($tmp.defined ?? (TMPDIR => $tmp.Str) !! ());
-        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, self.args($spec, :$schema-file, :tmp($tmp.defined ?? $tmp.Str !! '')), %!env, %more,
+        my @argv = self.args($spec, :$schema-file, :tmp($tmp.defined ?? $tmp.Str !! ''));
+        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, @argv, %!env, %more,
             unset => foreign-keys(self.manifest<providers>)));
         my $stream = CodexStream.new(:$ctl);
         my $err = '';
@@ -418,27 +470,47 @@ class Codex does Adapter is export {
         $proc.stdout.lines.tap(-> $l { $lock.protect({ $stream.line($l) }) });
         $proc.stderr.tap(-> $s { $err ~= $s; with $!stderr { .print($s) } });
         my $started = try $proc.start(|($spec.workspace ne '' ?? (:cwd($spec.workspace)) !! ()));
-        if $! {
-            my $out = Outcome.new;
-            $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-            $out.errors.push("codex: process did not start: {$!.message}");
-            return $out;
-        }
+        return self!did-not-start($!) if $!;
         $ctl.delivered.('stdin', $spec.prompt);
         try { await $proc.write($spec.prompt.encode); $proc.close-stdin };
         my $exit = self!wait-for-its-end($proc, $started, $cancel);
-        my ($thread, $said, $failure, $completed, $tokens, $turns) =
-            $lock.protect({ ($stream.thread, $stream.said.List, $stream.failure, $stream.completed, $stream.tokens, $stream.turns) });
+        my ($thread, $said, $failure, $completed, $tokens, $turns) = $lock.protect({
+            ($stream.thread, $stream.said.List, $stream.failure, $stream.completed, $stream.tokens, $stream.turns)
+        });
+        my $out = self!take-what-it-said($thread, $said, $turns, $tokens);
+        my $doc = self!take-its-answer($out, $said);
+        self!say-how-it-ended($out, $doc, $failure, $completed, $exit, $err, $cancel);
+        $ctl.emit.(EVENT-COST, %(
+            turns      => $turns,
+            tokens     => $tokens,
+            durationMs => ((now - $start) * 1000).Int,
+        ));
+        $out;
+    }
+
+    #| The outcome as far as its stream tells it: the session, the model
+    #| the session recorded, its last words and the cost.
+    method !take-what-it-said($thread, $said, $turns, $tokens --> Outcome) {
         my $out = Outcome.new(:session-ref($thread));
         # Codex writes its sessions under the home it was given.
         my %e = %!env || %*ENV;
         $out.model = codex-thread-model($thread, home => (%e<CODEX_HOME> // "{%e<HOME> // ''}/.codex"));
         $out.final-words = cap-tail($said.join("\n\n"), 32 * 1024);
         # Codex reports tokens, not money: the cost says so.
-        $out.cost = doc('Cost', usd => 0, turns => $turns, tokens => $tokens, basis => COST-UNREPORTED);
-        my $doc = self!take-its-answer($out, $said);
-        self!say-how-it-ended($out, $doc, $failure, $completed, $exit, $err, $cancel);
-        $ctl.emit.(EVENT-COST, %( turns => $turns, tokens => $tokens, durationMs => ((now - $start) * 1000).Int ));
+        $out.cost = doc('Cost',
+            usd    => 0,
+            turns  => $turns,
+            tokens => $tokens,
+            basis  => COST-UNREPORTED,
+        );
+        $out;
+    }
+
+    #| A harness that did not start.
+    method !did-not-start($e --> Outcome) {
+        my $out = Outcome.new;
+        $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
+        $out.errors.push("codex: process did not start: {$e.message}");
         $out;
     }
 }

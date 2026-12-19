@@ -43,10 +43,13 @@ sub headline(@levels --> Str) is export {
 #| strength for the controls that are really wired (or that the runtime
 #| operates itself); @answers is what the controller can answer.
 sub levels-from(%operating, @answers --> List) is export {
+    my $tells = control-strength(%operating, CTRL-AUTHORITATIVE-CONTEXT) ne STRENGTH-NONE;
+    my $checks = control-strength(%operating, CTRL-POST-RUN) ne STRENGTH-NONE;
+    my $guards = so @GUARDS.grep({ control-strength(%operating, $_) eq STRENGTH-ENFORCES });
     my @l;
-    @l.push(PROTECT-AWARE) if control-strength(%operating, CTRL-AUTHORITATIVE-CONTEXT) ne STRENGTH-NONE && is-in(POINT-CONTEXT, @answers);
-    @l.push(PROTECT-CHECKED) if control-strength(%operating, CTRL-POST-RUN) ne STRENGTH-NONE && is-in(POINT-CHANGE, @answers);
-    @l.push(PROTECT-GUARDED) if is-in(POINT-ACTION, @answers) && so @GUARDS.grep({ control-strength(%operating, $_) eq STRENGTH-ENFORCES });
+    @l.push(PROTECT-AWARE)   if $tells  && is-in(POINT-CONTEXT, @answers);
+    @l.push(PROTECT-CHECKED) if $checks && is-in(POINT-CHANGE, @answers);
+    @l.push(PROTECT-GUARDED) if $guards && is-in(POINT-ACTION, @answers);
     @l.List;
 }
 
@@ -55,14 +58,23 @@ sub levels-from(%operating, @answers --> List) is export {
 sub legacy-does(Str $control --> Str) is export {
     given $control {
         when CTRL-AUTHORITATIVE-CONTEXT { 'it delivers the context at session start' }
-        when CTRL-FILESYSTEM-GUARD      { 'it refuses one edit made before the context was delivered, and checks no action' }
-        when CTRL-POST-RUN              { 'it refuses one turn end that changed files without a report, and checks no change' }
+        when CTRL-FILESYSTEM-GUARD {
+            'it refuses one edit made before the context was delivered, and checks no action'
+        }
+        when CTRL-POST-RUN {
+            'it refuses one turn end that changed files without a report, and checks no change'
+        }
         default                         { 'it is not driven by 321' }
     }
 }
 
+#| What a status's note says it holds.
+my constant WHAT-A-STATUS-HOLDS = 'what is wired, and (exercised) what the hooks really did here; '
+    ~ 'a run\'s receipt records the checks of one run and whether its result was verified';
+
 #| The status of one controller in one harness for a workspace.
-sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $workspace, Bool :$headless = False --> Hash) is export {
+sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $workspace, Bool :$headless = False
+                       --> Hash) is export {
     my %found = $controller.discover($workspace.Str);
     my %caps = $headless ?? $adapter.headless-controls !! $adapter.controls;
     my @wants = $controller.wants;
@@ -78,7 +90,8 @@ sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $works
     my @levels = (%found && %found<available>) ?? levels-from(%operating, $controller.answers) !! ();
     say-how-approval-is-asked(@rows, %operating);
     @warnings.unshift("{$controller.name} cannot be driven here: {%found<reason>}") if %found && !%found<available>;
-    @warnings.unshift("{$adapter.name} was not detected here ({$det.reason}); the wiring is written for when it is.") if %found && !$det.available;
+    @warnings.unshift("{$adapter.name} was not detected here ({$det.reason}); the wiring is written for when it is.")
+        if %found && !$det.available;
     %(
         schema     => 'enforcement.v1',
         harness    => $adapter.name,
@@ -96,7 +109,7 @@ sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $works
         levels     => [ |@levels ],
         headline   => headline(@levels),
         warnings   => @warnings,
-        note       => 'what is wired, and (exercised) what the hooks really did here; a run\'s receipt records the checks of one run and whether its result was verified',
+        note       => WHAT-A-STATUS-HOLDS,
     );
 }
 
@@ -108,7 +121,13 @@ my sub control-row($c, %caps, @wants, %wired --> Hash) {
     my $state = !$wanted ?? 'not used'
         !! $strength eq STRENGTH-NONE ?? 'unavailable'
         !! (%wired{$c} // 'missing');
-    %( control => $c, label => control-label($c), harness => $strength, wanted => $wanted, state => $state );
+    %(
+        control => $c,
+        label   => control-label($c),
+        harness => $strength,
+        wanted  => $wanted,
+        state   => $state,
+    );
 }
 
 #| A wanted control operates when it is installed.  The old direct wiring
@@ -128,7 +147,8 @@ my sub control-warnings(%row, Str $harness --> List) {
     my @w;
     @w.push("$label is not available in $harness: this harness cannot intercept it.")
         if $strength eq STRENGTH-NONE && ($wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]));
-    @w.push("$label is wired the old way (the controller's own hook command): {legacy-does($c)}. It is still active and is left exactly as it is; install to route it through 321.")
+    @w.push("$label is wired the old way (the controller's own hook command): {legacy-does($c)}. "
+        ~ "It is still active and is left exactly as it is; install to route it through 321.")
         if %row<state> eq 'legacy';
     # Telling is all a context ever is, in any harness, so that one needs
     # no warning; a guard or an end check that can only advise does.
@@ -168,7 +188,8 @@ sub with-exercised(%s, %x --> Hash) is export {
     return %s unless %x;
     %s<exercised> = %x;
     my $u = %x<unansweredSince> // 0;
-    %s<warnings>.push("$u hook call{$u == 1 ?? '' !! 's'} since {%s<controller>} last answered could not reach it, and the harness stopped those actions; 321 doctor says whether {%s<controller>} can be driven here.")
+    %s<warnings>.push("$u hook call{$u == 1 ?? '' !! 's'} since {%s<controller>} last answered could not reach it, "
+        ~ "and the harness stopped those actions; 321 doctor says whether {%s<controller>} can be driven here.")
         if $u > 0;
     %s;
 }
@@ -178,7 +199,8 @@ sub with-exercised(%s, %x --> Hash) is export {
 #| installed, updated, unchanged or failed (with 'error').
 #| :advisory wires only the context: the agent is told, and nothing is
 #| refused.  A project can start there and install fully later.
-sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $workspace, Str $self, Bool :$advisory = False --> Hash) is export {
+sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $workspace, Str $self,
+                        Bool :$advisory = False --> Hash) is export {
     my %caps = $adapter.controls;
     # Every hook 321 writes calls 321, which has to be able to ask the
     # controller.  Where it cannot (the controller is missing, or too old
@@ -186,7 +208,8 @@ sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $work
     # hooks that can only fail.  So nothing is written and nothing already
     # there is touched: an older direct wiring keeps doing what it does.
     my %found = $controller.discover($workspace.Str);
-    return nothing-wired-where-it-cannot-be-driven($adapter, $controller, $workspace, %found, $advisory) if %found && !%found<available>;
+    return nothing-wired-where-it-cannot-be-driven($adapter, $controller, $workspace, %found, $advisory)
+        if %found && !%found<available>;
     # What is already wired here is never taken away by an install: an
     # advisory install over fuller wiring, or over a controller's own old
     # hook commands, keeps every moment that was covered.  Removing is
@@ -195,7 +218,9 @@ sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $work
     my %was = $adapter.verify-controller($workspace, $controller.name, $controller.wants);
     my @legacy = $controller.wants.grep({ (%was{$_} // '') eq 'legacy' });
     my @intended = $advisory
-        ?? $controller.wants.grep({ $_ eq CTRL-AUTHORITATIVE-CONTEXT || is-in((%was{$_} // ''), ['installed', 'legacy']) })
+        ?? $controller.wants.grep({
+               $_ eq CTRL-AUTHORITATIVE-CONTEXT || is-in((%was{$_} // ''), ['installed', 'legacy'])
+           })
         !! $controller.wants;
     my @can = @intended.grep({ control-strength(%caps, $_) ne STRENGTH-NONE });
     my $action = try $adapter.install-controller($workspace, $self, $controller.name, @can);
@@ -206,12 +231,15 @@ sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $work
 
 #| The controller cannot be driven here: the status as it is, saying
 #| that nothing was wired, nothing changed, and what to do.
-sub nothing-wired-where-it-cannot-be-driven(Adapter $adapter, Controller $controller, IO::Path $workspace, %found, Bool $advisory --> Hash) {
+sub nothing-wired-where-it-cannot-be-driven(Adapter $adapter, Controller $controller, IO::Path $workspace, %found,
+                                            Bool $advisory --> Hash) {
     my %s = enforcement-status($adapter, $controller, $workspace);
     %s<action> = 'failed';
     %s<mode>   = $advisory ?? 'advisory' !! 'full';
-    %s<error>  = "{$controller.name} cannot be driven here ({%found<reason>}), so nothing was wired and nothing was changed."
-        ~ (@(%s<legacy> // []) ?? " The hooks an earlier {$controller.name} wrote are untouched and still active." !! '')
+    my $untouched = " The hooks an earlier {$controller.name} wrote are untouched and still active.";
+    %s<error>  = "{$controller.name} cannot be driven here ({%found<reason>}), "
+        ~ "so nothing was wired and nothing was changed."
+        ~ (@(%s<legacy> // []) ?? $untouched !! '')
         ~ " Make {$controller.name} drivable, then install again.";
     %s;
 }
@@ -251,32 +279,41 @@ sub status-lines(%s --> List) is export {
         @l.push('Nothing to enforce.');
         return @l.List;
     }
-    @l.push("Project: {%s<controller>.uc} " ~ (%s<available> ?? 'enabled' !! 'present, not driven') ~ " ({%s<subject>})");
+    my $driven = %s<available> ?? 'enabled' !! 'present, not driven';
+    @l.push("Project: {%s<controller>.uc} " ~ $driven ~ " ({%s<subject>})");
     @l.push("Harness: {%s<harness>}" ~ (%s<detected> ?? '' !! ' (not detected)'));
     @l.push('');
     for @(%s<controls> // []) -> %c {
         next unless %c<wanted> || is-in(%c<control>, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT, CTRL-HUMAN-APPROVAL]);
-        my $say = %c<control> eq CTRL-HUMAN-APPROVAL && %c<harness> ne STRENGTH-NONE
-                ?? (%c<state> eq 'through the guards' ?? 'yes (a guard asks the person at the session)' !! 'not installed')
-            !! !%c<wanted> ?? (%c<harness> eq STRENGTH-NONE ?? 'no' !! 'available, not used')
-            !! %c<state> eq 'installed' ?? (%c<control> eq CTRL-AUTHORITATIVE-CONTEXT ?? 'yes (told to the agent; nothing is refused)'
-                                            !! %c<harness> eq STRENGTH-ADVISES ?? 'yes (advises only)' !! 'yes')
-            !! %c<state> eq 'unavailable' ?? 'no'
-            !! %c<state> eq 'legacy' ?? 'old wiring, still active'
-            !! 'not installed';
-        @l.push(sprintf('%-24s %s', %c<label>, $say));
+        @l.push(sprintf('%-24s %s', %c<label>, what-a-control-is-here(%c)));
     }
     @l.push('');
     @l.push("Effective enforcement: {%s<headline>}" ~ (%s<levels> ?? " ({@(%s<levels> // []).join(', ')})" !! ''));
     @l.push("Checks run: {exercised-row(%s<exercised>)}") if %s<exercised>;
     if @(%s<legacy> // []) {
-        @l.push("Managed by: legacy {%s<controller>.uc} wiring (its own hook commands in {%s<wiring>}; still active, left as it is)");
-        @l.push("Legacy wiring: {%s<legacyMode> // 'advisory'} (" ~ @(%s<legacy> // []).map({ legacy-does($_) }).join('; ') ~ ')');
+        @l.push("Managed by: legacy {%s<controller>.uc} wiring "
+            ~ "(its own hook commands in {%s<wiring>}; still active, left as it is)");
+        my $what-it-does = @(%s<legacy> // []).map({ legacy-does($_) }).join('; ');
+        @l.push("Legacy wiring: {%s<legacyMode> // 'advisory'} (" ~ $what-it-does ~ ')');
         @l.push("Migration: 321 {%s<controller>} install adopts it: each old command is replaced by 321's, once");
     }
     elsif (%s<managedBy> // '') eq '321' { @l.push('Managed by: 321') }
     if %s<warnings> { @l.push(''); @l.push('Warning:'); @l.push("  $_") for @(%s<warnings> // []) }
     @l.List;
+}
+
+#| One control's line in the status, in words: whether it holds here,
+#| and how.
+my sub what-a-control-is-here(%c --> Str) {
+    if %c<control> eq CTRL-HUMAN-APPROVAL && %c<harness> ne STRENGTH-NONE {
+        return %c<state> eq 'through the guards' ?? 'yes (a guard asks the person at the session)' !! 'not installed';
+    }
+    return (%c<harness> eq STRENGTH-NONE ?? 'no' !! 'available, not used') unless %c<wanted>;
+    return 'no' if %c<state> eq 'unavailable';
+    return 'old wiring, still active' if %c<state> eq 'legacy';
+    return 'not installed' unless %c<state> eq 'installed';
+    return 'yes (told to the agent; nothing is refused)' if %c<control> eq CTRL-AUTHORITATIVE-CONTEXT;
+    %c<harness> eq STRENGTH-ADVISES ?? 'yes (advises only)' !! 'yes';
 }
 
 #| One row for a person: the harness, its level, and what that level is

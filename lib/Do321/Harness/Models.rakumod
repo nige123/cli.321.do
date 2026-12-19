@@ -130,24 +130,34 @@ sub secret-keys($doc --> List) { $doc.keys.grep({ .lc eq 'apikey' | 'key' | 'tok
 sub connector-problems(%c --> List) is export {
     my @p;
     @p.push("schema must be {SCHEMA-MODEL-CONNECTOR}") unless (%c<schema> // '') eq SCHEMA-MODEL-CONNECTOR;
-    @p.push('provider must be a lower-case name') unless (%c<provider> // '') ~~ Str && (%c<provider> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
+    @p.push('provider must be a lower-case name')
+        unless (%c<provider> // '') ~~ Str && (%c<provider> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
     @p.push('access must be harness or runtime') unless (%c<access> // '') eq ACCESS-HARNESS | ACCESS-RUNTIME;
     @p.push('auth.kind must be stated') unless (%c<auth> // {}) ~~ Associative && ((%c<auth> // {})<kind> // '') ne '';
     my @m = @(%c<models> // []);
     @p.push('models must list at least one model') unless @m;
-    for @m.kv -> $i, $m {
-        unless $m ~~ Associative { @p.push("models[$i] must be an object"); next }
-        @p.push("models[$i].tier must be one of {tiers().join(', ')}") unless tier-rank(($m<tier> // '').Str) >= 0;
-        @p.push("models[$i] needs an id or an alias") if ($m<id> // '') eq '' && ($m<alias> // '') eq '';
-        for @($m<efforts> // []) -> $e { @p.push("models[$i].efforts: '$e' is not an effort setting") unless effort-rank($e.Str) >= 0 }
-        with $m<price> -> $pr {
-            @p.push("models[$i].price needs input and output") unless $pr ~~ Associative && $pr<input> ~~ Numeric && $pr<output> ~~ Numeric;
-        }
-        # A secret never belongs in a connector: it names where a credential
-        # is, and holds none.
-        @p.push("models[$i] must not carry a key") if secret-keys($m);
+    for @m.kv -> $i, $m { @p.append(problems-of-a-model($m, $i)) }
+    @p.push('a connector names where a credential is kept and never holds one')
+        if (%c<auth> // {}) ~~ Associative && secret-keys(%c<auth> // {});
+    @p.List;
+}
+
+#| What is wrong with the model at place $i of a connector's list.
+my sub problems-of-a-model($m, $i --> List) {
+    return ("models[$i] must be an object",) unless $m ~~ Associative;
+    my @p;
+    @p.push("models[$i].tier must be one of {tiers().join(', ')}") unless tier-rank(($m<tier> // '').Str) >= 0;
+    @p.push("models[$i] needs an id or an alias") if ($m<id> // '') eq '' && ($m<alias> // '') eq '';
+    for @($m<efforts> // []) -> $e {
+        @p.push("models[$i].efforts: '$e' is not an effort setting") unless effort-rank($e.Str) >= 0;
     }
-    @p.push('a connector names where a credential is kept and never holds one') if (%c<auth> // {}) ~~ Associative && secret-keys(%c<auth> // {});
+    with $m<price> -> $pr {
+        my $priced = $pr ~~ Associative && $pr<input> ~~ Numeric && $pr<output> ~~ Numeric;
+        @p.push("models[$i].price needs input and output") unless $priced;
+    }
+    # A secret never belongs in a connector: it names where a credential
+    # is, and holds none.
+    @p.push("models[$i] must not carry a key") if secret-keys($m);
     @p.List;
 }
 
@@ -155,11 +165,19 @@ sub models-of(%c, Str $source --> List) {
     my $as-of = ((%c<pricing> // {})<asOf> // '').Str;
     @(%c<models> // []).map(-> $m {
         my $pr = $m<price>;
-        Model.new(provider => %c<provider>, access => %c<access>, id => ($m<id> // '').Str, alias => ($m<alias> // '').Str,
-            tier => $m<tier>, context-tokens => (($m<contextTokens> // 0) ~~ Int ?? ($m<contextTokens> // 0) !! 0),
-            efforts => [ @($m<efforts> // []).map(*.Str) ],
-            price-in => ($pr ~~ Associative ?? $pr<input> !! Any), price-out => ($pr ~~ Associative ?? $pr<output> !! Any),
-            price-as-of => $as-of, :$source)
+        Model.new(
+            provider       => %c<provider>,
+            access         => %c<access>,
+            id             => ($m<id> // '').Str,
+            alias          => ($m<alias> // '').Str,
+            tier           => $m<tier>,
+            context-tokens => (($m<contextTokens> // 0) ~~ Int ?? ($m<contextTokens> // 0) !! 0),
+            efforts        => [ @($m<efforts> // []).map(*.Str) ],
+            price-in       => ($pr ~~ Associative ?? $pr<input> !! Any),
+            price-out      => ($pr ~~ Associative ?? $pr<output> !! Any),
+            price-as-of    => $as-of,
+            :$source,
+        )
     }).List;
 }
 
@@ -178,15 +196,14 @@ sub catalogue(IO::Path $home --> List) is export {
         @order.push(%c<provider>);
     }
     my $dir = models-dir($home);
-    if $dir.d {
-        for $dir.dir.grep({ .basename.ends-with('.json') }).sort(*.basename) -> $f {
-            my $c = try parse-json($f.slurp);
-            unless $c ~~ Associative { @skipped.push("{$f.basename}: not a JSON object"); next }
-            my @p = connector-problems($c);
-            if @p { @skipped.push("{$f.basename}: {@p[0]}"); next }
-            @order.push($c<provider>) unless %by{$c<provider>}:exists;
-            %by{$c<provider>} = models-of($c, $f.Str);
-        }
+    my @files = $dir.d ?? $dir.dir.grep({ .basename.ends-with('.json') }).sort(*.basename) !! ();
+    for @files -> $f {
+        my $c = try parse-json($f.slurp);
+        unless $c ~~ Associative { @skipped.push("{$f.basename}: not a JSON object"); next }
+        my @p = connector-problems($c);
+        if @p { @skipped.push("{$f.basename}: {@p[0]}"); next }
+        @order.push($c<provider>) unless %by{$c<provider>}:exists;
+        %by{$c<provider>} = models-of($c, $f.Str);
     }
     (@order.map({ |%by{$_} }).List, @skipped.List);
 }
@@ -203,7 +220,9 @@ sub find-model(@models, Str $name) is export {
     my $n = $name.lc;
     return Model if $n eq '';
     my ($prov, $rest) = $n.contains('/') ?? $n.split('/', 2) !! ('', $n);
-    @models.first({ ($prov eq '' || .provider eq $prov) && ($rest eq .id.lc || ($rest eq .alias.lc && .alias ne '')) }) // Model;
+    @models.first({
+        ($prov eq '' || .provider eq $prov) && ($rest eq .id.lc || ($rest eq .alias.lc && .alias ne ''))
+    }) // Model;
 }
 
 #| What a run is likely to cost on a model, from tokens and the list

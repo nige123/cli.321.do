@@ -30,9 +30,18 @@ constant NOTE-SOURCES is export = <documentation probe benchmark stand-in>;
 #| What a note is about.
 constant NOTE-KINDS is export = <drive limit setup state>;
 
-my sub n(Str $id, Str $harness, Str $kind, Str $text, Str $source, Str $ref, Str $version = '', Str $on = '', Str :$acted = '') {
-    %( :$id, :$harness, :$kind, :$text, source => %( kind => $source, :$ref ),
-       |($version ne '' ?? (seen => %( :$version, :$on )) !! ()), |($acted ne '' ?? (:$acted) !! ()) );
+#| One note, as the table below gives it.
+my sub n(Str $id, Str $harness, Str $kind, Str $text, Str $source, Str $ref,
+         Str $version = '', Str $on = '', Str :$acted = '') {
+    %(
+        :$id,
+        :$harness,
+        :$kind,
+        :$text,
+        source => %( kind => $source, :$ref ),
+        |($version ne '' ?? (seen => %( :$version, :$on )) !! ()),
+        |($acted ne '' ?? (:$acted) !! ()),
+    );
 }
 
 #| The notes of this release.  `acted` says where 321 already does
@@ -141,15 +150,21 @@ constant @NOTES =
 sub note-problems(%n, :@harnesses --> List) is export {
     my @why;
     @why.push('it has no id') unless (%n<id> // '') ~~ / ^ <[a..z0..9-]>+ $ /;
-    @why.push("it is about '{%n<harness> // ''}', which is not a harness 321 knows") if @harnesses && (%n<harness> // '') ∉ @harnesses;
-    @why.push("its kind is '{%n<kind> // ''}', not one of {NOTE-KINDS.join(', ')}") unless (%n<kind> // '') ∈ NOTE-KINDS;
+    @why.push("it is about '{%n<harness> // ''}', which is not a harness 321 knows")
+        if @harnesses && (%n<harness> // '') ∉ @harnesses;
+    @why.push("its kind is '{%n<kind> // ''}', not one of {NOTE-KINDS.join(', ')}")
+        unless (%n<kind> // '') ∈ NOTE-KINDS;
     @why.push('it says nothing') if (%n<text> // '').trim eq '';
     my %s = %n<source> ~~ Associative ?? %n<source>.Hash !! %();
     my $kind = (%s<kind> // '').Str;
-    @why.push($kind eq '' ?? 'it does not say where it came from'
-        !! "it came from '$kind': a note comes from {NOTE-SOURCES.join(', ')}, and from nowhere else") unless $kind ∈ NOTE-SOURCES;
+    unless $kind ∈ NOTE-SOURCES {
+        @why.push($kind eq '' ?? 'it does not say where it came from'
+            !! "it came from '$kind': a note comes from {NOTE-SOURCES.join(', ')}, and from nowhere else");
+    }
     @why.push('it does not name the document, test or task it rests on') if (%s<ref> // '').trim eq '';
-    @why.push('a probe or a benchmark says the version it was seen on, and when') if $kind eq 'probe' | 'benchmark' && !((%n<seen> // {})<version> && (%n<seen> // {})<on>);
+    my $seen = %n<seen> // {};
+    @why.push('a probe or a benchmark says the version it was seen on, and when')
+        if $kind eq 'probe' | 'benchmark' && !($seen<version> && $seen<on>);
     # somebody's machine or account showing through
     my $words = join ' ', (%n<text> // ''), (%s<ref> // ''), (%n<acted> // '');
     @why.push('it names a home directory') if $words ~~ / '/home/' | '/Users/' | <[A..Z]> ':\\' /;

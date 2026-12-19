@@ -40,7 +40,12 @@ sub known-registry(--> Registry) is export {
 sub harnesses-here(Registry :$registry = known-registry() --> List) is export {
     $registry.all.grep({ !$registry.hidden{.name} }).map(-> $a {
         my $d = $a.detect;
-        %( adapter => $a.name, display => harness-name($a.name), version => $d.version.Str, available => so $d.available )
+        %(
+            adapter   => $a.name,
+            display   => harness-name($a.name),
+            version   => $d.version.Str,
+            available => so $d.available,
+        )
     }).eager.List;
 }
 
@@ -93,15 +98,24 @@ sub harness-records(--> List) is export {
 #|   verified     a run through 321 used it on the real harness (version, day)
 sub native-report(Adapter $a, Bool $installed --> Hash) is export {
     my %n = $a.native;
-    %( %n.keys.sort.map(-> $cap {
-        my %c = %n{$cap};
-        my $why = $installed ?? $a.native-here($cap) !! 'not found: the harness is not installed here';
-        $cap => %( means => (%c<means> // '').Str, how => (%c<how> // '').Str, grant => $cap,
-                   advertised => True, discovered => !$why.starts-with('not found'), available => $why eq '',
-                   |($why ne '' ?? (reason => $why.subst(/^ 'not found: ' /, '')) !! ()),
-                   verified => so %c<seen>,
-                   |(%c<seen> ?? (verifiedVersion => %c<seen><version>, verifiedOn => %c<seen><on>) !! ()) )
-    }) );
+    %( %n.keys.sort.map(-> $cap { $cap => native-entry($a, $cap, %n{$cap}, $installed) }) );
+}
+
+#| One native capability of the report: the five claims kept apart.
+my sub native-entry(Adapter $a, $cap, $entry, Bool $installed --> Hash) {
+    my %c = $entry;
+    my $why = $installed ?? $a.native-here($cap) !! 'not found: the harness is not installed here';
+    %(
+        means      => (%c<means> // '').Str,
+        how        => (%c<how> // '').Str,
+        grant      => $cap,
+        advertised => True,
+        discovered => !$why.starts-with('not found'),
+        available  => $why eq '',
+        |($why ne '' ?? (reason => $why.subst(/^ 'not found: ' /, '')) !! ()),
+        verified   => so %c<seen>,
+        |(%c<seen> ?? (verifiedVersion => %c<seen><version>, verifiedOn => %c<seen><on>) !! ()),
+    );
 }
 
 #| The points in a run where a rule can be put before something happens,
@@ -122,15 +136,19 @@ sub policy-points(Adapter $a --> Hash) is export {
     # 321 checks the finished work itself whatever the harness: its own
     # step after the harness ends, which no agent can skip or edit
     my $finish = of(CTRL-POST-RUN);
-    %( before_external_effect => of(CTRL-PRE-ACTION, CTRL-PRE-TOOL),
-       # no adapter wires a rule to compaction yet, whatever its harness offers
-       before_compact => 'unavailable',
-       before_finish => ($finish eq 'native' ?? 'native' !! 'mediated') );
+    %(
+        before_external_effect => of(CTRL-PRE-ACTION, CTRL-PRE-TOOL),
+        # no adapter wires a rule to compaction yet, whatever its harness offers
+        before_compact         => 'unavailable',
+        before_finish          => ($finish eq 'native' ?? 'native' !! 'mediated'),
+    );
 }
 
 #| One line a person reads for a native capability.
 sub native-words(Str $cap, %n --> Str) is export {
-    my $state = %n<available> ?? 'here' !! %n<discovered> ?? "found, not usable: {%n<reason>}" !! "not here: {%n<reason>}";
+    my $state = %n<available>  ?? 'here'
+             !! %n<discovered> ?? "found, not usable: {%n<reason>}"
+             !! "not here: {%n<reason>}";
     my $proof = %n<verified> ?? "used through 321 on {%n<verifiedVersion>}" !! 'not yet used through 321';
     "$cap by {%n<means>}: $state; $proof; a run needs the grant $cap";
 }
@@ -138,34 +156,61 @@ sub native-words(Str $cap, %n --> Str) is export {
 sub fresh-records(--> List) {
     my $run = runtime-registry();
     my $k = known-registry();
-    $k.all.grep({ !$k.hidden{.name} }).map(-> $a {
-        my $d = $a.detect;
-        my $driven = $run.get($a.name).defined;
-        my %e = $a.enforcement;
-        my %by = $a.enforced-by;
-        my %m = $a.manifest;
-        # Each feature, as this adapter claims it for the harness: held or
-        # not, and when held, by the harness or by 321 itself.  A claim is
-        # the adapter's; `promoted` is the version a person has accepted
-        # work from, which is the only proof kept here.
-        # `evidence` says how far a claim has been taken: seen on the harness
-        # itself (with the version and the day), or declared by the adapter.
-        my %seen = $a.seen-on-harness;
-        my %capabilities = features().map(-> $f { $f => (%e{$f}
-            ?? %( status => 'enforced', by => (%by{$f} // 'harness'),
-                  |(%seen{$f} ?? (evidence => 'seen_on_harness', seenVersion => %seen{$f}<version>, seenOn => %seen{$f}<on>) !! (evidence => 'declared')) )
-            !! %( status => 'not_enforced' )) });
-        %( name => $a.name, display => harness-name($a.name), available => $d.available, version => $d.version,
-           reason => $d.reason, driven => $driven,
-           ready => $d.available && $driven,
-           standing => $a.standing, via => $a.via, note => $a.note,
-           promoted => (known-good(versions-home(), $a.name)<version> // '').Str,
-           providers => [ |(%m<providers> // []) ], reports => %( usd => so %m<reports><usd>, tokens => so %m<reports><tokens> ),
-           :%capabilities,
-           native => native-report($a, $d.available),
-           policyPoints => policy-points($a),
-           |abilities($a) )
-    }).List;
+    $k.all.grep({ !$k.hidden{.name} }).map(-> $a { record-of($a, $run) }).List;
+}
+
+#| One harness's record: whether it is here and driven, where it stands,
+#| and what it can do.  `promoted` is the version a person has accepted
+#| work from, which is the only proof kept here.
+my sub record-of(Adapter $a, $run --> Hash) {
+    my $d = $a.detect;
+    my $driven = $run.get($a.name).defined;
+    my %capabilities = feature-claims($a);
+    my %m = $a.manifest;
+    %(
+        name         => $a.name,
+        display      => harness-name($a.name),
+        available    => $d.available,
+        version      => $d.version,
+        reason       => $d.reason,
+        driven       => $driven,
+        ready        => $d.available && $driven,
+        standing     => $a.standing,
+        via          => $a.via,
+        note         => $a.note,
+        promoted     => (known-good(versions-home(), $a.name)<version> // '').Str,
+        providers    => [ |(%m<providers> // []) ],
+        reports      => %( usd => so %m<reports><usd>, tokens => so %m<reports><tokens> ),
+        :%capabilities,
+        native       => native-report($a, $d.available),
+        policyPoints => policy-points($a),
+        |abilities($a),
+    );
+}
+
+#| Each feature, as this adapter claims it for the harness: held or
+#| not, and when held, by the harness or by 321 itself.  A claim is
+#| the adapter's.
+my sub feature-claims(Adapter $a --> Hash) {
+    my %e = $a.enforcement;
+    my %by = $a.enforced-by;
+    my %seen = $a.seen-on-harness;
+    %( features().map(-> $f { $f => (%e{$f} ?? held-claim($f, %by, %seen) !! %( status => 'not_enforced' )) }) );
+}
+
+#| A feature the harness holds.  `evidence` says how far the claim has
+#| been taken: seen on the harness itself (with the version and the
+#| day), or declared by the adapter.
+my sub held-claim($f, %by, %seen --> Hash) {
+    my %claim =
+        status   => 'enforced',
+        by       => (%by{$f} // 'harness'),
+        evidence => 'declared';
+    return %claim unless %seen{$f};
+    %claim<evidence>    = 'seen_on_harness';
+    %claim<seenVersion> = %seen{$f}<version>;
+    %claim<seenOn>      = %seen{$f}<on>;
+    %claim;
 }
 
 #| Whether a harness can be asked for here: (adapter name, error).
@@ -176,7 +221,8 @@ sub check-harness(Str $want --> List) is export {
     return (Str, "no harness is called '$want'; 321 harness can lists them") without $known;
     my $d = $known.detect;
     return (Str, "{harness-name($w)} is not available here: {$d.reason}") unless $d.available;
-    return (Str, "{harness-name($w)} is installed, and this 321 does not drive it yet") without runtime-registry().get($w);
+    return (Str, "{harness-name($w)} is installed, and this 321 does not drive it yet")
+        without runtime-registry().get($w);
     ($w, Str);
 }
 
@@ -194,9 +240,20 @@ sub harness-matrix(--> Str) is export {
     @rows.push: '| standing | ' ~ @a.map(*.standing).join(' | ') ~ ' |';
     @rows.push: '| driven through | ' ~ @a.map({ .via eq 'acp' ?? 'ACP' !! 'its own interface' }).join(' | ') ~ ' |';
     for features() -> $f {
-        @rows.push: "| `$f` | " ~ @a.map(-> $h { my %e = $h.enforcement; %e{$f} ?? ((($h.enforced-by{$f} // '') eq '321' ?? 'yes, by 321' !! 'yes') ~ ($h.seen-on-harness{$f} ?? ', seen on ' ~ $h.seen-on-harness{$f}<version> !! '')) !! 'no' }).join(' | ') ~ ' |';
+        @rows.push: "| `$f` | " ~ @a.map(-> $h { matrix-cell($h, $f) }).join(' | ') ~ ' |';
     }
-    @rows.push: '| reports cost | ' ~ @a.map({ .manifest<reports><usd> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
-    @rows.push: '| reports tokens | ' ~ @a.map({ .manifest<reports><tokens> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
+    @rows.push: '| reports cost | '
+        ~ @a.map({ .manifest<reports><usd> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
+    @rows.push: '| reports tokens | '
+        ~ @a.map({ .manifest<reports><tokens> ?? 'yes' !! 'not promised' }).join(' | ') ~ ' |';
     @rows.join("\n") ~ "\n";
+}
+
+#| One cell of the matrix: whether the harness holds the feature, by
+#| whom, and the version it was seen on.
+my sub matrix-cell($h, $f --> Str) {
+    my %e = $h.enforcement;
+    return 'no' unless %e{$f};
+    my $who = ($h.enforced-by{$f} // '') eq '321' ?? 'yes, by 321' !! 'yes';
+    $who ~ ($h.seen-on-harness{$f} ?? ', seen on ' ~ $h.seen-on-harness{$f}<version> !! '');
 }

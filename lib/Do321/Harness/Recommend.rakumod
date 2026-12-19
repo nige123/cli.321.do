@@ -36,14 +36,20 @@ sub harness-evidence(Str $harness, @work --> Hash) is export {
     my @judged = @w.grep({ .outcome ne '' && !(.cause eq 'request' | 'context' | 'authority') });
     my @priced = @w.grep({ .usd.defined });
     my @driven = @w.grep({ .driven.defined });
-    %( :$harness, runs => @w.elems, judged => @judged.elems,
-       accepted => @judged.grep({ .outcome eq 'accepted' }).elems,
-       corrected => @judged.grep({ .outcome eq 'corrected' }).elems,
-       rejected => @judged.grep({ .outcome eq 'rejected' }).elems,
-       steppedIn => @driven.grep({ .driven > 0 }).elems, drivenRuns => @driven.elems,
-       medianUsd => median(@priced.map(*.usd)), pricedRuns => @priced.elems,
-       medianSeconds => median(@w.map(*.seconds)),
-       enough => @judged.elems >= MIN-SAMPLE );
+    %(
+        :$harness,
+        runs          => @w.elems,
+        judged        => @judged.elems,
+        accepted      => @judged.grep({ .outcome eq 'accepted' }).elems,
+        corrected     => @judged.grep({ .outcome eq 'corrected' }).elems,
+        rejected      => @judged.grep({ .outcome eq 'rejected' }).elems,
+        steppedIn     => @driven.grep({ .driven > 0 }).elems,
+        drivenRuns    => @driven.elems,
+        medianUsd     => median(@priced.map(*.usd)),
+        pricedRuns    => @priced.elems,
+        medianSeconds => median(@w.map(*.seconds)),
+        enough        => @judged.elems >= MIN-SAMPLE,
+    );
 }
 
 #| The advice.  @may is the harnesses that may have this work, in the
@@ -55,31 +61,54 @@ sub harness-evidence(Str $harness, @work --> Hash) is export {
 #|          'none'      no harness may have this work
 sub recommend-harness(@may, @work --> Hash) is export {
     my @rows = @may.map({ harness-evidence($_, @work) });
-    my %r = schema => SCHEMA-RECOMMENDATION, harnesses => @rows, minSample => MIN-SAMPLE, pick => '', basis => 'none', why => '';
+    my %r =
+        schema    => SCHEMA-RECOMMENDATION,
+        harnesses => @rows,
+        minSample => MIN-SAMPLE,
+        pick      => '',
+        basis     => 'none',
+        why       => '';
     return %( |%r, why => 'no harness here may have this work' ) unless @may;
     my $first = @may[0];
     my @enough = @rows.grep(*<enough>);
-    if @enough.elems == 0 {
-        return %( |%r, pick => $first, basis => 'order',
-            why => @may.elems == 1 ?? 'it is the only harness here that may have this work'
-                !! "no harness has {MIN-SAMPLE} judged runs of this agent yet, so there is nothing to tell them apart; this is the order 321 takes them in" );
-    }
-    if @enough.elems == 1 {
-        my %e = @enough[0];
-        return %( |%r, pick => $first, basis => 'one',
-            why => @may.elems == 1 ?? "it is the only harness here that may have this work; %e<accepted> of %e<judged> judged runs on it were accepted"
-                !! "only %e<harness> has enough judged runs to say anything (%e<accepted> of %e<judged> accepted), and one harness alone is not a comparison; this is the order 321 takes them in" );
-    }
-    # the share accepted as it stood; then fewer runs a person had to step in on.  Cost never outranks either.
+    return %( |%r, pick => $first, basis => 'order', why => why-in-order(@may) ) if @enough.elems == 0;
+    return %( |%r, pick => $first, basis => 'one', why => why-only-one(@may, @enough[0]) ) if @enough.elems == 1;
+    %( |%r, |weighed($first, @enough) );
+}
+
+#| Why the order is the advice when no harness has enough judged runs.
+my sub why-in-order(@may --> Str) {
+    @may.elems == 1
+        ?? 'it is the only harness here that may have this work'
+        !! "no harness has {MIN-SAMPLE} judged runs of this agent yet, so there is nothing to tell them apart; "
+           ~ "this is the order 321 takes them in";
+}
+
+#| Why the order is the advice when only one harness has enough judged
+#| runs: one alone is not a comparison.
+my sub why-only-one(@may, %e --> Str) {
+    @may.elems == 1
+        ?? "it is the only harness here that may have this work; "
+           ~ "%e<accepted> of %e<judged> judged runs on it were accepted"
+        !! "only %e<harness> has enough judged runs to say anything (%e<accepted> of %e<judged> accepted), "
+           ~ "and one harness alone is not a comparison; this is the order 321 takes them in";
+}
+
+#| Two or more have enough judged runs: the pick, the basis and why.
+#| The share accepted as it stood; then fewer runs a person had to step
+#| in on.  Cost never outranks either.
+my sub weighed($first, @enough --> Hash) {
     my sub share(%e) { %e<accepted> / %e<judged> }
     my @best = @enough.sort({ -share($_) });
     my ($a, $b) = @best[0], @best[1];
     if share($a) == share($b) {
-        return %( |%r, pick => $first, basis => 'level',
-            why => "nothing between them on what was said: " ~ @enough.map({ "{.<harness>} {.<accepted>} of {.<judged>} accepted" }).join(', ') ~ '; this is the order 321 takes them in' );
+        my $said = @enough.map({ "{.<harness>} {.<accepted>} of {.<judged>} accepted" }).join(', ');
+        my $why = "nothing between them on what was said: " ~ $said ~ '; this is the order 321 takes them in';
+        return %( pick => $first, basis => 'level', :$why );
     }
     my $thin = @enough.map(*<judged>).min < 10;
-    %( |%r, pick => $a<harness>, basis => 'evidence',
-       why => "{$a<harness>} {$a<accepted>} of {$a<judged>} judged runs accepted, against " ~ @best[1 .. *].map({ "{.<harness>} {.<accepted>} of {.<judged>}" }).join(', ')
-           ~ ($thin ?? '; few runs, so a lean and not a finding' !! '') );
+    my $against = @best[1 .. *].map({ "{.<harness>} {.<accepted>} of {.<judged>}" }).join(', ');
+    my $why = "{$a<harness>} {$a<accepted>} of {$a<judged>} judged runs accepted, against " ~ $against
+        ~ ($thin ?? '; few runs, so a lean and not a finding' !! '');
+    %( pick => $a<harness>, basis => 'evidence', :$why );
 }

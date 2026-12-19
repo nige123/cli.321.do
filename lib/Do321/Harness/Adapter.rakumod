@@ -46,7 +46,8 @@ class Spec is export {
     has $.procedure;             # a Procedure document, or Any
     has %.captures;
     has Str $.overlay;           # adapter-specific tuning, or Str
-    has Str $.model = '';        # the model this attempt is pinned to, as the harness names it; '' is its own default
+    # the model this attempt is pinned to, as the harness names it; '' is its own default
+    has Str $.model = '';
     has Str $.model-provider = ''; # whose model that is, for a harness that reaches more than one provider
     has Str $.effort = '';       # the effort setting pinned for this attempt; '' is the harness's own
     has %.hook-controls;         # controller name => the controls to register for this run
@@ -55,8 +56,10 @@ class Spec is export {
     has @.resources;             # what the run is given besides its workspace: name, kind, path, access
     has Bool $.no-state = False; # policy says the harness keeps nothing of this work and loads nothing global
     has Bool $.confined = False; # policy says the run reads and writes its workspace and resources, and no further
-    has @.readable;              # paths policy lets a confined run read besides (a toolchain kept under a home directory)
-    has @.skills;                # the skills pinned for the run: id, name, version, description, dir, mode, why, and words when given whole
+    # paths policy lets a confined run read besides (a toolchain kept under a home directory)
+    has @.readable;
+    # the skills pinned for the run: id, name, version, description, dir, mode, why, and words when given whole
+    has @.skills;
 }
 
 #| What the adapter can say and hear while it runs.
@@ -65,9 +68,11 @@ class Control is export {
     has Mailbox $.directives;             # live directives, for adapters that enforce live_steer or pause
     has &.applied = -> $ {};
     has &.rejected = -> $, $ {};
-    has &.saw-tool = -> $, $ {};          # saw-tool(tool, input): a tool call as the harness reported it, whole, for what 321 watches for
+    # saw-tool(tool, input): a tool call as the harness reported it, whole, for what 321 watches for
+    has &.saw-tool = -> $, $ {};
     has &.approval;                       # approval(action, target, params) -> (ApprovalCheck, error or Str)
-    has &.delivered = -> $, $ {};         # delivered(kind, Str|Blob): material 321 put before the harness (provenance: hashed, never kept)
+    # delivered(kind, Str|Blob): material 321 put before the harness (provenance: hashed, never kept)
+    has &.delivered = -> $, $ {};
 }
 
 #| What one attempt produced.
@@ -88,9 +93,15 @@ class Outcome is export {
     has @.tool-calls is rw;
     has $.proposal is rw;
     has @.delegation is rw;      # the units a delegating agent proposed, as it gave them
-    has %.needs is rw;           # capabilities and skills the agent said it needs and was not given: asking grants nothing
+    # capabilities and skills the agent said it needs and was not given: asking grants nothing
+    has %.needs is rw;
     has Str $.final-words is rw = '';   # what the agent said in its own messages, when the harness shows them
 }
+
+#| Why a harness with no means to hand a skill over a part at a time is
+#| given it whole: said by every such adapter in the same words.
+my constant WHY-A-SKILL-IS-GIVEN-WHOLE = 'this harness is given a skill whole at the start: '
+    ~ '321 has no means yet to hand it one a part at a time and see what it reads';
 
 role Adapter is export {
     method name(--> Str) { ... }
@@ -129,7 +140,7 @@ role Adapter is export {
     #| means to be handed a skill a part at a time, and watched, is given
     #| it whole and says so.
     method skill-mode(@grants --> Hash) {
-        %( mode => SKILL-MODE-EAGER, why => 'this harness is given a skill whole at the start: 321 has no means yet to hand it one a part at a time and see what it reads' );
+        %( mode => SKILL-MODE-EAGER, why => WHY-A-SKILL-IS-GIVEN-WHOLE );
     }
     #| Why a feature this adapter claims cannot be held on this machine
     #| now, or '' when it can: a harness whose means need something that
@@ -167,7 +178,14 @@ role Adapter is export {
     #|   reports     usd and tokens: whether a run's own figures come back
     #|   spend-cap   a money limit is held by the harness itself
     method manifest(--> Hash) {
-        %( providers => [], access => 'none', sets-model => False, efforts => [], reports => %( usd => False, tokens => False ), spend-cap => False )
+        %(
+            providers  => [],
+            access     => 'none',
+            sets-model => False,
+            efforts    => [],
+            reports    => %( usd => False, tokens => False ),
+            spend-cap  => False,
+        )
     }
     #| The harness's executable as found here ('' when there is none), how
     #| its help is asked for, and the flags this adapter passes it: what
@@ -204,7 +222,9 @@ role Adapter is export {
     method remove-controller(IO::Path $workspace, Str $controller --> Str) { 'unchanged' }
     #| What is really there: control => 'installed' | 'missing' (or a
     #| harness-specific word such as 'legacy').
-    method verify-controller(IO::Path $workspace, Str $controller, @controls --> Hash) { %( @controls.map({ $_ => 'missing' }) ) }
+    method verify-controller(IO::Path $workspace, Str $controller, @controls --> Hash) {
+        %( @controls.map({ $_ => 'missing' }) )
+    }
     #| A native hook event as a generic action, or Action:U when the event
     #| is not an action.
     method translate-event(Str $control, %native --> Action) { Action }
@@ -212,7 +232,10 @@ role Adapter is export {
     #| :strength is what this harness can do at this control here (enforces
     #| or advises), which decides what a controller that could not be asked
     #| leads to: an enforcing control stops, an advisory one warns.
-    method answer(Str $control, Verdict $v, Bool :$headless = False, Str :$strength = STRENGTH-ENFORCES, Str :$controller = 'the controller' --> List) { (0, '', '') }
+    method answer(Str $control, Verdict $v, Bool :$headless = False, Str :$strength = STRENGTH-ENFORCES,
+                  Str :$controller = 'the controller' --> List) {
+        (0, '', '')
+    }
     #| The agent's last words, from the harness's own end-of-turn event.
     method final-words(%native --> Str) { '' }
     #| Whether the turn that is ending used any tool that can change
@@ -249,7 +272,8 @@ sub requirements(%m, %wp, @grants --> List) is export {
     }
     add($_, 'the package requires it') for @(%m<harness><requires> // []);
     my sub holds(Str $c) { is-in($c, @grants) }
-    my $toolish = holds(CAP-REPO-READ) || holds(CAP-REPO-WRITE) || holds(CAP-SHELL-RUN) || holds(CAP-NET-FETCH) || holds(CAP-FILES-READ) || holds(CAP-FILES-WRITE) || holds(CAP-BROWSER-READ) || holds(CAP-BROWSER-ACT);
+    my $toolish = holds(CAP-REPO-READ) || holds(CAP-REPO-WRITE) || holds(CAP-SHELL-RUN) || holds(CAP-NET-FETCH)
+        || holds(CAP-FILES-READ) || holds(CAP-FILES-WRITE) || holds(CAP-BROWSER-READ) || holds(CAP-BROWSER-ACT);
     add(FEAT-TOOL-ALLOWLIST, 'tools are granted, so the harness must confine them to the grant') if $toolish;
     # whichever asked for it, the harness is held to these grants exactly
     with @reqs.first(*.feature eq FEAT-TOOL-ALLOWLIST) -> $r {
@@ -259,7 +283,8 @@ sub requirements(%m, %wp, @grants --> List) is export {
     add(FEAT-TURN-LIMIT, 'a turn limit is set') if (%wp<capabilities><limits><maxTurns> // 0) > 0;
     add(FEAT-SPEND-LIMIT, 'a spend limit is set') if (%wp<capabilities><limits><maxUsd> // 0) > 0;
     my $network = effective-network(%wp);
-    add(FEAT-NETWORK-DENY, "shell.run is granted but agent network access is $network, so an unrestricted shell would bypass it")
+    add(FEAT-NETWORK-DENY, "shell.run is granted but agent network access is $network, "
+            ~ "so an unrestricted shell would bypass it")
         if $network ne NETWORK-OPEN && holds(CAP-SHELL-RUN);
     @reqs.List;
 }
@@ -271,7 +296,8 @@ class Rejection is export {
     has @.missing;
     has Bool $.denied = False;
     has Str $.unfit = '';        # it enforces enough, and cannot run what the plan asks
-    has Str $.provider = '';     # why policy does not let this harness have the work: where it sends it, or what it keeps of it
+    # why policy does not let this harness have the work: where it sends it, or what it keeps of it
+    has Str $.provider = '';
     method Str {
         return "$!adapter: denied by policy" if $!denied;
         return "$!adapter: denied by policy: $!provider" if $!provider ne '';
@@ -293,7 +319,11 @@ sub package-policy(%policy, %wp --> Hash) is export {
     my @theirs = @($ctx<providers> // []).map(*.Str);
     my $both = %policy<providers>:exists;
     my @allowed = $both ?? @theirs.grep({ is-in($_, @(%policy<providers> // [])) }) !! @theirs;
-    %( |%policy, providers => @allowed.Array, providersOf => ($both ?? 'policy and what this work carries allow together' !! 'what this work carries') );
+    %(
+        |%policy,
+        providers   => @allowed.Array,
+        providersOf => ($both ?? 'policy and what this work carries allow together' !! 'what this work carries'),
+    );
 }
 
 #| Why policy does not let work go to this harness's model provider, or ''
@@ -313,8 +343,10 @@ sub provider-refusal($a, %policy --> Str) is export {
     my @reaches = @(%m<providers> // []);
     return 'it does not say whose models it reaches, and policy names where work may go' unless @reaches;
     if @reaches.first({ is-in($_, @never) }) -> $p { return "it sends the work to $p, which policy never allows" }
-    if (%policy<providers>:exists) {
-        if @reaches.first({ !is-in($_, @allowed) }) -> $p { return "it sends the work to $p, which is not among the providers $whose allows ({@allowed.join(', ') || 'none'})" }
+    return '' unless %policy<providers>:exists;
+    if @reaches.first({ !is-in($_, @allowed) }) -> $p {
+        return "it sends the work to $p, which is not among the providers $whose allows "
+            ~ "({@allowed.join(', ') || 'none'})";
     }
     '';
 }
@@ -339,10 +371,15 @@ sub reach-workspace(%policy --> Bool) is export { reach-word(%policy) eq REACH-W
 sub reach-refusal($a, %policy --> Str) is export {
     my $reach = reach-word(%policy);
     return '' if $reach eq REACH-MACHINE;
-    return "policy.adapters.reach is '$reach', which is not a word 321 knows ({REACH-MACHINE}, {REACH-WORKSPACE})" unless $reach eq REACH-WORKSPACE;
-    return 'it cannot hold a run to its workspace, and policy says a run reaches no further' unless enforces($a.enforcement, FEAT-REPO-SCOPE);
+    unless $reach eq REACH-WORKSPACE {
+        return "policy.adapters.reach is '$reach', which is not a word 321 knows ({REACH-MACHINE}, {REACH-WORKSPACE})";
+    }
+    unless enforces($a.enforcement, FEAT-REPO-SCOPE) {
+        return 'it cannot hold a run to its workspace, and policy says a run reaches no further';
+    }
     my $lacks = $a.lacks(FEAT-REPO-SCOPE);
-    $lacks ne '' ?? "it cannot hold a run to its workspace here ($lacks), and policy says a run reaches no further" !! '';
+    return '' if $lacks eq '';
+    "it cannot hold a run to its workspace here ($lacks), and policy says a run reaches no further";
 }
 
 #| Does policy say a harness keeps nothing of the work?
@@ -361,8 +398,11 @@ sub state-none(%policy --> Bool) is export { state-word(%policy) eq STATE-NONE }
 sub state-refusal($a, %policy --> Str) is export {
     my $state = state-word(%policy);
     return '' if $state eq STATE-KEPT || $a.sends-nowhere;
-    return "policy.adapters.state is '$state', which is not a word 321 knows ({STATE-KEPT}, {STATE-NONE})" unless $state eq STATE-NONE;
-    enforces($a.enforcement, FEAT-NO-STATE) ?? '' !! 'it keeps its own record of the work, and policy says a harness keeps none';
+    unless $state eq STATE-NONE {
+        return "policy.adapters.state is '$state', which is not a word 321 knows ({STATE-KEPT}, {STATE-NONE})";
+    }
+    return '' if enforces($a.enforcement, FEAT-NO-STATE);
+    'it keeps its own record of the work, and policy says a harness keeps none';
 }
 
 #| A harness's name as a person reads it: what its adapter said when it
@@ -378,8 +418,17 @@ class Registry is export {
     has @.adapters;
     has %.hidden;
 
-    method register(Adapter $a) { %LABELS{$a.name} = $a.label; @!adapters.push($a); self }
-    method register-hidden(Adapter $a) { %LABELS{$a.name} = $a.label; %!hidden{$a.name} = True; @!adapters.push($a); self }
+    method register(Adapter $a) {
+        %LABELS{$a.name} = $a.label;
+        @!adapters.push($a);
+        self;
+    }
+    method register-hidden(Adapter $a) {
+        %LABELS{$a.name} = $a.label;
+        %!hidden{$a.name} = True;
+        @!adapters.push($a);
+        self;
+    }
     method register-all(@a) { self.register($_) for @a; self }
     method get(Str $name) { @!adapters.first(*.name eq $name) }
     method all(--> List) { @!adapters.List }
@@ -389,34 +438,13 @@ class Registry is export {
     #| can say exactly why nothing qualified.  %policy is an AdapterPolicy
     #| document.
     method select(@reqs, %policy, Str $only = '' --> List) {
-        my %denied = @(%policy<denied> // []).map({ $_ => True });
-        my @preferred = @(%policy<preferred> // []);
-        my %preferred = @preferred.map({ $_ => True });
         my @rejections;
-        for self!ordered(@preferred) -> $a {
-            next if $only ne '' && $a.name ne $only;
-            next if %!hidden{$a.name} && $only ne $a.name && !%preferred{$a.name};
-            if %denied{$a.name} { @rejections.push(Rejection.new(:adapter($a.name), :denied)); next }
-            # where the work may be sent comes before whether it is installed, and long before how well it does
-            if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
-            if state-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
-            if reach-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
-            my $det = $a.detect;
-            unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
-            my %enf = $a.enforcement;
-            my @missing = @reqs.grep({ !enforces(%enf, .feature) }).map({ "{.feature} ({.reason})" });
-            # claimed, and not to be had on this machine now
-            for @reqs.grep({ enforces(%enf, .feature) }) -> $r { my $l = $a.lacks($r.feature); @missing.push("{$r.feature} ({$r.reason}; $l)") if $l ne '' }
-            for @reqs.grep({ .feature eq FEAT-TOOL-ALLOWLIST && enforces(%enf, .feature) }) -> $r {
-                my $why = $a.cannot-hold($r.grants);
-                @missing.push("{$r.feature} ($why)") if $why ne '';
-            }
-            if @missing { @rejections.push(Rejection.new(:adapter($a.name), :@missing)); next }
-            return ($a, @rejections);
+        for self!candidates(%policy, $only) -> $a {
+            my $rejection = self!why-not($a, @reqs, %policy);
+            return ($a, @rejections) without $rejection;
+            @rejections.push($rejection);
         }
-        if $only ne '' && !self.get($only) {
-            @rejections.push(Rejection.new(:adapter($only), :unavailable('no such adapter')));
-        }
+        @rejections.append(self!no-such-adapter($only));
         (Adapter, @rejections);
     }
 
@@ -424,36 +452,68 @@ class Registry is export {
     #| with the rejections: a plan is pinned to the first of them that can
     #| also run the model it asks for.
     method qualifying(@reqs, %policy, Str $only = '' --> List) {
-        my %denied = @(%policy<denied> // []).map({ $_ => True });
+        my (@ok, @rejections);
+        for self!candidates(%policy, $only) -> $a {
+            my $rejection = self!why-not($a, @reqs, %policy);
+            @ok.push($a) without $rejection;
+            @rejections.push($rejection) with $rejection;
+        }
+        @rejections.append(self!no-such-adapter($only));
+        (@ok.List, @rejections.List);
+    }
+
+    #| The adapters to weigh, in policy preference order: only the one
+    #| asked for, where one is, and a hidden one only by name or by
+    #| preference.  Nothing here asks an adapter anything.
+    method !candidates(%policy, Str $only --> List) {
         my @preferred = @(%policy<preferred> // []);
         my %preferred = @preferred.map({ $_ => True });
-        my (@ok, @rejections);
+        my @candidates;
         for self!ordered(@preferred) -> $a {
             next if $only ne '' && $a.name ne $only;
             next if %!hidden{$a.name} && $only ne $a.name && !%preferred{$a.name};
-            if %denied{$a.name} { @rejections.push(Rejection.new(:adapter($a.name), :denied)); next }
-            # where the work may be sent comes before whether it is installed, and long before how well it does
-            if provider-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
-            if state-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
-            if reach-refusal($a, %policy) -> $why { @rejections.push(Rejection.new(:adapter($a.name), :provider($why))); next }
-            my $det = $a.detect;
-            unless $det.available { @rejections.push(Rejection.new(:adapter($a.name), :unavailable($det.reason))); next }
-            my %enf = $a.enforcement;
-            my @missing = @reqs.grep({ !enforces(%enf, .feature) }).map({ "{.feature} ({.reason})" });
-            # claimed, and not to be had on this machine now
-            for @reqs.grep({ enforces(%enf, .feature) }) -> $r { my $l = $a.lacks($r.feature); @missing.push("{$r.feature} ({$r.reason}; $l)") if $l ne '' }
-            # a harness that holds some sets of grants and not others says which
-            for @reqs.grep({ .feature eq FEAT-TOOL-ALLOWLIST && enforces(%enf, .feature) }) -> $r {
-                my $why = $a.cannot-hold($r.grants);
-                @missing.push("{$r.feature} ($why)") if $why ne '';
-            }
-            if @missing { @rejections.push(Rejection.new(:adapter($a.name), :@missing)); next }
-            @ok.push($a);
+            @candidates.push($a);
         }
-        if $only ne '' && !self.get($only) {
-            @rejections.push(Rejection.new(:adapter($only), :unavailable('no such adapter')));
+        @candidates.List;
+    }
+
+    #| Why this adapter may not have the work, or Rejection:U when it may.
+    #| Where the work may be sent comes before whether it is installed,
+    #| and long before how well it does.
+    method !why-not(Adapter $a, @reqs, %policy) {
+        my %denied = @(%policy<denied> // []).map({ $_ => True });
+        return Rejection.new(:adapter($a.name), :denied) if %denied{$a.name};
+        my $why = provider-refusal($a, %policy) || state-refusal($a, %policy) || reach-refusal($a, %policy);
+        return Rejection.new(:adapter($a.name), :provider($why)) if $why;
+        my $det = $a.detect;
+        return Rejection.new(:adapter($a.name), :unavailable($det.reason)) unless $det.available;
+        my @missing = self!features-it-does-not-hold($a, @reqs);
+        return Rejection.new(:adapter($a.name), :@missing) if @missing;
+        Rejection;
+    }
+
+    #| The required features this adapter does not hold here, each with
+    #| why: not claimed at all; claimed, and not to be had on this machine
+    #| now; or, for a tool allowlist, not for this set of grants.
+    method !features-it-does-not-hold(Adapter $a, @reqs --> List) {
+        my %enf = $a.enforcement;
+        my @missing = @reqs.grep({ !enforces(%enf, .feature) }).map({ "{.feature} ({.reason})" });
+        for @reqs.grep({ enforces(%enf, .feature) }) -> $r {
+            my $l = $a.lacks($r.feature);
+            @missing.push("{$r.feature} ({$r.reason}; $l)") if $l ne '';
         }
-        (@ok.List, @rejections.List);
+        # a harness that holds some sets of grants and not others says which
+        for @reqs.grep({ .feature eq FEAT-TOOL-ALLOWLIST && enforces(%enf, .feature) }) -> $r {
+            my $why = $a.cannot-hold($r.grants);
+            @missing.push("{$r.feature} ($why)") if $why ne '';
+        }
+        @missing.List;
+    }
+
+    #| A rejection for a name asked for that no adapter has; none otherwise.
+    method !no-such-adapter(Str $only --> List) {
+        return () if $only eq '' || self.get($only);
+        (Rejection.new(:adapter($only), :unavailable('no such adapter')),);
     }
 
     method !ordered(@preferred --> List) {
@@ -506,33 +566,32 @@ sub result-problem(Str $text, Str $schema --> Str) is export {
     for %p.kv -> $k, $def {
         next unless ($doc{$k}:exists) && $def ~~ Associative && $def<type> ~~ Str;
         my $v = $doc{$k};
-        my $ok = do given $def<type> {
-            when 'string'  { $v ~~ Str }
-            when 'array'   { $v ~~ Positional }
-            when 'object'  { $v ~~ Associative }
-            when 'boolean' { $v ~~ Bool }
-            when 'number' | 'integer' { $v ~~ Numeric && $v !~~ Bool }
-            default { True }
-        };
+        my $ok = is-of-schema-type($v, $def<type>);
         return "'$k' is not {$def<type> eq 'array' | 'object' | 'integer' ?? 'an' !! 'a'} {$def<type>}" unless $ok;
-        return "'$k' is none of the values the schema allows" if $def<enum> ~~ Positional && !$def<enum>.first({ $_ eqv $v });
+        return "'$k' is none of the values the schema allows"
+            if $def<enum> ~~ Positional && !$def<enum>.first({ $_ eqv $v });
     }
     '';
 }
 
-#| Neutral grants mapped onto an adapter's tool vocabulary.  Unknown
-#| grants map to nothing, which is the safe direction.
-sub tool-names(@grants, %table --> List) is export {
-    my %seen;
-    my @out;
-    for @grants -> $g {
-        for @(%table{$g} // []) -> $t {
-            next if %seen{$t};
-            %seen{$t} = True;
-            @out.push($t);
-        }
+#| Whether a value is of the type a schema names it; a type this does
+#| not know is taken to hold.
+my sub is-of-schema-type($v, Str $type --> Bool) {
+    given $type {
+        when 'string'             { $v ~~ Str }
+        when 'array'              { $v ~~ Positional }
+        when 'object'             { $v ~~ Associative }
+        when 'boolean'            { $v ~~ Bool }
+        when 'number' | 'integer' { $v ~~ Numeric && $v !~~ Bool }
+        default                   { True }
     }
-    @out.List;
+}
+
+#| Neutral grants mapped onto an adapter's tool vocabulary: each tool
+#| once, in the order the grants give them.  Unknown grants map to
+#| nothing, which is the safe direction.
+sub tool-names(@grants, %table --> List) is export {
+    @grants.map({ |@(%table{$_} // []) }).unique.eager.List;
 }
 
 # ------------------------------------------------------------ procedures
@@ -541,27 +600,26 @@ class X::Do321::Harness::Adapter is Exception is export {
     has Str $.message;
 }
 
-sub no-approval-error() is export { X::Do321::Harness::Adapter.new(message => 'no approval is attached to this package') }
+sub no-approval-error() is export {
+    X::Do321::Harness::Adapter.new(message => 'no approval is attached to this package')
+}
 
 #| A path inside the workspace, or an error.  Refuses escapes, including
 #| through a symlinked parent.
 sub inside-workspace(Str $ws, Str $rel --> IO::Path) is export {
-    X::Do321::Harness::Adapter.new(message => "path \"$rel\" is not a safe relative path").throw unless safe-rel-path($rel);
+    my sub refuse(Str $why) { X::Do321::Harness::Adapter.new(message => "path \"$rel\" $why").throw }
+    refuse('is not a safe relative path') unless safe-rel-path($rel);
     my $abs = $ws.IO.absolute.IO;
     my $full = $abs.add($rel);
-    X::Do321::Harness::Adapter.new(message => "path \"$rel\" escapes the workspace").throw unless within($full, $abs);
+    refuse('escapes the workspace') unless within($full, $abs);
+    # the nearest parent that is there, short of the workspace itself or
+    # the root, must resolve inside the workspace too
     my $parent = $full.parent;
-    loop {
-        if $parent.e {
-            my $resolved = $parent.resolve;
-            my $abs-resolved = $abs.resolve;
-            X::Do321::Harness::Adapter.new(message => "path \"$rel\" resolves outside the workspace").throw
-                unless within($resolved, $abs-resolved);
-            last;
-        }
-        last if $parent.Str eq $abs.Str || $parent.parent.Str eq $parent.Str;
+    until $parent.e || $parent.Str eq $abs.Str || $parent.parent.Str eq $parent.Str {
         $parent = $parent.parent;
     }
+    return $full unless $parent.e;
+    refuse('resolves outside the workspace') unless within($parent.resolve, $abs.resolve);
     $full;
 }
 
@@ -594,15 +652,34 @@ class ProcedureAdapter does Adapter is export {
     has %.fake-manifest;        # fake mode: what a stand-in harness says it can be asked for
     has %.fake-skill-mode;      # fake mode: how a stand-in harness says it is given skills
     method skill-mode(@grants --> Hash) {
-        %!fake-skill-mode ?? %!fake-skill-mode !! %( mode => SKILL-MODE-EAGER, why => 'this harness is given a skill whole at the start: 321 has no means yet to hand it one a part at a time and see what it reads' );
+        %!fake-skill-mode ?? %!fake-skill-mode !! %( mode => SKILL-MODE-EAGER, why => WHY-A-SKILL-IS-GIVEN-WHOLE );
     }
 
     method name(--> Str) { $!adapter-name }
-    method label(--> Str) { $!adapter-name eq 'fake' ?? 'a stand-in harness' !! $!adapter-name eq 'procedure' ?? 'a procedure' !! $!adapter-name }
-    method note(--> Str) { $!adapter-name eq 'fake' ?? 'a stand-in for tests' !! $!adapter-name eq 'procedure' ?? 'runs a package procedure; no model' !! '' }
+    method label(--> Str) {
+        given $!adapter-name {
+            when 'fake'      { 'a stand-in harness' }
+            when 'procedure' { 'a procedure' }
+            default          { $!adapter-name }
+        }
+    }
+    method note(--> Str) {
+        given $!adapter-name {
+            when 'fake'      { 'a stand-in for tests' }
+            when 'procedure' { 'runs a package procedure; no model' }
+            default          { '' }
+        }
+    }
     method manifest(--> Hash) {
-        %!fake-manifest ?? %!fake-manifest
-            !! %( providers => [], access => 'none', sets-model => False, efforts => [], reports => %( usd => False, tokens => False ), spend-cap => False )
+        return %!fake-manifest if %!fake-manifest;
+        %(
+            providers  => [],
+            access     => 'none',
+            sets-model => False,
+            efforts    => [],
+            reports    => %( usd => False, tokens => False ),
+            spend-cap  => False,
+        )
     }
     # a procedure's steps are run here, and no model is called
     method sends-nowhere(--> Bool) { !%!fake-manifest }
@@ -650,16 +727,21 @@ class ProcedureAdapter does Adapter is export {
         my @out;
         for registry-names(%!tools) -> $name {
             my $t = %!tools{$name};
-            my $state = 'bound';
-            if $t ~~ DP {
-                $state = $t.bound ?? $t.bin !! 'not configured (set DP_BIN to the engine\'s explicit entry point)';
-                if $t.exec ~~ EngineExecutor { $state ~= "; execute ENABLED on {$t.exec.allowed-targets.join(', ')} (DP_EXECUTE)" }
-                elsif !$t.exec.defined { $state ~= '; execute unavailable' }
-            }
+            my $state = $t ~~ DP ?? self!how-the-engine-is-bound($t) !! 'bound';
             my @ops = $t.ops.map({ "{.name} ({.capability})" });
             @out.push("$name: $state; operations: {@ops.join(', ')}");
         }
         @out.List;
+    }
+
+    #| The deployment engine: where it is, and whether it may execute.
+    method !how-the-engine-is-bound($t) {
+        my $state = $t.bound ?? $t.bin !! 'not configured (set DP_BIN to the engine\'s explicit entry point)';
+        if $t.exec ~~ EngineExecutor {
+            return $state ~ "; execute ENABLED on {$t.exec.allowed-targets.join(', ')} (DP_EXECUTE)";
+        }
+        return $state ~ '; execute unavailable' unless $t.exec.defined;
+        $state;
     }
 
     #| The steps to take (the package's procedure, the script a test gave,
@@ -669,9 +751,11 @@ class ProcedureAdapter does Adapter is export {
         if $spec.procedure.defined { @steps = @($spec.procedure<steps>); $name = $spec.procedure<name> }
         elsif $!script.defined { @steps = @$!script }
         else { @steps = default-script($spec.package) }
-        my $out = Outcome.new(:status(STATUS-COMPLETED.Str), :end-reason<completed>, :summary('procedure completed'));   # .Str: a constant bound into an rw attribute is read-only under Raku++
+        # .Str: a constant bound into an rw attribute is read-only under Raku++
+        my $out = Outcome.new(:status(STATUS-COMPLETED.Str), :end-reason<completed>, :summary('procedure completed'));
         $out.summary = "procedure $name completed" if $name;
-        my @conds = (^(@($spec.package<completion><conditions> // []).elems)).map({ %( met => False, proof => '' ) });
+        my $declared = @($spec.package<completion><conditions> // []).elems;
+        my @conds = (^$declared).map({ %( met => False, proof => '' ) });
         my %grants = $spec.grants.map({ $_ => True });
         StepsInHand.new(:$cancel, :$spec, :$ctl, :@steps, :$out, :@conds, :%grants);
     }
@@ -686,7 +770,11 @@ class ProcedureAdapter does Adapter is export {
         $hand.turns++;
         if ($hand.spec.limits<maxTurns> // 0) > 0 && $hand.turns > $hand.spec.limits<maxTurns> {
             $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'turn_limit';
-            $hand.out.stop = %( reason => FEAT-TURN-LIMIT, limit => $hand.spec.limits<maxTurns>, reached => $hand.turns - 1 );
+            $hand.out.stop = %(
+                reason  => FEAT-TURN-LIMIT,
+                limit   => $hand.spec.limits<maxTurns>,
+                reached => $hand.turns - 1,
+            );
             $hand.out.errors.push("turn limit {$hand.spec.limits<maxTurns>} reached");
             return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
         }
@@ -723,11 +811,13 @@ class ProcedureAdapter does Adapter is export {
     method !report-a-tool-call($hand, %step --> Outcome) {
         my $sk = $hand.spec.skills.first({ (.<id> // '') eq (%step<skill> // '') });
         my $at = $sk ?? $sk<dir>.IO.add(%step<path> // 'SKILL.md').Str !! (%step<path> // '').Str;
-        my %input = %step<kind> eq 'read' ?? %( file_path => $at ) !! %( command => (%step<command> // "sh $at").Str );
+        my $reads = %step<kind> eq 'read';
+        my %input = $reads ?? %( file_path => $at ) !! %( command => (%step<command> // "sh $at").Str );
         # what it is on: the file where there is one, else the command's first line
         my $target = $at ne '' ?? $at.IO.basename !! (%input<command> // '').lines.head // '';
-        $hand.ctl.emit.(EVENT-TOOL-CALL, %( tool => (%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, :$target ));
-        $hand.ctl.saw-tool.((%step<tool> // (%step<kind> eq 'read' ?? 'Read' !! 'Bash')).Str, %input);
+        my $tool = (%step<tool> // ($reads ?? 'Read' !! 'Bash')).Str;
+        $hand.ctl.emit.(EVENT-TOOL-CALL, %( :$tool, :$target ));
+        $hand.ctl.saw-tool.($tool, %input);
         Outcome;
     }
 
@@ -829,10 +919,19 @@ class ProcedureAdapter does Adapter is export {
             return finish($hand.out, $hand.conds, $hand.touched, $hand.turns);
         }
         $hand.out.external-action = doc('ExternalAction',
-            proposalRef => $hand.spec.package<approval><proposalRef>, approvalRef => $hand.spec.package<approval><approvalRef>,
-            action => %step<action>, target => %step<target>, params => %step<params>,
-            performedAt => now-stamp(), result => 'recorded by the procedure executor');
-        $hand.ctl.emit.(EVENT-TOOL-RESULT, %( tool => 'external_action', action => %step<action>, target => %step<target> ));
+            proposalRef => $hand.spec.package<approval><proposalRef>,
+            approvalRef => $hand.spec.package<approval><approvalRef>,
+            action      => %step<action>,
+            target      => %step<target>,
+            params      => %step<params>,
+            performedAt => now-stamp(),
+            result      => 'recorded by the procedure executor',
+        );
+        $hand.ctl.emit.(EVENT-TOOL-RESULT, %(
+            tool   => 'external_action',
+            action => %step<action>,
+            target => %step<target>,
+        ));
         Outcome;
     }
 
@@ -856,41 +955,10 @@ class ProcedureAdapter does Adapter is export {
             return (0, False) if $block && !$cancel.wait-for($cancel.promise) || $block;
             return (0, True);
         }
-        my sub handle(%d --> Bool) {
-            given %d<kind> {
-                when DIRECTIVE-PAUSE {
-                    $ctl.emit.(EVENT-PAUSED, %( directiveId => %d<directiveId> ));
-                    $ctl.applied.(%d<directiveId>);
-                    loop {
-                        my $r = $box.receive(:$cancel);
-                        return False without $r;          # cancelled or closed
-                        given $r<kind> {
-                            when DIRECTIVE-RESUME {
-                                $ctl.applied.($r<directiveId>);
-                                $ctl.emit.(EVENT-RESUMED, %( directiveId => $r<directiveId> ));
-                                return True;
-                            }
-                            when DIRECTIVE-PAUSE { $ctl.rejected.($r<directiveId>, 'already paused') }
-                            default {
-                                $ctl.emit.(EVENT-PROGRESS, %( instruction => $r<payload><text>, directiveId => $r<directiveId> ));
-                                $ctl.applied.($r<directiveId>);
-                            }
-                        }
-                    }
-                }
-                when DIRECTIVE-RESUME { $ctl.rejected.(%d<directiveId>, 'not paused') }
-                when DIRECTIVE-CLARIFY | DIRECTIVE-STEER {
-                    $ctl.emit.(EVENT-PROGRESS, %( instruction => %d<payload><text>, directiveId => %d<directiveId> ));
-                    $ctl.applied.(%d<directiveId>);
-                }
-                default { $ctl.rejected.(%d<directiveId>, 'unsupported live directive ' ~ %d<kind>) }
-            }
-            True;
-        }
         if $block {
             my $d = $box.receive(:$cancel);
             return (0, False) without $d;
-            return (1, handle($d));
+            return (1, self!handle-a-directive($d, $box, $cancel, $ctl));
         }
         my $n = 0;
         loop {
@@ -898,8 +966,55 @@ class ProcedureAdapter does Adapter is export {
             my $d = $box.poll;
             return ($n, True) without $d;
             $n++;
-            return ($n, False) unless handle($d);
+            return ($n, False) unless self!handle-a-directive($d, $box, $cancel, $ctl);
         }
+    }
+
+    #| One directive, as it comes.  False only where a pause ended with the
+    #| run stopped, or the mailbox closed, instead of a resume.
+    method !handle-a-directive(%d, $box, Cancel $cancel, Control $ctl --> Bool) {
+        given %d<kind> {
+            when DIRECTIVE-PAUSE                     { return self!hold-while-paused(%d, $box, $cancel, $ctl) }
+            when DIRECTIVE-RESUME                    { $ctl.rejected.(%d<directiveId>, 'not paused') }
+            when DIRECTIVE-CLARIFY | DIRECTIVE-STEER { self!pass-on-an-instruction(%d, $ctl) }
+            default { $ctl.rejected.(%d<directiveId>, 'unsupported live directive ' ~ %d<kind>) }
+        }
+        True;
+    }
+
+    #| Paused: hold here, taking each word as it comes, until a resume
+    #| (True), or until the run is stopped or the mailbox closed (False).
+    method !hold-while-paused(%d, $box, Cancel $cancel, Control $ctl --> Bool) {
+        $ctl.emit.(EVENT-PAUSED, %( directiveId => %d<directiveId> ));
+        $ctl.applied.(%d<directiveId>);
+        loop {
+            my $r = $box.receive(:$cancel);
+            # cancelled or closed
+            return False without $r;
+            return True if self!resumed-by($r, $ctl);
+        }
+    }
+
+    #| One word while paused: a resume ends the pause; a second pause is
+    #| refused; anything else is passed on as an instruction, and counts
+    #| as no arrival.
+    method !resumed-by($r, Control $ctl --> Bool) {
+        given $r<kind> {
+            when DIRECTIVE-RESUME {
+                $ctl.applied.($r<directiveId>);
+                $ctl.emit.(EVENT-RESUMED, %( directiveId => $r<directiveId> ));
+                return True;
+            }
+            when DIRECTIVE-PAUSE { $ctl.rejected.($r<directiveId>, 'already paused') }
+            default              { self!pass-on-an-instruction($r, $ctl) }
+        }
+        False;
+    }
+
+    #| A word from a person, passed on to the run as an instruction.
+    method !pass-on-an-instruction($d, Control $ctl) {
+        $ctl.emit.(EVENT-PROGRESS, %( instruction => $d<payload><text>, directiveId => $d<directiveId> ));
+        $ctl.applied.($d<directiveId>);
     }
 
     method !stopped(Outcome $out, @conds, Bool $touched, Int $turns --> Outcome) {
@@ -916,34 +1031,24 @@ class ProcedureAdapter does Adapter is export {
     # captures into the declared parameters, and lets the tool validate
     # them and build its own argument vector.  Returns (done, stopped).
     method !run-tool(Cancel $cancel, Spec $spec, Control $ctl, %step, Outcome $out --> List) {
-        my sub fail(Str $reason, Str $msg) {
-            $out.status = STATUS-FAILED; $out.end-reason = $reason; $out.summary = $msg;
-            $out.errors.push($msg);
-            (True, False);
-        }
         my $t = %!tools{%step<tool>};
-        return fail('tool_unavailable', "tool \"{%step<tool>}\" is not bound in this runtime") without $t;
+        return self!tool-failed($out, 'tool_unavailable', "tool \"{%step<tool>}\" is not bound in this runtime")
+            without $t;
         my $op = $t.op-of(%step<op>);
-        return fail('unsupported_operation', "tool \"{%step<tool>}\" has no operation \"{%step<op>}\"") without $op;
+        without $op {
+            return self!tool-failed($out, 'unsupported_operation',
+                "tool \"{%step<tool>}\" has no operation \"{%step<op>}\"");
+        }
 
         my $granted = is-in($op.capability, $spec.grants);
         # An operation this build never performs ends the procedure here,
         # whatever the grants: nothing runs, the call is recorded as not
         # performed, and the answer says both facts.
-        if $op.unavailable ne '' {
-            $out.tool-calls.push(doc('ToolCall', tool => %step<tool>, op => %step<op>, capability => $op.capability,
-                ok => False, exitCode => -1, unavailable => $op.unavailable));
-            $ctl.emit.(EVENT-TOOL-RESULT, %( tool => %step<tool>, op => %step<op>, ok => False, exitCode => -1, unavailable => $op.unavailable ));
-            $out.status = STATUS-BLOCKED; $out.end-reason = 'execution_unavailable';
-            $out.blocked-on = $op.unavailable;
-            $out.blocked-on ~= "; {$op.capability} is not granted either" unless $granted;
-            $out.blocked-on ~= " (proposal {$out.proposal<proposalId>}, digest {$out.proposal<proposalDigest>})" with $out.proposal;
-            $out.summary = 'prepared, not executed: ' ~ $op.unavailable;
-            return (True, False);
-        }
+        return self!never-performed($ctl, %step, $op, $granted, $out) if $op.unavailable ne '';
         unless $granted {
             $out.denials.push(%step<tool> ~ '.' ~ %step<op>);
-            return fail('denied', "{%step<tool>} {%step<op>} needs {$op.capability}, which is not granted");
+            return self!tool-failed($out, 'denied',
+                "{%step<tool>} {%step<op>} needs {$op.capability}, which is not granted");
         }
 
         # THE EXECUTION BOUNDARY.  A mutating operation with an executor
@@ -953,25 +1058,103 @@ class ProcedureAdapter does Adapter is export {
         if $op.mutates && $t.can('executor') && $t.executor.defined {
             return self!run-boundary($spec, $ctl, %step, $op, $t.executor, $out);
         }
+        self!call-the-tool($cancel, $spec, $ctl, %step, $t, $op, $out);
+    }
 
-        my %params;
-        for (%step<params> // {}).kv -> $k, $v {
-            my $val = substitute($v ~~ Str ?? $v !! '', $spec.captures);
-            %params{$k} = $val if $val ne '';
-        }
-        $ctl.emit.(EVENT-TOOL-CALL, %( tool => %step<tool>, op => %step<op>, params => %params, capability => $op.capability ));
+    #| A tool step that failed, for the reason given: the run ends there.
+    method !tool-failed(Outcome $out, Str $reason, Str $msg --> List) {
+        $out.status = STATUS-FAILED; $out.end-reason = $reason; $out.summary = $msg;
+        $out.errors.push($msg);
+        (True, False);
+    }
+
+    #| An operation this build never performs: the call is recorded as not
+    #| performed, and the run stops there, saying why and whether it was
+    #| granted either.
+    method !never-performed(Control $ctl, %step, Op $op, $granted, Outcome $out --> List) {
+        $out.tool-calls.push(doc('ToolCall',
+            tool        => %step<tool>,
+            op          => %step<op>,
+            capability  => $op.capability,
+            ok          => False,
+            exitCode    => -1,
+            unavailable => $op.unavailable,
+        ));
+        $ctl.emit.(EVENT-TOOL-RESULT, %(
+            tool        => %step<tool>,
+            op          => %step<op>,
+            ok          => False,
+            exitCode    => -1,
+            unavailable => $op.unavailable,
+        ));
+        $out.status = STATUS-BLOCKED; $out.end-reason = 'execution_unavailable';
+        $out.blocked-on = $op.unavailable;
+        $out.blocked-on ~= "; {$op.capability} is not granted either" unless $granted;
+        $out.blocked-on ~= " ({self!which-proposal($out.proposal)})" with $out.proposal;
+        $out.summary = 'prepared, not executed: ' ~ $op.unavailable;
+        (True, False);
+    }
+
+    #| A proposal as a person can find it again: its id and its digest.
+    method !which-proposal($proposal --> Str) {
+        "proposal {$proposal<proposalId>}, digest {$proposal<proposalDigest>}";
+    }
+
+    #| The call itself: the procedure's captures put into its parameters,
+    #| the tool run, and what it did recorded and read.
+    method !call-the-tool(Cancel $cancel, Spec $spec, Control $ctl, %step, $t, $op, Outcome $out --> List) {
+        my %params = self!params-with-captures(%step<params> // {}, $spec.captures);
+        $ctl.emit.(EVENT-TOOL-CALL, %(
+            tool       => %step<tool>,
+            op         => %step<op>,
+            params     => %params,
+            capability => $op.capability,
+        ));
 
         my $res = try $t.run($cancel, %step<op>, %params);
-        my %call = doc('ToolCall', tool => %step<tool>, op => %step<op>, capability => $op.capability, params => %params);
-        if $! {
-            # A refused call: nothing ran.  The refusal is the whole answer.
-            my $msg = $!.message;
-            %call<ok> = False; %call<exitCode> = -1;
-            $out.tool-calls.push(%call);
-            return (True, True) if $cancel.done && !$cancel.deadline-exceeded;
-            return fail('tool_unavailable', $msg) if $msg.contains('not configured') || $msg.contains('not bound');
-            return fail('invalid_parameters', $msg);
+        my %call = doc('ToolCall',
+            tool       => %step<tool>,
+            op         => %step<op>,
+            capability => $op.capability,
+            params     => %params,
+        );
+        return self!refused-call($cancel, %call, $!, $out) if $!;
+        self!record-the-call($ctl, %step, %call, $res, $out);
+
+        return (True, True) if $cancel.done;
+        return self!not-executed($out, $res.unavailable) if $res.unavailable ne '';
+        my $problem = self!what-is-wrong-with-the-answer(%step<op>, $res);
+        return self!tool-failed($out, 'engine_error', $problem) if $problem ne '';
+        return (True, False) if %step<op> eq 'plan' && !self!take-the-plan(%call, $res, $spec, $ctl, $out);
+        $out.summary = %call<summary>;
+        (False, False);
+    }
+
+    #| A tool step's parameters with the procedure's captures put in; one
+    #| that comes out empty is left out.
+    method !params-with-captures($given, %captures --> Hash) {
+        my %params;
+        for $given.kv -> $k, $v {
+            my $val = substitute($v ~~ Str ?? $v !! '', %captures);
+            %params{$k} = $val if $val ne '';
         }
+        %params;
+    }
+
+    #| A refused call: nothing ran.  The refusal is the whole answer,
+    #| unless the run was stopped meanwhile.
+    method !refused-call(Cancel $cancel, %call, $refusal, Outcome $out --> List) {
+        my $msg = $refusal.message;
+        %call<ok> = False; %call<exitCode> = -1;
+        $out.tool-calls.push(%call);
+        return (True, True) if $cancel.done && !$cancel.deadline-exceeded;
+        my $not-bound = $msg.contains('not configured') || $msg.contains('not bound');
+        return self!tool-failed($out, 'tool_unavailable', $msg) if $not-bound;
+        self!tool-failed($out, 'invalid_parameters', $msg);
+    }
+
+    #| What the call did, on its record and to whoever is watching.
+    method !record-the-call(Control $ctl, %step, %call, $res, Outcome $out) {
         %call<argv> = [ |$res.argv ];
         %call<ok> = $res.ok; %call<exitCode> = $res.exit-code;
         %call<durationMs> = ($res.duration * 1000).Int;
@@ -979,134 +1162,174 @@ class ProcedureAdapter does Adapter is export {
         %call<outputSha256> = $res.output-digest;
         %call<summary> = summarise(%step<op>, $res.data);
         $out.tool-calls.push(%call);
-        $ctl.emit.(EVENT-TOOL-RESULT, %( tool => %step<tool>, op => %step<op>, ok => $res.ok, exitCode => $res.exit-code,
-            argv => [ |$res.argv ], output => cap-tail($res.output, 4000), truncated => $res.truncated ));
+        $ctl.emit.(EVENT-TOOL-RESULT, %(
+            tool      => %step<tool>,
+            op        => %step<op>,
+            ok        => $res.ok,
+            exitCode  => $res.exit-code,
+            argv      => [ |$res.argv ],
+            output    => cap-tail($res.output, 4000),
+            truncated => $res.truncated,
+        ));
+    }
 
-        return (True, True) if $cancel.done;
+    #| The engine prepared the work and did not execute it, and says why.
+    method !not-executed(Outcome $out, $why --> List) {
+        $out.status = STATUS-BLOCKED; $out.end-reason = 'execution_unavailable';
+        $out.blocked-on = $why;
+        $out.blocked-on ~= " ({self!which-proposal($out.proposal)})" with $out.proposal;
+        $out.summary = 'prepared, not executed: ' ~ $why;
+        (True, False);
+    }
 
-        if $res.unavailable ne '' {
-            $out.status = STATUS-BLOCKED; $out.end-reason = 'execution_unavailable';
-            $out.blocked-on = $res.unavailable;
-            $out.blocked-on ~= " (proposal {$out.proposal<proposalId>}, digest {$out.proposal<proposalDigest>})" with $out.proposal;
-            $out.summary = 'prepared, not executed: ' ~ $res.unavailable;
-            return (True, False);
-        }
-
-        given %step<op> {
+    #| Why the engine's answer to this operation will not do, or '' when it
+    #| will: a plan needs its document; a status must succeed and give
+    #| one; anything else must succeed.
+    method !what-is-wrong-with-the-answer($op, $res --> Str) {
+        my $said = cap-tail($res.output, 1000);
+        given $op {
             when 'plan' {
-                return fail('engine_error', 'the engine returned no plan document: ' ~ cap-tail($res.output, 1000)) without $res.data;
-                my %prop = build-proposal($spec, $res.data);
-                $out.proposal = %prop;
-                $ctl.emit.(EVENT-PROGRESS, %( text => "proposal {%prop<proposalId>} ({%prop<status>}): {%call<summary>}",
-                    proposalId => %prop<proposalId>, proposalDigest => %prop<proposalDigest> ));
-                if %prop<status> ne 'planned' {
-                    $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
-                    $out.blocked-on = %prop<question>;
-                    $out.summary = 'no plan: ' ~ %prop<question>;
-                    return (True, False);
-                }
-                $out.summary = %call<summary>;
+                return 'the engine returned no plan document: ' ~ $said without $res.data;
             }
             when 'status' {
-                return fail('engine_error', 'status failed: ' ~ cap-tail($res.output, 1000)) unless $res.ok;
-                return fail('engine_error', 'the engine returned no status document: ' ~ cap-tail($res.output, 1000)) without $res.data;
-                $out.summary = %call<summary>;
+                return 'status failed: ' ~ $said unless $res.ok;
+                return 'the engine returned no status document: ' ~ $said without $res.data;
             }
             default {
-                return fail('engine_error', %step<op> ~ ' failed: ' ~ cap-tail($res.output, 1000)) unless $res.ok;
-                $out.summary = %call<summary>;
+                return $op ~ ' failed: ' ~ $said unless $res.ok;
             }
         }
-        (False, False);
+        '';
+    }
+
+    #| The engine's plan, kept as the proposal and said.  False where the
+    #| engine could not plan: the run stops there with its question.
+    method !take-the-plan(%call, $res, Spec $spec, Control $ctl, Outcome $out --> Bool) {
+        my %prop = build-proposal($spec, $res.data);
+        $out.proposal = %prop;
+        $ctl.emit.(EVENT-PROGRESS, %(
+            text           => "proposal {%prop<proposalId>} ({%prop<status>}): {%call<summary>}",
+            proposalId     => %prop<proposalId>,
+            proposalDigest => %prop<proposalDigest>,
+        ));
+        return True if %prop<status> eq 'planned';
+        $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
+        $out.blocked-on = %prop<question>;
+        $out.summary = 'no plan: ' ~ %prop<question>;
+        False;
     }
 
     method !run-boundary(Spec $spec, Control $ctl, %step, Op $op, $ex, Outcome $out --> List) {
-        my %call = doc('ToolCall', tool => %step<tool>, op => %step<op>, capability => $op.capability, ok => False, exitCode => -1);
+        my %call = doc('ToolCall',
+            tool       => %step<tool>,
+            op         => %step<op>,
+            capability => $op.capability,
+            ok         => False,
+            exitCode   => -1,
+        );
         my $approval = $spec.package<approval>;
-        if !$approval.defined || !$approval<proposal>.defined {
-            %call<unavailable> = 'no approval bound to a proposal is attached to this package';
-            $out.tool-calls.push(%call);
-            $out.status = STATUS-BLOCKED; $out.end-reason = 'approval_required';
-            $out.blocked-on = "executing needs a person's approval bound to a deployment proposal; none is attached to this package";
-            $out.blocked-on ~= " (a fresh plan was prepared: proposal {$out.proposal<proposalId>}, digest {$out.proposal<proposalDigest>})" with $out.proposal;
-            $out.summary = 'prepared, not executed: no approval';
-            return (True, False);
-        }
+        return self!no-approval(%call, $out) if !$approval.defined || !$approval<proposal>.defined;
         my $approved = $approval<proposal>;
         my $fresh = $out.proposal;
-        without $fresh {
-            %call<unavailable> = 'no fresh plan preceded the execution';
-            $out.tool-calls.push(%call);
-            $out.status = STATUS-FAILED; $out.end-reason = 'no_fresh_plan';
-            $out.errors.push('execution needs a fresh plan of the same target immediately before it');
-            return (True, False);
-        }
+        return self!no-fresh-plan(%call, $out) without $fresh;
         my %check = doc('ApprovalCheck', paramsHashMatched => params-hash($approval<params>) eq $approval<paramsHash>);
-        my $err;
-        if $fresh<service> ne $approved<service> || $fresh<target> ne $approved<target> {
-            $err = "the fresh plan is for {$fresh<service> ~ '@' ~ $fresh<target>}, the approval for {$approved<service> ~ '@' ~ $approved<target>}";
-        }
+        my $err = self!plan-mismatch($fresh, $approved);
         # the target already carries the approved revision: there is
         # nothing to deploy.  Said as what it is, a no-op, not as a
         # refusal to retry; nothing executes, and the approval stands
-        my $at = ($fresh<observed> // {})<deployedRevision>; $at = '' unless $at ~~ Str;
-        my $want = ($approved<revision> // {})<sha>; $want = '' unless $want ~~ Str;
-        if !$err.defined && $want ne '' && $at eq $want {
-            my $where = $approved<service> ~ '@' ~ $approved<target>;
-            %check<operationMatched> = False;
-            %check<detail> = "$where is already at {$want.substr(0, 7)}; nothing to deploy";
-            $out.approval-check = %check;
-            $out.status = STATUS-NO-CHANGE; $out.end-reason = 'already_deployed';
-            $out.summary = "$where is already at {$want.substr(0, 7)}; nothing to do";
-            return (True, False);
+        my $want = self!approved-revision($approved);
+        if !$err.defined && $want ne '' && self!deployed-revision($fresh) eq $want {
+            return self!already-there(%check, $approved, $want, $out);
         }
-        my $result = '';
-        my $failed;
-        without $err {
-            # the long step, and a silent one: say it has begun
-            $ctl.emit.(EVENT-PROGRESS, %( notice => "checking the approval, then deploying {$approved<service>} to {$approved<target>}" ));
-            $result = try gate($approved, $approval, state-from($fresh, $approved), $ex);
-            # the engine ran and did not succeed: attempted, not refused
-            if $! ~~ X::Do321::EngineFailed { $failed = $! }
-            elsif $! { $err = $!.message }
-        }
-        with $err {
-            %check<operationMatched> = False; %check<detail> = $err;
-            $out.approval-check = %check;
-            $out.denials.push('execute ' ~ $approved<service> ~ '@' ~ $approved<target>);
-            %call<unavailable> = 'refused: ' ~ $err;
-            $out.tool-calls.push(%call);
-            $out.status = STATUS-FAILED; $out.end-reason = 'approval_mismatch';
-            $out.errors.push('approval: ' ~ $err);
-            $out.summary = 'not executed: ' ~ $err;
-            return (True, False);
-        }
+        my ($result, $failed) = '', Any;
+        ($result, $failed, $err) = self!deploy-under-approval($ctl, $approved, $approval, $fresh, $ex) without $err;
+        return self!refused-at-the-boundary(%check, %call, $approved, $err, $out) with $err;
         %check<operationMatched> = True;
-        %check<detail> = "the fresh plan matches the approved proposal {$approved<proposalId>} and the approval {$approval<approvalRef>}";
+        %check<detail> = "the fresh plan matches the approved proposal {$approved<proposalId>} "
+            ~ "and the approval {$approval<approvalRef>}";
         $out.approval-check = %check;
-        with $failed -> $f {
-            # Executed, and it failed: the approval held, nothing was
-            # denied, and the attempt is on the receipt as an attempt.
-            %call<summary> = $f.message;
-            $out.tool-calls.push(%call);
-            $out.external-action = doc('ExternalAction', proposalRef => $approval<proposalRef>, approvalRef => $approval<approvalRef>,
-                action => 'deploy', target => $approved<service> ~ '@' ~ $approved<target>, params => $approval<params>,
-                performedAt => now-stamp(), result => "{$f.message} (executor: {$ex.name})", outcome => 'failed', rolledBack => $f.rolled-back);
-            $ctl.emit.(EVENT-TOOL-RESULT, %( tool => %step<tool>, op => %step<op>, ok => False, executor => $ex.name, result => $f.message ));
-            $out.status = STATUS-FAILED; $out.end-reason = 'deploy_failed';
-            $out.errors.push($f.message);
-            $out.summary = "executed under approval {$approval<approvalRef>}, and it failed"
-                ~ ($f.rolled-back ?? '; the engine rolled back to the earlier release' !! '; the engine said why, below');
-            return (True, False);
-        }
-        %call<ok> = True; %call<exitCode> = 0; %call<summary> = $result;
+        my $deployment = Deployment.new(:%step, :%call, :$approval, :$approved, :executor($ex), :$ctl, :$out);
+        return $deployment.failed($failed) with $failed;
+        $deployment.performed($result);
+    }
+
+    #| No approval bound to a proposal: nothing executes, and the run
+    #| waits for a person's.
+    method !no-approval(%call, Outcome $out --> List) {
+        %call<unavailable> = 'no approval bound to a proposal is attached to this package';
         $out.tool-calls.push(%call);
-        $out.external-action = doc('ExternalAction', proposalRef => $approval<proposalRef>, approvalRef => $approval<approvalRef>,
-            action => 'deploy', target => $approved<service> ~ '@' ~ $approved<target>, params => $approval<params>,
-            performedAt => now-stamp(), result => "$result (executor: {$ex.name})", outcome => 'performed');
-        $ctl.emit.(EVENT-TOOL-RESULT, %( tool => %step<tool>, op => %step<op>, ok => True, executor => $ex.name, result => $result ));
-        $out.summary = "executed under approval {$approval<approvalRef>}: $result";
-        (False, False);
+        $out.status = STATUS-BLOCKED; $out.end-reason = 'approval_required';
+        $out.blocked-on = "executing needs a person's approval bound to a deployment proposal; "
+            ~ "none is attached to this package";
+        $out.blocked-on ~= " (a fresh plan was prepared: {self!which-proposal($out.proposal)})" with $out.proposal;
+        $out.summary = 'prepared, not executed: no approval';
+        (True, False);
+    }
+
+    #| No plan of the same target was taken just before: nothing executes.
+    method !no-fresh-plan(%call, Outcome $out --> List) {
+        %call<unavailable> = 'no fresh plan preceded the execution';
+        $out.tool-calls.push(%call);
+        $out.status = STATUS-FAILED; $out.end-reason = 'no_fresh_plan';
+        $out.errors.push('execution needs a fresh plan of the same target immediately before it');
+        (True, False);
+    }
+
+    #| Why the fresh plan is not of what was approved, or Str:U when it is.
+    method !plan-mismatch($fresh, $approved) {
+        return Str if $fresh<service> eq $approved<service> && $fresh<target> eq $approved<target>;
+        "the fresh plan is for {$fresh<service> ~ '@' ~ $fresh<target>}, "
+            ~ "the approval for {$approved<service> ~ '@' ~ $approved<target>}";
+    }
+
+    #| The revision the approval names, or '' when it names none.
+    method !approved-revision($approved --> Str) {
+        my $want = ($approved<revision> // {})<sha>;
+        $want ~~ Str ?? $want !! '';
+    }
+
+    #| The revision the fresh plan saw on the target, or '' when it saw none.
+    method !deployed-revision($fresh --> Str) {
+        my $at = ($fresh<observed> // {})<deployedRevision>;
+        $at ~~ Str ?? $at !! '';
+    }
+
+    #| The target already carries the approved revision: nothing to do.
+    method !already-there(%check, $approved, Str $want, Outcome $out --> List) {
+        my $where = $approved<service> ~ '@' ~ $approved<target>;
+        %check<operationMatched> = False;
+        %check<detail> = "$where is already at {$want.substr(0, 7)}; nothing to deploy";
+        $out.approval-check = %check;
+        $out.status = STATUS-NO-CHANGE; $out.end-reason = 'already_deployed';
+        $out.summary = "$where is already at {$want.substr(0, 7)}; nothing to do";
+        (True, False);
+    }
+
+    #| The deployment itself, through the engine's gate: (what it said,
+    #| how it failed where it ran and did not succeed, why it was refused).
+    method !deploy-under-approval(Control $ctl, $approved, $approval, $fresh, $ex --> List) {
+        # the long step, and a silent one: say it has begun
+        $ctl.emit.(EVENT-PROGRESS, %(
+            notice => "checking the approval, then deploying {$approved<service>} to {$approved<target>}",
+        ));
+        my $result = try gate($approved, $approval, state-from($fresh, $approved), $ex);
+        # the engine ran and did not succeed: attempted, not refused
+        return ($result, $!, Str) if $! ~~ X::Do321::EngineFailed;
+        return ($result, Any, $!.message) if $!;
+        ($result, Any, Str);
+    }
+
+    #| The approval does not hold for this plan: refused, and nothing executed.
+    method !refused-at-the-boundary(%check, %call, $approved, $err, Outcome $out --> List) {
+        %check<operationMatched> = False; %check<detail> = $err;
+        $out.approval-check = %check;
+        $out.denials.push('execute ' ~ $approved<service> ~ '@' ~ $approved<target>);
+        %call<unavailable> = 'refused: ' ~ $err;
+        $out.tool-calls.push(%call);
+        $out.status = STATUS-FAILED; $out.end-reason = 'approval_mismatch';
+        $out.errors.push('approval: ' ~ $err);
+        $out.summary = 'not executed: ' ~ $err;
+        (True, False);
     }
 }
 
@@ -1115,7 +1338,12 @@ class ProcedureAdapter does Adapter is export {
 sub default-script(%wp --> List) {
     my @steps = %( kind => 'emit', text => 'fake adapter: starting' ),;
     for @(%wp<completion><conditions> // []).kv -> $i, $ {
-        @steps.push(%( kind => 'assert', condition => $i + 1, met => True, proof => 'fake adapter: asserted without evidence' ));
+        @steps.push(%(
+            kind      => 'assert',
+            condition => $i + 1,
+            met       => True,
+            proof     => 'fake adapter: asserted without evidence',
+        ));
     }
     @steps.List;
 }
@@ -1145,23 +1373,46 @@ sub build-proposal(Spec $spec, %data --> Hash) is export {
     my sub arr(Str $k) { my $v = %data{$k}; $v ~~ Positional ?? [ |@$v ] !! Any }
     my sub strs(Str $k) { [ |(@(%data{$k} ~~ Positional ?? %data{$k} !! []).grep(Str)) ] }
     my $svc = obj('service');
-    my %p = doc('DeploymentProposal', schema => SCHEMA-DEPLOYMENT-PROPOSAL, proposalId => new-ulid(),
-        packageId => $spec.package<packageId>, supersedesPackageId => $spec.package<supersedesPackageId>,
-        operation => 'deploy', status => str(%data, 'status'), question => str(%data, 'question'),
-        service => str($svc, 'name'), target => str($svc, 'target'),
-        targetHost => obj('targetHost'), repository => obj('repository'), revision => obj('revision'),
-        manifest => obj('manifest'), engine => obj('engine'), observed => obj('observed'),
-        operations => arr('operations'), checks => arr('checks'), unperformed => strs('unperformed'),
-        blockers => strs('blockers'), health => obj('health'), rollback => obj('rollback'),
-        engineCommands => arr('commands'), observedAt => str(%data, 'observedAt'));
-    with $spec.agent {
-        %p<agent> = doc('AgentRef', id => .id, version => .manifest<version>, digest => .digest);
-    }
+    my %p = doc('DeploymentProposal',
+        schema              => SCHEMA-DEPLOYMENT-PROPOSAL,
+        proposalId          => new-ulid(),
+        packageId           => $spec.package<packageId>,
+        supersedesPackageId => $spec.package<supersedesPackageId>,
+        operation           => 'deploy',
+        status              => str(%data, 'status'),
+        question            => str(%data, 'question'),
+        service             => str($svc, 'name'),
+        target              => str($svc, 'target'),
+        targetHost          => obj('targetHost'),
+        repository          => obj('repository'),
+        revision            => obj('revision'),
+        manifest            => obj('manifest'),
+        engine              => obj('engine'),
+        observed            => obj('observed'),
+        operations          => arr('operations'),
+        checks              => arr('checks'),
+        unperformed         => strs('unperformed'),
+        blockers            => strs('blockers'),
+        health              => obj('health'),
+        rollback            => obj('rollback'),
+        engineCommands      => arr('commands'),
+        observedAt          => str(%data, 'observedAt'),
+    );
+    %p<agent> = agent-ref($spec.agent) with $spec.agent;
     %p<status> = 'blocked' if %p<status> eq '';
     %p<question> = 'the engine could not plan and gave no reason' if %p<status> eq 'blocked' && %p<question> eq '';
     %p<observedAt> = now-stamp() if %p<observedAt> eq '';
     %p<proposalDigest> = proposal-digest(%p);
     %p;
+}
+
+#| The agent a proposal was made for: its id, version and digest.
+my sub agent-ref($agent --> Hash) {
+    doc('AgentRef',
+        id      => $agent.id,
+        version => $agent.manifest<version>,
+        digest  => $agent.digest,
+    );
 }
 
 #| The steps of a procedure in hand: what the run was given, and how
@@ -1179,12 +1430,85 @@ my class StepsInHand {
     has Int $.arrived is rw = 0;    #= words from a person that came and have not been waited for
 }
 
+#| A deployment through the execution boundary, its approval checked
+#| against the fresh plan: how it ended, said on the receipt and to
+#| whoever is watching.
+my class Deployment {
+    has %.step;
+    has %.call;
+    has $.approval;
+    has $.approved;
+    has $.executor;
+    has Control $.ctl;
+    has Outcome $.out;
+
+    #| Executed, and it failed: the approval held, nothing was denied,
+    #| and the attempt is on the receipt as an attempt.
+    method failed($f --> List) {
+        %!call<summary> = $f.message;
+        $!out.tool-calls.push(%!call);
+        $!out.external-action = self!as-an-action("{$f.message} (executor: {$!executor.name})",
+            outcome    => 'failed',
+            rolledBack => $f.rolled-back,
+        );
+        self!say-it-ended(False, $f.message);
+        $!out.status = STATUS-FAILED; $!out.end-reason = 'deploy_failed';
+        $!out.errors.push($f.message);
+        $!out.summary = "executed under approval {$!approval<approvalRef>}, and it failed"
+            ~ ($f.rolled-back ?? '; the engine rolled back to the earlier release' !! '; the engine said why, below');
+        (True, False);
+    }
+
+    #| Executed under the approval, and done.
+    method performed($result --> List) {
+        %!call<ok> = True; %!call<exitCode> = 0; %!call<summary> = $result;
+        $!out.tool-calls.push(%!call);
+        $!out.external-action = self!as-an-action("$result (executor: {$!executor.name})", outcome => 'performed');
+        self!say-it-ended(True, $result);
+        $!out.summary = "executed under approval {$!approval<approvalRef>}: $result";
+        (False, False);
+    }
+
+    #| The deployment as an action outside the run, for the receipt.
+    method !as-an-action(Str $result, *%how --> Hash) {
+        doc('ExternalAction',
+            proposalRef => $!approval<proposalRef>,
+            approvalRef => $!approval<approvalRef>,
+            action      => 'deploy',
+            target      => $!approved<service> ~ '@' ~ $!approved<target>,
+            params      => $!approval<params>,
+            performedAt => now-stamp(),
+            result      => $result,
+            |%how,
+        );
+    }
+
+    #| The tool step's result, for whoever is watching.
+    method !say-it-ended(Bool $ok, $result) {
+        $!ctl.emit.(EVENT-TOOL-RESULT, %(
+            tool     => %!step<tool>,
+            op       => %!step<op>,
+            ok       => $ok,
+            executor => $!executor.name,
+            result   => $result,
+        ));
+    }
+}
+
 #| The built-in procedure executor.
 sub new-procedure(:%tools --> ProcedureAdapter) is export { ProcedureAdapter.new(:adapter-name<procedure>, :%tools) }
 
 #| The deterministic fake adapter with an optional script.
-sub new-fake($script = Any, :%controls, Bool :$install-fails = False, Str :$name = 'fake', :%manifest, :%skill-mode --> ProcedureAdapter) is export {
-    ProcedureAdapter.new(:adapter-name($name), :$script, :fake-controls(%controls), :fake-install-fails($install-fails), :fake-manifest(%manifest), :fake-skill-mode(%skill-mode));
+sub new-fake($script = Any, :%controls, Bool :$install-fails = False, Str :$name = 'fake', :%manifest, :%skill-mode
+              --> ProcedureAdapter) is export {
+    ProcedureAdapter.new(
+        :adapter-name($name),
+        :$script,
+        :fake-controls(%controls),
+        :fake-install-fails($install-fails),
+        :fake-manifest(%manifest),
+        :fake-skill-mode(%skill-mode),
+    );
 }
 
 # ------------------------------------------------------------ claude code
@@ -1196,9 +1520,13 @@ sub new-fake($script = Any, :%controls, Bool :$install-fails = False, Str :$name
 #| of the page, so a run that only reads has the page's words and no
 #| picture.  The page's JavaScript can do whatever a click can, so it
 #| is among the acts.
-constant CLAUDE-CHROME-READ-TOOLS is export = <tabs_context_mcp tabs_create_mcp tabs_close_mcp navigate read_page get_page_text find
-    read_console_messages read_network_requests resize_window>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
-constant CLAUDE-CHROME-ACT-TOOLS is export = <computer form_input javascript_tool>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
+constant CLAUDE-CHROME-READ-TOOLS is export = <
+    tabs_context_mcp tabs_create_mcp tabs_close_mcp navigate read_page get_page_text find
+    read_console_messages read_network_requests resize_window
+>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
+constant CLAUDE-CHROME-ACT-TOOLS is export = <
+    computer form_input javascript_tool
+>.map({ 'mcp__claude-in-chrome__' ~ $_ }).List;
 constant CLAUDE-CHROME-TOOLS is export = (|CLAUDE-CHROME-READ-TOOLS, |CLAUDE-CHROME-ACT-TOOLS).List;
 
 #| Neutral grants onto Claude Code tool names.  It is the whole policy:
@@ -1263,34 +1591,51 @@ sub denials-it-names($env --> Array) {
     @denials;
 }
 
+#| Each kind of token, by 321's name for it and Claude Code's.
+my constant TOKEN-KINDS = (
+    input      => 'input_tokens',
+    output     => 'output_tokens',
+    cacheRead  => 'cache_read_input_tokens',
+    cacheWrite => 'cache_creation_input_tokens',
+);
+
 #| The harness's own count of tokens, when its result carries one: what
 #| went in, what came out, and what was read from or written to its cache.
 sub tokens-it-counted($env --> Hash) {
     my %usage;
-    if $env<usage> ~~ Associative {
-        for (input => 'input_tokens', output => 'output_tokens', cacheRead => 'cache_read_input_tokens', cacheWrite => 'cache_creation_input_tokens') -> $p {
-            my $v = $env<usage>{$p.value};
-            %usage{$p.key} = $v.Int if $v ~~ Numeric;
-        }
+    return %usage unless $env<usage> ~~ Associative;
+    for TOKEN-KINDS -> $p {
+        my $v = $env<usage>{$p.value};
+        %usage{$p.key} = $v.Int if $v ~~ Numeric;
     }
     %usage;
 }
 
-#| What the agent answered in the shape it was asked for, added to what the result says: its own summary,
-#| whether it stopped to ask or found nothing to change, each condition, a plan of work, and what it needs.
+#| What the agent answered in the shape it was asked for, added to what
+#| the result says: its own summary, whether it stopped to ask or found
+#| nothing to change, each condition, a plan of work, and what it needs.
 sub note-its-answer(%args, $o) {
     %args<summary> = $o<summary> if $o<summary> ~~ Str && $o<summary> ne '';
     %args<blocked> = str-of($o<status>) eq 'blocked';
     %args<blocked-on> = str-of($o<blocked_on>);
     %args<no-change> = str-of($o<status>) eq 'no_change';
-    %args<conditions> = [ @($o<conditions> // []).grep(Associative).map({ %( met => so $_<met>, proof => str-of($_<proof>) ) }) ];
+    my @conditions = @($o<conditions> // []).grep(Associative);
+    %args<conditions> = [ @conditions.map({ %( met => so $_<met>, proof => str-of($_<proof>) ) }) ];
     # a plan of work, from an agent that delegates: kept as it was given,
     # in the shape the receipt has room for, and nothing more
-    %args<units> = [ @($o<units> // []).grep(Associative).map({ %(
-        id => str-of($_<id>), agent => str-of($_<agent>), request => str-of($_<request>),
-        |(($_<after> // []) ~~ Positional ?? (after => [ @($_<after>).grep(Str) ]) !! ()),
-        |(str-of($_<reviews>) ne '' ?? (reviews => str-of($_<reviews>)) !! ()) ) }) ];
+    %args<units> = [ @($o<units> // []).grep(Associative).map({ unit-as-given($_) }) ];
     %args<needs> = needs-of($o);
+}
+
+#| One unit of a delegating agent's plan, as it gave it.
+sub unit-as-given($u --> Hash) {
+    %(
+        id      => str-of($u<id>),
+        agent   => str-of($u<agent>),
+        request => str-of($u<request>),
+        |(($u<after> // []) ~~ Positional ?? (after => [ @($u<after>).grep(Str) ]) !! ()),
+        |(str-of($u<reviews>) ne '' ?? (reviews => str-of($u<reviews>)) !! ()),
+    );
 }
 
 #| A result object read out of one line; Summary:U for anything that is
@@ -1299,11 +1644,17 @@ sub parse-envelope(Str $line --> Summary) is export {
     my $env = try parse-json($line);
     return Summary if $! || $env !~~ Associative || $env<type> ne 'result';
     my @denials = denials-it-names($env);
-    my %args = summary => str-of($env<result>), stop-reason => str-of($env<stop_reason>), terminal-reason => str-of($env<terminal_reason>),
-        subtype => str-of($env<subtype>), is-error => so $env<is_error>, session-ref => str-of($env<session_id>),
-        cost-usd => ($env<total_cost_usd> ~~ Numeric ?? $env<total_cost_usd> !! 0),
-        turns => ($env<num_turns> ~~ Numeric ?? $env<num_turns>.Int !! 0),
-        denials => @denials, errors => [ |@($env<errors> // []).grep(Str) ];
+    my %args =
+        summary         => str-of($env<result>),
+        stop-reason     => str-of($env<stop_reason>),
+        terminal-reason => str-of($env<terminal_reason>),
+        subtype         => str-of($env<subtype>),
+        is-error        => so $env<is_error>,
+        session-ref     => str-of($env<session_id>),
+        cost-usd        => ($env<total_cost_usd> ~~ Numeric ?? $env<total_cost_usd> !! 0),
+        turns           => ($env<num_turns> ~~ Numeric ?? $env<num_turns>.Int !! 0),
+        denials         => @denials,
+        errors          => [ |@($env<errors> // []).grep(Str) ];
     my %usage = tokens-it-counted($env);
     note-its-answer(%args, $env<structured_output>) if $env<structured_output> ~~ Associative;
     # The list attributes are passed from @ variables, not through %args: a
@@ -1322,7 +1673,10 @@ sub parse-envelope(Str $line --> Summary) is export {
 #| runtime says, on the receipt, what a person may do about each.
 sub needs-of($doc --> Hash) is export {
     return %() unless $doc ~~ Associative && $doc<needs> ~~ Associative;
-    my sub names($v) { $v ~~ Positional ?? @($v).grep(Str).map(*.trim).grep(/^ <[\w./-]> ** 1..80 $/).unique.List !! () }
+    my sub names($v) {
+        return () unless $v ~~ Positional;
+        @($v).grep(Str).map(*.trim).grep(/^ <[\w./-]> ** 1..80 $/).unique.List;
+    }
     my @c = names($doc<needs><capabilities>);
     my @s = names($doc<needs><skills>);
     (@c || @s) ?? %( capabilities => @c, skills => @s ) !! %();
@@ -1393,12 +1747,17 @@ class StreamConsumer is export {
     #| One failure: which tool, and the first of what it said, kept short.
     method !note-a-tool-that-failed($c) {
         my $tool = %!tool-names{str-of($c<tool_use_id>)} // '';
+        my $parts = $c<content> ~~ Positional ?? $c<content> !! [];
         my $text = $c<content> ~~ Str ?? $c<content>
-            !! @(($c<content> ~~ Positional ?? $c<content> !! []) // []).grep(Associative).map({ str-of(.<text>) }).join("\n");
+            !! @($parts // []).grep(Associative).map({ str-of(.<text>) }).join("\n");
         $text = $text.trim.subst(/\s+/, ' ', :g);
         $text = $text.substr(0, 200) ~ '…' if $text.chars > 200;
         self!say('  · ' ~ ($tool || 'a tool') ~ ' failed' ~ ($text ne '' ?? ": {first-line($text, 100)}" !! ''));
-        $!ctl.emit.(EVENT-TOOL-RESULT, %( tool => $tool, ok => False, error => $text )) with $!ctl;
+        $!ctl.emit.(EVENT-TOOL-RESULT, %(
+            tool  => $tool,
+            ok    => False,
+            error => $text,
+        )) with $!ctl;
     }
 
     #| What the assistant says, a part at a time: a tool it calls, or its own words.
@@ -1470,28 +1829,45 @@ class ClaudeCode does Adapter is export {
     method standing(--> Str) { 'supported' }
     method seen-on-harness(--> Hash) {
         # t/51-live-claude repeats these on an installed harness
-        %( FEAT-NO-STATE, %( version => '2.1.334', on => '2026-12-02' ),
-           FEAT-REPO-SCOPE, %( version => '2.1.334', on => '2026-12-02' ),
-           FEAT-NETWORK-DENY, %( version => '2.1.334', on => '2026-12-02' ) )
+        %(
+            FEAT-NO-STATE,     %( version => '2.1.334', on => '2026-12-02' ),
+            FEAT-REPO-SCOPE,   %( version => '2.1.334', on => '2026-12-02' ),
+            FEAT-NETWORK-DENY, %( version => '2.1.334', on => '2026-12-02' ),
+        )
     }
     method manifest(--> Hash) {
-        %( providers => ['anthropic'], access => 'harness', sets-model => True, efforts => [<low medium high xhigh max>],
-           reports => %( usd => True, tokens => True ), spend-cap => True )
+        %(
+            providers  => ['anthropic'],
+            access     => 'harness',
+            sets-model => True,
+            efforts    => [<low medium high xhigh max>],
+            reports    => %( usd => True, tokens => True ),
+            spend-cap  => True,
+        )
     }
 
     method !binary(--> Str) { $!binary ne '' ?? $!binary !! 'claude' }
-    method executable(--> Str) {
+    #| Where its binary is: a path as given, where it names a file, or
+    #| else found on PATH.
+    method !where-it-is {
         my $bin = self!binary;
-        my $path = ($bin.contains('/') || $bin.contains('\\')) ?? ($bin.IO.f ?? $bin.IO !! IO::Path) !! on-path($bin);
+        return on-path($bin) unless $bin.contains('/') || $bin.contains('\\');
+        $bin.IO.f ?? $bin.IO !! IO::Path;
+    }
+    method executable(--> Str) {
+        my $path = self!where-it-is;
         $path.defined ?? $path.Str !! '';
     }
     method command-name(--> Str) { 'claude' }
     method help-argv(--> List) { ('--help',) }
-    method flags-used(--> List) { <--chrome --no-chrome --print --output-format --json-schema --model --effort --max-budget-usd --max-turns --permission-mode --resume --settings --verbose --no-session-persistence --setting-sources --strict-mcp-config> }
+    method flags-used(--> List) {
+        <--chrome --no-chrome --print --output-format --json-schema --model --effort --max-budget-usd --max-turns
+         --permission-mode --resume --settings --verbose --no-session-persistence --setting-sources --strict-mcp-config>
+    }
 
     method detect(--> Detection) {
         my $bin = self!binary;
-        my $path = ($bin.contains('/') || $bin.contains('\\')) ?? ($bin.IO.f ?? $bin.IO !! IO::Path) !! on-path($bin);
+        my $path = self!where-it-is;
         return Detection.new(:reason("$bin is not on PATH")) without $path;
         my $p = try run $path.Str, '--version', :out, :err;
         return Detection.new(:available, :version<unknown>) if $! || !$p.defined;
@@ -1501,9 +1877,21 @@ class ClaudeCode does Adapter is export {
     }
 
     method enforcement(--> Hash) {
-        %( FEAT-TOOL-ALLOWLIST, True, FEAT-STRUCTURED-OUTPUT, True, FEAT-TURN-LIMIT, True, FEAT-SPEND-LIMIT, True,
-           FEAT-TIMEOUT, True, FEAT-EVENT-STREAM, True, FEAT-SESSION-CONTINUE, True, FEAT-GRACEFUL-STOP, True, FEAT-NO-STATE, True,
-           FEAT-REPO-SCOPE, True, FEAT-NETWORK-DENY, True, FEAT-LIVE-STEER, False, FEAT-PAUSE, False );
+        %(
+            FEAT-TOOL-ALLOWLIST,    True,
+            FEAT-STRUCTURED-OUTPUT, True,
+            FEAT-TURN-LIMIT,        True,
+            FEAT-SPEND-LIMIT,       True,
+            FEAT-TIMEOUT,           True,
+            FEAT-EVENT-STREAM,      True,
+            FEAT-SESSION-CONTINUE,  True,
+            FEAT-GRACEFUL-STOP,     True,
+            FEAT-NO-STATE,          True,
+            FEAT-REPO-SCOPE,        True,
+            FEAT-NETWORK-DENY,      True,
+            FEAT-LIVE-STEER,        False,
+            FEAT-PAUSE,             False,
+        );
     }
 
     #| What Claude Code's sandbox for shell commands needs here, or ''
@@ -1511,7 +1899,8 @@ class ClaudeCode does Adapter is export {
     #| command unconfined (seen on 2.1.334), so 321 looks for itself.
     #| DO_321_CLAUDE_SANDBOX=on|off says it outright, for tests.
     method sandbox-missing(--> Str) {
-        given (%!env ?? (%!env<DO_321_CLAUDE_SANDBOX> // '') !! (%*ENV<DO_321_CLAUDE_SANDBOX> // '')) {
+        my %e = %!env ?? %!env !! %*ENV;
+        given (%e<DO_321_CLAUDE_SANDBOX> // '') {
             when 'on'  { return '' }
             when 'off' { return 'its sandbox is switched off here' }
         }
@@ -1529,17 +1918,29 @@ class ClaudeCode does Adapter is export {
         # the person's browser, read it and closed the tab, and its one
         # try at a click was refused; a run granted browser.act as well
         # clicked a link and read the page it reached
-        %( CAP-BROWSER-READ, %( means => 'Claude in Chrome', how => '--chrome', tools => CLAUDE-CHROME-READ-TOOLS,
-                                seen => %( version => '2.1.336', on => '2026-12-03' ) ),
-           CAP-BROWSER-ACT,  %( means => 'Claude in Chrome', how => '--chrome', tools => CLAUDE-CHROME-ACT-TOOLS,
-                                seen => %( version => '2.1.336', on => '2026-12-03' ) ) )
+        %(
+            CAP-BROWSER-READ, %(
+                means => 'Claude in Chrome',
+                how   => '--chrome',
+                tools => CLAUDE-CHROME-READ-TOOLS,
+                seen  => %( version => '2.1.336', on => '2026-12-03' ),
+            ),
+            CAP-BROWSER-ACT, %(
+                means => 'Claude in Chrome',
+                how   => '--chrome',
+                tools => CLAUDE-CHROME-ACT-TOOLS,
+                seen  => %( version => '2.1.336', on => '2026-12-03' ),
+            ),
+        )
     }
     #| Claude in Chrome needs the extension's messaging host registered
     #| with a browser, and a sign-in of the person's own: Claude Code
     #| keeps it off under an API key, whatever it is started with.
     #| DO_321_CLAUDE_CHROME=on|off says it outright, for tests.
     method native-here(Str $capability --> Str) {
-        return 'not found: this harness has nothing of its own for it' unless $capability eq CAP-BROWSER-READ | CAP-BROWSER-ACT;
+        unless $capability eq CAP-BROWSER-READ | CAP-BROWSER-ACT {
+            return 'not found: this harness has nothing of its own for it';
+        }
         my %e = %!env ?? %!env !! %*ENV;
         given (%e<DO_321_CLAUDE_CHROME> // '') {
             when 'on'  { return '' }
@@ -1547,14 +1948,31 @@ class ClaudeCode does Adapter is export {
         }
         return 'not supported on Windows Subsystem for Linux' if (%e<WSL_DISTRO_NAME> // '') ne '';
         my $host = 'com.anthropic.claude_code_browser_extension.json';
-        my @dirs = $*DISTRO.is-win ?? () !! $*KERNEL.name.lc eq 'darwin'
-            ?? ('Google/Chrome', 'Microsoft Edge', 'BraveSoftware/Brave-Browser', 'Chromium').map({ $*HOME.add('Library/Application Support').add($_).add('NativeMessagingHosts') })
-            !! <google-chrome microsoft-edge BraveSoftware/Brave-Browser chromium>.map({ $*HOME.add('.config').add($_).add('NativeMessagingHosts') });
-        return 'not found: the Claude in Chrome extension is not registered with a browser here (run claude, then /chrome)'
-            unless $*DISTRO.is-win || @dirs.first({ .add($host).f });
-        return 'Claude Code keeps its browser off when it runs on an API key (ANTHROPIC_API_KEY is set); it needs the sign-in of /login'
-            if (%e<ANTHROPIC_API_KEY> // '') ne '' || (%e<ANTHROPIC_AUTH_TOKEN> // '') ne '';
+        my @dirs = self!where-browsers-keep-messaging-hosts;
+        unless $*DISTRO.is-win || @dirs.first({ .add($host).f }) {
+            return 'not found: the Claude in Chrome extension is not registered with a browser here '
+                ~ '(run claude, then /chrome)';
+        }
+        if (%e<ANTHROPIC_API_KEY> // '') ne '' || (%e<ANTHROPIC_AUTH_TOKEN> // '') ne '' {
+            return 'Claude Code keeps its browser off when it runs on an API key (ANTHROPIC_API_KEY is set); '
+                ~ 'it needs the sign-in of /login';
+        }
         '';
+    }
+
+    #| The directories where the browsers Claude in Chrome works with keep
+    #| the messaging hosts they know, on this system; none are looked for
+    #| on Windows.
+    method !where-browsers-keep-messaging-hosts(--> List) {
+        return () if $*DISTRO.is-win;
+        if $*KERNEL.name.lc eq 'darwin' {
+            my $support = $*HOME.add('Library/Application Support');
+            my @browsers = 'Google/Chrome', 'Microsoft Edge', 'BraveSoftware/Brave-Browser', 'Chromium';
+            return @browsers.map({ $support.add($_).add('NativeMessagingHosts') }).List;
+        }
+        my $config = $*HOME.add('.config');
+        my @browsers = <google-chrome microsoft-edge BraveSoftware/Brave-Browser chromium>;
+        @browsers.map({ $config.add($_).add('NativeMessagingHosts') }).List;
     }
     #| Every grant has a tool here; the browser's are its own, and are
     #| held to only where they can be used.
@@ -1562,7 +1980,8 @@ class ClaudeCode does Adapter is export {
         my $cap = (CAP-BROWSER-READ, CAP-BROWSER-ACT).first({ is-in($_, @grants) });
         return '' unless $cap;
         my $why = self.native-here($cap);
-        $why eq '' ?? '' !! "$cap is granted and its browser cannot be used here: {$why.subst(/^ 'not found: ' /, '')}";
+        return '' if $why eq '';
+        "$cap is granted and its browser cannot be used here: {$why.subst(/^ 'not found: ' /, '')}";
     }
 
     #| The settings that hold one run, or an empty hash when none are
@@ -1578,10 +1997,19 @@ class ClaudeCode does Adapter is export {
     #| reads of the folder is seen.  A run granted no reading has no tool
     #| to read it with, and is given the skill whole.
     method skill-mode(@grants --> Hash) {
-        is-in(CAP-REPO-READ, @grants) || is-in(CAP-FILES-READ, @grants)
-            ?? %( mode => SKILL-MODE-MANAGED, reads => ('Read',), runs => ('Bash',),
-                  why => "the skill's folder is laid out for the run and each read of it is seen in Claude Code's event stream" )
-            !! %( mode => SKILL-MODE-EAGER, why => 'this run is granted nothing that reads files, so the skill is given whole at the start' );
+        unless is-in(CAP-REPO-READ, @grants) || is-in(CAP-FILES-READ, @grants) {
+            return %(
+                mode => SKILL-MODE-EAGER,
+                why  => 'this run is granted nothing that reads files, so the skill is given whole at the start',
+            );
+        }
+        %(
+            mode  => SKILL-MODE-MANAGED,
+            reads => ('Read',),
+            runs  => ('Bash',),
+            why   => "the skill's folder is laid out for the run and each read of it is seen "
+                   ~ "in Claude Code's event stream",
+        );
     }
 
     method sandbox-settings(Spec $spec, Str :$tmp = '' --> Hash) {
@@ -1589,24 +2017,54 @@ class ClaudeCode does Adapter is export {
         my $closed = effective-network($spec.package) ne NETWORK-OPEN;
         return %() unless $spec.confined || ($shell && $closed && self.sandbox-missing eq '');
         my %s;
-        if $shell {
-            my %fs;
-            if $spec.confined {
-                my $write = is-in(CAP-REPO-WRITE, $spec.grants) || is-in(CAP-FILES-WRITE, $spec.grants);
-                %fs<denyRead> = ['/'];
-                %fs<allowRead> = [ |<usr bin sbin lib lib64 etc dev proc sys opt run>.map({ "/$_" }),
-                    |($spec.workspace ne '' ?? ($spec.workspace,) !! ()), |$spec.resources.map({ (.<path> // '').Str }).grep(* ne ''),
-                    |$spec.readable, |$spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }).map({ .<dir>.Str }), |($tmp ne '' ?? ($tmp,) !! ()) ].unique.Array;
-                my @no-write = |$spec.resources.grep({ (.<access> // '') ne 'write' || !$write }).map({ (.<path> // '').Str }).grep(* ne ''),
-                    |$spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }).map({ .<dir>.Str }),
-                    |(!$write && $spec.workspace ne '' ?? ($spec.workspace,) !! ());
-                %fs<denyWrite> = @no-write.Array if @no-write;
-            }
-            %fs<allowWrite> = [$tmp] if $tmp ne '';
-            %s<sandbox> = %( enabled => True, failIfUnavailable => True, allowUnsandboxedCommands => False, |(%fs ?? (filesystem => %fs) !! ()) );
+        %s<sandbox> = self!its-sandbox($spec, $tmp) if $shell;
+        if $spec.confined {
+            %s<permissions> = %(
+                blockReadsOutsideWorkingDirectories  => True,
+                blockWritesOutsideWorkingDirectories => True,
+            );
         }
-        %s<permissions> = %( blockReadsOutsideWorkingDirectories => True, blockWritesOutsideWorkingDirectories => True ) if $spec.confined;
         %s;
+    }
+
+    #| The sandbox its shell runs in: it must start, and cannot be stepped
+    #| out of.  A confined run's files are held to what it was given, and
+    #| a temporary directory of its own is writable.
+    method !its-sandbox(Spec $spec, Str $tmp --> Hash) {
+        my %fs = $spec.confined ?? self!confined-files($spec, $tmp) !! %();
+        %fs<allowWrite> = [$tmp] if $tmp ne '';
+        %(
+            enabled                  => True,
+            failIfUnavailable        => True,
+            allowUnsandboxedCommands => False,
+            |(%fs ?? (filesystem => %fs) !! ()),
+        );
+    }
+
+    #| What a confined run's shell may read: the system's own directories,
+    #| its workspace, its resources, what policy names, the folders of its
+    #| skills and its temporary directory.  What it may not write: the
+    #| resources it was not given to change, the skills' folders, and the
+    #| workspace when writing is not granted.
+    method !confined-files(Spec $spec, Str $tmp --> Hash) {
+        my $write = is-in(CAP-REPO-WRITE, $spec.grants) || is-in(CAP-FILES-WRITE, $spec.grants);
+        my @skill-dirs = $spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }).map({ .<dir>.Str });
+        my @read-only = $spec.resources.grep({ (.<access> // '') ne 'write' || !$write });
+        my %fs;
+        %fs<denyRead> = ['/'];
+        %fs<allowRead> = [
+            |<usr bin sbin lib lib64 etc dev proc sys opt run>.map({ "/$_" }),
+            |($spec.workspace ne '' ?? ($spec.workspace,) !! ()),
+            |$spec.resources.map({ (.<path> // '').Str }).grep(* ne ''),
+            |$spec.readable,
+            |@skill-dirs,
+            |($tmp ne '' ?? ($tmp,) !! ()),
+        ].unique.Array;
+        my @no-write = |@read-only.map({ (.<path> // '').Str }).grep(* ne ''),
+            |@skill-dirs,
+            |(!$write && $spec.workspace ne '' ?? ($spec.workspace,) !! ());
+        %fs<denyWrite> = @no-write.Array if @no-write;
+        %fs;
     }
 
     #| Claude Code runs hooks at a session's start, around every tool call
@@ -1641,17 +2099,23 @@ class ClaudeCode does Adapter is export {
         claude-install($workspace, $self, $controller, @controls);
     }
     method remove-controller(IO::Path $workspace, Str $controller --> Str) { claude-remove($workspace, $controller) }
-    method verify-controller(IO::Path $workspace, Str $controller, @controls --> Hash) { claude-verify($workspace, $controller, @controls) }
+    method verify-controller(IO::Path $workspace, Str $controller, @controls --> Hash) {
+        claude-verify($workspace, $controller, @controls)
+    }
     method translate-event(Str $control, %native --> Action) {
         my ($event) = claude-event($control);
         ($event // '') eq 'PreToolUse' || ($event // '') eq 'PostToolUse' ?? claude-action(%native) !! Action;
     }
-    method answer(Str $control, Verdict $v, Bool :$headless = False, Str :$strength = STRENGTH-ENFORCES, Str :$controller = 'the controller' --> List) {
+    method answer(Str $control, Verdict $v, Bool :$headless = False, Str :$strength = STRENGTH-ENFORCES,
+                  Str :$controller = 'the controller' --> List) {
         claude-answer($control, $v, :$headless, :$strength, :$controller)
     }
     method final-words(%native --> Str) { claude-last-words((%native<transcript_path> // '').Str) }
     method turn-wrote(%native --> Bool) { claude-turn-may-have-changed((%native<transcript_path> // '').Str) }
-    method session-key(%native --> Str) { ((%native<session_id> // '') ~~ Str ?? %native<session_id> // '' !! '').subst(/ <-[A..Za..z0..9._-]> /, '', :g) }
+    method session-key(%native --> Str) {
+        my $id = (%native<session_id> // '') ~~ Str ?? %native<session_id> // '' !! '';
+        $id.subst(/ <-[A..Za..z0..9._-]> /, '', :g);
+    }
 
     #| The way it is called, the tools it may use, its browser on or off, and the shape of its answer.
     method !how-it-is-asked(Spec $spec --> List) {
@@ -1664,7 +2128,8 @@ class ClaudeCode does Adapter is export {
         # Its browser is on only for a run granted it.  Off is said
         # outright: a person may have it on for every session of their
         # own, and that choice was not made for this run.
-        @args.push(is-in(CAP-BROWSER-READ, $spec.grants) || is-in(CAP-BROWSER-ACT, $spec.grants) ?? '--chrome' !! '--no-chrome');
+        my $browser = is-in(CAP-BROWSER-READ, $spec.grants) || is-in(CAP-BROWSER-ACT, $spec.grants);
+        @args.push($browser ?? '--chrome' !! '--no-chrome');
         @args.push('--json-schema', $spec.output-schema) if $spec.output-schema ne '';
         @args.List;
     }
@@ -1697,7 +2162,9 @@ class ClaudeCode does Adapter is export {
         my @args;
         for $spec.resources -> %r { @args.push('--add-dir', %r<kind> eq 'file' ?? %r<path>.IO.parent.Str !! %r<path>) }
         # the folders of the skills pinned for the run, to read a part at a time
-        for $spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk { @args.push('--add-dir', %sk<dir>.Str) }
+        for $spec.skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk {
+            @args.push('--add-dir', %sk<dir>.Str);
+        }
         @args.List;
     }
 
@@ -1719,22 +2186,31 @@ class ClaudeCode does Adapter is export {
     #| older way and stands only when no plan named one.
     method !its-model(Spec $spec --> List) {
         my @args;
-        if $spec.model ne '' { @args.push('--model', $spec.model) }
-        else {
-            with $spec.overlay {
-                my $o = try parse-json($_);
-                @args.push('--model', $o<model>) if !$! && $o ~~ Associative && $o<model> ~~ Str && $o<model> ne '';
-            }
-        }
+        my $model = $spec.model ne '' ?? $spec.model !! self!model-the-overlay-names($spec.overlay);
+        @args.push('--model', $model) if $model ne '';
         @args.push('--effort', $spec.effort) if $spec.effort ne '';
         @args.List;
+    }
+
+    #| The model a package's own overlay names, or '' where it names none.
+    method !model-the-overlay-names($overlay --> Str) {
+        return '' without $overlay;
+        my $o = try parse-json($overlay);
+        return '' if $! || $o !~~ Associative || $o<model> !~~ Str;
+        $o<model>;
     }
 
     #| The whole invocation, exported so the surface is testable without a
     #| process.
     method args(Spec $spec, Str :$tmp = '' --> List) {
-        (|self!how-it-is-asked($spec), |self!its-limits($spec), |self!what-it-keeps($spec), |self!where-else-it-may-look($spec),
-         |self!its-settings($spec, :$tmp), |self!its-model($spec)).List;
+        (
+            |self!how-it-is-asked($spec),
+            |self!its-limits($spec),
+            |self!what-it-keeps($spec),
+            |self!where-else-it-may-look($spec),
+            |self!its-settings($spec, :$tmp),
+            |self!its-model($spec),
+        ).List;
     }
 
     #| A temporary directory of the run's own when its shell is held:
@@ -1772,7 +2248,12 @@ class ClaudeCode does Adapter is export {
         with $env {
             $out.summary = redact(.summary);
             $out.session-ref = .session-ref if .session-ref ne '';
-            $out.cost = doc('Cost', usd => .cost-usd, turns => .turns, tokens => (([+] .usage.values) // 0), basis => COST-HARNESS);
+            $out.cost = doc('Cost',
+                usd    => .cost-usd,
+                turns  => .turns,
+                tokens => (([+] .usage.values) // 0),
+                basis  => COST-HARNESS,
+            );
             %usage = .usage;
             $out.denials = [ |.denials ];
             $out.errors = [ |.errors ];
@@ -1788,12 +2269,15 @@ class ClaudeCode does Adapter is export {
     #| subtype (error_max_turns, error_max_budget_usd): the run ended
     #| there, and the receipt says which limit, and how far it got.
     method !note-the-limit-it-stopped-at(Outcome $out, $env, Spec $spec) {
-        with limit-hit($env.subtype ~ ' ' ~ $env.terminal-reason) -> $hit {
-            $out.end-reason = $hit;
-            $out.stop = $hit eq FEAT-TURN-LIMIT
-                ?? %( reason => $hit, limit => ($spec.limits<maxTurns> // 0), reached => $env.turns )
-                !! %( reason => $hit, limit => ($spec.limits<maxUsd> // 0), reached => $env.cost-usd );
-        }
+        my $hit = limit-hit($env.subtype ~ ' ' ~ $env.terminal-reason);
+        return without $hit;
+        my $turns = $hit eq FEAT-TURN-LIMIT;
+        $out.end-reason = $hit;
+        $out.stop = %(
+            reason  => $hit,
+            limit   => $turns ?? ($spec.limits<maxTurns> // 0) !! ($spec.limits<maxUsd> // 0),
+            reached => $turns ?? $env.turns !! $env.cost-usd,
+        );
     }
 
     #| How the attempt ended, by the first of these that is so: it was stopped; it left no result and a bad
@@ -1811,7 +2295,8 @@ class ClaudeCode does Adapter is export {
         elsif $env.defined && $env.is-error {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
             self!note-the-limit-it-stopped-at($out, $env, $spec);
-            $out.errors.push('the harness stopped: ' ~ $env.terminal-reason) if !$out.errors && $env.terminal-reason ne '';
+            $out.errors.push('the harness stopped: ' ~ $env.terminal-reason)
+                if !$out.errors && $env.terminal-reason ne '';
         }
         elsif $env.defined && $env.no-change { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
         elsif !$env.defined {
@@ -1826,7 +2311,8 @@ class ClaudeCode does Adapter is export {
         my $tmp = self!tmp-of-its-own($spec);
         LEAVE { with $tmp { my $rm = try run 'rm', '-rf', '--', .Str, :err; try $rm.err.slurp(:close) with $rm } }
         my %more = |$spec.hook-env, |($tmp.defined ?? (CLAUDE_CODE_TMPDIR => $tmp.Str) !! ());
-        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, self.args($spec, :tmp($tmp.defined ?? $tmp.Str !! '')), %!env, %more,
+        my @argv = self.args($spec, :tmp($tmp.defined ?? $tmp.Str !! ''));
+        my $proc = Proc::Async.new(:w, |launch-argv(self!binary, @argv, %!env, %more,
             unset => foreign-keys(self.manifest<providers>)));
         my $consumer = StreamConsumer.new(:transcript($!transcript), :$ctl);
         my $err = '';
@@ -1834,24 +2320,33 @@ class ClaudeCode does Adapter is export {
         $proc.stdout.lines.tap(-> $l { $lock.protect({ $consumer.line($l) }) });
         $proc.stderr.tap(-> $s { $err ~= $s; with $!stderr { .print($s) } });
         my $started = try $proc.start(|($spec.workspace ne '' ?? (:cwd($spec.workspace)) !! ()));
-        if $! {
-            my $out = Outcome.new;
-            $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-            $out.errors.push("claude_code: process did not start: {$!.message}");
-            return $out;
-        }
+        return self!did-not-start($!) if $!;
         $ctl.delivered.('stdin', $spec.prompt);
         try { await $proc.print($spec.prompt); $proc.close-stdin };
         my $exit = self!wait-for-its-end($proc, $started, $cancel);
-        my ($env, $session, $said, $model) = $lock.protect({ ($consumer.envelope, $consumer.session, $consumer.said.join("\n\n"), $consumer.model) });
+        my ($env, $session, $said, $model) = $lock.protect({
+            ($consumer.envelope, $consumer.session, $consumer.said.join("\n\n"), $consumer.model)
+        });
         my $out = Outcome.new(:cost(doc('Cost', basis => COST-UNREPORTED)), :session-ref($session), :$model);
         # What the model said in its messages, not only the short summary
         # field: a controller looks there for what it asked the agent to say.
         $out.final-words = cap-tail($said, 32 * 1024);
         my %usage = self!take-what-it-said($out, $env);
         self!say-how-it-ended($out, $env, $exit, $err, $cancel, $spec);
-        $ctl.emit.(EVENT-COST, %( usd => $out.cost<usd>, turns => $out.cost<turns>, durationMs => ((now - $start) * 1000).Int,
-            |(%usage ?? (tokens => %usage) !! ()) ));
+        $ctl.emit.(EVENT-COST, %(
+            usd        => $out.cost<usd>,
+            turns      => $out.cost<turns>,
+            durationMs => ((now - $start) * 1000).Int,
+            |(%usage ?? (tokens => %usage) !! ()),
+        ));
+        $out;
+    }
+
+    #| A harness that did not start.
+    method !did-not-start($e --> Outcome) {
+        my $out = Outcome.new;
+        $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
+        $out.errors.push("claude_code: process did not start: {$e.message}");
         $out;
     }
 }
