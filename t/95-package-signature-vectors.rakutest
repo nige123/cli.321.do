@@ -9,9 +9,9 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321::JSON;
-use Do321::Digest;
-use Do321::Ed25519;
-use Do321::Issuers;
+use Do321::Trust::Digest;
+use Do321::Trust::Ed25519;
+use Do321::Trust::Issuers;
 
 my %v = parse-json(repo-root().add('testdata/package-signature/v1.json').slurp);
 my $pkg = repo-root().add('testdata/protocol/valid/work-package-minimal.json');

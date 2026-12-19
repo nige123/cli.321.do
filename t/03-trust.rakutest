@@ -13,10 +13,10 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
-use Do321::Digest;
-use Do321::Ed25519;
+use Do321::Trust::Digest;
+use Do321::Trust::Ed25519;
 use Do321::Trust;
 
 sub helper-digest(IO::Path $dir) { compute($dir)[0] }

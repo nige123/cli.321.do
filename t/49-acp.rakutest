@@ -9,8 +9,8 @@ use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Async;
-use Do321::Adapter;
-use Do321::Acp;
+use Do321::Harness::Adapter;
+use Do321::Harness::ACP;
 
 my $rakupp = on-path('rakupp');
 unless $rakupp.defined { plan :skip-all('the stand-in agent is run by rakupp, which is not on PATH'); exit }
@@ -23,7 +23,7 @@ sub drive(Str $mode, :@grants, Str :$schema = '', Numeric :$stop-after --> List)
     my $ctl = Control.new(:emit(-> $k, %p { @events.push(%( kind => $k, |%p )) }));
     my $log = $dir.add("acp-$mode.log");
     $log.unlink if $log.e;
-    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
+    my $a = ACP.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
                     :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
                     :env(%( %*ENV, FAKE_ACP_MODE => $mode, FAKE_ACP_LOG => $log.Str )));
     my $cancel = Cancel.new;
@@ -37,7 +37,7 @@ subtest 'every message 321 sends the agent is reported as delivered, in order' =
     my @sent;
     my $ctl = Control.new(:delivered(-> $k, $m { @sent.push(($k, $m.Str)) }));
     my $log = $dir.add('acp-delivered.log');
-    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
+    my $a = ACP.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str),
                     :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
                     :env(%( %*ENV, FAKE_ACP_MODE => 'complete', FAKE_ACP_LOG => $log.Str )));
     $a.run(Cancel.new, Spec.new(:prompt('rename the helper'), :workspace($dir.Str), :output-schema($schema)), $ctl);
@@ -47,7 +47,7 @@ subtest 'every message 321 sends the agent is reported as delivered, in order' =
 };
 
 subtest 'what it claims, and only that' => {
-    my %e = Acp.new(:id<x>, :argv(<x acp>)).enforcement;
+    my %e = ACP.new(:id<x>, :argv(<x acp>)).enforcement;
     ok %e{FEAT-STRUCTURED-OUTPUT} && %e{FEAT-TIMEOUT} && %e{FEAT-EVENT-STREAM} && %e{FEAT-GRACEFUL-STOP}, 'a checked result, a timeout, a stream and a clean stop';
     nok %e{FEAT-TOOL-ALLOWLIST}, 'no tool allowlist from the protocol: nothing makes an agent ask before it acts';
     nok %e{FEAT-NETWORK-DENY} || %e{FEAT-REPO-SCOPE} || %e{FEAT-SPEND-LIMIT} || %e{FEAT-TURN-LIMIT}, 'nor a network, repository, spend or turn limit';
@@ -56,7 +56,7 @@ subtest 'what it claims, and only that' => {
     my @h = acp-harnesses($*ERR);
     is @h.map(*.name), <gemini opencode copilot>, 'Gemini CLI, OpenCode and Copilot CLI are driven this way';
     is @h.map({ .argv.join(' ') }), ('gemini --acp', 'opencode acp', 'copilot --acp --stdio'), 'each by the command its own documentation gives';
-    nok Acp.new(:id<x>, :argv(('no-such-acp-agent-here', 'acp'))).detect.available, 'one that is not installed is not available';
+    nok ACP.new(:id<x>, :argv(('no-such-acp-agent-here', 'acp'))).detect.available, 'one that is not installed is not available';
     my %m = @h[0].manifest;
     nok %m<reports><usd> || %m<reports><tokens> || %m<spend-cap>, 'no cost, token count or spend cap is promised';
 }
@@ -97,7 +97,7 @@ subtest 'a conversation, start to finish' => {
 subtest 'what the agent logs on standard error is not shown while it works' => {
     my class Sink { has $.got = ''; method print($s) { $!got ~= $s } }
     my $sink = Sink.new;
-    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :stderr($sink),
+    my $a = ACP.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :stderr($sink),
                     :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
                     :env(%( %*ENV, FAKE_ACP_MODE => 'chatty' )));
     my $out = $a.run(Cancel.new, Spec.new(:prompt('rename the helper'), :workspace($dir.Str)), Control.new(:emit(-> $k, %p { })));
@@ -171,7 +171,7 @@ subtest 'stopping' => {
 }
 
 subtest 'placement: a package that grants tools is never put on it' => {
-    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str));
+    my $a = ACP.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str));
     my $r = Registry.new.register($a);
     my %m = harness => %( requires => [] );
     my ($chosen, @why) = $r.select(requirements(%m, %( capabilities => %( limits => %() ) ), [CAP-MODEL-TEXT]), %());
@@ -235,7 +235,7 @@ subtest 'a harness held by its own configuration earns the tool list' => {
     $own.chmod(0o700);
     is opencode-reaches($own.Str), ('opencode',), 'its own hosted models count once its list of sign-ins names them';
     is opencode-ready($own.Str), '', 'and then it is ready';
-    my $signed = Acp.new(:id<opencode>, :argv(<opencode acp>), :binary($oc.Str), :reaches(&opencode-reaches), :hold(&opencode-hold));
+    my $signed = ACP.new(:id<opencode>, :argv(<opencode acp>), :binary($oc.Str), :reaches(&opencode-reaches), :hold(&opencode-hold));
     is $signed.manifest<providers>, <github openrouter>, 'and says so where a provider limit is read';
     is parse-json(opencode-hold([CAP-REPO-READ], $dir, :providers(<github openrouter>))<env><OPENCODE_CONFIG_CONTENT>)<enabled_providers>, <github-copilot openrouter>, 'a run enables those providers and no other, by the names OpenCode uses';
     is parse-json(opencode-hold([CAP-REPO-READ], $dir)<env><OPENCODE_CONFIG_CONTENT>)<enabled_providers>, ['321-no-provider'], 'and none at all when it reaches none';
@@ -258,7 +258,7 @@ subtest 'a harness held by its own configuration earns the tool list' => {
 
     # the means reach the harness: a stand-in agent started with them
     my (@seen, %given);
-    my $a = Acp.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :providers(['acme']),
+    my $a = ACP.new(:id<fake>, :title('Fake Agent'), :argv(<fake acp>), :binary($rakupp.Str), :providers(['acme']),
                     :prefix('-I', $root.add('lib').Str, $root.add('testdata/fakeacp/agent.raku').Str), :kill-wait(2),
                     :hold(-> @grants, $d, *%o { @seen.push($d.Str); %given = %o; %( argv => [], env => %( FAKE_ACP_HELD => @grants.join(',') ) ) }), :tools(GEMINI-TOOLS));
     ok $a.enforcement{FEAT-TOOL-ALLOWLIST}, 'any ACP harness given such a means claims the tool list';
@@ -268,13 +268,13 @@ subtest 'a harness held by its own configuration earns the tool list' => {
     is %given<providers>, ('acme',), 'and is told whose models the harness reaches';
     is %given<model>, 'acme/m1', 'and the model the run was planned on';
     nok @seen[0].IO.e, 'in a directory of the run that is gone when it ends';
-    my $broken = Acp.new(:id<fake>, :argv(<fake acp>), :binary($rakupp.Str), :hold(-> @g, $d, *% { die 'no room' }), :tools(GEMINI-TOOLS));
+    my $broken = ACP.new(:id<fake>, :argv(<fake acp>), :binary($rakupp.Str), :hold(-> @g, $d, *% { die 'no room' }), :tools(GEMINI-TOOLS));
     my $bad = $broken.run(Cancel.new, Spec.new(:prompt('say hello'), :workspace($work.Str), :grants([CAP-REPO-READ])), Control.new(:emit(-> $k, %p { })));
     ok $bad.status eq STATUS-FAILED && $bad.errors.join.contains('could not be written'), 'one whose configuration cannot be written is not run unheld';
 }
 
 subtest 'the capability report and the published matrix say what the adapters claim' => {
-    use Do321::Harnesses;
+    use Do321::Harness::Names;
     my @h = harness-records();
     my %g = @h.first({ .<name> eq 'gemini' });
     is (%g<standing>, %g<via>), <experimental acp>, 'an ACP harness is experimental, and says how it is driven';

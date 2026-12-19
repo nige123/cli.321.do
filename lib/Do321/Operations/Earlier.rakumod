@@ -8,7 +8,7 @@
 unit module Do321::Operations::Earlier;
 
 use Do321::JSON;
-use Do321::RunDir;
+use Do321::Run::Dir;
 
 my constant TODAYS-KEY      = %( track => 'operation', trail => 'report', trails => 'reports',
                                  handoff => 'dossier', handoffDigest => 'dossierDigest' );

@@ -10,55 +10,55 @@ unit module Do321::CLI;
 
 use Data::Native;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
-use Do321::Digest;
-use Do321::Keys;
+use Do321::Trust::Digest;
+use Do321::Trust::Keys;
 use Do321::Trust;
-use Do321::Tool;
-use Do321::Adapter;
-use Do321::Codex;
-use Do321::Pi;
-use Do321::Exercised;
-use Do321::Interactions;
-use Do321::RunWords :parse;     # the parser alone: this module has a run-word of its own
+use Do321::Run::Tool;
+use Do321::Harness::Adapter;
+use Do321::Harness::Codex;
+use Do321::Harness::Pi;
+use Do321::Controller::Exercised;
+use Do321::CLI::Interactions;
+use Do321::Run::Words :parse;     # the parser alone: this module has a run-word of its own
 use Do321::Run;
-use Do321::Wire;
-use Do321::Hooks;
+use Do321::CLI::Wire;
+use Do321::Controller::Hooks;
 use Do321::Controller;
-use Do321::Enforcement;
-use Do321::Help;
-use Do321::Look;
+use Do321::Harness::Enforcement;
+use Do321::CLI::Help;
+use Do321::Screen::Look;
 # Only the names these commands call: Do321::Screen's value types (Row,
 # State, Table, Note and the rest) are deliberately generic and belong to
-# the screen builders in Do321::Screens, not to a namespace shared with
-# Run, Adapter and Controller.  Do321::History keeps a when-text of its
+# the screen builders in Do321::Screen::Catalogue, not to a namespace shared with
+# Run, Adapter and Controller.  Do321::Run::History keeps a when-text of its
 # own, and this module's is a different thing.
-use Do321::Screens;
-use Do321::History :read;
+use Do321::Screen::Catalogue;
+use Do321::Run::History :read;
 use Do321::Learn;
-use Do321::OperationCmds;
-use Do321::Dossier;
-use Do321::Recommend;
-use Do321::HarnessNotes;
+use Do321::CLI::Operations;
+use Do321::Operations::Dossier;
+use Do321::Harness::Recommend;
+use Do321::Harness::Notes;
 use Do321::Registry;
-use Do321::Slash;
-use Do321::Record;
-use Do321::Complete;
-use Do321::Models;
-use Do321::Plan;
-use Do321::Curate;
-use Do321::Choose;
-use Do321::Versions;
-use Do321::Resources;
-use Do321::Promote;
-use Do321::SkillBundle;
-use Do321::SkillFormat;
-use Do321::Upgrade;
-use Do321::Acp;
-use Do321::RunDir;
-use Do321::Evidence;
+use Do321::CLI::Slash;
+use Do321::Learn::Record;
+use Do321::CLI::Complete;
+use Do321::Harness::Models;
+use Do321::Run::Plan;
+use Do321::Run::Curate;
+use Do321::Run::Choose;
+use Do321::Harness::Versions;
+use Do321::Run::Resources;
+use Do321::Skill::Promote;
+use Do321::Skill::Bundle;
+use Do321::Skill::Format;
+use Do321::CLI::Upgrade;
+use Do321::Harness::ACP;
+use Do321::Run::Dir;
+use Do321::Run::Evidence;
 
 #| Stamped at build time in the release workflow.
 constant VERSION is export = '0.24.0';
@@ -159,10 +159,10 @@ class Global {
     #| --skill: installed skills selected for a run (Do321::Registry).
     has @.skill is rw;
     has @.attach is rw;
-    #| --with: resources this run is given besides its workspace (Do321::Resources).
+    #| --with: resources this run is given besides its workspace (Do321::Run::Resources).
     has @.with is rw;
     #| --step: the step of an operation this run acts on, and --recall: reports
-    #| named for it whatever else is chosen (Do321::Dossier).
+    #| named for it whatever else is chosen (Do321::Operations::Dossier).
     has Str $.step is rw = '';
     has @.recall is rw;
     #| --schema: the output schema the agent's package names for this kind
@@ -180,7 +180,7 @@ class Global {
     #| event, every tool call); the default screen is the short one.
     has Bool $.verbose is rw = False;
     #| --task, --profile, --model, --effort: what a person sets by hand
-    #| in place of the agent's own choice (Do321::Choose).
+    #| in place of the agent's own choice (Do321::Run::Choose).
     has Str $.task is rw = '';
     has Str $.profile is rw = '';
     has Str $.model is rw = '';
@@ -302,7 +302,7 @@ sub cmd-mission(Env $env, Global $g, @words --> Int) {
 }
 
 #| Every command a person types goes through here: answered, then one
-#| line about it kept for the people who shape 321 (Do321::Interactions).
+#| line about it kept for the people who shape 321 (Do321::CLI::Interactions).
 #| The record never changes the answer.
 sub cli-main(Env $env --> Int) is export {
     my $t0 = now;
@@ -1515,7 +1515,7 @@ my sub say-log-as-a-screen(Env $env, @runs, %tally, IO::Path $dir, Int :$days, S
 #| `321 log`: what the crew has done, read back from the receipts.  The
 #| command gathers facts and hands them to one screen builder; the
 #| renderer is told the width, the colour and the character set
-#| separately (Do321::Screens, Do321::Screen).  Every count here is a
+#| separately (Do321::Screen::Catalogue, Do321::Screen).  Every count here is a
 #| receipt that exists: a run that reported no cost is said to have
 #| reported none, never averaged into one that did
 #| (cost-carries-its-basis.cli.321.do).
@@ -2074,7 +2074,7 @@ sub cmd-resources(Env $env, Global $g, @args --> Int) {
 #| see whether it helps, keep it or revert it.  A lesson is a file in the
 #| repository it was learnt in, and is told to work there and nowhere else.
 #| `321 operations` and `321 reports`: agent work in this repository, step by
-#| step, and what each action left.  The screens are Do321::OperationCmds.
+#| step, and what each action left.  The screens are Do321::CLI::Operations.
 my sub operation-flags(Global $g, @args --> List) {
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');

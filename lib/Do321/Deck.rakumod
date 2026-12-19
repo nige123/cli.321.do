@@ -22,22 +22,22 @@ unit module Do321::Deck;
 #| are tested at every size without a terminal.
 
 use Do321::JSON;
-use Do321::Look;
+use Do321::Screen::Look;
 use Do321::Sys;
-use Do321::RunDir;
-use Do321::Fold;
-use Do321::Host;
-use Do321::Term;
-use Do321::Harnesses;
-use Do321::RunWords;
-use Do321::TuiLog;
+use Do321::Run::Dir;
+use Do321::Run::Fold;
+use Do321::Run::Host;
+use Do321::Deck::Terminal;
+use Do321::Harness::Names;
+use Do321::Run::Words;
+use Do321::Deck::Log;
 use Do321::Controller;
 use Do321::Learn;
-use Do321::Evidence;
-use Do321::Welcome;
-use Do321::Palette;
-use Do321::Slash;
-use Do321::Terrain;
+use Do321::Run::Evidence;
+use Do321::Deck::Welcome;
+use Do321::Screen::Palette;
+use Do321::CLI::Slash;
+use Do321::Deck::Terrain;
 use Do321::Deck::Crew;
 use Do321::Deck::Marks;
 use Do321::Deck::Flow::Board;
@@ -1623,7 +1623,7 @@ sub actions-for(Model $m --> List) is export {
 
 #| The same thing said at the shell, for a person learning the words:
 #| 'CLI: 321 stop K3F'.  Only for what the shell takes word for word
-#| (Do321::RunWords); DO_321_HINTS=0 leaves it out.
+#| (Do321::Run::Words); DO_321_HINTS=0 leaves it out.
 sub cli-hint(Str $verb, Crew $c, Str $rest = '' --> Str) is export {
     return '' if (%*ENV<DO_321_HINTS> // '1') eq '0';
     my $w = run-word($verb);
@@ -1801,7 +1801,7 @@ sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
 }
 
 #| A line from the input: a steer, or a run word said as '/word', the same
-#| words '321 <word>' takes at the shell (Do321::RunWords).
+#| words '321 <word>' takes at the shell (Do321::Run::Words).
 sub run-line(Model $m, Str $line) is export {
     # what a person says to a run is theirs: the log keeps the word of a
     # /word and, of anything else, only how long it was
@@ -2398,7 +2398,7 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False --> I
     my $m = the-model-it-opens-on($focus);
     $m.demo = $evening;
     my $t = Terminal.new;
-    my $log = TuiLog.new.open;
+    my $log = TUILog.new.open;
     $m.log = $log;
     # a warning from anything the screen calls goes to the log, never
     # across the screen

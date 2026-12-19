@@ -14,12 +14,12 @@ use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::Sys;
-use Do321::RunDir;
+use Do321::Run::Dir;
 use Do321::Operations;
-use Do321::WorkLinks;
+use Do321::Operations::WorkLinks;
 
 if $*KERNEL.name eq 'darwin' { plan :skip-all('hosted runs are on Linux for now'); exit 0 }
 

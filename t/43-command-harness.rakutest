@@ -11,8 +11,8 @@ use Do321HarnessContract;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Async;
-use Do321::Adapter;
-use Do321::CommandHarness;
+use Do321::Harness::Adapter;
+use Do321::Harness::Command;
 
 #| The plainest harness: a prompt in, an answer out.
 class Acme is CommandHarness {

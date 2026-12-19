@@ -5,9 +5,9 @@ unit module Do321::Deck::Model;
 #| The screen is drawn from a Model and nothing else, so a test makes one
 #| and asks for any moment.
 
-use Do321::RunDir;
+use Do321::Run::Dir;
 use Do321::Learn;
-use Do321::Welcome;
+use Do321::Deck::Welcome;
 use Do321::Deck::Crew;
 use Do321::Deck::Flow::Board;
 
@@ -33,7 +33,7 @@ class Model is export {
     has $.confirm is rw;                  # [question, action]
     has Str $.pick-harness is rw = '';
     has %.pick-more is rw;                # a restart's added grants and skills, while it is asked about
-    has $.log is rw;                      # a TuiLog, when there is a terminal
+    has $.log is rw;                      # a TUILog, when there is a terminal
     has Bool $.quit is rw = False;
     has Num $.scanned is rw = 0e0;
     has Str $.filter is rw = 'all';       # all | active | needs
@@ -43,7 +43,7 @@ class Model is export {
     has Bool $.help is rw = False;        # the words and keys of this screen, over the work, until a key is pressed
     has Bool $.zoom is rw = False;        # on tracklines: the cursor's job alone, its conversation the rest
     has Str $.layout is rw = 'table';     # table | lines | flow | mind: a row a run, a trackline an agent, the flow, or the operations and their dossiers
-    has $.terrain is rw;                     # the operations view, when it has been opened (Do321::Terrain)
+    has $.terrain is rw;                     # the operations view, when it has been opened (Do321::Deck::Terrain)
     has Str $.on-agent is rw = '';        # in the flow: the lens on an agent, not a run
     has Str $.on-harness is rw = '';      # in the flow: the lens on a harness
     has @.commands is rw;                 # the slash commands, read again each time '/' begins a line

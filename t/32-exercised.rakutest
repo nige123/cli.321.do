@@ -6,7 +6,7 @@ use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Controller;
-use Do321::Exercised;
+use Do321::Controller::Exercised;
 
 my $home = temp-dir();
 my $key = temp-dir().add('IZ4').Str;

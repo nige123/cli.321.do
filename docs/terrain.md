@@ -25,8 +25,8 @@ than defining them again.
 | Mission | one run of a step: one agent sent to do one thing | `321 --step OPERATION/STEP <agent> <request>` |
 | Objectives | how the mission knows it is finished | the package's completion conditions |
 | Rules of engagement | the promises no mission may break | the repository's `IZ4` file, told whole on every run |
-| Need to know | working out the least this agent must be told | `lib/Do321/NeedToKnow.rakumod` |
-| Dossier | what the agent is handed: what was done, what is in hand, what is ahead | `321 operations dossier STEP`; `lib/Do321/Dossier.rakumod`; told beside the package |
+| Need to know | working out the least this agent must be told | `lib/Do321/Operations/NeedToKnow.rakumod` |
+| Dossier | what the agent is handed: what was done, what is in hand, what is ahead | `321 operations dossier STEP`; `lib/Do321/Operations/Dossier.rakumod`; told beside the package |
 | Clearance | what this agent may do; nothing in a dossier raises it | capability grants and exact approvals |
 | Gadgets | access to a named device or resource, held for one mission and handed back | resource leases |
 | New orders | the mission changes direction while it runs | in-flight directives |

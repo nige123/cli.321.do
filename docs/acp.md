@@ -1,7 +1,7 @@
 # ACP: what it gives 321, and what it does not
 
 First written 2026-11-24 as research. Since 2026-12-02 the adapter is
-built (`lib/Do321/Acp.rakumod`): one class drives any agent that speaks
+built (`lib/Do321/Harness/ACP.rakumod`): one class drives any agent that speaks
 the protocol, and Gemini CLI (`gemini --acp`), OpenCode
 (`opencode acp`) and GitHub Copilot CLI (`copilot --acp --stdio`) are
 registered through it. All three are experimental. The conversation is

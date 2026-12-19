@@ -3,12 +3,12 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
-use Do321::Wire;
-use Do321::Look;
+use Do321::CLI::Wire;
+use Do321::Screen::Look;
 
 #| Pipeline mode is a contract other programs rely on: --brief, or
 #| DO_321_BRIEF=1 for a session, gives the result alone, one tab-separated

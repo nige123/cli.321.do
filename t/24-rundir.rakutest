@@ -4,7 +4,7 @@ use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Sys;
-use Do321::RunDir;
+use Do321::Run::Dir;
 
 # The run directory: one writer per file, an inbox that believes nothing
 # it cannot check, a log a reader can tail mid-write, and liveness from

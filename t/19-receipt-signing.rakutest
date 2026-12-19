@@ -6,7 +6,7 @@ use Test;
 use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Keys;
+use Do321::Trust::Keys;
 
 # ---- the key itself ---------------------------------------------------------
 my $home = temp-dir;
@@ -17,7 +17,7 @@ ok %pub<publicKey> ne '' && !(%pub<privateKey>:exists), 'what new-key returns ca
 ok key-path($home).f, 'the key file is written under the home';
 my $k = load-key($home);
 is $k<keyId>, %pub<keyId>, 'and loads back as the same key';
-throws-like { new-key($home) }, X::Do321::Keys, message => /'already exists'/, 'a second key is refused: the first may have signed receipts';
+throws-like { new-key($home) }, X::Do321::Trust::Keys, message => /'already exists'/, 'a second key is refused: the first may have signed receipts';
 
 # ---- signing and checking a receipt ------------------------------------------
 my %r = schema => 'run-receipt.v1', receiptId => 'r1', packageId => 'p1', runId => 'run1', status => 'completed', conditions => [];
@@ -28,10 +28,10 @@ is %signed<signature><algorithm>, 'ed25519', 'and the algorithm';
 is receipt-digest(%signed), %r<receiptDigest>, 'the digest is unchanged by the signature: it is over the content, signature left out';
 is verify-receipt(%signed, %pub<publicKey>), %pub<keyId>, 'the receipt verifies under the public key';
 my %tampered = %signed; %tampered<status> = 'failed';
-throws-like { verify-receipt(%tampered, %pub<publicKey>) }, X::Do321::Keys, message => /'digest does not match'/, 'a changed receipt no longer matches its digest';
+throws-like { verify-receipt(%tampered, %pub<publicKey>) }, X::Do321::Trust::Keys, message => /'digest does not match'/, 'a changed receipt no longer matches its digest';
 %tampered<receiptDigest> = receipt-digest(%tampered);
 throws-like { verify-receipt(%tampered, %pub<publicKey>) }, Exception, message => /'verification failed'/, 'and re-digesting it does not help without the key';
-throws-like { verify-receipt(%r, %pub<publicKey>) }, X::Do321::Keys, message => /'no signature'/, 'an unsigned receipt is not verified, it is reported unsigned';
+throws-like { verify-receipt(%r, %pub<publicKey>) }, X::Do321::Trust::Keys, message => /'no signature'/, 'an unsigned receipt is not verified, it is reported unsigned';
 my %other = new-key(temp-dir);
 throws-like { verify-receipt(%signed, %other<publicKey>) }, Exception, 'another key does not verify it';
 is-deeply sign-receipt-if-keyed(%r, temp-dir), %r, 'with no key under the home the receipt comes back as it was';
@@ -82,7 +82,7 @@ ok validate-run-receipt(%bad).list.grep(*.path eq "signature.algorithm"), 'anoth
 
 # ---- a real run writes a signed receipt when the home has a key -----------------
 {
-    use Do321::Shape;
+    use Do321::Protocol::Shape;
     use Do321::Trust;
     my $helper = fixture('local/helper');
     my $loaded = load-path($helper);

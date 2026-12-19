@@ -1,7 +1,7 @@
 use Do321::JSON;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Registry;
-use Do321::SkillBundle;
+use Do321::Skill::Bundle;
 
 #| Skills for tests: one kept on a machine as a release would be, and a
 #| registry that is a directory of documents, as a registry serves them.

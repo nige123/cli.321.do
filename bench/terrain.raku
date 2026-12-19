@@ -1,7 +1,7 @@
 # What an agent is told of earlier work, three ways, measured without a
-# model: see lib/Do321/TerrainBench.rakumod and docs/terrain-measurement.md.
+# model: see lib/Do321/Bench/Terrain.rakumod and docs/terrain-measurement.md.
 # Usage: rakupp -Ilib bench/terrain.raku [--budget N] [--json] [SCENARIO...]
-use Do321::TerrainBench;
+use Do321::Bench::Terrain;
 use Do321::JSON;
 
 sub MAIN(*@names, Int :$budget = 1200, Bool :$json = False) {

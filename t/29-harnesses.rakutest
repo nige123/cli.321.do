@@ -2,12 +2,12 @@ use Test;
 use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::Sys;
-use Do321::RunDir;
-use Do321::Host;
-use Do321::Harnesses;
+use Do321::Run::Dir;
+use Do321::Run::Host;
+use Do321::Harness::Names;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('Mission Control runs on Linux for now');

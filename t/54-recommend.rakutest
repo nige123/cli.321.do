@@ -8,7 +8,7 @@ use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Learn;
-use Do321::Recommend;
+use Do321::Harness::Recommend;
 
 my sub runs(Str $harness, Int $accepted, Int $rejected = 0, Int $unjudged = 0, :$usd) {
     |(^$accepted).map({ Work.new(:id("a$_"), :$harness, :outcome<accepted>, :status<completed>, :$usd) }),

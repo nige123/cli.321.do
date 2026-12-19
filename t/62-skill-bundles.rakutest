@@ -12,14 +12,14 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321RunTest;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
-use Do321::Adapter;
+use Do321::Harness::Adapter;
 use Do321::Run;
 use Do321::Registry;
-use Do321::Promote;
-use Do321::SkillBundle;
+use Do321::Skill::Promote;
+use Do321::Skill::Bundle;
 use Do321::JSON;
 
 my $bg = Cancel.new;
@@ -114,7 +114,7 @@ subtest 'a folder is made a skill, kept whole, and written out as it was' => {
     nok $dir.add('.321-skill').e, 'with nothing of 321\'s added';
     lives-ok { export-skill($h, 'mine/check-the-page', $out) }, 'the same folder written again is left as it is';
     $dir.add('references/steps.md').spurt('something else');
-    throws-like { export-skill($h, 'mine/check-the-page', $out) }, X::Do321::Promote, message => /'is not this release'/, 'a folder that is something else is not replaced';
+    throws-like { export-skill($h, 'mine/check-the-page', $out) }, X::Do321::Skill::Promote, message => /'is not this release'/, 'a folder that is something else is not replaced';
     nok $mark.e, 'and through all of that the script in it never ran';
 }
 
@@ -123,15 +123,15 @@ subtest 'a copy that was altered is refused, whatever was done to it' => {
     skill-from-file($h, 'check-the-page', folder());
     my $tree = bundle-tree($h, 'mine/check-the-page', '1');
     is bundle-file($h, 'mine/check-the-page', '1', 'references/steps.md').decode, $tree.add('references/steps.md').slurp, 'a file is read by the path its manifest gives';
-    throws-like { bundle-file($h, 'mine/check-the-page', '1', 'references/other.md') }, X::Do321::SkillBundle, message => /'is not a file of'/, 'a path the manifest does not list is refused';
-    throws-like { bundle-file($h, 'mine/check-the-page', '1', '../manifest.json') }, X::Do321::SkillBundle, message => /'is not a file of'/, 'so is one that climbs';
+    throws-like { bundle-file($h, 'mine/check-the-page', '1', 'references/other.md') }, X::Do321::Skill::Bundle, message => /'is not a file of'/, 'a path the manifest does not list is refused';
+    throws-like { bundle-file($h, 'mine/check-the-page', '1', '../manifest.json') }, X::Do321::Skill::Bundle, message => /'is not a file of'/, 'so is one that climbs';
     $tree.add('references/steps.md').chmod(0o644);
     $tree.add('references/steps.md').spurt('rewritten');
     $tree.add('references/extra.md').spurt('added');
     my @p = installed-bundle-problems($h, 'mine/check-the-page', '1');
     ok @p.join.contains('references/steps.md no longer matches its digest') && @p.join.contains('references/extra.md was added'), 'a changed file and an added one are both found' or diag @p.raku;
-    throws-like { bundle-file($h, 'mine/check-the-page', '1', 'references/steps.md') }, X::Do321::SkillBundle, message => /'no longer matches its digest'/, 'the changed file is not read';
-    throws-like { export-skill($h, 'mine/check-the-page', temp-dir()) }, X::Do321::Promote, message => /'is not the release'/, 'and the skill is not written out';
+    throws-like { bundle-file($h, 'mine/check-the-page', '1', 'references/steps.md') }, X::Do321::Skill::Bundle, message => /'no longer matches its digest'/, 'the changed file is not read';
+    throws-like { export-skill($h, 'mine/check-the-page', temp-dir()) }, X::Do321::Skill::Promote, message => /'is not the release'/, 'and the skill is not written out';
     my %layers = check-skill-layers($h, 'mine/check-the-page');
     ok %layers<bundle>.join.contains('no longer matches') && !%layers<format>, 'the check says the copy is wrong and the format is not: two different findings';
 }
@@ -225,7 +225,7 @@ class Reader is StubAdapter {
     }
 }
 my %enf = new-stub(False).enf;
-my sub reg-of($a) { my $r = Do321::Adapter::Registry.new.register-hidden(new-procedure()); $r.register($a); $r }
+my sub reg-of($a) { my $r = Do321::Harness::Adapter::Registry.new.register-hidden(new-procedure()); $r.register($a); $r }
 my sub pinned(IO::Path $h, Str $id = 'mine/check-the-page', Str :$why = 'named', *@grants) {
     my %wp = pkg-for($agent, 'check the page');
     %wp<capabilities><granted> = [ |@grants ] if @grants;

@@ -5,12 +5,12 @@
 use Test;
 use lib 't/lib';
 use Do321Test;
-use Do321::RunDir;
-use Do321::Term;
+use Do321::Run::Dir;
+use Do321::Deck::Terminal;
 use Do321::Deck;
 use Do321::Operations;
-use Do321::Sweep;
-use Do321::Terrain;
+use Do321::Operations::Sweep;
+use Do321::Deck::Terrain;
 
 if $*KERNEL.name eq 'darwin' { plan :skip-all('Mission Control runs on Linux for now'); exit 0 }
 

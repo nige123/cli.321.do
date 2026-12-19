@@ -7,12 +7,12 @@ use Test;
 use Do321Test;
 use Do321SkillTest;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::Registry;
-use Do321::Choose;
+use Do321::Run::Choose;
 
 my $dir = fixture('example.test/helper');
 my $repo = temp-dir();

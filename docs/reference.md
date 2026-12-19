@@ -417,9 +417,9 @@ the run starts. Three parts, each with one job:
 
 | Part | Where | Does | Never |
 |---|---|---|---|
-| Curation | the agent package (`curation.json`) and `Do321::Curate` | reads what kind of work the request is and asks for a size of model and an effort, with reasons | names a vendor's model, grants anything, moves a limit |
-| The plan | `Do321::Plan`, in the runtime | picks a harness that enforces the package first, then a model it can run; pins harness version, model, effort and skills under a digest | calls a model to decide |
-| Connectors and adapters | `Do321::Models`, `role Adapter` | say what exists: a provider's models and list prices; what a harness can be asked for | appear anywhere else |
+| Curation | the agent package (`curation.json`) and `Do321::Run::Curate` | reads what kind of work the request is and asks for a size of model and an effort, with reasons | names a vendor's model, grants anything, moves a limit |
+| The plan | `Do321::Run::Plan`, in the runtime | picks a harness that enforces the package first, then a model it can run; pins harness version, model, effort and skills under a digest | calls a model to decide |
+| Connectors and adapters | `Do321::Harness::Models`, `role Adapter` | say what exists: a provider's models and list prices; what a harness can be asked for | appear anywhere else |
 
 There is no model call in a routing decision: curation is rules and
 recorded evidence.
@@ -908,7 +908,7 @@ A control is reported as guarded only when its check really ran: on a
 receipt, a hook that fired and could not ask the controller is counted
 apart and the run is not called guarded.
 
-When Claude Code changes its hook mechanism, `lib/Do321/ClaudeHooks.rakumod` changes and IZ4
+When Claude Code changes its hook mechanism, `lib/Do321/Controller/ClaudeHooks.rakumod` changes and IZ4
 does not.
 
 ### The levels, and what they do not mean
@@ -1015,7 +1015,7 @@ enforcement could not be performed: work is never passed off as checked. `DO_321
 ### Adding a harness
 
 Supporting a new agent environment means teaching 321 about it. IZ4 does
-not change. An adapter (`role Adapter`, `lib/Do321/Adapter.rakumod`) already
+not change. An adapter (`role Adapter`, `lib/Do321/Harness/Adapter.rakumod`) already
 says how to detect and launch its harness and which authority features it
 enforces. For controllers it adds:
 
@@ -1401,7 +1401,7 @@ to the folder, and another skill of that name already in the folder is
 not overwritten.
 
 `321 skills check PUBLISHER/NAME|FOLDER` checks a skill against the
-format with no other program: `Do321::SkillFormat` is a Raku grammar for
+format with no other program: `Do321::Skill::Format` is a Raku grammar for
 the strict part of YAML the format's reference validator (skills-ref,
 github.com/agentskills/agentskills, which parses with strictyaml)
 accepts, and applies its rules in its words: only `name`, `description`,

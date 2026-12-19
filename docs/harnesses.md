@@ -186,7 +186,7 @@ becomes a note only when it has been made to happen again in one of
 those four ways, and it is that which is written down. A note from
 anywhere else is refused (`t/56-harness-notes`).
 
-The notes are part of the release: `lib/Do321/HarnessNotes.rakumod`,
+The notes are part of the release: `lib/Do321/Harness/Notes.rakumod`,
 reviewed and committed like any other file, compiled into the program.
 Nothing is fetched and nothing is sent. A note grants nothing and
 changes no policy. Most say what 321 already does about them.

@@ -65,7 +65,7 @@ sub fixtures(--> List) is export {
         blocks => [
             Note.new(text => 'What the shell offers, as the engine itself answers it:'),
             # what the engine actually answers, not what would look good:
-            # these are the candidates from lib/Do321/Complete.rakumod
+            # these are the candidates from lib/Do321/CLI/Complete.rakumod
             Table.new(heads => ['typed', 'offered'], rows => (
                 ['321 a⇥',           'agents'],
                 ['321 agents ⇥',     'check'],

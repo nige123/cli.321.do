@@ -11,7 +11,7 @@ unit module Do321::Protocol;
 
 use Data::Native;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 
 # --------------------------------------------------------------- names
 

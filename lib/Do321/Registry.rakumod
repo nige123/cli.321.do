@@ -2,8 +2,8 @@ unit module Do321::Registry;
 
 use Data::Native;
 use Do321::JSON;
-use Do321::RunDir;
-use Do321::SkillBundle;
+use Do321::Run::Dir;
+use Do321::Skill::Bundle;
 
 #| 321 and the agent registry (agents.321.do, or another that speaks the
 #| same documents).  The registry describes agents and holds skills; 321
@@ -294,7 +294,7 @@ sub install-skill-doc(IO::Path $home, %doc, Str :$bundle-digest!, Str :$source =
         harnesses => [ |@(%doc<harnesses> // []) ], requires => [ |@(%doc<requires> // []) ], sharing => (%doc<sharing> // '').Str,
         provenance => (%doc<provenance> ~~ Associative ?? %doc<provenance> !! {}),
         source => $source, installedAt => stamp-now(), previous => @previous;
-    # the whole folder of this version (Do321::SkillBundle)
+    # the whole folder of this version (Do321::Skill::Bundle)
     %meta<bundleDigest> = $bundle-digest;
     %meta<release> = %doc<release> if %doc<release> ~~ Associative;
     # a mark a person put on the skill is theirs, and outlives its versions

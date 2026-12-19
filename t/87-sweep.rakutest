@@ -10,8 +10,8 @@ use Test;
 use Do321Test;
 use Do321::JSON;
 use Do321::Operations;
-use Do321::Sweep;
-use Do321::NeedToKnow;
+use Do321::Operations::Sweep;
+use Do321::Operations::NeedToKnow;
 
 my sub repo(Str $name --> Str) {
     my $d = temp-dir().add($name);
@@ -152,7 +152,7 @@ subtest 'a review after a sweep is told each digest it made, whole' => {
 };
 
 subtest 'what a step must have never goes past the budget in silence, nor without limit' => {
-    use Do321::Dossier;
+    use Do321::Operations::Dossier;
     my $r = repo('wide');
     new-operation($r, 'big');
     new-step($r, 'big', 'a lot of work');

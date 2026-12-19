@@ -1,7 +1,7 @@
 use Test;
 use lib 't/lib';
-use Do321::RunWords;
-use Do321::Commands;
+use Do321::Run::Words;
+use Do321::CLI::Commands;
 
 # One set of words for runs: '321 stop 3by' at the shell and '/stop' on
 # Mission Control's input line are the same word, parsed by the same code.

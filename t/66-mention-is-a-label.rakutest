@@ -1,6 +1,6 @@
 use Test;
 use lib 't/lib';
-use Do321::RunWords;
+use Do321::Run::Words;
 use Do321::Protocol;
 
 # '@b1ll' in front of work is a mention: a label for the agent a bare

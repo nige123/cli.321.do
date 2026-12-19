@@ -4,9 +4,9 @@ unit module Do321::Deck::Marks;
 #| its tone in the table; its shape on a trackline; and the light of the
 #| mark the lens is on.  Every one is read from the run's own state.
 
-use Do321::RunDir;
-use Do321::Welcome;
-use Do321::Palette;
+use Do321::Run::Dir;
+use Do321::Deck::Welcome;
+use Do321::Screen::Palette;
 use Do321::Deck::Crew;
 
 #| An activity beat stops this long after the last event.

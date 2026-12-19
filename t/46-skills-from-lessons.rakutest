@@ -3,15 +3,15 @@ use lib 't/lib';
 use Do321Test;
 use Do321SkillTest;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
-use Do321::Wire;
+use Do321::CLI::Wire;
 use Do321::Registry;
 use Do321::Learn;
-use Do321::Promote;
-use Do321::SkillFormat;
+use Do321::Skill::Promote;
+use Do321::Skill::Format;
 
 # A person's own skills.  One is made from a file they wrote, or from the
 # kept lessons of the repository they are in: only KEPT lessons go in; a

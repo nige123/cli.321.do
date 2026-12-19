@@ -146,7 +146,7 @@ sub canonical(Any $v --> Str) is export {
 #| canonical form except that U+2028 and U+2029 are escaped, as Go's
 #| encoder does.  Hash keys come out sorted, as Go's map encoding sorts
 #| them; a document with a fixed field order is encoded through its shape
-#| (Do321::Shape) before it gets here.
+#| (Do321::Protocol::Shape) before it gets here.
 sub encode-json(Any $v --> Str) is export {
     my $out = '';
     write-value($v, $out);

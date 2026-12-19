@@ -7,8 +7,8 @@ use v6.d;
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
-use Do321::Commands;
-use Do321::Complete;
+use Do321::CLI::Commands;
+use Do321::CLI::Complete;
 use Do321::JSON;
 
 my $cli = $?FILE.IO.parent.parent.add('lib/Do321/CLI.rakumod').slurp;
@@ -92,9 +92,9 @@ subtest 'completion writes nothing, anywhere' => {
 }
 
 subtest 'completion is never a route to authority' => {
-    my $src = $?FILE.IO.parent.parent.add('lib/Do321/Complete.rakumod').slurp;
+    my $src = $?FILE.IO.parent.parent.add('lib/Do321/CLI/Complete.rakumod').slurp;
     nok $src.contains('run-in'), 'it runs no process';
-    nok $src ~~ / 'Do321::Run' | 'Do321::Adapter' | 'Do321::Tool' /, 'it cannot reach the run, the adapters or the tools';
+    nok $src ~~ / 'Do321::Run' | 'Do321::Harness::Adapter' | 'Do321::Run::Tool' /, 'it cannot reach the run, the adapters or the tools';
     nok $src ~~ / 'load-resolved' | 'load-path' | 'materialise' /, 'it loads no package and writes no built-in one';
     nok $src ~~ / 'prompt' \s* '(' | '.get' \h* ';' /, 'and it asks a person nothing';
     # it reads the trust file and a manifest, and that is the whole of it

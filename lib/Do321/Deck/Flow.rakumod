@@ -5,7 +5,7 @@ unit module Do321::Deck::Flow;
 #| drawn; where things sit is Do321::Deck::Flow::Board's.
 
 use Do321::Deck::Model;
-use Do321::Term;
+use Do321::Deck::Terminal;
 use Do321::Deck::Marks;
 use Do321::Deck::Flow::Board;
 

@@ -4,4 +4,4 @@
 # document and this differ; paste this in to mend it.
 set -eu
 cd "$(dirname "$0")/.."
-exec rakupp -Ilib -e 'use Do321::Harnesses; print harness-matrix()'
+exec rakupp -Ilib -e 'use Do321::Harness::Names; print harness-matrix()'

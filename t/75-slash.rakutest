@@ -2,12 +2,12 @@ use Test;
 use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
-use Do321::RunWords;
-use Do321::Slash;
+use Do321::Run::Words;
+use Do321::CLI::Slash;
 use Do321::Deck;
-use Do321::Term;
+use Do321::Deck::Terminal;
 
 # Slash commands: what a person asks 321 to do, by one word after '/'.  A
 # native command is 321 itself and calls no model; an agent command is a

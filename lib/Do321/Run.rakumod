@@ -10,19 +10,19 @@ unit module Do321::Run;
 
 use Data::Native;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
-use Do321::Adapter;
+use Do321::Harness::Adapter;
 use Do321::Trust;
 use Do321::Controller;
-use Do321::Enforcement;
-use Do321::Models;
-use Do321::Plan;
-use Do321::Resources;
-use Do321::SkillBundle;
-use Do321::SkillFormat;
-use Do321::Tool;
+use Do321::Harness::Enforcement;
+use Do321::Harness::Models;
+use Do321::Run::Plan;
+use Do321::Run::Resources;
+use Do321::Skill::Bundle;
+use Do321::Skill::Format;
+use Do321::Run::Tool;
 
 #| Receives run events in order.  Implementations must not block for
 #| long: the wire layer buffers and coalesces; tests collect.
@@ -90,13 +90,13 @@ class Options is export {
     #| The controllers to drive (an IZ4 driver, say).  Unset means the
     #| defaults; an empty list means none.
     has $.controllers;
-    #| What the agent's curation asks for this run (Do321::Plan::Want);
+    #| What the agent's curation asks for this run (Do321::Run::Plan::Want);
     #| undefined asks for nothing, and the harness's own model is used.
     has $.want;
-    #| The models known here (Do321::Models), for pinning the plan.
+    #| The models known here (Do321::Harness::Models), for pinning the plan.
     has @.models;
     #| The resources the package names, found on this machine by whoever
-    #| started the run (Do321::Resources): name, kind, path, access.  The
+    #| started the run (Do321::Run::Resources): name, kind, path, access.  The
     #| package says what; only this machine knows where.
     has @.resources;
     #| Why a resource the package names could not be found here.

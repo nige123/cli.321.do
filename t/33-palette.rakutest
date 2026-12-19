@@ -1,7 +1,7 @@
 use Test;
 use lib 't/lib';
 use Do321Test;
-use Do321::Palette;
+use Do321::Screen::Palette;
 
 # The family palette: the colours 123 and 321 share, said as deep as the
 # terminal can show them, the 123 CLI's named sixteen underneath.
@@ -66,7 +66,7 @@ subtest "an agent's accent is read as 123 reads it" => {
 }
 
 subtest "a cell's ground, behind its glyph, where the terminal can shade it" => {
-    use Do321::Term;
+    use Do321::Deck::Terminal;
     at({ COLORTERM => 'truecolor' }, { is sgr('#101014+on#e6e3da', True), "\e[0;38;2;16;16;20;48;2;230;227;218m", 'the glyph on its ground' });
     at({ TERM => 'xterm-256color' }, { is colour-sgr-behind('#e6e3da'), '48;5;188', 'the nearest of the 256' });
     at({ TERM => 'xterm' }, { is colour-sgr-behind('#e6e3da'), '', 'none on sixteen: a ground there would not be a shade' });

@@ -2,7 +2,7 @@ use Test;
 use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
-use Do321::SkillFormat;
+use Do321::Skill::Format;
 
 # The open Agent Skills format checked by a Raku grammar, with no other
 # program.  Each case below is a SKILL.md's frontmatter and the verdict the

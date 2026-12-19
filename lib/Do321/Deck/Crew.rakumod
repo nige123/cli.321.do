@@ -6,9 +6,9 @@ unit module Do321::Deck::Crew;
 #| only thing it writes is its own memory of what was seen and sent.
 
 use Do321::JSON;
-use Do321::RunDir;
-use Do321::Fold;
-use Do321::Harnesses;
+use Do321::Run::Dir;
+use Do321::Run::Fold;
+use Do321::Harness::Names;
 
 #| A control with no acknowledgement in this long is called unconfirmed.
 constant ACK-TIMEOUT is export = 5;

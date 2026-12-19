@@ -6,8 +6,8 @@ use Do321Test;
 use Do321ControlTest;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Hooks;
-use Do321::Wire;
+use Do321::Controller::Hooks;
+use Do321::CLI::Wire;
 
 my $ws = temp-dir();
 my $settings = $ws.add('.claude/settings.json');
@@ -62,7 +62,7 @@ is @rm[0]<action>, 'removed', 'remove records';
 is @rm[0]<enforced>.elems, 0, 'and nothing is enforced afterwards';
 
 # ---- 321 holds nothing that writes a controller's own command into a harness ---
-nok 'lib/Do321/Hooks.rakumod'.IO.slurp ~~ / 'sub install' /, 'the older hooks module has no installer';
+nok 'lib/Do321/Controller/Hooks.rakumod'.IO.slurp ~~ / 'sub install' /, 'the older hooks module has no installer';
 
 # ---- through the CLI -----------------------------------------------------------
 my $cws = temp-dir();

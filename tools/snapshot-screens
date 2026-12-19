@@ -2,7 +2,7 @@
 use v6.d;
 use lib $*PROGRAM.parent.parent.add('lib').Str, $*PROGRAM.parent.parent.add('t/lib').Str;
 use Do321::Screen;
-use Do321::Result;
+use Do321::Screen::Result;
 use Do321ScreenFixtures;
 
 #| The snapshot review: every screen in the design, rendered by the real
@@ -155,13 +155,13 @@ say '';
 # ------------------------------------------------- the real history, read back
 rule 'A RETURNING USER: the real receipts on this machine, read back';
 say q:to/END/;
-Not a fixture.  This is lib/Do321/History.rakumod reading ~/.321/runs and
-lib/Do321/Screens.rakumod making the screen from what it found, so the
+Not a fixture.  This is lib/Do321/Run/History.rakumod reading ~/.321/runs and
+lib/Do321/Screen/Catalogue.rakumod making the screen from what it found, so the
 counting and the spend are this machine's own.
 END
 {
-    use Do321::History;
-    use Do321::Screens;
+    use Do321::Run::History;
+    use Do321::Screen::Catalogue;
     my %marks = '321.do/b1ll' => '⬢', '321.do/1da' => '⬡', 'local/prompt' => '◍';
     for 7, 90 -> $days {
         part "--days $days";

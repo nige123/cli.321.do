@@ -5,13 +5,13 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::CLI;
 use Do321::Protocol;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
-use Do321::Wire;
-use Do321::Help;
+use Do321::CLI::Wire;
+use Do321::CLI::Help;
 
 sub trust-file(%cfg --> IO::Path) {
     my $p = temp-dir().add('trust.json');

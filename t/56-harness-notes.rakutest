@@ -9,7 +9,7 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321::JSON;
-use Do321::HarnessNotes;
+use Do321::Harness::Notes;
 
 my @harnesses = <claude_code codex pi gemini opencode copilot>;
 my %good = id => 'x-note', harness => 'codex', kind => 'drive', text => 'It wants its schema strict.',

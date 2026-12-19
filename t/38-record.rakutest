@@ -2,14 +2,14 @@ use Test;
 use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
-use Do321::Wire;
+use Do321::CLI::Wire;
 use Do321::Learn;
 use Do321::Registry;
-use Do321::Record;
+use Do321::Learn::Record;
 
 # An agent's record, and this person's part in it.  Sharing is off until
 # it is turned on; only a run given an outcome is reported; a report is

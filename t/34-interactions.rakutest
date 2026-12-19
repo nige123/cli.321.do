@@ -2,7 +2,7 @@ use Test;
 use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
-use Do321::Interactions;
+use Do321::CLI::Interactions;
 
 # 321's record of how it is used: one line per command a person types,
 # the person's own prose counted and never kept, nothing for a hook.

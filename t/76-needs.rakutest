@@ -2,13 +2,13 @@ use Test;
 use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::Run;
-use Do321::Adapter;
-use Do321::RunWords;
-use Do321::RunDir;
-use Do321::Host;
+use Do321::Harness::Adapter;
+use Do321::Run::Words;
+use Do321::Run::Dir;
+use Do321::Run::Host;
 use Do321::Deck;
 
 # An agent that finds, part way, that it needs a capability it was not

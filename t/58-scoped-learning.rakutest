@@ -12,12 +12,12 @@ use Test;
 use Do321Test;
 use Do321::JSON;
 use Do321::Learn;
-use Do321::Promote;
+use Do321::Skill::Promote;
 use Do321::Registry;
 use Do321::Protocol;
-use Do321::Shape;
-use Do321::Adapter;
-use Do321::Codex;
+use Do321::Protocol::Shape;
+use Do321::Harness::Adapter;
+use Do321::Harness::Codex;
 use Do321::Trust;
 use Do321::Sys;
 
@@ -93,7 +93,7 @@ subtest 'a store that names providers: the run that is told its lessons is place
         'a package naming a provider policy does not allow does not let it in';
     is provider-refusal($claude, package-policy(%( providers => ['anthropic'] ), %( context => %( providers => ['openai', 'anthropic'] ) ))), '', 'what both allow is allowed';
     ok provider-refusal($codex, package-policy(%( deniedProviders => ['openai'] ), %( context => %( providers => ['openai'] ) ))).contains('never allows'), 'and a provider policy never allows stays never allowed';
-    my $r = Do321::Adapter::Registry.new.register($claude).register($codex);
+    my $r = Do321::Harness::Adapter::Registry.new.register($claude).register($codex);
     my ($chosen, @why) = $r.select((), package-policy(%(), %carries), 'codex');
     nok $chosen.defined, 'asking for the other harness by name does not place the work there';
     ok @why[0].Str.contains('denied by policy') && @why[0].Str.contains('what this work carries'), 'and says why' or diag @why[0].Str;
@@ -209,8 +209,8 @@ subtest 'a skill made of an organisation\'s lessons is private to it' => {
     ok skill-scope-refusal($m, $stray, %policy).contains('does not list this repository'), 'to a run anywhere else it is refused, with why' or diag skill-scope-refusal($m, $stray, %policy);
     ok skill-scope-refusal($m, $globex-a, %policy).contains('confidential to acme'), 'another organisation\'s repository among them';
     ok skill-scope-refusal($m, $acme-a, %()).contains('names no knowledge store'), 'and where policy no longer names the store, to nobody';
-    throws-like { publish-skill($home, $m<id>.Str) }, X::Do321::Promote, message => / 'confidential to acme' .* 'not published' /, 'it is never published';
-    throws-like { skill-from-lessons($home, $acme-a, 'acme-open', [%l<id>], :%policy, sharing => 'shared', by => 'someone') }, X::Do321::Promote, message => / 'cannot go into a skill that may be shared' /,
+    throws-like { publish-skill($home, $m<id>.Str) }, X::Do321::Skill::Promote, message => / 'confidential to acme' .* 'not published' /, 'it is never published';
+    throws-like { skill-from-lessons($home, $acme-a, 'acme-open', [%l<id>], :%policy, sharing => 'shared', by => 'someone') }, X::Do321::Skill::Promote, message => / 'cannot go into a skill that may be shared' /,
         'made shared instead, the same words are refused for showing a path';
     my %clean = add-lesson($acme-store, 'run the suite before every release', %( agent => 'helper' ), %( by => 'someone' ), owner => 'acme');
     set-lesson-state(%clean, 'kept', '', by => 'someone');
@@ -223,7 +223,7 @@ subtest 'a skill made of an organisation\'s lessons is private to it' => {
     my ($p) = skill-from-lessons($home, $acme-a, 'shop-only', [%local<id>], :%policy, sharing => 'private', by => 'someone');
     is skill-scope-refusal($p, $acme-a, %policy), '', 'a repository\'s lessons can make a private skill too, for that repository';
     ok skill-scope-refusal($p, $acme-b, %policy).contains('somewhere else'), 'and it goes to no other, the same organisation\'s included';
-    throws-like { skill-from-lessons($home, $acme-a, 'mixed', [%local<id>, %l<id>], :%policy, sharing => 'private') }, X::Do321::Promote, message => / 'more than one' /,
+    throws-like { skill-from-lessons($home, $acme-a, 'mixed', [%local<id>, %l<id>], :%policy, sharing => 'private') }, X::Do321::Skill::Promote, message => / 'more than one' /,
         'a private skill belongs to one scope: lessons of two are not mixed into it';
     is skill-scope-refusal(%( id => 'someone/else', provenance => %( from => 'file' ) ), $stray, %policy), '', 'a skill a person wrote is theirs, and is not held to any place';
 }

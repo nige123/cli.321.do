@@ -16,7 +16,7 @@ use Do321Test;
 use Do321ControlTest;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Wire;
+use Do321::CLI::Wire;
 
 my $lib = $?FILE.IO.parent.parent.add('lib/Do321');
 # a home of its own: the hooks here record what they did, and that must

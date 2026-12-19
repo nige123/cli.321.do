@@ -76,7 +76,7 @@ Almost every package needs `FEAT-STRUCTURED-OUTPUT`, and any package that
 grants tools needs `FEAT-TOOL-ALLOWLIST`. An adapter that claims neither
 is correct and will be chosen for very little: these two are the ones
 worth the work. Say in the module's opening comment how you checked each
-claim and against which version, as `lib/Do321/Codex.rakumod` does. A
+claim and against which version, as `lib/Do321/Harness/Codex.rakumod` does. A
 claim nobody checked is the one thing a reviewer will refuse.
 
 ## 4. Say what its output means
@@ -112,7 +112,7 @@ Report only figures the harness printed. Money it never reported stays
 
 ```raku
 method manifest(--> Hash) {
-    %( providers => ['acme'],     # whose models it reaches; add them in ~/.321/models/ or Do321::Models
+    %( providers => ['acme'],     # whose models it reaches; add them in ~/.321/models/ or Do321::Harness::Models
        access => 'harness',       # it signs in and calls the provider itself
        sets-model => True,        # --model works for one run
        efforts => [],             # the effort settings it takes, least first

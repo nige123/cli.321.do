@@ -1,6 +1,6 @@
 unit module Do321::Screen;
 
-use Do321::Palette;
+use Do321::Screen::Palette;
 
 #| What a command says, as values rather than as text.
 #|

@@ -9,9 +9,9 @@ use Do321ControlTest;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Controller;
-use Do321::ClaudeHooks;
-use Do321::Adapter;
-use Do321::Enforcement;
+use Do321::Controller::ClaudeHooks;
+use Do321::Harness::Adapter;
+use Do321::Harness::Enforcement;
 
 my $cc = ClaudeCode.new(:binary<no-such-claude-binary>);
 my $iz4 = IZ4.new;

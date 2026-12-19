@@ -12,8 +12,8 @@ unit module Do321HarnessContract;
 
 use Test;
 use Do321::Protocol;
-use Do321::Models;
-use Do321::Adapter;
+use Do321::Harness::Models;
+use Do321::Harness::Adapter;
 
 sub harness-contract-ok(Adapter $a, Str $what = '') is export {
     subtest ($what || "{$a.name} keeps the adapter contract") => {

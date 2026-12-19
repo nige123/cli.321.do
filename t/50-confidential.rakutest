@@ -12,12 +12,12 @@ use Test;
 use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Adapter;
-use Do321::Acp;
-use Do321::Codex;
+use Do321::Harness::Adapter;
+use Do321::Harness::ACP;
+use Do321::Harness::Codex;
 use Do321::Learn;
-use Do321::Promote;
-use Do321::Record;
+use Do321::Skill::Promote;
+use Do321::Learn::Record;
 
 my constant CANARY = 'ZEBRA-MOLYBDENUM-7Q4';
 
@@ -63,10 +63,10 @@ subtest 'words that show somebody\'s work cannot be made into a skill to read el
     nok lessons($acme).first({ (.<text> // '').contains(CANARY) }), 'and no file holds them';
     my %l = add-lesson($acme, "{CANARY} lives at /srv/acme/key", %( agent => 'helper' ), %( by => 'someone' ));
     set-lesson-state(lesson($acme, %l<id>), 'kept', 'it helps', :by<someone>);
-    throws-like { skill-from-lessons($home, $acme, 'acme-ways', [%l<id>]) }, X::Do321::Promote, message => / 'path' /, 'a kept lesson that names a path is refused';
+    throws-like { skill-from-lessons($home, $acme, 'acme-ways', [%l<id>]) }, X::Do321::Skill::Promote, message => / 'path' /, 'a kept lesson that names a path is refused';
     nok ($home.add('skills').e ?? $home.add('skills').dir(:recursive).grep(*.f).map(*.slurp).join !! '').contains(CANARY), 'and no skill holds its words';
     my %t = add-lesson($acme, 'run the tests before editing', %( agent => 'helper' ), %( by => 'someone' ));
-    throws-like { skill-from-lessons($home, $acme, 'acme-ways', [%t<id>]) }, X::Do321::Promote, message => / 'on trial' /, 'a lesson nobody has kept is refused too: nothing is promoted by itself';
+    throws-like { skill-from-lessons($home, $acme, 'acme-ways', [%t<id>]) }, X::Do321::Skill::Promote, message => / 'on trial' /, 'a lesson nobody has kept is refused too: nothing is promoted by itself';
     ok private-in("see https://intranet.example/{CANARY}").elems && private-in("ask sam\@example.com") && private-in('sk-live-0123456789abcdef'), 'an address, an email and a secret are each caught';
 }
 
@@ -104,7 +104,7 @@ subtest 'work is not sent to a provider the policy does not allow, whatever harn
     is provider-refusal($procedure, %( providers => [] )), '', 'a procedure calls no model, so its work goes to no provider';
 
     # through selection: the policy is applied first, and naming the harness does not get round it
-    my $r = Do321::Adapter::Registry.new.register($claude).register($codex).register($gemini);
+    my $r = Do321::Harness::Adapter::Registry.new.register($claude).register($codex).register($gemini);
     my ($chosen, @why) = $r.select((), %only, 'codex');
     nok $chosen.defined, 'asking for Codex by name does not place the work there';
     is @why[0].Str, 'codex: denied by policy: it sends the work to openai, which is not among the providers policy allows (anthropic)', 'the refusal says why, before anything about whether it is installed';
@@ -127,7 +127,7 @@ subtest 'with state none, only a harness that can keep nothing of the work is gi
     }
     is state-refusal(new-procedure(:tools(%())), %none), '', 'a procedure calls no harness, so there is no such record';
     ok state-refusal($claude, %( state => 'sometimes' )).contains('not a word 321 knows'), 'a word 321 does not know refuses every harness: an unreadable rule is not a permission';
-    my ($chosen, @why) = Do321::Adapter::Registry.new.register($claude).register($codex).select((), %none, 'codex');
+    my ($chosen, @why) = Do321::Harness::Adapter::Registry.new.register($claude).register($codex).select((), %none, 'codex');
     ok !$chosen.defined && @why[0].Str.starts-with('codex: denied by policy: it keeps its own record'), 'and naming the harness does not get round it';
 
     my @kept = $claude.args(Spec.new(:grants([CAP-MODEL-TEXT]), :session-ref('0a7ebcab-earlier')));
@@ -145,7 +145,7 @@ subtest 'with reach workspace, only a harness that holds a run to its workspace 
     is reach-refusal($open, %()), '', 'with no policy nothing is refused on that account';
     is reach-refusal($held, %ws), '', 'a harness that can hold it here may have the work';
     ok reach-refusal($open, %ws).contains('cannot hold a run to its workspace here'), 'the same harness where its means are missing may not';
-    my $r = Do321::Adapter::Registry.new.register($open);
+    my $r = Do321::Harness::Adapter::Registry.new.register($open);
     my ($a, $rej) = $r.select([], %ws, 'claude_code');
     ok !$a.defined && @$rej[0].Str.contains('denied by policy'), 'and naming it does not get round the policy' or diag @$rej.map(*.Str);
     my %s = $held.sandbox-settings(Spec.new(:grants([CAP-REPO-READ, CAP-SHELL-RUN]), :workspace</place/a>, :confined, :package(%())));

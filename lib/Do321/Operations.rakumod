@@ -3,7 +3,7 @@ unit module Do321::Operations;
 use Data::Native;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::RunDir;
+use Do321::Run::Dir;
 use Do321::Operations::Earlier;
 
 #| Operations and their reports: what agent work in one place set out
@@ -52,7 +52,7 @@ constant BASES        is export = <evidence claim hypothesis>;
 #| The parts of a report an address can name, from least to most.
 constant PARTS        is export = <headline summary digest findings decisions unresolved next links dossier manifest receipt>;
 constant HEADLINE-MAX is export = 120;
-#| The parts of a sweep's digest an address can name (Do321::Sweep).
+#| The parts of a sweep's digest an address can name (Do321::Operations::Sweep).
 constant DIGEST-PARTS is export = <headline summary steps decisions findings open contradictions superseded suggested covers>;
 
 my constant NAME-RX = rx/ ^ <[a..z]> <[a..z0..9-]> ** 1..47 $ /;
@@ -171,7 +171,7 @@ sub step(Str $place, Str $name, Int $n) is export {
 #| Add the next step to an operation, numbered after the last.  Two writers at
 #| once get two numbers.
 #| A step may say who runs it (`run`: agent, request, grants) and when
-#| (`schedule`, Do321::Schedule); both are written with it, once.
+#| (`schedule`, Do321::Operations::Schedule); both are written with it, once.
 sub new-step(Str $place, Str $name, Str $objective, :$after, :%run, :%schedule) is export {
     my @after = ($after // ()).flat;
     my %t = operation($place, $name) // return fail("there is no operation called '$name' here");

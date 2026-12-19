@@ -13,7 +13,7 @@ unit module Do321::Deck::Demo;
 
 use Do321::JSON;
 use Do321::Sys;
-use Do321::RunDir;
+use Do321::Run::Dir;
 
 #| The reindeer, their colours and the words each is known by.  Hal
 #| leads, and lights the way.

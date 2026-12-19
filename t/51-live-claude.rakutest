@@ -13,7 +13,7 @@ use Test;
 use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Adapter;
+use Do321::Harness::Adapter;
 
 unless (%*ENV<DO_321_LIVE_CLAUDE> // '') eq '1' {
     plan 1;

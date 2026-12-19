@@ -3,7 +3,7 @@ unit module Do321::Deck::Flow::Board;
 #| Where everything sits on the flow's board.  Worked out once, for both
 #| the drawing and the arrows, so the two never disagree.
 
-use Do321::Harnesses;
+use Do321::Harness::Names;
 
 #| The flow is an hourglass, as the welcome draws it: what is coming in,
 #| by where it came from; the agents across the top, many; the harnesses

@@ -18,10 +18,10 @@ unit module Do321::Trust;
 #|                by path.  It has no publisher and claims none.
 
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
-use Do321::Digest;
-use Do321::SkillFormat;
+use Do321::Trust::Digest;
+use Do321::Skill::Format;
 
 constant LEVEL-VERIFIED    is export = 'verified';
 constant LEVEL-DEVELOPMENT is export = 'development';

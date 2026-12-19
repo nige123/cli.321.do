@@ -1,7 +1,7 @@
 unit module Do321::Learn;
 
 use Do321::JSON;
-use Do321::RunDir;
+use Do321::Run::Dir;
 
 #| What 321 keeps so that work gets better and its value can be seen:
 #| a repository's lessons, what came of a run, and the sums over them.

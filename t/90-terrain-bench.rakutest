@@ -1,5 +1,5 @@
 # The offline measurement of what an agent is told of earlier work
-# (Do321::TerrainBench): it scores what it says it scores, gives the same
+# (Do321::Bench::Terrain): it scores what it says it scores, gives the same
 # answer twice, and keeps every arm to the same budget.  The last
 # subtest pins what Sweep is for, so a change that loses it is seen.
 # No model is called.
@@ -7,7 +7,7 @@ use v6.d;
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
-use Do321::TerrainBench;
+use Do321::Bench::Terrain;
 
 subtest 'the scorer counts what it says it counts' => {
     my $place = temp-dir().add('s');

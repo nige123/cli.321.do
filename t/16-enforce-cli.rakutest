@@ -8,8 +8,8 @@ use Do321Test;
 use Do321ControlTest;
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Wire;
-use Do321::ClaudeHooks;
+use Do321::CLI::Wire;
+use Do321::Controller::ClaudeHooks;
 
 # a home of its own: the hooks here record what they did, and that must
 # not land in the developer's ~/.321

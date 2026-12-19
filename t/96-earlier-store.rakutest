@@ -8,7 +8,7 @@ use Test;
 use Do321Test;
 use Do321::JSON;
 use Do321::Operations;
-use Do321::WorkLinks;
+use Do321::Operations::WorkLinks;
 
 my constant WORK-REF = %( kind => 'track', id => 'shop.example' );
 

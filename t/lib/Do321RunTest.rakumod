@@ -5,12 +5,12 @@ unit module Do321RunTest;
 
 use Do321Test;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
-use Do321::Digest;
+use Do321::Trust::Digest;
 use Do321::Trust;
-use Do321::Adapter;
+use Do321::Harness::Adapter;
 use Do321::Run;
 
 use Test;

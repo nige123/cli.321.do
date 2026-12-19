@@ -5,7 +5,7 @@ use v6.d;
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
-use Do321::Upgrade;
+use Do321::CLI::Upgrade;
 
 # the command, with these releases and a home of its own
 my sub cli(*@args --> List) {
@@ -52,7 +52,7 @@ temp %*ENV<DO_321_RELEASES> = $rel.Str;
 subtest 'the latest is what the releases name' => {
     is latest-version(), '9.1.0', 'read from the releases';
     temp %*ENV<DO_321_RELEASES> = temp-dir().Str;
-    throws-like { latest-version() }, X::Do321::Upgrade, 'and releases that name none say so';
+    throws-like { latest-version() }, X::Do321::CLI::Upgrade, 'and releases that name none say so';
 }
 
 subtest 'one file in place: the new one takes its name, the old one is kept beside it' => {
@@ -84,13 +84,13 @@ subtest 'a file that is not what the release published changes nothing' => {
     $f.spurt(fake('9.0.0')); $f.chmod(0o755);
     my %inst = kind => 'binary', command => $f.Str, file => $f.Str;
     release($rel, '9.2.0', :sum('0' x 64));
-    throws-like { upgrade-to('9.2.0', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'not the one release 9.2.0 published' .* 'nothing was changed' /, 'a sha256 that does not match is refused';
+    throws-like { upgrade-to('9.2.0', '9.0.0', %inst) }, X::Do321::CLI::Upgrade, message => / 'not the one release 9.2.0 published' .* 'nothing was changed' /, 'a sha256 that does not match is refused';
     release($rel, '9.3.0', :body(fake('1.2.3')));
-    throws-like { upgrade-to('9.3.0', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'does not run here as 321 9.3.0' /, 'as is a file that answers as another version';
+    throws-like { upgrade-to('9.3.0', '9.0.0', %inst) }, X::Do321::CLI::Upgrade, message => / 'does not run here as 321 9.3.0' /, 'as is a file that answers as another version';
     release($rel, '9.4.0');
     $rel.add("download/v9.4.0/$name.sha256").spurt("no digest here\n");
-    throws-like { upgrade-to('9.4.0', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'publishes no sha256' /, 'and one with no sha256 published';
-    throws-like { upgrade-to('9.9.9', '9.0.0', %inst) }, X::Do321::Upgrade, message => / 'has no' /, 'and a version that was never released';
+    throws-like { upgrade-to('9.4.0', '9.0.0', %inst) }, X::Do321::CLI::Upgrade, message => / 'publishes no sha256' /, 'and one with no sha256 published';
+    throws-like { upgrade-to('9.9.9', '9.0.0', %inst) }, X::Do321::CLI::Upgrade, message => / 'has no' /, 'and a version that was never released';
     is says($f), '321 9.0.0', 'each time, this 321 is as it was';
     is $bin.dir.map(*.basename).sort, ('321',), 'with nothing left beside it';
 }

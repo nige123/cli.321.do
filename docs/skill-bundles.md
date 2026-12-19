@@ -83,12 +83,12 @@ more than 8 deep, and a folder with no `SKILL.md`.
 
 | step | what happens | where |
 |---|---|---|
-| make | `321 skills make NAME --from FOLDER` keeps a folder a person wrote as `mine/NAME`; `--from FILE` and a skill made of lessons are one-file folders | `Do321::Promote` |
-| check | `321 skills check` keeps three findings apart: `format` (the open format's rules), `bundle` (paths, links, sizes, or whether a kept copy is still the release) and `warnings` (a script, a fetch piped to a shell, something that reads like a secret). A warning is a thing to read and no proof | `Do321::Promote` |
-| publish | the folder is sent whole to `POST /api/skills/bundle`, one file or many | `Do321::Promote` |
-| install | the manifest first, then what is said of the release (a withdrawn one is refused), then every file, each checked against the manifest before anything is written; the copy is built beside its place and moved in whole | `Do321::Registry`, `Do321::SkillBundle` |
-| keep | `~/.321/skills/<publisher>/<name>/bundles/<version>/` holds `manifest.json` and a folder named for the skill. Every version installed stays, so going back fetches nothing | `Do321::SkillBundle` |
-| export | `321 skills export` writes the folder as published, script marks included, with nothing of 321's added | `Do321::SkillBundle` |
+| make | `321 skills make NAME --from FOLDER` keeps a folder a person wrote as `mine/NAME`; `--from FILE` and a skill made of lessons are one-file folders | `Do321::Skill::Promote` |
+| check | `321 skills check` keeps three findings apart: `format` (the open format's rules), `bundle` (paths, links, sizes, or whether a kept copy is still the release) and `warnings` (a script, a fetch piped to a shell, something that reads like a secret). A warning is a thing to read and no proof | `Do321::Skill::Promote` |
+| publish | the folder is sent whole to `POST /api/skills/bundle`, one file or many | `Do321::Skill::Promote` |
+| install | the manifest first, then what is said of the release (a withdrawn one is refused), then every file, each checked against the manifest before anything is written; the copy is built beside its place and moved in whole | `Do321::Registry`, `Do321::Skill::Bundle` |
+| keep | `~/.321/skills/<publisher>/<name>/bundles/<version>/` holds `manifest.json` and a folder named for the skill. Every version installed stays, so going back fetches nothing | `Do321::Skill::Bundle` |
+| export | `321 skills export` writes the folder as published, script marks included, with nothing of 321's added | `Do321::Skill::Bundle` |
 | pin | a run's work package lists its skills: id, version, bundle digest, and why (`named` or `always`) | `work-package.v1` |
 | run | see below | `Do321::Run` |
 

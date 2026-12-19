@@ -4,15 +4,15 @@ use Do321Test;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Sys;
-use Do321::RunDir;
-use Do321::Term;
+use Do321::Run::Dir;
+use Do321::Deck::Terminal;
 use Do321::Deck;
 use Do321::Deck::Crew;
 use Do321::Deck::Marks;
 use Do321::Deck::Flow;
-use Do321::RunWords;
-use Do321::Adapter;
-use Do321::Harnesses;
+use Do321::Run::Words;
+use Do321::Harness::Adapter;
+use Do321::Harness::Names;
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('Mission Control runs on Linux for now');
@@ -978,7 +978,7 @@ subtest 'pft: a note for whoever mends 321, kept with the screen it was said ove
     {
         # what is typed to a run is the person's: the log keeps its length
         my $lg = $dir.add('logs').add('tui.log');
-        $mm.log = TuiLog.new(path => $lg).open;
+        $mm.log = TUILog.new(path => $lg).open;
         run-line($mm, 'the secret plan for the launch');
         run-line($mm, '/view all');
         my $kept = $lg.e ?? $lg.slurp !! '';

@@ -2,8 +2,8 @@ use Test;
 use lib 't/lib';
 use Do321Test;
 use Do321::Protocol;
-use Do321::TuiLog;
-use Do321::RunDir;
+use Do321::Deck::Log;
+use Do321::Run::Dir;
 
 # Mission Control keeps a record of each session, so a report of odd
 # behaviour can be read back; and 321 makes its home private, so the
@@ -13,7 +13,7 @@ my $home = temp-dir();
 
 subtest 'the log: what happened, in order, for its owner only' => {
     my $p = $home.add('logs').add('tui.log');
-    my $log = TuiLog.new(:path($p)).open;
+    my $log = TUILog.new(:path($p)).open;
     $log.note('open 120x36, 2 runs');
     $log.note("error after key enter: boom\n  in sub x at y line 1");
     $log.close;
@@ -29,7 +29,7 @@ subtest 'a long log starts again, keeping one before' => {
     my $p = $home.add('big').add('tui.log');
     mkdir-private($p.parent);
     $p.spurt('x' x 1_000_001);
-    my $log = TuiLog.new(:path($p)).open;
+    my $log = TUILog.new(:path($p)).open;
     $log.note('fresh');
     $log.close;
     ok $p.s < 100, 'the log starts small';

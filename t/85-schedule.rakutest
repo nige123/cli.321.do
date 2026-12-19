@@ -8,12 +8,12 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321::JSON;
-use Do321::Shape;
+use Do321::Protocol::Shape;
 use Do321::Trust;
-use Do321::Digest;
-use Do321::RunDir;
+use Do321::Trust::Digest;
+use Do321::Run::Dir;
 use Do321::Operations;
-use Do321::Schedule;
+use Do321::Operations::Schedule;
 
 if $*KERNEL.name eq 'darwin' { plan :skip-all('runs are hosted on Linux for now'); exit 0 }
 
@@ -87,7 +87,7 @@ subtest 'one occurrence, many wakers: exactly one claim' => {
     my %s = new-step($place, 'ops', 'contended', run => %( agent => 'helper', request => 'z' ));
     my $root = repo-root();
     my @p = (^6).map({ Proc::Async.new($*EXECUTABLE, '-I', $root.add('lib').Str, '-e',
-        'use Do321::Operations; use Do321::Schedule; my %t = operation(@*ARGS[0], "ops"); my %s = step(@*ARGS[0], "ops", @*ARGS[1].Int); print claim(@*ARGS[0], "ops", @*ARGS[1].Int, standing(@*ARGS[0], %t, %s)) ?? "won" !! "lost"',
+        'use Do321::Operations; use Do321::Operations::Schedule; my %t = operation(@*ARGS[0], "ops"); my %s = step(@*ARGS[0], "ops", @*ARGS[1].Int); print claim(@*ARGS[0], "ops", @*ARGS[1].Int, standing(@*ARGS[0], %t, %s)) ?? "won" !! "lost"',
         $place, ~%s<n>) });
     my @res = @p.map(-> $p { my $buf = ''; $p.stdout.tap({ $buf ~= $_ }); (start { await $p.start; $buf }) });
     my @w = await @res;

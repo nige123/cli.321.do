@@ -23,8 +23,8 @@ use Do321::JSON;
 use Do321::Protocol;
 use Do321::Trust;
 use Do321::Sys;
-use Do321::RunDir;
-use Do321::Host;
+use Do321::Run::Dir;
+use Do321::Run::Host;
 use Do321::Learn;
 use Do321::Operations;
 

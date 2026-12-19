@@ -1,8 +1,8 @@
 use Test;
 use lib 't/lib';
 use Do321Test;
-use Do321::Term;
-use Do321::Welcome;
+use Do321::Deck::Terminal;
+use Do321::Deck::Welcome;
 
 # The welcome: the launch the site opens on, then the mark, then
 # Mission Control.  A frame is a pure function of the moment asked for,

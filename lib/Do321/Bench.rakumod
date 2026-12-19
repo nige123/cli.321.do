@@ -2,8 +2,8 @@ unit module Do321::Bench;
 
 use Do321::JSON;
 use Do321::Operations;
-use Do321::Sweep;
-use Do321::NeedToKnow;
+use Do321::Operations::Sweep;
+use Do321::Operations::NeedToKnow;
 
 #| The benchmark: the same small pieces of work, from the same starting
 #| state, given to different arms, each judged by a check the arm never

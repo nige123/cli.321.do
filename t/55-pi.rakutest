@@ -8,8 +8,8 @@ use Do321HarnessContract;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Async;
-use Do321::Adapter;
-use Do321::Pi;
+use Do321::Harness::Adapter;
+use Do321::Harness::Pi;
 
 my $bin = repo-root().add('testdata/fakepi/pi').Str;
 my $schema = '{"type":"object","required":["status","summary"],"properties":{"status":{"type":"string"},"summary":{"type":"string"}}}';
