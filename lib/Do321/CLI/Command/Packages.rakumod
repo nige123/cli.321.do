@@ -9,6 +9,7 @@ use Do321::CLI::Wire;
 use Do321::Screen::Look;
 use Do321::CLI::Env;
 use Do321::CLI::Command::Agents;
+use Do321::CLI::Command::Packages::Words;
 
 #| `321 packages builtin NAME`: a package 321 carries, written out; its path is the result.
 my sub package-from-a-builtin(Env $env, Global $g, @args --> Int) {
@@ -25,7 +26,7 @@ my sub package-from-a-builtin(Env $env, Global $g, @args --> Int) {
     $w.say('');
     $w.say($_) for flat row-lines('path:', $dir.Str), row-lines('package:', "{$m<id>} {$m<version>}");
     $w.say('');
-    $w.say(next-text('run it by path, no trust file needed', "321 --package-dir $dir {@args[1]} <request...>"));
+    $w.say(next-text(RUN-IT-BY-PATH, "321 --package-dir $dir {@args[1]} <request...>"));
     return 0;
 }
 
@@ -38,19 +39,19 @@ my sub validate-a-package(Env $env, Global $g, @args --> Int) {
         if $g.brief { $env.stderr.say("321 packages validate: {@args[1]}: {$!.message}"); return EXIT-FAILED }
         $w.say(header('packages validate', @args[1]));
         $w.say('');
-        $w.say("{glyph('no')} invalid: {$!.message}");
+        $w.say(the-package-is-invalid($!.message));
         $w.say('');
-        $w.say(next-text('fix what it names, then validate again', "321 packages validate {@args[1]}"));
+        $w.say(next-text(FIX-WHAT-IT-NAMES-AND-REPEAT, "321 packages validate {@args[1]}"));
         return EXIT-FAILED;
     }
     if $g.brief { $w.say(brief-line('valid', $m<id>, $m<version>, $d)); return 0 }
     $w.say(header('packages validate', @args[1]));
     $w.say('');
-    $w.say("{glyph('yes')} valid: {$m<id>} {$m<version>}");
+    $w.say(the-package-is-valid($m<id>, $m<version>));
     $w.say('');
     $w.say($_) for flat row-lines('digest:', $d.Str);
     $w.say('');
-    $w.say(next-text('pin it in the trust file so it can be asked by name', '321 help trust'));
+    $w.say(next-text(PIN-IT-IN-THE-TRUST-FILE, '321 help trust'));
     return 0;
 }
 
@@ -67,12 +68,12 @@ my sub digest-a-package(Env $env, Global $g, @args --> Int) {
     if $g.brief { $w.say(brief-line($d, @$entries.elems, @args[1])); return 0 }
     $w.say(header('packages digest', @args[1]));
     $w.say('');
-    my $files = many-of(@$entries.elems, 'file') ~ ($write ?? '; written to DIGEST' !! '');
+    my $files = so-many-files-digested(@$entries.elems, written => $write);
     $w.say($_) for flat row-lines('digest:', $d.Str), row-lines('files:', $files);
     $w.say('');
     $w.say($write
-        ?? next-text('validate the package', "321 packages validate {@args[1]}")
-        !! next-text('write it into the package as its DIGEST file', "321 packages digest {@args[1]} --write"));
+        ?? next-text(VALIDATE-THE-PACKAGE, "321 packages validate {@args[1]}")
+        !! next-text(WRITE-IT-AS-THE-DIGEST-FILE, "321 packages digest {@args[1]} --write"));
     return 0;
 }
 
@@ -98,12 +99,12 @@ my sub show-a-package(Env $env, Global $g, @args --> Int) {
     my @procs = @(%m<procedures> // []);
     $env.stdout.say("procedures: {@procs.map({ $_<name> }).join(', ')}") if @procs;
     $env.stdout.say('');
-    $env.stdout.say(next-text('ask it', "321 {@args[1]} <request...>"));
+    $env.stdout.say(next-text(ASK-THE-PACKAGE-SHOWN, "321 {@args[1]} <request...>"));
     return 0;
 }
 
 sub cmd-packages(Env $env, Global $g, @args --> Int) is export {
-    return usage-error($env, 'packages', @args ?? "'packages {@args.join(' ')}' needs more" !! 'say what to do')
+    return usage-error($env, 'packages', @args ?? packages-needs-more(@args) !! SAY-WHAT-TO-DO-WITH-PACKAGES)
         if @args < 2;
     given @args[0] {
         when 'builtin'  { return package-from-a-builtin($env, $g, @args) }
@@ -111,5 +112,5 @@ sub cmd-packages(Env $env, Global $g, @args --> Int) is export {
         when 'digest'   { return digest-a-package($env, $g, @args) }
         when 'show'     { return show-a-package($env, $g, @args) }
     }
-    usage-error($env, 'packages', "there is no 'packages {@args[0]}'");
+    usage-error($env, 'packages', there-is-no-packages-word(@args[0]));
 }

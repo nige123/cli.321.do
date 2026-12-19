@@ -16,6 +16,7 @@ use Do321::Skill::Promote;
 use Do321::CLI::Env;
 use Do321::CLI::Workspace;
 use Do321::CLI::Commands;
+use Do321::CLI::Package::Words;
 
 #| A standalone WorkPackage as it is made from what a person typed: each
 #| method adds one part, or refuses the run with the reason before
@@ -71,14 +72,14 @@ my class PackageInTheMaking {
     method !its-name { %!m<displayName> // $!agent.id }
 
     #| What the package holds so far and what else it may be given, as a refusal says it.
-    method !what-it-may-be-given(--> Str) { "required: {@!grants.join(', ')}; optional: {@!optional.join(', ')}" }
+    method !what-it-may-be-given(--> Str) { what-it-holds-and-may-be-given(@!grants, @!optional) }
 
     method take-the-grants {
         %!m = $!agent.manifest;
         @!optional = @(%!m<capabilities><optional> // []);
         @!grants = @(%!m<capabilities><required> // []);
         for $!g.grant -> $c {
-            self!refuse("--grant $c: the package does not list it as optional ({self!what-it-may-be-given})")
+            self!refuse(the-package-does-not-list-it-as-optional($c, self!what-it-may-be-given))
                 unless is-in($c, @!optional);
             @!grants.push($c);
         }
@@ -86,7 +87,7 @@ my class PackageInTheMaking {
         # package allows it, refused otherwise; the command adds nothing
         for $!g.wants -> $c {
             next if is-in($c, @!grants);
-            self!refuse("the command requires $c, which {self!its-name} may not be given ({self!what-it-may-be-given})")
+            self!refuse(the-command-requires-what-it-may-not-be-given($c, self!its-name, self!what-it-may-be-given))
                 unless is-in($c, @!optional);
             @!grants.push($c);
         }
@@ -95,7 +96,7 @@ my class PackageInTheMaking {
     method hold-the-grants-to-the-ceiling {
         my $ceiling = $!cfg.policy<capabilityCeiling> // return;
         for @!grants -> $c {
-            self!refuse("local policy does not allow $c (policy.capabilityCeiling in {$!cfg.path})")
+            self!refuse(local-policy-does-not-allow($c, $!cfg.path))
                 unless is-in($c, @$ceiling);
         }
     }
@@ -107,7 +108,7 @@ my class PackageInTheMaking {
         # it.  The person states it with --network, or local policy does;
         # otherwise the default provider_only stands.
         if $!g.network ne '' {
-            self!refuse('--network must be none, provider_only or open')
+            self!refuse(NETWORK-MUST-BE-ONE-OF-THREE)
                 unless is-in($!g.network, [NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN]);
             %limits<network> = $!g.network;
         }
@@ -173,14 +174,13 @@ my class PackageInTheMaking {
         my ($name, $access) = $w.contains(':')
             ?? ($w.substr(0, $w.rindex(':')), $w.substr($w.rindex(':') + 1))
             !! ($w, ACCESS-READ);
-        self!refuse("--with {$w}: a resource is given to read or to write (--with $name or --with {$name}:write)")
+        self!refuse(a-resource-is-given-to-read-or-to-write($w, $name))
             unless $access eq ACCESS-READ | ACCESS-WRITE;
         my $hit = @known.first({ .<name> eq $name });
-        self!refuse("no resource here is called '$name'; say where it is: 321 resources add $name <path>") without $hit;
-        self!refuse("--with {$name}:write: {self!its-name} is granted nothing that changes files, "
-            ~ "so it is given '$name' to read: --with $name")
+        self!refuse(no-resource-here-is-called($name)) without $hit;
+        self!refuse(it-is-granted-nothing-that-changes-files($name, self!its-name))
             if $access eq ACCESS-WRITE && !@!grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
-        self!refuse("--with $name is said twice") if @refs.first({ .<name> eq $name });
+        self!refuse(the-resource-is-said-twice($name)) if @refs.first({ .<name> eq $name });
         doc('ResourceRef', :$name, :$access, |(($hit<url> // '') ne '' ?? (url => $hit<url>.Str) !! ()));
     }
 
@@ -218,7 +218,7 @@ my class PackageInTheMaking {
             @kept.push($id) if $why eq '';
             next unless $why ne '' && $id eq any($!g.skill);
             my $how = $why.contains('not granted')
-                ?? ' (an agent that lists it as optional takes it with --grant)'
+                ?? AN-AGENT-THAT-LISTS-IT-TAKES-IT-WITH-GRANT
                 !! '';
             self!refuse("--skill $id: $why" ~ $how);
         }
@@ -291,11 +291,11 @@ my class PackageInTheMaking {
     # goes in as more of what is already known, and the run is asked to end
     # with a report.  It grants nothing and moves no limit.
     method tell-the-step {
-        self!refuse('--recall names reports for a step: give --step too') if $!g.step eq '' && $!g.recall;
+        self!refuse(RECALL-NEEDS-A-STEP) if $!g.step eq '' && $!g.recall;
         return if $!g.step eq '';
         # an agent that touches no files acts on a step of the place it was asked in
         $!step-place = $!place || place-of(resolve-workspace($!g.workspace)[0]);
-        self!refuse("--step {$!g.step}: an operation lives in a repository, and this run works in none")
+        self!refuse(a-step-needs-a-repository($!g.step))
             if $!step-place eq '';
         %!dossier = compile-dossier($!step-place, $!g.step, named => $!g.recall.List);
         self!refuse("--step {$!g.step}: {%!dossier<error>}") if %!dossier<error>;
@@ -313,8 +313,8 @@ my class PackageInTheMaking {
     method name-the-output-schema {
         return if $!g.schema eq '';
         my %by = (%!m<outputSchemas> // {})<byProcedure> // {};
-        self!refuse("{$!agent.id} names no output schema '{$!g.schema}'"
-            ~ (%by ?? "; it names {%by.keys.sort.join(', ')}" !! '')) unless %by{$!g.schema}:exists;
+        self!refuse(it-names-no-such-output-schema($!agent.id, $!g.schema, %by.keys.sort))
+            unless %by{$!g.schema}:exists;
         %!wp<outputSchema> = ~%by{$!g.schema};
     }
 

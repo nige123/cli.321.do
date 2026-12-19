@@ -14,6 +14,7 @@ use Do321::Run::Curate;
 use Do321::Skill::Promote;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
+use Do321::CLI::Command::Lessons::Words;
 
 #| `321 lessons`, asked once: the place it is asked in, the policy that
 #| says what that place may draw on, the words after the verb, the form
@@ -41,13 +42,12 @@ my class LessonsCommand {
     }
 
     method answer-where-there-is-no-repository(Str $sub --> Int) {
-        return no-place($!env, 'there is nowhere to keep a lesson', 'lessons') unless $sub eq 'list';
+        return no-place($!env, NOWHERE-TO-KEEP-A-LESSON, 'lessons') unless $sub eq 'list';
         if $!json { $!w.say(encode-json(%( place => Nil, lessons => [] ))); return 0 }
         return 0 if $!g.brief;
-        learn-say($!env, [header('lessons', 'no repository here'), '',
-            'A lesson is kept in the repository it was learnt in, as a file under .321/lessons, '
-                ~ 'and is told to work there. This directory is in no repository.', '',
-            next-text('see a repository\'s lessons', '321 --workspace <repo> lessons')]);
+        learn-say($!env, [header('lessons', NO-REPOSITORY-HERE), '',
+            WHERE-A-LESSON-IS-KEPT, '',
+            next-text(SEE-A-REPOSITORYS-LESSONS, LESSONS-OF-A-NAMED-REPOSITORY)]);
         return 0;
     }
 
@@ -63,9 +63,8 @@ my class LessonsCommand {
     method need-lesson(Str $id) {
         my $l = lessons-in-reach($!place, %!policy).first({ (.<id> // '') eq $id });
         without $l {
-            $!env.stderr.say("321: no lesson in {place-name($!place)}, "
-                ~ "or in a knowledge store it may draw on, is called '$id'");
-            $!env.stderr.say(next-text('see the ones there are', '321 lessons'));
+            $!env.stderr.say(no-lesson-is-called(place-name($!place), $id));
+            $!env.stderr.say(next-text(SEE-THE-ONES-THERE-ARE, '321 lessons'));
         }
         $l;
     }
@@ -73,15 +72,15 @@ my class LessonsCommand {
     #| What the runs with a lesson and without it show, in a line.
     method verdict(%c --> Str) {
         unless %c<enough> {
-            return "applied to {many-of(%c<with><runs>, 'run')}; {MIN-SAMPLE} with it and {MIN-SAMPLE} comparable "
-                ~ "without are needed before anything can be said";
+            return too-few-runs-to-say(%c<with><runs>, MIN-SAMPLE);
         }
-        my sub rate(%x) { %x<runs> ?? (100 * %x<finished> / %x<runs>).round ~ '% finished' !! '' }
-        my sub cost(%x) { %x<median-usd>.defined ?? 'median ' ~ money(%x<median-usd>) !! 'cost unknown' }
-        "with it: {%c<with><runs>} runs, {rate(%c<with>)}, {cost(%c<with>)}, "
-            ~ "median {duration(%c<with><median-seconds> // 0)}. "
-            ~ "Without: {%c<without><runs>} runs, {rate(%c<without>)}, {cost(%c<without>)}, "
-            ~ "median {duration(%c<without><median-seconds> // 0)}."
+        my sub rate(%x) { %x<runs> ?? percent-finished((100 * %x<finished> / %x<runs>).round) !! '' }
+        my sub cost(%x) { %x<median-usd>.defined ?? median-cost(money(%x<median-usd>)) !! COST-UNKNOWN }
+        runs-with-it(%c<with><runs>, rate(%c<with>), cost(%c<with>),
+                duration(%c<with><median-seconds> // 0))
+            ~ ' '
+            ~ runs-without-it(%c<without><runs>, rate(%c<without>), cost(%c<without>),
+                duration(%c<without><median-seconds> // 0))
     }
 
     method list-them(--> Int) {
@@ -129,19 +128,17 @@ my class LessonsCommand {
 
     method list-on-the-screen(@ls, @stores, @work --> Int) {
         my $mine = @ls.grep({ (.<owner> // '') eq '' }).elems;
-        my $more = @ls.elems > $mine ?? ", {@ls.elems - $mine} more it may draw on" !! '';
-        my $kept = $mine ?? many-of($mine, 'lesson') !! 'none yet';
-        my @l = header('lessons', $kept ~ " in {place-name($!place)}" ~ $more), '';
+        my $more = @ls.elems > $mine ?? more-it-may-draw-on(@ls.elems - $mine) !! '';
+        my $kept = lessons-kept-in($mine, place-name($!place));
+        my @l = header('lessons', $kept ~ $more), '';
         for @ls -> %x { @l.append: self.lines-of-a-lesson(%x, @work) }
         @l.push: '' if @ls;
         for @stores -> %s { @l.append: self.rows-on-a-store(%s) }
         @l.push: '' if @stores;
         @l.append: self.a-skill-worth-making;
         @l.push: @ls
-            ?? next-text('see whether one helps: the runs with it against the runs without',
-                "321 lessons show {@ls[0]<id>}")
-            !! next-text('add one; it is tried from the next run here that it applies to',
-                '321 lessons add --agent <agent> <what was learnt...>');
+            ?? next-text(SEE-WHETHER-ONE-HELPS, "321 lessons show {@ls[0]<id>}")
+            !! next-text(ADD-ONE-TO-TRY, HOW-TO-ADD-ONE-FOR-AN-AGENT);
         learn-say($!env, @l);
         return 0;
     }
@@ -150,8 +147,8 @@ my class LessonsCommand {
     method lines-of-a-lesson(%x, @work --> List) {
         my $n = @work.grep({ .place eq $!place && %x<id> (elem) .lessons }).elems;
         my $state = lesson-expired(%x) ?? 'expired' !! %x<state>;
-        my $whose = (%x<owner> // '') ne '' ?? "of {%x<owner>}; " !! '';
-        my $applied = "{scope-text(%x)}; applied to {many-of($n, 'run')}" ~ ($n ?? ' here' !! '');
+        my $whose = (%x<owner> // '') ne '' ?? of-its-owner(%x<owner>) !! '';
+        my $applied = applied-to-runs(scope-text(%x), $n);
         (sprintf('  %-7s %-9s %s', %x<id>, $state, $whose ~ $applied),
          |wrap-at(%x<text>, 66).map({ (' ' x 10) ~ $_ }));
     }
@@ -161,9 +158,9 @@ my class LessonsCommand {
     method rows-on-a-store(%s --> List) {
         my $kept-in = %s<path>.subst(($*HOME // '').Str, '~');
         my $placed = (%s<providers>:exists)
-            ?? "; a run told its lessons is placed only on {@(%s<providers> // []).join(', ') || 'no provider'}"
+            ?? placed-only-on(@(%s<providers> // []))
             !! '';
-        row-lines("{%s<name>}:", "a knowledge store this repository may draw on, kept in {$kept-in}" ~ $placed);
+        row-lines("{%s<name>}:", a-store-it-may-draw-on($kept-in) ~ $placed);
     }
 
     #| Enough kept lessons for one agent to make a skill worth writing: the
@@ -171,8 +168,7 @@ my class LessonsCommand {
     method a-skill-worth-making(--> List) {
         my $ready = skill-ready($!place).sort(*.key).first;
         return () without $ready;
-        (next-text("{$ready.value.elems} lessons {$ready.key.uc} learnt here are kept: "
-                ~ 'make them a skill of yours, to use anywhere',
+        (next-text(enough-kept-to-make-a-skill($ready.value.elems, $ready.key.uc),
             "321 skills make {$ready.key}-ways {$ready.value.join(' ')}"),);
     }
 
@@ -187,12 +183,11 @@ my class LessonsCommand {
         if $!g.brief { $!w.say(brief-line(.<id>, .<was>, .<state>)) for @moved; return 0 }
         my @rows = @moved
             ?? @moved.map({ |row-lines("{.<id>}:", "{.<was>} -> {.<state>}: {.<history>[*-1]<why>}") })
-            !! row-lines('the runs:', "no lesson on trial here has {MIN-SAMPLE} judged runs either way yet; "
-                ~ "a person's keep or revert is never moved");
-        my $how-many = @moved ?? many-of(@moved.elems, 'lesson') ~ ' moved' !! 'nothing moved';
+            !! row-lines('the runs:', no-lesson-has-enough-judged-runs(MIN-SAMPLE));
+        my $how-many = how-many-lessons-moved(@moved.elems);
         learn-say($!env, [header('lessons review', $how-many), '',
             |@rows, '',
-            next-text('see them all', '321 lessons')]);
+            next-text(SEE-THEM-ALL, '321 lessons')]);
         return 0;
     }
 
@@ -203,7 +198,7 @@ my class LessonsCommand {
         while @!a && @!a[0].starts-with('--') {
             my $f = @!a.shift;
             my $v = (@!a.shift // '').Str;
-            return usage-error($!env, 'lessons', "$f needs a value") if $v eq '';
+            return usage-error($!env, 'lessons', the-option-needs-a-value($f)) if $v eq '';
             given $f {
                 when '--agent'   { %scope<agent> = $v }
                 when '--skill'   { %scope<skill> = $v }
@@ -220,8 +215,7 @@ my class LessonsCommand {
 
     #| A word `lessons add` does not take: said, with the help.
     method not-an-option-of-add($f --> Int) {
-        usage-error($!env, 'lessons',
-            "add takes --agent, --skill, --to, --expires, --from, --when and --because, not '$f'");
+        usage-error($!env, 'lessons', add-does-not-take($f));
     }
 
     #| Where a lesson is kept and whose it then is: this repository, or
@@ -234,8 +228,8 @@ my class LessonsCommand {
         my $store = stores-for(%!policy, $!place).first({ .<name> eq $to });
         return self.no-store-to-keep-it-in($to) without $store;
         unless $store<path>.IO.d {
-            return self.fail-line("the directory $to is kept in is not there: {$store<path>}",
-                'see what this repository may draw on', '321 lessons');
+            return self.fail-line(the-directory-it-is-kept-in-is-missing($to, $store<path>),
+                SEE-WHAT-IT-MAY-DRAW-ON, '321 lessons');
         }
         ($store<path>, $to);
     }
@@ -245,10 +239,9 @@ my class LessonsCommand {
     method no-store-to-keep-it-in(Str $to --> Int) {
         my $known = knowledge-stores(%!policy)[0].first({ .<name> eq $to });
         my $why = $known.defined
-            ?? "$to does not list this repository among the places that may draw on it, "
-                ~ "so nothing learnt here is kept there"
-            !! "policy names no knowledge store called '$to'";
-        self.fail-line($why, 'see what this repository may draw on', '321 lessons');
+            ?? the-store-does-not-list-this-repository($to)
+            !! policy-names-no-such-store($to);
+        self.fail-line($why, SEE-WHAT-IT-MAY-DRAW-ON, '321 lessons');
     }
 
     method add-one(--> Int) {
@@ -257,7 +250,7 @@ my class LessonsCommand {
         my %scope = $said<scope>;
         my ($from, $when, $because, $to, $expires) = $said<from when because to expires>;
         unless @!a {
-            return usage-error($!env, 'lessons', 'say what was learnt: 321 lessons add [--agent NAME] <words...>');
+            return usage-error($!env, 'lessons', SAY-WHAT-WAS-LEARNT);
         }
         my $kept = self.where-to-keep($to);
         return $kept if $kept ~~ Int;
@@ -270,8 +263,8 @@ my class LessonsCommand {
         my %l = (try add-lesson($keep-in, @!a.join(' '), %scope, %provenance,
             :$when, :$because, :$expires, :$owner)) // %();
         if $! {
-            $!env.stderr.say("321: nothing was kept: {$!.message}");
-            $!env.stderr.say(next-text('say it again without the secret', '321 lessons add [--agent NAME] <words...>'));
+            $!env.stderr.say(nothing-was-kept($!.message));
+            $!env.stderr.say(next-text(SAY-IT-AGAIN-WITHOUT-THE-SECRET, HOW-TO-ADD-A-LESSON));
             return EXIT-USAGE;
         }
         if $!json { $!w.say(encode-json(%l)); return 0 }
@@ -282,26 +275,24 @@ my class LessonsCommand {
     #| A lesson just added: what it says and applies to, its trial, where
     #| it is kept, and who may be told it.
     method say-the-lesson-added(%l, $owner, $expires --> Int) {
-        my $applies = $owner ne '' ?? ", wherever $owner is drawn on" !! ", in {place-name($!place)}";
-        my $runs = $owner ne '' ?? 'that may draw on it' !! 'here';
+        my $applies = $owner ne '' ?? wherever-it-is-drawn-on($owner) !! in-this-repository(place-name($!place));
+        my $runs = $owner ne '' ?? RUNS-THAT-MAY-DRAW-ON-IT !! RUNS-HERE;
         my $kept-in = $owner ne ''
-            ?? "{self.in-repo(%l<file>)}, which is {$owner}'s own; 321 commits nothing"
-            !! "{self.in-repo(%l<file>)}, this repository's own; it reaches the people who work here "
-                ~ "when it is committed, and 321 commits nothing";
+            ?? kept-in-a-stores-own(self.in-repo(%l<file>), $owner)
+            !! kept-in-this-repositorys-own(self.in-repo(%l<file>));
         learn-say($!env, [header('lessons add', %l<id>), '', |row-lines('lesson:', %l<text>),
             |row-lines('applies to:', scope-text(%l) ~ $applies),
-            |row-lines('state:', 'on trial: runs ' ~ $runs
-                ~ ' that it applies to are given it as advice, and record that they were'),
+            |row-lines('state:', on-trial-for-runs($runs)),
             |row-lines('kept in:', $kept-in),
-            |row-lines('who may be told:', lesson-access(%l, %!policy)),
-            |($expires ne '' ?? row-lines('until:', "$expires; after that no run is told it") !! ()), '',
-            next-text('after a few runs, see whether it helps', "321 lessons show {%l<id>}")]);
+            |row-lines(WHO-MAY-BE-TOLD, lesson-access(%l, %!policy)),
+            |($expires ne '' ?? row-lines('until:', until-then-no-longer($expires)) !! ()), '',
+            next-text(AFTER-A-FEW-RUNS-SEE-WHETHER-IT-HELPS, "321 lessons show {%l<id>}")]);
         return 0;
     }
 
     #| Show, keep, revert and remove each speak of one lesson, by its id.
     method with-the-one-named(Str $sub --> Int) {
-        return usage-error($!env, 'lessons', "say which lesson: 321 lessons $sub ID") unless @!a;
+        return usage-error($!env, 'lessons', say-which-lesson-to($sub)) unless @!a;
         my %l = (self.need-lesson(@!a[0]) // return EXIT-USAGE).Hash;
         given $sub {
             when 'show'            { self.show-one(%l) }
@@ -322,10 +313,10 @@ my class LessonsCommand {
         learn-say($!env, [header('lessons show', %l<id>), '', |row-lines('lesson:', %l<text>),
             |self.rows-on-what-it-is(%l),
             |row-lines('evidence:', self.verdict(%c)),
-            |row-lines('the runs say:', judge-lesson(%l, @work)<why>),
+            |row-lines(THE-RUNS-SAY, judge-lesson(%l, @work)<why>),
             |self.rows-on-what-was-decided(%l),
-            |row-lines('mind:', 'the runs are not a controlled trial: other things may differ between them'), '',
-            next-text('yours to say', "321 lessons keep {%l<id>}    or    321 lessons revert {%l<id>}")]);
+            |row-lines('mind:', NOT-A-CONTROLLED-TRIAL), '',
+            next-text(YOURS-TO-SAY, keep-it-or-revert-it(%l<id>))]);
         return 0;
     }
 
@@ -347,15 +338,14 @@ my class LessonsCommand {
     #| skills made of it.
     method rows-on-what-it-is(%l --> List) {
         my $owned = (%l<owner> // '') ne '';
-        my $where = $owned ?? ", wherever {%l<owner>} is drawn on" !! ", in {place-name($!place)}";
+        my $where = $owned ?? wherever-it-is-drawn-on(%l<owner>) !! in-this-repository(place-name($!place));
         my %p = %l<provenance> // {};
         my @l;
         @l.append: row-lines('applies to:', scope-text(%l) ~ $where);
         @l.append: row-lines('state:', self.state-of(%l));
-        @l.append: row-lines('owner:', lesson-owner(%l) ~ ($owned ?? ', a knowledge store' !! ', this repository'));
-        @l.append: row-lines('label:', lesson-label(%l) ~ ' to its owner; '
-            ~ 'what is made from it stays so unless a person makes a shared skill of it');
-        @l.append: row-lines('who may be told:', lesson-access(%l, %!policy));
+        @l.append: row-lines('owner:', its-owner-in-words(lesson-owner(%l), a-knowledge-store => $owned));
+        @l.append: row-lines('label:', labelled-to-its-owner(lesson-label(%l)));
+        @l.append: row-lines(WHO-MAY-BE-TOLD, lesson-access(%l, %!policy));
         @l.append: row-lines('kept in:', self.in-repo(%l<file>));
         @l.append: row-lines('came from:', came-from(%p));
         @l.append: row-lines('in skill:', @(%l<skills> // []).join(', ')) if @(%l<skills> // []);
@@ -364,8 +354,8 @@ my class LessonsCommand {
 
     #| A lesson's state, and when it expires or expired.
     method state-of(%l --> Str) {
-        return "{%l<state>}, and expired on {%l<expires>}: no run is told it" if lesson-expired(%l);
-        %l<state> ~ ((%l<expires> // '') ne '' ?? ", until {%l<expires>}" !! '');
+        return expired-and-told-to-no-run(%l<state>, %l<expires>) if lesson-expired(%l);
+        %l<state> ~ ((%l<expires> // '') ne '' ?? until-it-expires(%l<expires>) !! '');
     }
 
     #| What people decided of a lesson, in the order they decided it.
@@ -380,11 +370,11 @@ my class LessonsCommand {
         if $!json { $!w.say(encode-json(%n)); return 0 }
         if $!g.brief { $!w.say(brief-line(%n<id>, %n<state>)); return 0 }
         my $now = $sub eq 'keep'
-            ?? 'kept: it goes on being given to the runs here that it applies to'
-            !! 'reverted: no run is given it; it stays on record, and keep puts it back';
+            ?? NOW-KEPT-AND-STILL-GIVEN
+            !! NOW-REVERTED-AND-ON-RECORD;
         learn-say($!env, [header("lessons $sub", %n<id>), '', |row-lines('lesson:', %n<text>),
             |row-lines('now:', $now), '',
-            next-text('see them all', '321 lessons')]);
+            next-text(SEE-THEM-ALL, '321 lessons')]);
         return 0;
     }
 
@@ -393,9 +383,9 @@ my class LessonsCommand {
         if $!json { $!w.say(encode-json(%( id => %l<id>, removed => True ))); return 0 }
         if $!g.brief { $!w.say(brief-line(%l<id>, 'removed')); return 0 }
         learn-say($!env, [header('lessons remove', %l<id>), '', |row-lines('removed:', %l<text>),
-            |row-lines('runs:', 'the runs that were given it still say so'),
-            |row-lines('mind:', 'where its file was committed, the history of that repository still holds it'), '',
-            next-text('see what is left', '321 lessons')]);
+            |row-lines('runs:', THE-RUNS-GIVEN-IT-STILL-SAY-SO),
+            |row-lines('mind:', ITS-HISTORY-STILL-HOLDS-IT), '',
+            next-text(SEE-WHICH-LESSONS-ARE-LEFT, '321 lessons')]);
         return 0;
     }
 }
@@ -405,23 +395,23 @@ my class LessonsCommand {
 #| and when.
 my sub came-from(%p --> Str) {
     my $source = %p<from> eq 'outcome' | 'steer' ?? from-what-was-said-of-a-run(%p)
-        !! %p<from> eq 'run' ?? "run {%p<runId>}"
-        !! 'a person';
+        !! %p<from> eq 'run' ?? came-from-the-run(%p<runId>)
+        !! CAME-FROM-A-PERSON;
     $source ~ ", {%p<by> // '?'}, {%p<at> // '?'}";
 }
 
 #| A lesson made of what was said of a run, or of what a person had to
 #| tell it: which run, how it ended, and what it ran on.
 my sub from-what-was-said-of-a-run(%p --> Str) {
-    my $said = %p<from> eq 'steer' ?? 'what a person had to tell run ' !! 'what was said of run ';
+    my $said = %p<from> eq 'steer' ?? what-a-person-had-to-tell-run(%p<runId>) !! what-was-said-of-run(%p<runId>);
     my $model = (%p<model> // '') ne '' ?? " {%p<model>}" !! '';
-    my $ran-on = (%p<harness> // '') ne '' ?? ", run on {%p<harness>}" ~ $model !! '';
-    $said ~ "{%p<runId>} ({%p<outcome>}" ~ $ran-on ~ ')';
+    my $ran-on = (%p<harness> // '') ne '' ?? run-on-the-harness(%p<harness>) ~ $model !! '';
+    $said ~ " ({%p<outcome>}" ~ $ran-on ~ ')';
 }
 
 #| One decision on a lesson: what it became, who said so, when, and why.
 my sub a-decision($d --> Str) {
-    "{$d<state>} by {$d<by> // 'a person'}, {$d<at>}" ~ (($d<why> // '') ne '' ?? ": {$d<why>}" !! '');
+    a-decision-in-words($d<state>, $d<by>, $d<at>) ~ (($d<why> // '') ne '' ?? ": {$d<why>}" !! '');
 }
 
 #| `321 lessons`: what agents have learnt in this repository.  Add one,
@@ -436,7 +426,7 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) is export {
     my %policy = (try trust-of($env).policy) // %();
     my $sub = @a ?? @a.shift !! 'list';
     unless $sub eq 'list' | 'add' | 'show' | 'keep' | 'revert' | 'remove' | 'review' {
-        return usage-error($env, 'lessons', "it is add, show, keep, revert, remove or review, not '$sub'");
+        return usage-error($env, 'lessons', not-a-lessons-word($sub));
     }
     LessonsCommand.new(:$env, :$g, home => home-of($env), :$place, :%policy, :@a, :$json).answer($sub);
 }

@@ -10,6 +10,7 @@ use Do321::Learn;
 use Do321::Learn::Value;
 use Do321::CLI::Env;
 use Do321::CLI::Workspace;
+use Do321::CLI::Learnt::Words;
 
 sub learn-say(Env $env, @lines) is export { $env.stdout.say($_) for @lines }
 
@@ -21,41 +22,40 @@ sub place-here(Global $g --> Str) is export { place-of(resolve-workspace($g.work
 
 #| What to say, and the one thing to do, where there is no repository.
 sub no-place(Env $env, Str $what, Str $then --> Int) is export {
-    $env.stderr.say("321: this directory is in no repository, so $what");
-    $env.stderr.say(next-text('work from inside the repository, or name it', "321 --workspace <repo> $then"));
+    $env.stderr.say(this-directory-is-in-no-repository($what));
+    $env.stderr.say(next-text(WORK-FROM-INSIDE-THE-REPOSITORY, the-command-with-its-repository-named($then)));
     EXIT-USAGE;
 }
 
-sub since-text(Int $days --> Str) is export { $days == 1 ?? 'the last day' !! "the last $days days" }
+sub since-text(Int $days --> Str) is export { $days == 1 ?? THE-LAST-DAY !! the-last-days($days) }
 
 #| What a set of runs came to, as rows a person reads.
 sub sum-rows(%s --> List) is export {
     my @r;
     my $spend = %s<priced-runs>
-        ?? money(%s<usd>) ~ ", reported by the harness for {many-of(%s<priced-runs>, 'run')}"
-        !! 'nothing reported';
-    $spend ~= "; {many-of(%s<unpriced-runs>, 'run')} reported no cost: unknown, not free" if %s<unpriced-runs>;
-    $spend ~= "; {many-of(%s<modelless-runs>, 'run')} used no model" if %s<modelless-runs>;
+        ?? spent-as-the-harness-reported(money(%s<usd>), %s<priced-runs>)
+        !! NO-SPEND-REPORTED;
+    $spend ~= some-reported-no-cost(%s<unpriced-runs>) if %s<unpriced-runs>;
+    $spend ~= some-used-no-model(%s<modelless-runs>) if %s<modelless-runs>;
     @r.append: row-lines('spent:', $spend);
     my $tokens = %s<token-runs>
-        ?? count-text(%s<tokens>) ~ " over {many-of(%s<token-runs>, 'run')} that reported them"
-        !! 'not reported';
+        ?? tokens-over-the-runs-that-reported(count-text(%s<tokens>), %s<token-runs>)
+        !! A-FIGURE-NOT-REPORTED;
     @r.append: row-lines('tokens:', $tokens);
-    my $retries = %s<retries> ?? ", {many-of(%s<retries>, 'retry').subst('retrys', 'retries')}" !! '';
-    @r.append: row-lines('time:', duration(%s<seconds>) ~ " of agent time over {many-of(%s<runs>, 'run')}" ~ $retries);
+    my $retries = %s<retries> ?? retries-as-well(%s<retries>) !! '';
+    @r.append: row-lines('time:', agent-time-over-the-runs(duration(%s<seconds>), %s<runs>) ~ $retries);
     my @said;
-    @said.push("{%s<accepted>} accepted") if %s<accepted>;
-    @said.push("{%s<corrected>} corrected") if %s<corrected>;
-    @said.push("{%s<rejected>} rejected") if %s<rejected>;
-    @said.push("{%s<unknown>} not yet said") if %s<unknown>;
-    my $outcomes = @said ?? @said.join(', ') !! 'none';
-    @r.append: row-lines('outcomes:', "{%s<finished>} of {%s<runs>} finished; " ~ $outcomes);
+    @said.push(runs-accepted(%s<accepted>)) if %s<accepted>;
+    @said.push(runs-corrected(%s<corrected>)) if %s<corrected>;
+    @said.push(runs-rejected(%s<rejected>)) if %s<rejected>;
+    @said.push(runs-not-yet-said(%s<unknown>)) if %s<unknown>;
+    my $outcomes = @said ?? @said.join(', ') !! NO-OUTCOMES-SAID;
+    @r.append: row-lines('outcomes:', finished-and-what-was-said(%s<finished>, %s<runs>, $outcomes));
     # how often a person had to drive the work by hand, where a work
     # system said; the fewer the better, and only counted where known
     if %s<driven-runs> {
-        @r.append: row-lines('stepped in:', "{many-of(%s<driven>, 'time')} on {%s<stepped-in-runs>} of the "
-            ~ "{many-of(%s<driven-runs>, 'run')} a work system reported on"
-            ~ sprintf(', %.1f a run', %s<driven> / %s<driven-runs>));
+        @r.append: row-lines('stepped in:', how-often-a-person-stepped-in(%s<driven>, %s<stepped-in-runs>,
+            %s<driven-runs>, %s<driven> / %s<driven-runs>));
     }
     @r.List;
 }

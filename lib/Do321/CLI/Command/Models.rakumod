@@ -26,6 +26,7 @@ use Do321::CLI::AgentNamed;
 use Do321::CLI::Package;
 use Do321::CLI::Render;
 use Do321::CLI::Commands;
+use Do321::CLI::Command::Models::Words;
 
 #| A harness that runs a model, and the models it reaches, as `321 models` shows them.
 my sub models-a-harness-reaches($a, @models --> Hash) {
@@ -65,30 +66,29 @@ my sub a-model-as-listed($m --> Hash) {
 my sub lines-on-a-harness-and-its-models(%r --> List) {
     my @l;
     my $version  = %r<version> ne '' ?? " {bare-version(%r<version>)}" !! '';
-    my $not-here = %r<available> ?? '' !! "   not here: {%r<reason>}";
+    my $not-here = %r<available> ?? '' !! not-here-because(%r<reason>);
     @l.push: "  {harness-label(%r<harness>)}" ~ $version ~ $not-here;
     for @(%r<models> // []) -> %m {
         my $price = %m<priceIn>.defined
-            ?? sprintf('$%.2f in, $%.2f out per million tokens', %m<priceIn>, %m<priceOut>)
-            !! 'price not recorded';
+            ?? list-price-per-million(%m<priceIn>, %m<priceOut>)
+            !! PRICE-NOT-RECORDED;
         @l.push: sprintf('    %-9s %-7s %s', %m<name>, %m<tier>, $price);
     }
     @l.push: '    reports: '
-        ~ (%r<reportsUsd> ?? 'what a run cost' !! 'tokens, and no cost: a run there is priced as unknown');
+        ~ (%r<reportsUsd> ?? REPORTS-WHAT-A-RUN-COST !! REPORTS-TOKENS-AND-NO-COST);
     @l.push: '';
     @l.List;
 }
 
 my sub say-models(Env $env, @rows, @skipped --> Int) {
-    my @l = header('models', 'what a harness here can be asked for'), '';
+    my @l = header('models', WHAT-A-HARNESS-CAN-BE-ASKED-FOR), '';
     @l.append: lines-on-a-harness-and-its-models($_) for @rows;
-    @l.push: '  no harness that runs a model is known to this 321', '' unless @rows;
-    @l.append: row-lines('prices:',
-        'list rates, for estimates only. What a run cost is on its receipt, as its harness reported it.');
+    @l.push: '  ' ~ NO-HARNESS-RUNS-A-MODEL, '' unless @rows;
+    @l.append: row-lines('prices:', PRICES-ARE-LIST-RATES);
     @l.append: row-lines('left out:', $_) for @skipped;
     @l.push: '';
     my $first = (try trust-of($env).aliases.keys.sort.head) // 'helper';
-    @l.push: next-text('see what an agent would run a request on', "321 choose $first <request...>");
+    @l.push: next-text(SEE-WHAT-AN-AGENT-WOULD-RUN-ON, "321 choose $first <request...>");
     learn-say($env, @l);
     0;
 }
@@ -101,7 +101,7 @@ sub cmd-models(Env $env, Global $g, @args --> Int) is export {
     my $json = $g.json-out || so @a.first('--json');
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
-    return usage-error($env, 'models', "there is no 'models {@a[0]}'") if @a;
+    return usage-error($env, 'models', there-is-no-models-word(@a[0])) if @a;
     my $home = home-of($env);
     my ($models, $skipped) = catalogue($home);
     my @rows = $env.adapters.all
@@ -136,25 +136,24 @@ my sub say-the-notes-of-every-harness(Env $env, @l, @known, @notes --> Int) {
         @l.append: row-lines(harness-label($h) ~ ':', notes-in-a-line(@n));
     }
     @l.push: '';
-    @l.append: row-lines('from:', 'harness documentation, the real harness asked made-up questions, and the benchmark. '
-        ~ 'Never from a run of anyone\'s work.');
+    @l.append: row-lines('from:', WHERE-THE-NOTES-COME-FROM);
     @l.push: '';
     my $first-noted = @known.first({ my $h = $_; @notes.first({ .<harness> eq $h }) }) // 'claude_code';
-    @l.push: next-text('read one harness\'s notes', "321 harness notes $first-noted");
+    @l.push: next-text(READ-ONE-HARNESS-NOTES, "321 harness notes $first-noted");
     learn-say($env, @l);
     0;
 }
 
 #| One harness's notes in a line: how many, and how many of each kind.
 my sub notes-in-a-line(@n --> Str) {
-    return 'none yet' unless @n;
+    return NO-NOTES-YET unless @n;
     my @kinds = NOTE-KINDS.map(-> $k { my $c = @n.grep({ .<kind> eq $k }).elems; $c ?? "$c $k" !! Empty });
-    many-of(@n.elems, 'note') ~ ': ' ~ @kinds.join(', ');
+    notes-by-kind(@n.elems, @kinds);
 }
 
 my sub say-nothing-is-noted(Env $env, @l, Str $name --> Int) {
-    @l.push: "nothing is noted about {harness-label($name)} in this release", '';
-    @l.push: next-text('see what it can enforce', '321 harness can');
+    @l.push: nothing-is-noted-about(harness-label($name)), '';
+    @l.push: next-text(SEE-WHAT-IT-CAN-ENFORCE, '321 harness can');
     learn-say($env, @l);
     0;
 }
@@ -162,11 +161,11 @@ my sub say-nothing-is-noted(Env $env, @l, Str $name --> Int) {
 my sub say-the-notes-of-one-harness(Env $env, @l, @notes --> Int) {
     for @notes -> %n {
         @l.append: row-lines(%n<kind> ~ ':', %n<text>);
-        @l.append: row-lines('', 'from ' ~ note-source-words(%n));
-        @l.append: row-lines('', 'so ' ~ %n<acted>) if (%n<acted> // '') ne '';
+        @l.append: row-lines('', noted-from(note-source-words(%n)));
+        @l.append: row-lines('', so-it-acted(%n<acted>)) if (%n<acted> // '') ne '';
         @l.push: '';
     }
-    @l.push: next-text('see what it can enforce', '321 harness can');
+    @l.push: next-text(SEE-WHAT-IT-CAN-ENFORCE, '321 harness can');
     learn-say($env, @l);
     0;
 }
@@ -180,7 +179,7 @@ sub cmd-harness-notes(Env $env, Global $g, @args --> Int) is export {
     @a = @a.grep({ $_ ne '--json' });
     my $name = @a[0] // '';
     my @known = $env.adapters.all.grep({ !$env.adapters.hidden{.name} }).map(*.name);
-    return usage-error($env, 'harness notes', "there is no harness '$name' ({@known.join(', ')})")
+    return usage-error($env, 'harness notes', there-is-no-such-harness($name, @known))
         if $name ne '' && $name ∉ @known;
     my @notes = harness-notes($name);
     if $json {
@@ -198,48 +197,37 @@ sub cmd-harness-notes(Env $env, Global $g, @args --> Int) is export {
         return 0;
     }
     my $title = 'harness notes' ~ ($name ne '' ?? " $name" !! '');
-    my @l = header($title, many-of(@notes.elems, 'note') ~ " in 321 {VERSION}"), '';
+    my @l = header($title, notes-in-this-release(@notes.elems, VERSION)), '';
     return say-the-notes-of-every-harness($env, @l, @known, @notes) if $name eq '';
     return say-nothing-is-noted($env, @l, $name) unless @notes;
     say-the-notes-of-one-harness($env, @l, @notes);
 }
 
 my sub say-the-recommendation(Env $env, Str $name, %r, @refused --> Int) {
-    my @l = header("harness recommend $name", 'advice from your own judged runs; nothing is chosen for you'), '';
+    my @l = header("harness recommend $name", ADVICE-FROM-YOUR-OWN-RUNS), '';
     if %r<pick> eq '' {
-        @l.push: "{glyph('no')} no harness here may have this work";
+        @l.push: no-harness-may-have-this-work();
         @l.push: "  $_" for @refused;
-        @l.push: '', next-text('see what each harness can hold', '321 harness can');
+        @l.push: '', next-text(SEE-WHAT-EACH-HARNESS-CAN-HOLD, '321 harness can');
         learn-say($env, @l);
         return EXIT-FAILED;
     }
-    @l.append: row-lines('run it on:', harness-label(%r<pick>));
+    @l.append: row-lines(RUN-IT-ON, harness-label(%r<pick>));
     @l.append: row-lines('why:', %r<why>);
     @l.push: '';
     for @(%r<harnesses> // []) -> %e {
         my $said = how-its-runs-were-judged(%e);
-        my $cost = %e<pricedRuns> ?? 'about ' ~ usd-words(%e<medianUsd>) ~ ' a run'
-                !! %e<runs>       ?? 'cost not reported'
+        my $cost = %e<pricedRuns> ?? about-so-much-a-run(%e<medianUsd>)
+                !! %e<runs>       ?? COST-NOT-REPORTED
                 !!                   '';
         @l.append: row-lines(harness-label(%e<harness>) ~ ':', $said ~ ($cost ne '' ?? "; $cost" !! ''));
     }
     @l.append: row-lines('may not:', $_) for @refused;
     @l.push: '';
-    @l.push: next-text('run it there', "321 --harness {%r<pick>} $name <request...>");
-    @l.push: 'then:  say what came of a run, so the next advice has more to go on: '
-        ~ '321 outcome <run> accepted|rejected|corrected';
+    @l.push: next-text(RUN-IT-THERE, "321 --harness {%r<pick>} $name <request...>");
+    @l.push: THEN-SAY-WHAT-CAME-OF-A-RUN;
     learn-say($env, @l);
     0;
-}
-
-#| What this agent's runs on one harness came to, in words: how many were judged, and how.
-my sub how-its-runs-were-judged(%e) {
-    return 'no runs of this agent' if %e<judged> == 0 && %e<runs> == 0;
-    return many-of(%e<runs>, 'run') ~ ', none judged' if %e<judged> == 0;
-    "%e<accepted> of %e<judged> judged accepted"
-        ~ (%e<corrected> ?? ", %e<corrected> corrected" !! '')
-        ~ (%e<rejected> ?? ", %e<rejected> rejected" !! '')
-        ~ (%e<runs> > %e<judged> ?? "; {%e<runs> - %e<judged>} not judged" !! '');
 }
 
 #| `321 harness recommend AGENT [request...]`: which harness this
@@ -249,7 +237,7 @@ sub cmd-harness-recommend(Env $env, Global $g, @args --> Int) is export {
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
     @a = @a.grep({ $_ ne '--json' });
-    return usage-error($env, 'harness recommend', 'name an agent: 321 harness recommend b1ll') if @a < 1;
+    return usage-error($env, 'harness recommend', NAME-AN-AGENT-TO-RECOMMEND-FOR) if @a < 1;
     my $name = @a[0];
     my $request = @a[1 .. *].join(' ').trim || 'work';
     my $cfg = try trust-of($env);
@@ -291,10 +279,10 @@ my sub say-nothing-here-can-run-it(Env $env, Bool $json, Str $name, Str $request
         return EXIT-FAILED;
     }
     my @l = header("choose $name", $request.subst(/\s+/, ' ', :g)), '';
-    @l.push: "{glyph('no')} nothing here can run this as asked";
+    @l.push: nothing-here-can-run-this();
     @l.push: "  $_" for @$rejections.map(*.Str);
     @l.push: '';
-    @l.push: next-text('see what each harness here can be asked for', '321 models');
+    @l.push: next-text(SEE-WHAT-EACH-HARNESS-CAN-BE-ASKED-FOR, '321 models');
     learn-say($env, @l);
     EXIT-FAILED;
 }
@@ -304,26 +292,23 @@ my sub row-on-earlier-runs($evidence --> List) {
     return () without $evidence;
     my %e = %$evidence;
     return () unless %e<usdRuns> > 0;
-    my $earlier = sprintf('about %s and %s a run, over %s that reported a cost',
-        usd-words(%e<medianUsd>),
-        duration-words(%e<medianSeconds>),
-        many-of(%e<usdRuns>, 'comparable run'));
+    my $earlier = what-earlier-runs-cost(%e<medianUsd>, duration-words(%e<medianSeconds>), %e<usdRuns>);
     row-lines('earlier:', $earlier).List;
 }
 
 my sub say-the-choice(Env $env, Global $g, Str $name, Str $request, $agent, %p --> Int) {
-    my @l = header("choose $name", $request.subst(/\s+/, ' ', :g)), subtitle('nothing was run', $agent.id), '';
-    @l.append: row-lines('would run on:', plan-words(%p) ~ profile-note(%p));
+    my @l = header("choose $name", $request.subst(/\s+/, ' ', :g)), subtitle(NOTHING-WAS-RUN, $agent.id), '';
+    @l.append: row-lines(WOULD-RUN-ON, plan-words(%p) ~ profile-note(%p));
     my $version = (%p<harnessVersion> // '') ne '' ?? " {bare-version(%p<harnessVersion>)}" !! '';
     @l.append: row-lines('harness:', harness-label(%p<harness>) ~ $version);
     @l.append: row-lines('why:', $_) for @(%p<reasons> // []);
-    @l.append: row-lines('set by you:', @(%p<overrides> // []).join(', ')) if @(%p<overrides> // []);
+    @l.append: row-lines(SET-BY-YOU, @(%p<overrides> // []).join(', ')) if @(%p<overrides> // []);
     @l.append: row-on-earlier-runs(%p<evidence>);
     @l.append: row-lines('if harder:', how-the-plan-climbs(%p));
     @l.append: row-lines('not used:', "{harness-label(.<harness>)}: {.<why>}") for @(%p<considered> // []);
     @l.push: '';
-    @l.push: next-text('run it', ('321', |$g.asked.argv, $name, $request).join(' '));
-    @l.push: 'then:  set it yourself with --profile, --model or --effort before the agent name' unless $g.asked.any;
+    @l.push: next-text(RUN-IT, ('321', |$g.asked.argv, $name, $request).join(' '));
+    @l.push: THEN-SET-IT-YOURSELF unless $g.asked.any;
     learn-say($env, @l);
     0;
 }
@@ -332,12 +317,9 @@ my sub say-the-choice(Env $env, Global $g, Str $name, Str $request, $agent, %p -
 my sub how-the-plan-climbs(%p --> Str) {
     my @ladder = @(%p<ladder> // []);
     my $max = %p<maxEscalations> // 0;
-    return 'it does not climb: the choice was made by hand' unless @ladder && $max > 0;
-    my $when = @(%p<escalateOn> // []).first('unmet_conditions')
-        ?? 'the harness fails or a done condition is unmet'
-        !! 'the harness fails';
-    my $how-far = $max == 1 ?? 'then it stops' !! "$max steps at most";
-    "one step up to {@ladder[0]<profile>}, when $when; $how-far, and never past the budget";
+    return IT-DOES-NOT-CLIMB unless @ladder && $max > 0;
+    my $on-an-unmet-condition = so @(%p<escalateOn> // []).first('unmet_conditions');
+    it-climbs-one-step(@ladder[0]<profile>, $max, :$on-an-unmet-condition);
 }
 
 #| `321 choose AGENT <request...>`: the plan a run would be pinned to,
@@ -346,7 +328,7 @@ sub cmd-choose(Env $env, Global $g, @args --> Int) is export {
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
     @a = @a.grep({ $_ ne '--json' });
-    return usage-error($env, 'choose', 'name an agent and say the request: 321 choose b1ll fix the failing test')
+    return usage-error($env, 'choose', NAME-AN-AGENT-AND-SAY-THE-REQUEST)
         if @a < 2;
     my $name = @a[0];
     my $request = @a[1 .. *].join(' ').trim;
@@ -408,7 +390,7 @@ my class HarnessVersions {
     method answer(--> Int) { $!sub eq 'check' ?? self.check !! self.promote-or-go-back }
 
     method check(--> Int) {
-        return usage-error($!env, 'harness check', "there is no harness '{@!a[0]}' here")
+        return usage-error($!env, 'harness check', there-is-no-harness-here(@!a[0]))
             if @!a && !self.named(@!a[0]).defined;
         my @rows = (@!a ?? (self.named(@!a[0]),) !! @!adapters).map(-> $ad { self.how-it-fits($ad) });
         if $!json {
@@ -447,12 +429,12 @@ my class HarnessVersions {
     }
 
     method say-the-check(@rows --> Int) {
-        my @l = header('harness check', 'the harnesses here against what 321 asks of them'), '';
+        my @l = header('harness check', HARNESSES-AGAINST-WHAT-IS-ASKED), '';
         @l.append: self!lines-on-one-harness($_) for @rows;
         my $new = @rows.first({ .<verdict> eq 'fits, not promoted' | 'fits, newer than promoted' | 'look' });
         @l.push: $new.defined
-            ?? next-text('after a run on it that you accepted, promote it', "321 harness pin {$new<harness>}")
-            !! next-text('see what each can be asked for', '321 models');
+            ?? next-text(PROMOTE-IT-AFTER-AN-ACCEPTED-RUN, "321 harness pin {$new<harness>}")
+            !! next-text(SEE-WHAT-EACH-CAN-BE-ASKED-FOR, '321 models');
         learn-say($!env, @l);
         0;
     }
@@ -466,34 +448,32 @@ my class HarnessVersions {
                 !! %r<verdict> eq 'look'           ?? glyph('unknown')
                 !!                                    glyph('no');
         my $help = @flags
-            ?? "{@flags.grep(*<documented>).elems} of {@flags.elems} flags 321 passes are in its help"
-            !! 'its help could not be read';
+            ?? flags-in-its-help(@flags.grep(*<documented>).elems, @flags.elems)
+            !! ITS-HELP-COULD-NOT-BE-READ;
         my @l;
         my $not-here = %r<available> ?? '' !! "   {%r<reason>}";
         @l.push: "  $mark {harness-label(%r<harness>)} {%r<installed>}".trim-trailing ~ $not-here;
         @l.push: '      ' ~ $help if %r<available> || @flags;
-        @l.push: "      not in its help: {@changed.join(', ')} (a run may still take it; try one before promoting)"
-            if @changed;
+        @l.push: '      ' ~ not-in-its-help(@changed) if @changed;
         @l.push: '      promoted: ' ~ self!what-stands-promoted(%r);
-        @l.push: "      kept on disk: {%r<beside>.keys.sort.join(', ')}" if %r<beside>.elems > 1;
+        @l.push: '      ' ~ kept-on-disk(%r<beside>.keys.sort) if %r<beside>.elems > 1;
         @l.push: '';
         @l.List;
     }
 
     #| The version promoted for a harness, whether 321 holds it, and the one before.
     method !what-stands-promoted(%r --> Str) {
-        return 'none yet' if %r<promoted> eq '';
-        my $which = %r<held> ?? ', and 321 runs that one'
-                 !! %r<promoted> eq %r<installed> ?? '' !! ', which is not what is installed now';
-        my $before = %r<previous> ne '' ?? "; before it {%r<previous>}" !! '';
-        %r<promoted> ~ $which ~ $before;
+        return NONE-PROMOTED-YET if %r<promoted> eq '';
+        the-version-promoted(%r<promoted>, %r<previous>,
+            held         => so %r<held>,
+            is-installed => %r<promoted> eq %r<installed>);
     }
 
     method promote-or-go-back(--> Int) {
-        return usage-error($!env, "harness $!sub", 'name the harness: 321 harness ' ~ $!sub ~ ' claude_code')
+        return usage-error($!env, "harness $!sub", name-the-harness-to($!sub))
             unless @!a;
         my $ad = self.named(@!a[0]);
-        return usage-error($!env, "harness $!sub", "there is no harness '{@!a[0]}' here") without $ad;
+        return usage-error($!env, "harness $!sub", there-is-no-harness-here(@!a[0])) without $ad;
         my $refused = $!sub eq 'pin' ?? self.promote-one($ad) !! self.go-back-one($ad);
         return $refused if $refused.defined;
         self.say-what-stands-promoted($ad);
@@ -504,13 +484,13 @@ my class HarnessVersions {
         my %c = contract-check($ad);
         my $version = (@!a[1] // %c<installed>).Str;
         if $version eq '' {
-            $!env.stderr.say("321: {$ad.name} is not here, so there is no version to promote");
+            $!env.stderr.say('321: ' ~ not-here-so-no-version-to-promote($ad.name));
             return EXIT-FAILED;
         }
         my $binary = (%c<beside>{$version} // '').Str;
         if @!a[1].defined && $version ne %c<installed> && $binary eq '' {
-            my $kept = %c<beside> ?? ", kept: {%c<beside>.keys.sort.join(', ')}" !! '';
-            $!env.stderr.say("321: {$ad.name} $version is not on this machine; installed is {%c<installed>}" ~ $kept);
+            my @kept = %c<beside> ?? %c<beside>.keys.sort !! ();
+            $!env.stderr.say('321: ' ~ that-version-is-not-on-this-machine($ad.name, $version, %c<installed>, @kept));
             return EXIT-FAILED;
         }
         %!now = promote($!home, $ad.name, $version, $binary, undocumented => @(%c<undocumented> // []));
@@ -540,16 +520,15 @@ my class HarnessVersions {
             return 0;
         }
         my @l = header("harness $!sub", "{harness-label($ad.name)} {%!now<version>}"), '';
-        @l.append: row-lines('promoted:', %!now<version> ~ ($!sub eq 'rollback' ?? ', the one promoted before' !! ''));
+        @l.append: row-lines('promoted:', promoted-now(%!now<version>, rolled-back => $!sub eq 'rollback'));
         @l.append: row-lines('runs on:', $held
-            ?? "that version, from {%!now<binary>}, whatever the command on PATH moves to"
-            !! "whatever version is installed: this harness keeps one version at a time, "
-                ~ "so 321 records {%!now<version>} and cannot hold it. To have it, install that version");
+            ?? runs-the-version-held(%!now<binary>)
+            !! runs-whatever-is-installed(%!now<version>));
         @l.append: row-lines('before it:', (%!now<previous> // {})<version>) if $before ne '';
         @l.push: '';
         @l.push: $before ne '' && $!sub eq 'pin'
-            ?? next-text('go back to the one before, if this one disappoints', "321 harness rollback {$ad.name}")
-            !! next-text('see it against what 321 asks of it', '321 harness check');
+            ?? next-text(GO-BACK-IF-THIS-ONE-DISAPPOINTS, "321 harness rollback {$ad.name}")
+            !! next-text(SEE-IT-AGAINST-WHAT-IS-ASKED, '321 harness check');
         learn-say($!env, @l);
         0;
     }

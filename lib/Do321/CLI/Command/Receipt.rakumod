@@ -9,6 +9,7 @@ use Do321::Screen::Look;
 use Do321::Run::Dir;
 use Do321::Run::Evidence;
 use Do321::CLI::Env;
+use Do321::CLI::Command::Receipt::Words;
 
 #| A run's receipt as a person reads it: what was asked, what happened,
 #| what ran it, what changed, what was checked and what was not, the
@@ -19,12 +20,12 @@ sub receipt-show(Env $env, Global $g, @args --> Int) {
     my $json = $g.json-out || so @a.first('--json');
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
-    return usage-error($env, 'receipt', 'which run? its id or the last three characters') unless @a == 1;
+    return usage-error($env, 'receipt', WHICH-RUN-TO-SHOW) unless @a == 1;
     my $home = home-of($env);
     my ($rd, $err) = find-run(@a[0], $home);
     without $rd {
         $env.stderr.say("321 receipt show: $err");
-        $env.stderr.say(next-text('see your runs and their ids', '321 status'));
+        $env.stderr.say(next-text(WHERE-THE-RUNS-AND-THEIR-IDS-ARE, '321 status'));
         return EXIT-USAGE;
     }
     default-registry($env.stderr);      # the harnesses' own names, as each adapter gives them
@@ -46,7 +47,7 @@ my sub say-the-evidence-as-records(Env $env, @s --> Int) {
 my sub say-the-evidence-as-a-screen(Env $env, $rd, %e, @s --> Int) {
     my $w = $env.stdout;
     my %r = %e<receipt>;
-    my $how-it-ended = %r ?? ", {last-word((%r<status> // '').Str)}" !! ', not ended';
+    my $how-it-ended = %r ?? ", {last-word((%r<status> // '').Str)}" !! AND-IT-HAS-NOT-ENDED;
     $w.say(header('receipt show', "{$rd.short}" ~ $how-it-ended));
     for @s -> %s {
         $w.say('');
@@ -55,8 +56,8 @@ my sub say-the-evidence-as-a-screen(Env $env, $rd, %e, @s --> Int) {
     }
     $w.say('');
     $w.say(%e<outcome>
-        ?? next-text('the receipt as a file', "321 receipt verify {$rd.receipt-file}")
-        !! next-text('say what came of it', "321 outcome {$rd.short} accepted"));
+        ?? next-text(THE-RECEIPT-AS-A-FILE, "321 receipt verify {$rd.receipt-file}")
+        !! next-text(SAY-WHAT-CAME-OF-IT, "321 outcome {$rd.short} accepted"));
     0;
 }
 
@@ -94,7 +95,7 @@ my sub receipt-verify-words(@rest --> List) {
 }
 
 #| What is said of an option `receipt verify` does not take.
-my sub not-a-verify-word($word --> Str) { "verify takes a receipt file and --key B64, not '$word'" }
+my sub not-a-verify-word($word --> Str) { verify-does-not-take($word) }
 
 #| This home's own public key, for a receipt given no other; undefined
 #| when the home has none.
@@ -107,13 +108,13 @@ my sub say-a-receipt-verified(Env $env, Str $file, $r, Str $id --> Int) {
     my $w = $env.stdout;
     $w.say(header('receipt verify', $file));
     $w.say('');
-    $w.say("{glyph('yes')} verified: the digest matches the content and the signature holds under key $id");
+    $w.say(the-receipt-is-verified($id));
     $w.say('');
     $w.say($_) for flat row-lines('receipt:', $r<receiptId>.Str),
                         row-lines('package:', $r<packageId>.Str),
                         row-lines('key:', $id.Str);
     $w.say('');
-    $w.say('That says the receipt is as it was issued; it never says the work is right.');
+    $w.say(IT-NEVER-SAYS-THE-WORK-IS-RIGHT);
     0;
 }
 
@@ -122,23 +123,23 @@ my sub say-a-receipt-verified(Env $env, Str $file, $r, Str $id --> Int) {
 my sub receipt-verify(Env $env, Global $g, @rest --> Int) {
     my ($file, $key, $not-taken) = receipt-verify-words(@rest);
     with $not-taken { return usage-error($env, 'receipt', $_) }
-    without $file { return usage-error($env, 'receipt', 'which file?') }
+    without $file { return usage-error($env, 'receipt', WHICH-FILE-TO-VERIFY) }
     my $r = try parse-json($file.IO.slurp);
     if $! || $r !~~ Associative {
-        $env.stderr.say("321 receipt verify: {$file} is not a receipt: {$!.message // 'not a JSON object'}");
-        $env.stderr.say(next-text('the last runs are listed, each with its receipt, under', '321 status'));
+        $env.stderr.say(it-is-not-a-receipt($file, $!.message // NOT-A-JSON-OBJECT));
+        $env.stderr.say(next-text(THE-LAST-RUNS-ARE-LISTED-UNDER, '321 status'));
         return EXIT-FAILED;
     }
     $key //= public-key-of-this-home($env);
     without $key {
-        $env.stderr.say("321 receipt verify: no key to check against: give --key <base64>, or make this 321's own");
-        $env.stderr.say(next-text('make one', '321 key new'));
+        $env.stderr.say(NO-KEY-TO-CHECK-AGAINST);
+        $env.stderr.say(next-text(MAKE-A-KEY, '321 key new'));
         return EXIT-USAGE;
     }
     my $id = try verify-receipt(%$r, $key);
     if $! {
         $env.stderr.say("321 receipt verify: {$file}: {$!.message}");
-        $env.stderr.say(next-text('check it against the key it was signed with', "321 receipt verify $file --key B64"));
+        $env.stderr.say(next-text(CHECK-IT-AGAINST-ITS-OWN-KEY, "321 receipt verify $file --key B64"));
         return EXIT-FAILED;
     }
     if $g.brief { $env.stdout.say(brief-line('verified', $r<receiptId>, $r<packageId>, $id)); return 0 }
@@ -149,7 +150,7 @@ my sub receipt-verify(Env $env, Global $g, @rest --> Int) {
 sub cmd-receipt(Env $env, Global $g, @args --> Int) is export {
     my $sub = @args ?? @args[0] !! '';
     return receipt-show($env, $g, @args[1 .. *]) if $sub eq 'show';
-    return usage-error($env, 'receipt', 'say what to do') if $sub eq '';
-    return usage-error($env, 'receipt', "there is no 'receipt $sub'") unless $sub eq 'verify';
+    return usage-error($env, 'receipt', SAY-WHAT-TO-DO-WITH-A-RECEIPT) if $sub eq '';
+    return usage-error($env, 'receipt', there-is-no-such-receipt-word($sub)) unless $sub eq 'verify';
     receipt-verify($env, $g, @args[1 .. *]);
 }

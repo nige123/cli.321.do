@@ -11,6 +11,7 @@ use Do321::Screen::Look;
 use Do321::Run::Plan;
 use Do321::Run::Resources;
 use Do321::Run::Dir;
+use Do321::CLI::Render::Words;
 
 #| The run as it happens: one dotted line per thing the runtime did, so
 #| a person can follow along without reading a log.  The verdict and its
@@ -31,14 +32,14 @@ my sub what-an-event-says(%e) {
         when EVENT-PROGRESS           { return what-progress-says(%p, $d) }
         when EVENT-TOOL-CALL          { return what-a-tool-call-says(%p, $d) }
         when EVENT-TOOL-RESULT        { return what-a-tool-result-says(%p, $d) }
-        when EVENT-ADAPTER-SELECTED   { return "  $d running in {%p<adapter>}" }
-        when EVENT-PROCEDURE-SELECTED { return "  $d procedure {%p<procedure>} (no model)" }
-        when EVENT-ATTEMPT-STARTED    { return (%p<attempt> // 0) > 1 ?? "  $d attempt {%p<attempt>}" !! Str }
-        when EVENT-DIRECTIVE-APPLIED  { return "  $d applied {%p<directiveId>}" }
-        when EVENT-DIRECTIVE-REJECTED { return "  $d could not apply {%p<directiveId>}: {%p<reason>}" }
-        when EVENT-PAUSED             { return "  $d paused" }
-        when EVENT-RESUMED            { return "  $d resumed" }
-        when EVENT-STOPPING           { return "  $d stopping" }
+        when EVENT-ADAPTER-SELECTED   { return "  $d {running-in-the-harness(%p<adapter>)}" }
+        when EVENT-PROCEDURE-SELECTED { return "  $d {a-procedure-with-no-model(%p<procedure>)}" }
+        when EVENT-ATTEMPT-STARTED    { return (%p<attempt> // 0) > 1 ?? "  $d {attempt-number(%p<attempt>)}" !! Str }
+        when EVENT-DIRECTIVE-APPLIED  { return "  $d {applied-the-directive(%p<directiveId>)}" }
+        when EVENT-DIRECTIVE-REJECTED { return "  $d {could-not-apply-the-directive(%p<directiveId>, %p<reason>)}" }
+        when EVENT-PAUSED             { return "  $d {THE-RUN-PAUSED}" }
+        when EVENT-RESUMED            { return "  $d {THE-RUN-RESUMED}" }
+        when EVENT-STOPPING           { return "  $d {THE-RUN-IS-STOPPING}" }
         # a denial is the run's last word: it is said once, in the receipt block
         when EVENT-DENIED             { return Str }
     }
@@ -49,7 +50,7 @@ my sub what-an-event-says(%e) {
 my sub what-progress-says(%p, $d) {
     return %p<text> if %p<text> ~~ Str && %p<text> ne '';
     return "  $d {%p<notice>}" if %p<notice> ~~ Str && %p<notice> ne '';
-    return "  {glyph('note')} instruction applied: " ~ %p<instruction> if %p<instruction> ~~ Str;
+    return "  {glyph('note')} " ~ instruction-applied(%p<instruction>) if %p<instruction> ~~ Str;
     Str;
 }
 
@@ -89,8 +90,8 @@ sub bare-version(Str $v --> Str) is export { ($v ~~ / (\d+ [ '.' \d+ ]+ <[\w.-]>
 
 #| The profile a plan ran on, in brackets; a model named by hand is said so instead.
 sub profile-note(%p --> Str) is export {
-    return ' (the model you named)' if @(%p<overrides> // []).first(*.starts-with('model '));
-    my $what = (%p<task> // '') ne '' ?? " for {%p<task>} work" !! '';
+    return THE-MODEL-YOU-NAMED if @(%p<overrides> // []).first(*.starts-with('model '));
+    my $what = (%p<task> // '') ne '' ?? for-that-kind-of-work(%p<task>) !! '';
     (%p<profile> // '') ne '' ?? " ({%p<profile>}$what)" !! '';
 }
 
@@ -162,10 +163,11 @@ my class ReceiptSaid {
         for @(%!r<evidence><resources> // []) -> %e {
             my @c = @(%e<filesChanged> // []);
             my $where = (%e<worktreeOf> // '') ne ''
-                ?? "a worktree of {%e<worktreeOf>} in {%e<path>}"
+                ?? a-worktree-of-it-in(%e<worktreeOf>, %e<path>)
                 !! (%e<path> // '').Str;
-            my $said = %e<changedThoughReadOnly> ?? "given to read, and changed: {@c.join(', ')}"
-                    !! @c ?? "changed {@c.join(', ')}" !! (%e<access> eq 'write' ?? 'nothing changed' !! 'read');
+            my $said = %e<changedThoughReadOnly> ?? given-to-read-and-changed(@c)
+                    !! @c ?? changed-these-files(@c)
+                    !! (%e<access> eq 'write' ?? NOTHING-CHANGED-THERE !! IT-WAS-ONLY-READ);
             self.row("{%e<name>}:", "$said; $where");
         }
     }
@@ -173,7 +175,7 @@ my class ReceiptSaid {
     method say-the-tool-calls {
         return unless $!verbose;
         for @(%!r<evidence><toolCalls> // []) -> %c {
-            my $state = %c<unavailable> ne '' ?? 'not performed' !! (%c<ok> ?? 'ok' !! "exit {%c<exitCode>}");
+            my $state = %c<unavailable> ne '' ?? NOT-PERFORMED !! (%c<ok> ?? 'ok' !! "exit {%c<exitCode>}");
             self.row('tool:', (%c<tool>, %c<op>, |@(%c<argv> // []), "($state)").grep(* ne '').join(' '));
         }
     }
@@ -183,14 +185,14 @@ my class ReceiptSaid {
         self.row('proposal:', "{%p<proposalId>} {%p<status>} ({%p<operation>}) {%p<proposalDigest>}");
         if %p<status> eq 'planned' {
             my $sha = (%p<revision> // {})<sha>; $sha = '' unless $sha ~~ Str;
-            self.detail("{%p<service>} -> {%p<target>} at $sha; not run: {@(%p<unperformed> // []).join(', ')}");
+            self.detail(planned-and-not-run(%p<service>, %p<target>, $sha, @(%p<unperformed> // [])));
         }
         my $note = %!r<evidence><externalAction>.defined
             ?? ((%!r<evidence><externalAction><outcome> // '') eq 'failed'
-                ?? "the plan that was approved, executed, and failed (see the receipt's externalAction)"
-                !! "the plan that was approved and executed (see the receipt's externalAction)")
-            !! 'it is a plan, not an approval, and nothing was deployed';
-        self.detail("written to {$!run-dir.add('proposal.json')}; $note");
+                ?? APPROVED-EXECUTED-AND-FAILED
+                !! APPROVED-AND-EXECUTED)
+            !! A-PLAN-NOT-AN-APPROVAL;
+        self.detail(written-to-and-what-came-of-it($!run-dir.add('proposal.json'), $note));
     }
 
     # What the run was pinned to, in a line; the reasons are a step away.
@@ -200,7 +202,7 @@ my class ReceiptSaid {
         my @climbed = @(%p<escalated> // []);
         my $first = @climbed ?? @climbed[0]<from> !! plan-words(%p);
         self.row('ran on:', $first ~ (@climbed ?? '' !! profile-note(%p)));
-        self.row('', "then {.<to>}, from attempt {.<attempt> + 1}: {.<why>}") for @climbed;
+        self.row('', then-it-climbed-to(.<to>, .<attempt> + 1, .<why>)) for @climbed;
         self.say-why-it-ran-on-that(%p) if $!verbose;
     }
 
@@ -214,16 +216,14 @@ my class ReceiptSaid {
 
     method say-the-cost {
         my $attempts = @(%!r<attempts> // []).elems;
-        my $spent = usd-words(%!r<cost><usd>) ~ ', '
-                  ~ many-of(%!r<cost><turns>.Int, 'turn') ~ ', '
-                  ~ many-of($attempts, 'attempt');
+        my $spent = spent-over-turns-and-attempts(usd-words(%!r<cost><usd>), %!r<cost><turns>.Int, $attempts);
         given %!r<cost><basis> {
-            when COST-NONE { self.row('cost:', 'none (no model was used)') if $!verbose }
-            when COST-HARNESS { self.row('cost:', "$spent, as the harness reported") }
+            when COST-NONE { self.row('cost:', NONE-FOR-NO-MODEL-WAS-USED) if $!verbose }
+            when COST-HARNESS { self.row('cost:', as-the-harness-reported($spent)) }
             when COST-UNREPORTED {
-                self.row('cost:', "unknown (a harness ran and reported none), {many-of($attempts, 'attempt')}")
+                self.row('cost:', unknown-the-harness-reported-none($attempts))
             }
-            when '' { self.row('cost:', "$spent; no basis was recorded, so this is unknown, not free") }
+            when '' { self.row('cost:', no-basis-was-recorded($spent)) }
             default { self.row('cost:', "$spent ({%!r<cost><basis>})") }
         }
     }
@@ -239,7 +239,7 @@ my class ReceiptSaid {
         ));
         # the whole transcript is one step away, and the screen says where
         my $verbose-invocation = $!invocation.subst(/ ^ '321 ' /, '321 --verbose ');
-        $!w.say("then:  $verbose-invocation   (every event and tool call)") unless $!verbose;
+        $!w.say(then-the-whole-transcript($verbose-invocation)) unless $!verbose;
     }
 }
 

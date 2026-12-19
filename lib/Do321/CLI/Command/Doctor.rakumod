@@ -12,6 +12,7 @@ use Do321::Controller;
 use Do321::Screen::Look;
 use Do321::CLI::Env;
 use Do321::CLI::Command::Trust;
+use Do321::CLI::Command::Doctor::Words;
 
 #| `321 doctor --json`: the adapters, the tools and the trust file as a document.
 my sub doctor-as-a-document(Env $env --> Int) {
@@ -58,8 +59,8 @@ my sub how-an-adapter-stands($a --> Hash) {
     my @ce = controls().grep({ control-strength(%c, $_) eq STRENGTH-ENFORCES });
     my @ca = controls().grep({ control-strength(%c, $_) eq STRENGTH-ADVISES });
     my @cn = controls().grep({ control-strength(%c, $_) eq STRENGTH-NONE });
-    my $what = "enforces {@yes.elems} of {features().elems} features"
-             ~ ($a.controls.elems > 0 ?? ", {@ce.elems} of {controls().elems} controls" !! '')
+    my $what = enforces-this-many-features(@yes.elems, features().elems)
+             ~ ($a.controls.elems > 0 ?? and-this-many-controls(@ce.elems, controls().elems) !! '')
              ~ ($a.note ne '' ?? "; {$a.note}" !! '')
              ~ (features().map({ $a.lacks($_) }).grep(* ne '').unique.map({ "; $_" }).join);
     %(
@@ -78,18 +79,18 @@ my sub how-an-adapter-stands($a --> Hash) {
 
 #| Where doctor says an adapter is: its version, built in, or why it is not here.
 my sub where-an-adapter-is($det) {
-    return "not here: {$det.reason}" unless $det.available;
-    $det.version eq 'built-in' ?? 'built in' !! $det.version;
+    return the-adapter-is-not-here($det.reason) unless $det.available;
+    $det.version eq 'built-in' ?? THE-ADAPTER-IS-BUILT-IN !! $det.version;
 }
 
 #| A tool a procedure is bound to, as doctor shows it.
 my sub how-a-tool-stands(Str $name, $t --> Hash) {
-    my ($where, $what) = 'bound', '';
+    my ($where, $what) = THE-TOOL-IS-BOUND, '';
     if $t ~~ DP {
-        $where = $t.bound ?? $t.bin !! 'not bound';
-        $what = !$t.bound ?? 'set DP_BIN to the engine\'s explicit entry point'
-            !! $t.exec ~~ EngineExecutor ?? "execute enabled on {$t.exec.allowed-targets.join(', ')} (DP_EXECUTE)"
-            !! 'execute not enabled here (DP_EXECUTE unset)';
+        $where = $t.bound ?? $t.bin !! THE-TOOL-IS-NOT-BOUND;
+        $what = !$t.bound ?? SET-DP-BIN-TO-THE-ENGINE
+            !! $t.exec ~~ EngineExecutor ?? execute-is-enabled-on($t.exec.allowed-targets)
+            !! EXECUTE-IS-NOT-ENABLED;
     }
     %(
         name  => $name,
@@ -110,7 +111,7 @@ my sub the-tools-bound-here(Env $env --> List) {
 my sub how-iz4-stands(%probe --> Hash) {
     %(
         name  => 'iz4',
-        where => (%probe<binary> ne '' ?? %probe<binary> !! 'not on PATH'),
+        where => (%probe<binary> ne '' ?? %probe<binary> !! IZ4-IS-NOT-ON-PATH),
         what  => what-iz4-does-here(%probe),
         ops   => (),
     );
@@ -120,10 +121,10 @@ my sub how-iz4-stands(%probe --> Hash) {
 my sub what-iz4-does-here(%probe --> Str) {
     if %probe<drivable> {
         my $tool = %probe<tool>.subst(/^ 'iz4/' /, '');
-        return "$tool, drivable: applied to model-driven runs in a workspace that keeps an IZ4";
+        return iz4-is-drivable($tool);
     }
-    return "cannot be driven: {%probe<reason>}; an IZ4 here is reported, not applied" if %probe<binary> ne '';
-    'an IZ4 in a workspace is reported on the receipt, not applied';
+    return iz4-cannot-be-driven(%probe<reason>) if %probe<binary> ne '';
+    AN-IZ4-IS-REPORTED-NOT-APPLIED;
 }
 
 #| What `321 doctor` found on this machine, looked at once: a row for
@@ -179,7 +180,7 @@ my class DoctorSaid {
 
     method say-the-adapters {
         my $here = @!adapters.grep(*<available>).elems;
-        my $how-many = "$here of {@!adapters.elems} here; a harness runs a model, the rest run without one";
+        my $how-many = adapters-here-of-all($here, @!adapters.elems);
         $!w.say($_) for flat row-lines('adapters:', $how-many);
         # the version column is as wide as its longest entry, so a reason never runs into what follows
         my $where-wide = (@!adapters.map(*<where>.chars).max // 0) max 22;
@@ -200,7 +201,7 @@ my class DoctorSaid {
     }
 
     method say-the-tools {
-        $!w.say($_) for flat row-lines('tools:', 'bound by explicit path, never found by guessing');
+        $!w.say($_) for flat row-lines('tools:', TOOLS-ARE-BOUND-BY-EXPLICIT-PATH);
         my $path-wide = @!tools.map(*<where>.chars).max // 10;
         for @!tools -> %t {
             $!w.say(sprintf('  %-*s  %-*s   %s', $!wide, %t<name>, $path-wide, %t<where>, %t<what>).trim-trailing);
@@ -214,25 +215,24 @@ my class DoctorSaid {
         if $!trust-err ne '' {
             $!w.say($_) for flat row-lines('trust:', $!trust-err);
             $!w.say('');
-            $!w.say(next-text('mend the trust file, then look again', '321 doctor'));
+            $!w.say(next-text(MEND-THE-TRUST-FILE, '321 doctor'));
             return EXIT-FAILED;
         }
         $!w.say($_) for flat row-lines('trust:', $!cfg.path.IO.e
-            ?? "{$!cfg.path}, {many-of($!cfg.configured.elems, 'agent')} configured"
-            !! "no file at {$!cfg.path}; only --package-dir packages can run");
+            ?? the-trust-file-and-its-agents($!cfg.path, $!cfg.configured.elems)
+            !! no-trust-file-at($!cfg.path));
         $!w.say($_) for flat row-lines('policy:', policy-text($!cfg.policy // {}));
         $!w.say('');
         $!w.say($!cfg.configured.elems
-            ?? next-text('see who you can ask', '321 agents')
-            !! next-text('configure an agent', '321 help trust'));
-        my $then-verbose = next-text('what each adapter enforces, feature by feature', '321 doctor --verbose');
+            ?? next-text(SEE-WHO-YOU-CAN-ASK, '321 agents')
+            !! next-text(CONFIGURE-AN-AGENT, '321 help trust'));
+        my $then-verbose = next-text(WHAT-EACH-ADAPTER-ENFORCES, '321 doctor --verbose');
         $!w.say($then-verbose.subst(/^ 'next:'/, 'then:')) unless $!verbose;
         my @harness-here = @!adapters.grep({ .<harness> && .<available> });
         if @harness-here && %!probe<drivable> && $!cfg.configured.elems {
             my $harnesses = @harness-here.map(*<name>).join(', ');
-            my $agents    = many-of($!cfg.configured.elems, 'agent');
             $!w.say('');
-            $!w.say(all-well('here', "$harnesses to run a model, iz4 to hold it to an IZ4, and $agents to ask."));
+            $!w.say(all-here-to-run-and-to-ask($harnesses, $!cfg.configured.elems));
         }
         0;
     }
@@ -242,7 +242,7 @@ sub cmd-doctor(Env $env, Global $g, @args --> Int) is export {
     my $json = is-in('--json', @args);
     my $verbose = is-in('--verbose', @args);
     for @args.grep({ $_ ne '--json' | '--verbose' }) -> $a {
-        return usage-error($env, 'doctor', "it takes --verbose, --json and --brief, not '$a'");
+        return usage-error($env, 'doctor', doctor-does-not-take($a));
     }
     return doctor-as-a-document($env) if $json;
     DoctorSaid.new(:$env, :$g, :$verbose).answer;

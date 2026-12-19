@@ -13,6 +13,7 @@ use Do321::CLI::Env;
 use Do321::CLI::Workspace;
 use Do321::CLI::AgentNamed;
 use Do321::CLI::HarnessOptions;
+use Do321::CLI::Command::Status::Words;
 
 #| One run's line on the status screen, from its directory under
 #| ~/.321/runs: when it started, which agent, what was asked, how it
@@ -43,16 +44,16 @@ sub when-text(Str $iso, DateTime :$now = DateTime.now --> Str) is export {
     my $d = try DateTime.new($iso);
     return '' without $d;
     my $s = ($now - $d).Int;
-    return 'just now'           if $s < 60;
+    return JUST-NOW             if $s < 60;
     my $m = $s div 60;
-    return "$m min{$m == 1 ?? '' !! 's'} ago" if $m < 60;
+    return minutes-ago($m)      if $m < 60;
     my $h = $s div 3600;
-    return "$h hour{$h == 1 ?? '' !! 's'} ago" if $h < 24;
+    return hours-ago($h)        if $h < 24;
     my $days = $now.local.Date - $d.local.Date;
-    return 'yesterday'          if $days <= 1;
-    return "$days days ago"     if $days < 7;
+    return YESTERDAY            if $days <= 1;
+    return days-ago($days)      if $days < 7;
     my $l = $d.local;
-    my $md = sprintf('%d %s', $l.day, <Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec>[$l.month - 1]);
+    my $md = sprintf('%d %s', $l.day, THE-MONTHS-IN-SHORT[$l.month - 1]);
     $l.year == $now.local.year ?? $md !! "$md {$l.year}";
 }
 
@@ -118,20 +119,20 @@ my class StatusSaid {
     }
 
     method where-this-is(--> Str) {
-        return 'no workspace (not inside a git repository)' if $!workspace eq '';
+        return NO-WORKSPACE-HERE if $!workspace eq '';
         "$!workspace ($!kind)" ~ self.how-its-iz4-is-held;
     }
 
     #| The workspace's IZ4, as a clause: absent, present, or how each
     #| harness here holds it.
     method how-its-iz4-is-held(--> Str) {
-        return ', no IZ4' unless $!iz4.defined && $!iz4.f;
-        return ', IZ4 present' unless @!harnesses;
-        ', IZ4 ' ~ @!harnesses.map({ "{.<headline>.lc} in {.<harness>}" }).join('; ');
+        return AND-NO-IZ4 unless $!iz4.defined && $!iz4.f;
+        return AND-AN-IZ4-IS-PRESENT unless @!harnesses;
+        and-how-its-iz4-is-held(@!harnesses);
     }
 
     method how-receipts-are-signed(--> Str) {
-        $!key.defined ?? "signed with key {public-part(%$!key)<keyId>}" !! 'unsigned (no key; 321 key new makes one)';
+        $!key.defined ?? signed-with-key(public-part(%$!key)<keyId>) !! UNSIGNED-NO-KEY;
     }
 
     method answer(--> Int) {
@@ -197,28 +198,28 @@ my class StatusSaid {
     method say-the-runtime {
         self.row('here:', self.where-this-is);
         self.row('agents:', @!agents
-            ?? "{@!agents.elems} configured ({trim-to(@!agents.join(', '), 40)}); trust: {$!cfg.path}"
-            !! (%!ctx<trust-exists> ?? "none configured in {$!cfg.path}" !! 'none; no trust file yet'));
-        my $bound   = %!ctx<dp-bound> ?? "dp bound ({%!ctx<dp-bin>})" !! 'dp not bound (DP_BIN unset)';
+            ?? agents-configured(@!agents.elems, trim-to(@!agents.join(', '), 40), $!cfg.path)
+            !! (%!ctx<trust-exists> ?? no-agent-configured-in($!cfg.path) !! NO-TRUST-FILE-YET));
+        my $bound   = %!ctx<dp-bound> ?? dp-is-bound(%!ctx<dp-bin>) !! DP-IS-NOT-BOUND;
         my $execute = %!ctx<dp-execute> ne ''
-            ?? "enabled for {%!ctx<dp-execute>}"
-            !! 'not enabled here (DP_EXECUTE unset)';
-        self.row('deploy:', $bound ~ '; execute ' ~ $execute);
+            ?? execute-is-enabled-for(%!ctx<dp-execute>)
+            !! EXECUTE-IS-NOT-ENABLED-HERE;
+        self.row('deploy:', the-deploy-binding($bound, $execute));
         self.row('receipts:', self.how-receipts-are-signed);
         $!w.say('');
     }
 
     method say-the-last-runs {
         if @!runs { self.say-each-of-the-last-runs }
-        else      { self.row('last runs:', 'none yet') }
+        else      { self.row('last runs:', NO-RUNS-TO-LIST-YET) }
         $!w.say('');
     }
 
     method say-each-of-the-last-runs {
-        my $more = $!total > @!runs ?? ' (321 status --runs N for more)' !! '';
-        self.row('last runs:', "{@!runs.elems} of $!total, " ~ "$!done completed" ~ $more);
+        my $more = $!total > @!runs ?? RUNS-N-FOR-MORE !! '';
+        self.row('last runs:', the-last-runs-in-words(@!runs.elems, $!total, $!done, $more));
         $!w.say(self.line-of-a-run($_)) for @!runs;
-        $!w.say('  a receipt says what ran and what changed, never that the work is right');
+        $!w.say(A-RECEIPT-NEVER-SAYS-THE-WORK-IS-RIGHT);
     }
 
     #| One run in three columns: how long ago, what was asked as it was
@@ -241,8 +242,7 @@ my class StatusSaid {
         # run shown ended completed and nothing waits on the person
         if @!runs && $!done == @!runs && !$blocked && !$running && !$failed {
             $!w.say('');
-            $!w.say(all-well('clear',
-                "the last {many-of(@!runs.elems, 'run')} completed and nothing is waiting on you."));
+            $!w.say(all-clear-nothing-is-waiting(@!runs.elems));
         }
     }
 
@@ -250,20 +250,20 @@ my class StatusSaid {
     #| that has not ended, then the last run failing; else what to ask.
     method next-step-after($blocked, $running, $failed --> Str) {
         with $blocked {
-            return next-text("a run is waiting on an answer: {.<blockedOn>}", "321 {.<agent>} {.<objective>} <answer>");
+            return next-text(a-run-is-waiting-on-an-answer(.<blockedOn>), "321 {.<agent>} {.<objective>} <answer>");
         }
         with $running {
-            return next-text('a run has not ended; its directory has the package but no receipt yet',
+            return next-text(A-RUN-HAS-NOT-ENDED,
                 "ls {$!runs.add(.<packageId>)}");
         }
         with $failed {
-            return next-text('the last run failed; its receipt names the cause. Fix that, then ask again',
+            return next-text(THE-LAST-RUN-FAILED,
                 "321 {.<agent>} {.<objective>}");
         }
         my $first = @!agents ?? @!agents[0] !! 'helper';
-        return next-text('no agent is configured yet; set one up', '321 help trust') unless @!agents;
-        return next-text('make a first run', "321 $first status") unless @!runs;
-        next-text('ask the next thing', "321 $first <request...>");
+        return next-text(NO-AGENT-IS-CONFIGURED-YET, '321 help trust') unless @!agents;
+        return next-text(MAKE-A-FIRST-RUN, "321 $first status") unless @!runs;
+        next-text(ASK-THE-NEXT-THING, "321 $first <request...>");
     }
 }
 
@@ -277,11 +277,11 @@ sub cmd-status(Env $env, Global $g, @args --> Int) is export {
     my $want = 5;
     if @args && @args[0] eq '--runs' {
         my $said = (@args[1] // '5').Str;
-        return usage-error($env, 'status', "--runs takes a number of runs, not '$said'") unless $said ~~ / ^ \d+ $ /;
+        return usage-error($env, 'status', runs-takes-a-number-of-runs($said)) unless $said ~~ / ^ \d+ $ /;
         $want = $said.Int max 1;
     }
     elsif @args && @args[0] ne '--json' {
-        return usage-error($env, 'status', "it takes --runs N, --json and --brief, not '{@args[0]}'");
+        return usage-error($env, 'status', status-does-not-take(@args[0]));
     }
     StatusSaid.new(:$env, :$g, :@args, :$want).answer;
 }

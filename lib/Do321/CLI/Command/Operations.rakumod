@@ -10,6 +10,7 @@ use Do321::CLI::Command::Operations::Links;
 use Do321::CLI::Command::Operations::Dossier;
 use Do321::CLI::Command::Operations::Steps;
 use Do321::CLI::Command::Operations::Wake;
+use Do321::CLI::Command::Operations::Words;
 
 #| The words `321 operations`: the screens over Do321::Operations.
 #| The place is the repository the command is typed in; outside one there
@@ -24,11 +25,10 @@ sub operations-command($env, Str $place, @args, Bool :$json = False, Bool :$brie
     my $o = Out.new(w => $env.stdout, e => $env.stderr, :$json, :$brief);
     my @a = @args.Array;
     my $sub = @a ?? @a.shift !! 'list';
-    my $words = 'list, new, step, use, show, dossier, due, wake, hold, release, link, links, unlink, suspend or resume';
-    return $o.fail('operations', "it is $words, not '$sub'", 'see what each does', '321 help operations')
+    return $o.fail('operations', not-an-operations-command($sub), SEE-WHAT-EACH-DOES, '321 help operations')
         unless $sub eq any(<list new step use show dossier due wake hold release link links unlink suspend resume>);
-    return $o.fail('operations', 'an operation lives in a repository, and this directory is in none',
-        'work from inside the repository, or name it', '321 --workspace <repo> operations')
+    return $o.fail('operations', NO-REPOSITORY-FOR-AN-OPERATION,
+        WORK-FROM-INSIDE-OR-NAME-IT, '321 --workspace <repo> operations')
         if $place eq '' && $sub ne 'list' | 'wake';
     given $sub {
         when 'list' { list-operations($o, $place) }
@@ -62,7 +62,7 @@ my sub list-operations(Out $o, Str $place --> Int) {
     if $o.brief { $o.say(brief-line(.<address>, .<kind>, .<steps>, .<reports>, .<latest>)) for @rows; return 0 }
     return say-no-repository-here($o) if $place eq '';
     return say-no-operation-yet($o, $place) unless @rows;
-    $o.say(header('operations', "{@rows.elems} in {place-name($place)}"), '');
+    $o.say(header('operations', how-many-operations-here(@rows.elems, place-name($place))), '');
     my $w = @rows.map(*<address>.chars).max;
     for @rows -> %r {
         $o.say(sprintf("  %-{$w}s  %-8s  %-9s %-10s %s", %r<address>, %r<kind>, steps-word(%r<steps>),
@@ -73,7 +73,7 @@ my sub list-operations(Out $o, Str $place --> Int) {
         my $in-use = operation-address(%cur<operation>) ~ (%cur<step> ?? "/%cur<step>" !! '');
         $o.say(row-lines('in use', $in-use).join("\n"), '');
     }
-    $o.say(next-text('see an operation\'s steps', "321 operations show {as-typed(@rows[0]<address>)}"));
+    $o.say(next-text(SEE-AN-OPERATIONS-STEPS, "321 operations show {as-typed(@rows[0]<address>)}"));
     0;
 }
 
@@ -93,61 +93,54 @@ my sub operation-row(Str $place, %t --> Hash) {
 }
 
 my sub say-no-repository-here(Out $o --> Int) {
-    $o.say(header('operations', 'no repository here'), '',
-        'An operation is kept in the repository its work is done in, under .321/operations. '
-            ~ 'This directory is in none.', '',
-        next-text('see a repository\'s operations', '321 --workspace <repo> operations'));
+    $o.say(header('operations', NO-REPOSITORY-FOR-OPERATIONS-HERE), '', WHERE-AN-OPERATION-IS-KEPT, '',
+        next-text(SEE-A-REPOSITORYS-OPERATIONS, '321 --workspace <repo> operations'));
     0;
 }
 
 my sub say-no-operation-yet(Out $o, Str $place --> Int) {
-    $o.say(header('operations', "none yet in {place-name($place)}"), '',
-        'An operation is what agent work here set out to do, step by step. '
-            ~ 'Each action leaves a report on its step,',
-        'so later work starts knowing what earlier work found.', '',
-        next-text('start one', '321 operations new NAME --title "what it is for"'));
+    $o.say(header('operations', no-operation-yet-in(place-name($place))), '', |WHAT-AN-OPERATION-IS, '',
+        next-text(START-AN-OPERATION, '321 operations new NAME --title "what it is for"'));
     0;
 }
 
 my sub new-operation-cmd(Out $o, Str $place, @a --> Int) {
     my $title = take-opt(@a, '--title') // '';
     my $agent = take-opt(@a, '--personal');
-    my $name = @a.shift // return $o.fail('operations new', 'an operation needs a name',
-        'name it', '321 operations new paydance --title "invoice validation"');
+    my $name = @a.shift // return $o.fail('operations new', AN-OPERATION-NEEDS-A-NAME,
+        NAME-THE-OPERATION, '321 operations new paydance --title "invoice validation"');
     my $kind = $agent.defined ?? 'personal' !! 'work';
     my %t = (try new-operation($place, $name, :$title, :$kind, agent => $agent // ''))
         // return $o.fail('operations new', ~$!.message);
     if $o.json { $o.doc(%t); return 0 }
     if $o.brief { $o.say(%t<address>); return 0 }
-    my $whose = %t<kind> eq 'personal' ?? ", {%t<agent>}'s own operation" !! '';
-    $o.say(header('operations new', %t<address>), '',
-        "{glyph('yes')} Started {%t<address>}" ~ $whose ~ '. Its name is its address for life.', '',
-        next-text('give it a first step', "321 operations step $name \"what this step is for\""));
+    my $whose = %t<kind> eq 'personal' ?? an-agents-own-operation(%t<agent>) !! '';
+    $o.say(header('operations new', %t<address>), '', started-an-operation(%t<address>, $whose), '',
+        next-text(GIVE-IT-A-FIRST-STEP, "321 operations step $name \"what this step is for\""));
     0;
 }
 
 my sub use-cmd(Out $o, Str $place, @a --> Int) {
-    my $where = @a.shift // return $o.fail('operations use', 'say which operation or step',
-        'for example', '321 operations use paydance/2');
+    my $where = @a.shift // return $o.fail('operations use', SAY-WHICH-OPERATION-OR-STEP,
+        FOR-EXAMPLE, '321 operations use paydance/2');
     my %r = resolve($place, $where, current => %());
-    return $o.fail('operations use', %r<error>, 'see the operations here', '321 operations') if %r<error>;
-    return $o.fail('operations use', "%r<address> is a report; an operation or a step is put in use")
+    return $o.fail('operations use', %r<error>, SEE-THE-OPERATIONS-HERE, '321 operations') if %r<error>;
+    return $o.fail('operations use', a-report-is-not-put-in-use(%r<address>))
         if %r<kind> eq 'report';
     set-current($place, %r<operation><name>, %r<step> ?? %r<step><n>.Int !! 0);
     if $o.brief || $o.json { $o.say(%r<address>); return 0 }
-    my $rel = %r<kind> eq 'step' ?? 'A report on it' !! 'A step on it';
-    $o.say(header('operations use', %r<address>), '',
-        "{glyph('yes')} In use: %r<address>. $rel is now just its number.", '',
-        next-text('see it', '321 operations show ' ~ as-typed(%r<address>)));
+    my $rel = %r<kind> eq 'step' ?? A-REPORT-ON-IT !! A-STEP-ON-IT;
+    $o.say(header('operations use', %r<address>), '', now-in-use(%r<address>, $rel), '',
+        next-text(SEE-WHAT-IS-IN-USE, '321 operations show ' ~ as-typed(%r<address>)));
     0;
 }
 
 my sub show-cmd(Out $o, Str $place, @a --> Int) {
     my $where = @a.shift // the-one-in-use($place);
-    return $o.fail('operations show', 'say which operation or step', 'see the operations here', '321 operations')
+    return $o.fail('operations show', SAY-WHICH-OPERATION-OR-STEP, SEE-THE-OPERATIONS-HERE, '321 operations')
         without $where;
     my %r = resolve($place, $where);
-    return $o.fail('operations show', %r<error>, 'see the operations here', '321 operations') if %r<error>;
+    return $o.fail('operations show', %r<error>, SEE-THE-OPERATIONS-HERE, '321 operations') if %r<error>;
     return show-report($o, $place, %r) if %r<kind> eq 'report';
     return show-an-operation($o, $place, %r) if %r<kind> eq 'operation';
     show-a-step($o, $place, %r);
@@ -167,17 +160,17 @@ my sub show-an-operation(Out $o, Str $place, %r --> Int) {
     if $o.brief { $o.say(brief-line(.<address>, .<reports>, .<objective>, .<latest>)) for @s; return 0 }
     $o.say(header('operations show', %r<address>), '');
     $o.say(row-lines('title', %r<operation><title>).join("\n")) if %r<operation><title>;
-    my $whose = %r<operation><agent> ?? ", %r<operation><agent>'s own" !! '';
+    my $whose = %r<operation><agent> ?? the-agents-own(%r<operation><agent>) !! '';
     $o.say(row-lines('kind', %r<operation><kind> ~ $whose).join("\n"));
     $o.say(row-lines('since', %r<operation><created>).join("\n"));
     $o.say('');
     unless @s {
-        $o.say('  no steps yet', '', next-text('give it one', "321 operations step $name \"what this step is for\""));
+        $o.say(NO-STEPS-YET, '', next-text(GIVE-IT-ONE-STEP, "321 operations step $name \"what this step is for\""));
         return 0;
     }
     $o.say(sprintf("  %-4s %-10s %s", ~.<n>, many-of(.<reports>, 'report'), .<objective>)) for @s;
     $o.say('');
-    $o.say(next-text('see what a step left', "321 operations show $name/{@s[*-1]<n>}"));
+    $o.say(next-text(SEE-WHAT-A-STEP-LEFT, "321 operations show $name/{@s[*-1]<n>}"));
     0;
 }
 
@@ -198,12 +191,12 @@ my sub show-a-step(Out $o, Str $place, %r --> Int) {
     $o.say(row-lines('after', %r<step><after>.map({ "$name/$_" }).join(', ')).join("\n")) if %r<step><after>;
     $o.say('');
     unless @t {
-        $o.say('  no reports yet', '',
-            next-text('leave one from a run that ended', "321 reports record RUN --step $name/{%r<step><n>}"));
+        $o.say(NO-REPORTS-YET, '',
+            next-text(LEAVE-ONE-FROM-A-RUN-THAT-ENDED, "321 reports record RUN --step $name/{%r<step><n>}"));
         return 0;
     }
     $o.say(sprintf("  %-4s %s %s", .<seq>, status-glyph(.<status>), .<headline>)) for @t;
-    $o.say('', next-text('read a report', "321 reports show $name/{%r<step><n>}/{@t[*-1]<seq>}"));
+    $o.say('', next-text(READ-A-REPORT, "321 reports show $name/{%r<step><n>}/{@t[*-1]<seq>}"));
     0;
 }
 

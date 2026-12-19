@@ -11,6 +11,7 @@ use Do321::CLI::Command::Reports;
 use Do321::Run::Resources;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
+use Do321::CLI::Command::Terrain::Words;
 
 #| `321 resources`, asked once, with a method for each thing it can be asked.
 my class ResourcesCommand {
@@ -28,7 +29,7 @@ my class ResourcesCommand {
             when 'list'   { self.list-them }
             when 'add'    { self.add-one }
             when 'remove' { self.remove-one }
-            default { return usage-error($!env, 'resources', "resources has list, add and remove, not '$sub'") }
+            default { return usage-error($!env, 'resources', resources-has-no-such-word($sub)) }
         }
     }
 
@@ -37,20 +38,18 @@ my class ResourcesCommand {
         if $!json { $!w.say(encode-json(%( schema => SCHEMA-RESOURCES, resources => [ |@r ] ))); return 0 }
         if $!g.brief { $!w.say(brief-line(.<name>, .<kind>, .<path>, .<url> // '')) for @r; return 0 }
         unless @r {
-            learn-say($!env, [header('resources', 'none yet'), '',
-                'A resource is something a run can be given besides its own directory: '
-                    ~ 'another repository, a directory, a file.', '',
-                next-text('say where one is on this machine', '321 resources add NAME PATH')]);
+            learn-say($!env, [header('resources', NO-RESOURCES-YET), '',
+                WHAT-A-RESOURCE-IS, '',
+                next-text(SAY-WHERE-ONE-IS-ON-THIS-MACHINE, '321 resources add NAME PATH')]);
             return 0;
         }
-        my @lines = header('resources', many-of(+@r, 'resource') ~ ' on this machine'), '';
+        my @lines = header('resources', resources-on-this-machine(+@r)), '';
         for @r -> %r {
-            @lines.append(row-lines(%r<name> ~ ':', "{kind-in-words(%r<kind>)} at {%r<path>}"));
-            @lines.append(row-lines('', "known as {%r<url>}")) if (%r<url> // '') ne '';
+            @lines.append(row-lines(%r<name> ~ ':', a-resource-at-its-path(kind-in-words(%r<kind>), %r<path>)));
+            @lines.append(row-lines('', known-as-its-address(%r<url>))) if (%r<url> // '') ne '';
         }
         my $name = @r[0]<name>;
-        @lines.push('', next-text('give one to a run, to read, or to change',
-            "321 --with {$name} <agent> <request...>   (--with {$name}:write to change it)"));
+        @lines.push('', next-text(GIVE-ONE-TO-A-RUN-TO-READ-OR-CHANGE, with-it-and-how-to-change-it($name)));
         learn-say($!env, @lines);
         return 0;
     }
@@ -61,12 +60,11 @@ my class ResourcesCommand {
         while @!a {
             my $f = @!a.shift;
             if $f eq '--url' { $url = self.the-address-given // return EXIT-USAGE }
-            elsif $f.starts-with('--') { return usage-error($!env, 'resources', "add takes --url, not '$f'") }
+            elsif $f.starts-with('--') { return usage-error($!env, 'resources', add-takes-only-url($f)) }
             else { @p.push($f) }
         }
         unless @p == 2 {
-            return usage-error($!env, 'resources',
-                'say its name and where it is: 321 resources add NAME PATH [--url ADDRESS]');
+            return usage-error($!env, 'resources', SAY-ITS-NAME-AND-WHERE-IT-IS);
         }
         # a checkout says what it is known by; asked only when not told
         if $url eq '' && kind-at(@p[1]) eq 'git' {
@@ -78,10 +76,10 @@ my class ResourcesCommand {
         if $!json { $!w.say(encode-json($r)); return 0 }
         if $!g.brief { $!w.say(brief-line($r<name>, $r<kind>, $r<path>, $r<url> // '')); return 0 }
         learn-say($!env, [header('resources add', $r<name>), '',
-            |row-lines('resource:', "{kind-in-words($r<kind>)} at {$r<path>}"),
+            |row-lines('resource:', a-resource-at-its-path(kind-in-words($r<kind>), $r<path>)),
             |(($r<url> // '') ne '' ?? row-lines('known as:', $r<url>) !! ()),
-            |row-lines('kept in:', '~/.321/resources.json; the path stays on this machine'), '',
-            next-text('give it to a run', "321 --with {$r<name>} <agent> <request...>")]);
+            |row-lines('kept in:', KEPT-ON-THIS-MACHINE), '',
+            next-text(GIVE-IT-TO-A-RUN, "321 --with {$r<name>} <agent> <request...>")]);
         return 0;
     }
 
@@ -90,7 +88,7 @@ my class ResourcesCommand {
     method the-address-given {
         my $url = (@!a.shift // '').Str;
         return $url if $url ne '';
-        usage-error($!env, 'resources', '--url needs the address the repository is known by');
+        usage-error($!env, 'resources', URL-NEEDS-THE-ADDRESS);
         Nil;
     }
 
@@ -106,16 +104,16 @@ my class ResourcesCommand {
     }
 
     method remove-one(--> Int) {
-        return usage-error($!env, 'resources', 'say which: 321 resources remove NAME') unless @!a == 1;
+        return usage-error($!env, 'resources', SAY-WHICH-TO-REMOVE) unless @!a == 1;
         unless remove-resource($!home, @!a[0]) {
-            $!env.stderr.say("321: no resource here is called '{@!a[0]}'");
+            $!env.stderr.say(no-resource-is-called(@!a[0]));
             return 3;
         }
         if $!json { $!w.say(encode-json(%( removed => @!a[0] ))); return 0 }
         if $!g.brief { $!w.say(brief-line(@!a[0], 'removed')); return 0 }
         learn-say($!env, [header('resources remove', @!a[0]), '',
-            "321 no longer knows where {@!a[0]} is. Nothing at that place was touched.", '',
-            next-text('see what is left', '321 resources')]);
+            no-longer-knows-where(@!a[0]), '',
+            next-text(SEE-WHAT-IS-LEFT, '321 resources')]);
         return 0;
     }
 }
