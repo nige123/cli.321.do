@@ -4,6 +4,7 @@
 use Test;
 use Do321::JSON;
 use Do321::CLI;
+use Do321::CLI::Env;
 use Do321::Run::Host;
 
 my $root = $?FILE.IO.parent.parent;

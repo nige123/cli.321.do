@@ -25,6 +25,10 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Trust;
 use Do321::CLI;
+use Do321::CLI::Env;
+use Do321::CLI::Workspace;
+use Do321::CLI::AgentNamed;
+use Do321::CLI::Package;
 use Do321::Sys;
 use Do321::Run::Dir;
 use Do321::Run::Fold;
@@ -127,7 +131,7 @@ my class RunBeingLaunched {
         private-umask();
         $!cfg = try load-trust($!trust-path ne '' ?? $!trust-path.IO !! default-trust-path());
         return $!.message if $!;
-        $!g = Do321::CLI::Global.new(:trust-path($!trust-path), :workspace($!workspace));
+        $!g = Do321::CLI::Env::Global.new(:trust-path($!trust-path), :workspace($!workspace));
         $!g.with.push($_) for @!with;
         $!g.grant.push($_) for @!grant;
         $!g.skill.push($_) for @!skill;
@@ -644,7 +648,7 @@ sub agent-words(Str $id --> Hash) {
         color       => '';
     try {
         my $cfg = load-trust(default-trust-path());
-        my $g = Do321::CLI::Global.new;
+        my $g = Do321::CLI::Env::Global.new;
         my ($agent, $err) = load-agent-named($cfg, $g, $id);
         ($agent, $err) = load-agent-named($cfg, $g, $name) without $agent;
         with $agent {

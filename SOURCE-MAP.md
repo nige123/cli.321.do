@@ -73,6 +73,39 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/CLI/Slash.rakumod` | slash commands |
 | `lib/Do321/CLI/Upgrade.rakumod` | `321 upgrade` |
 | `lib/Do321/CLI/Wire.rakumod` | the machine-facing invocation: NDJSON in, NDJSON out |
+| `lib/Do321/CLI/Env.rakumod` | what every command is handed: Env, the global options, the home, trust and runner |
+| `lib/Do321/CLI/Command/Mission.rakumod` | when the full screen is wanted, and opening Mission Control |
+| `lib/Do321/CLI/Workspace.rakumod` | which workspace a command works in |
+| `lib/Do321/CLI/Learnt.rakumod` | what the learning commands share: who, where, and the sums |
+| `lib/Do321/CLI/AgentNamed.rakumod` | loading the agent a person named, and its byline |
+| `lib/Do321/CLI/HarnessOptions.rakumod` | which harnesses can be wired, and the options for wiring |
+| `lib/Do321/CLI/Package.rakumod` | how typed words become a work package |
+| `lib/Do321/CLI/Steering.rakumod` | steering typed during a run |
+| `lib/Do321/CLI/Render.rakumod` | how a run and its receipt are printed |
+| `lib/Do321/CLI/Operator.rakumod` | the approval an operator command carries |
+| `lib/Do321/CLI/Command/Commands.rakumod` | 321 commands, and slash words from a harness |
+| `lib/Do321/CLI/Command/Key.rakumod` | 321 key and 321 version |
+| `lib/Do321/CLI/Command/Receipt.rakumod` | 321 receipt |
+| `lib/Do321/CLI/Command/Help.rakumod` | 321 help, the command |
+| `lib/Do321/CLI/Command/Status.rakumod` | 321 status |
+| `lib/Do321/CLI/Command/Run.rakumod` | 321 run --package |
+| `lib/Do321/CLI/Command/Agents.rakumod` | 321 agents, whois and an agent profile; built-in packages |
+| `lib/Do321/CLI/Command/Log.rakumod` | 321 log |
+| `lib/Do321/CLI/Command/Value.rakumod` | 321 value and 321 outcome |
+| `lib/Do321/CLI/Command/Terrain.rakumod` | 321 resources, operations, issuers, reports: the doors |
+| `lib/Do321/CLI/Command/Lessons.rakumod` | 321 lessons |
+| `lib/Do321/CLI/Command/Registry.rakumod` | 321 registry and 321 record |
+| `lib/Do321/CLI/Command/Skills.rakumod` | 321 skills |
+| `lib/Do321/CLI/Command/Upgrade.rakumod` | 321 upgrade and completion |
+| `lib/Do321/CLI/Command/Packages.rakumod` | 321 packages |
+| `lib/Do321/CLI/Command/Trust.rakumod` | 321 trust |
+| `lib/Do321/CLI/Command/Doctor.rakumod` | 321 doctor |
+| `lib/Do321/CLI/Command/Models.rakumod` | 321 models, choose, and the harness notes |
+| `lib/Do321/CLI/Command/Harness.rakumod` | 321 harness |
+| `lib/Do321/CLI/Command/Hook.rakumod` | 321 hook, the seam a harness calls |
+| `lib/Do321/CLI/Command/Controller.rakumod` | 321 controller |
+| `lib/Do321/CLI/Command/Hooks.rakumod` | 321 hooks |
+| `lib/Do321/CLI/Command/Agent.rakumod` | 321 AGENT REQUEST, a run typed by hand |
 | `lib/Do321/Controller.rakumod` | controllers: things outside a harness that say what must hold |
 | `lib/Do321/Controller/ClaudeHooks.rakumod` | what 321 knows about Claude Code's hooks |
 | `lib/Do321/Controller/Exercised.rakumod` | what the hooks really did for a project |

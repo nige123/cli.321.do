@@ -12,6 +12,7 @@ use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::CLI::Wire;
 use Do321::CLI::Help;
+use Do321::CLI::Command::Status;
 
 sub trust-file(%cfg --> IO::Path) {
     my $p = temp-dir().add('trust.json');

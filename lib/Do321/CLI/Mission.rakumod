@@ -13,7 +13,6 @@ use Do321::Sys;
 use Do321::Run::Dir;
 use Do321::Run::Fold;
 use Do321::Run::Host;
-use Do321::Deck;
 use Do321::Deck::Terminal;
 use Do321::Harness::Names;
 use Do321::Run::Words;
@@ -125,9 +124,16 @@ sub take-the-pipe-forms-after-the-word(%o, @rest) {
     @rest = @r;
 }
 
+#| The screen itself, read now that a person has asked for it: every other
+#| word of Mission Control answers without it.
+sub open-the-screen(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False --> Int) {
+    require Do321::Deck <&run-deck>;
+    run-deck(:$focus, :$welcome, :$demo);
+}
+
 #| No word: the screen on a terminal, the runs for a program that asks for records, else the help.
 sub mc-with-no-word(%o, @argv --> Int) {
-    return run-deck() if screen-allowed(@argv);
+    return open-the-screen() if screen-allowed(@argv);
     # a program asking for records gets the runs, not a screen of help
     return cmd-runs(%o) if %o<json> || %o<brief>;
     print help-text();
@@ -143,7 +149,7 @@ sub cmd-tui(%o, @rest, @argv --> Int) {
         if @rest > 1 && !(($welcome || $demo) && @rest == 2);
     return cmd-runs(%o) if %o<json> || %o<brief>;
     return usage('Mission Control runs on Linux for now; 321 tui --brief lists the runs') unless screen-supported();
-    return run-deck(:$welcome, :$demo) if screen-allowed(@argv);
+    return open-the-screen(:$welcome, :$demo) if screen-allowed(@argv);
     usage('Mission Control needs a terminal on both ends; in a pipe, 321 tui --brief lists the runs');
 }
 
@@ -482,7 +488,7 @@ sub cmd-attach(%o, @args --> Int) {
     my %l = liveness($r);
     # a lost run answers lost, with its basis, before anything else
     return say-where-it-stands(%o, $r, %l) if !screen-allowed(@*ARGS) || %o<brief> || %o<json>;
-    run-deck(:focus($r.id));
+    open-the-screen(:focus($r.id));
 }
 
 #| In a pipe, the run's phase as one record; a lost run exits as lost.

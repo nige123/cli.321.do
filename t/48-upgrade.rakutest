@@ -6,6 +6,7 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;
 use Do321::CLI::Upgrade;
+use Do321::CLI::Env;
 
 # the command, with these releases and a home of its own
 my sub cli(*@args --> List) {
@@ -102,7 +103,7 @@ subtest 'the command: a release refused is said in words, and this 321 is as it 
     my class Nothing { method get { Str }; method lines { () }; method eof { True }; method t { False }; method slurp { '' } }
     my $bin = temp-dir();
     my $f = $bin.add('321');
-    $f.spurt(fake(Do321::CLI::VERSION)); $f.chmod(0o755);
+    $f.spurt(fake(Do321::CLI::Env::VERSION)); $f.chmod(0o755);
     my $home = temp-dir();
     temp %*ENV<DO_321_HOME> = $home.Str;
     temp %*ENV<DO_321_TRUST> = $home.add('trust.json').Str;
@@ -116,7 +117,7 @@ subtest 'the command: a release refused is said in words, and this 321 is as it 
         isnt $rc, 0, "a version $why fails";
         ok $err.l.join("\n").contains('321 upgrade') && $err.l.join("\n").contains('this 321 is as it was'), 'and says why, and that nothing changed' or diag $err.l.join("\n");
     }
-    is says($f), "321 {Do321::CLI::VERSION}", 'this 321 is as it was';
+    is says($f), "321 {Do321::CLI::Env::VERSION}", 'this 321 is as it was';
     is $bin.dir.map(*.basename).sort, ('321',), 'with nothing left beside it';
 }
 

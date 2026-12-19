@@ -4,15 +4,21 @@
 use Do321::CLI::Wire;
 use Do321::Screen::Look;
 use Do321::CLI;
-use Do321::CLI::Mission;
+use Do321::CLI::Env;
+use Do321::CLI::Command::Mission;
 
 # On a terminal, a row of air above and below, and the words dressed;
 # into a pipe, the words alone.  Installed before anything is written.
 install-air();
 END settle-air();
 
-# Mission Control drives this runtime, so it is handed in rather than named
-hand-runs-to(&mc-main);
+# Mission Control drives this runtime, so it is handed in rather than named;
+# and it is read only when one of its words is asked for
+sub mission-control(@argv --> Int) {
+    require Do321::CLI::Mission <&mc-main>;
+    mc-main(@argv);
+}
+hand-runs-to(&mission-control);
 
 # A relative DO_321_HOME would mean another place to every process that
 # starts somewhere else, and nothing in a sandbox: it is made absolute once,

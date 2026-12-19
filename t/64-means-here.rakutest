@@ -14,6 +14,7 @@ use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::CLI::Wire;
 use Do321::CLI;
+use Do321::CLI::Command::Agents;
 
 # a program that is there and does nothing: /bin/true on Linux, /usr/bin/true on macOS
 my constant TRUE-BIN = ('/bin/true', '/usr/bin/true').first(*.IO.x) // '/bin/true';

@@ -9,10 +9,8 @@ unit module Do321::Harness::Names;
 
 use Do321::Protocol;
 use Do321::Harness::Adapter;
-use Do321::CLI;
+use Do321::CLI::Env;
 use Do321::Harness::Versions;
-
-my sub versions-home(--> IO::Path) { (%*ENV<DO_321_HOME> // $*HOME.add('.321').Str).IO }
 
 #| The capability report's name: what `321 harness can --json` prints.
 constant SCHEMA-HARNESS-CAPABILITIES is export = '321.harness-capabilities.v1';

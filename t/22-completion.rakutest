@@ -12,6 +12,7 @@ use Do321::CLI::Complete;
 use Do321::JSON;
 
 my $cli = $?FILE.IO.parent.parent.add('lib/Do321/CLI.rakumod').slurp;
+my $parser = $?FILE.IO.parent.parent.add('lib/Do321/CLI/Env.rakumod').slurp;   # the global options' parser
 
 # ------------------------------------------------------------- no drift
 subtest 'the registry and the dispatch table agree' => {
@@ -36,7 +37,7 @@ subtest 'the registry and the dispatch table agree' => {
 
 subtest 'every flag the registry offers is one the parser accepts' => {
     for global-flags() -> $f {
-        ok $cli.contains("when '{$f.name}'"), "the parser takes {$f.name}";
+        ok $parser.contains("when '{$f.name}'"), "the parser takes {$f.name}";
     }
 }
 
