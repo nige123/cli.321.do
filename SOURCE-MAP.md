@@ -186,6 +186,7 @@ are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 | `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod` | what a run may do: its effective grants, the exact approval, and what a person may do about a need |
 | `lib/Do321/Run/Tool.rakumod` | the bounded interface between a procedure and an outside tool |
 | `lib/Do321/Run/Words.rakumod` | the words that act on runs, the same at the terminal and in Mission Control |
+| `lib/Do321/Run/Directives.rakumod` | directives to a run under way: taken in order, applied once, summarised on the receipt |
 | `lib/Do321/Screen.rakumod` | what a command says, as values, before it is text |
 | `lib/Do321/Screen/Catalogue.rakumod` | each screen built from facts: one function a screen, nothing printed |
 | `lib/Do321/Screen/Look.rakumod` | how 321 speaks to a person: every command's words pass through it |

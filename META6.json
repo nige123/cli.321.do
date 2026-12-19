@@ -107,6 +107,7 @@
     "Do321::Sys": "lib/Do321/Sys.rakumod",
     "Do321::Deck::Terminal": "lib/Do321/Deck/Terminal.rakumod",
     "Do321::Run::Tool": "lib/Do321/Run/Tool.rakumod",
+    "Do321::Run::Directives": "lib/Do321/Run/Directives.rakumod",
     "Do321::Trust": "lib/Do321/Trust.rakumod",
     "Do321::Deck::Log": "lib/Do321/Deck/Log.rakumod",
     "Do321::CLI::Upgrade": "lib/Do321/CLI/Upgrade.rakumod",
