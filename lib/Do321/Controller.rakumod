@@ -500,9 +500,8 @@ my sub git-directory(IO::Path $g, IO::Path $dir) {
     # a worktree's .git is a file naming its own Git directory
     my $to = (try $g.slurp) // '';
     return Nil unless $to ~~ /^ 'gitdir:' \s* (\N+)/;
-    my $git = ~$0.trim.IO;
-    $git = $dir.add(~$0.trim) if $git.is-relative;
-    $git;
+    my $named = (~$0).trim.IO;
+    $named.is-relative ?? $dir.add($named.Str) !! $named;
 }
 
 #| iz4's line from the last.json in a Git directory, with a count of the

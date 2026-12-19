@@ -377,6 +377,14 @@ sub commands(IO::Path $ws) { settings($ws)<hooks>.values.map({ |@$_ }).map({ |@(
     $gd.add('iz4').add('last.json').spurt(encode-json(%( schema => 'iz4-last/1', line => '◈ IZ4: all held', unseen => 0 )));
     is iz4-last-line($wt.Str), '◈ IZ4: all held', 'and none leaves the line word for word';
     is iz4-last-line(''), '', 'no workspace: nothing';
+
+    # and the file may name it from where the worktree stands
+    my $beside = temp-dir();
+    $beside.add('tree').mkdir;
+    $beside.add('gitdir').add('iz4').mkdir;
+    $beside.add('gitdir').add('iz4').add('last.json').spurt(encode-json(%( schema => 'iz4-last/1', line => '◈ IZ4: all held' )));
+    $beside.add('tree').add('.git').spurt("gitdir: ../gitdir\n");
+    is iz4-last-line($beside.add('tree').Str), '◈ IZ4: all held', 'a worktree whose Git directory is named from where it stands';
 }
 
 # ---- every hook 321 writes calls 321, never the controller ------------------------------

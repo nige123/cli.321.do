@@ -81,7 +81,7 @@ sub result-document(
         schema  => SCHEMA-RESULT,
         command => $command,
         outcome => $outcome,
-        exit    => $exit // ($error ?? exit-for($outcome) !! exit-for($outcome)),
+        exit    => $exit // exit-for($outcome),
         data    => %data,
         ;
     %doc<dataSchema> = $dataSchema if $dataSchema ne '';
