@@ -23,7 +23,7 @@ use Do321::Harness::Versions;
 use Do321::Harness::ACP;
 
 #| Stamped at build time in the release workflow.
-constant VERSION is export = '0.24.0';
+constant VERSION is export = '0.25.0';
 
 #| Everything a command touches, so tests can substitute all of it.
 class Env is export {

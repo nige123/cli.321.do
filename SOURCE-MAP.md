@@ -15,6 +15,8 @@ Keyed by what someone wants to change. Open the first file named.
 |---|---|---|---|
 | a command's name, its sub-words or its flags | `lib/Do321/CLI/Commands.rakumod`, then its own module under `lib/Do321/CLI/Command/` (the dispatch is `lib/Do321/CLI.rakumod`; the global options are `lib/Do321/CLI/Env.rakumod`) | `t/10-cli.rakutest`, `t/22-completion.rakutest` | `lib/Do321/CLI/Help.rakumod`, `docs/commands.md` |
 | a help screen | `lib/Do321/CLI/Help.rakumod` | `t/18-help.rakutest` | |
+| a sentence 321 says: a refusal, a next step, a row's words | the `Words.rakumod` beside the module that says it (`lib/Do321/Trust/Words.rakumod` for `lib/Do321/Trust.rakumod`; Mission Control's are all in `lib/Do321/Deck/Words.rakumod`) | the tests of the module that says it | a constant's name is the sentence's own: `t/99-one-name-one-constant.rakutest` fails if two modules export one name |
+| a new command | a module under `lib/Do321/CLI/Command/`, one arm in `routine-for` in `lib/Do321/CLI.rakumod`, its line in `lib/Do321/CLI/Commands.rakumod` | `t/22-completion.rakutest`, `t/98-starts-light.rakutest` | `lib/Do321/CLI/Help.rakumod`, `lib/Do321/CLI/Complete.rakumod` |
 | how 321 paces itself or how much it holds: a timeout, a limit, a size, the welcome's timing | `lib/Do321/Settings.rakumod` | the tests of the module that uses the number | |
 | how every screen looks: title, rows, next step, marks | `lib/Do321/Screen/Look.rakumod`, `lib/Do321/Screen.rakumod` | `t/21-screen.rakutest` | `tools/snapshot-screens` |
 | a colour | `lib/Do321/Screen/Palette.rakumod` | `t/33-palette.rakutest` | |
@@ -313,5 +315,20 @@ What reads this repo from outside, and what must not move without telling its re
   promise's name (it ends `.cli.321.do`). Changing an assertion in one
   needs the owner's signed yes before it can be committed. `IZ4` holds
   the promises.
+- **A module is read when it is asked for.** `lib/Do321/CLI.rakumod` names a
+  command's module by a `require` in `routine-for`, `bin/321` hands Mission
+  Control in as a loader, and the screen is read only for `321 tui`. A
+  `use` of a command's module in the dispatch makes every start read it:
+  321 from source then takes seconds, and the commit gate's tests time
+  out. `t/98-starts-light.rakutest` keeps the door light. A `require`
+  goes in a named routine: one in a block is left out of the compiled
+  binary (ash/rakupp#356), so run a new binary from another directory.
+- **An exported name has one home.** Two modules that export a constant
+  of one name each see the other's, by the order they load
+  (ash/rakupp#357); an exported class answers to the last part of its
+  name too, so the agent registry's exception and the harness registry
+  both answer to `Registry`, and a test that loads both names the
+  harness registry in full. `t/99-one-name-one-constant.rakutest` keeps
+  the constants apart.
 - **Mission Control's tracklines** (a row an agent) are a drawing in
   `lib/Do321/Deck/Tracklines.rakumod`, not an operation, and keep that name.

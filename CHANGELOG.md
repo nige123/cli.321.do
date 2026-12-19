@@ -4,10 +4,41 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## Unreleased
+## 0.25.0, 2026-12-19
+
+Nothing a person types or a program reads has changed in this release
+but the welcome's colour: every screen, `--brief` record, `--json`
+document, receipt, exit code and file is as it was in 0.24.0. What
+changed is how the code is laid out, for the people who read it. Why,
+and what it cost, is in
+[`docs/decisions/0010-small-modules.md`](docs/decisions/0010-small-modules.md).
 
 ### Changed
 
+- The library's modules have a namespace of parts. A module lives in
+  the directory of the part of 321 it belongs to (`Harness/`, `Run/`,
+  `Operations/`, `Trust/`, `Skill/`, `Controller/`, `Deck/`, `CLI/`,
+  `Screen/`, `Protocol/`, `Learn/`, `Bench/`), and its name says so:
+  `Do321::Adapter` is `Do321::Harness::Adapter`, `Do321::RunDir` is
+  `Do321::Run::Dir`, `Do321::Acp` is `Do321::Harness::ACP`. A program
+  that loads a 321 module by name needs the new name; `SOURCE-MAP.md`
+  lists every one. The `321` command is untouched.
+- Each idea has a module of its own: 222 modules where there were
+  79. Each command of the front door is a module under `CLI/Command/`
+  and `Do321::CLI` is the dispatch (271 lines, from 5,303); each part
+  of Mission Control's screen is a module under `Deck/`; the run's
+  session is a class with a role for each thing it does; hosting a
+  run, learning, the operations' commands and the run's directives
+  have a module for each part.
+- What 321 says is apart from when it says it: 67 words modules hold
+  its sentences, each beside the module that chooses among them, and
+  `Do321::Settings` holds every number it paces or limits itself by.
+- 321 run from source starts in about a second, where 0.24.0 takes
+  two: a command's module is read when the command is asked for. The
+  compiled `321` starts in 0.17 seconds, as before.
+- `OUTCOMES` in `Do321::Learn`, what a person may say came of a run, is
+  `OUTCOMES-A-PERSON-SAYS`; `Do321::Screen::Result` keeps `OUTCOMES`
+  for what a run can end on. Every exported constant now has one home.
 - The welcome writes its count, `3 · 2 · 1 · do`, in the brand's blue,
   as `321·do` is under the mark. It was amber beside the rockets, and
   plain bold on a screen too small for them.
