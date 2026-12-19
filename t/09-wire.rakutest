@@ -194,7 +194,10 @@ for (STATUS-COMPLETED, 0, STATUS-NO-CHANGE, 0, STATUS-BLOCKED, 2, STATUS-STOPPED
     is %r<directives><gaps>.elems, 1, 'stop bypassed the gap';
 }
 
-# a signal still stops the run after stdin has closed, and the receipt says stopped
+# a signal still stops the run after stdin has closed, and the receipt says stopped.
+# The signal goes once the run has said its first event, which it does only
+# after it has begun to listen for signals, not after a guess at how long
+# starting takes (two seconds was too short on a busy machine).
 {
     my %wp = pkg('stop me later');
     my @steps = %( kind => 'await_directive' ),;
@@ -202,10 +205,13 @@ for (STATUS-COMPLETED, 0, STATUS-NO-CHANGE, 0, STATUS-BLOCKED, 2, STATUS-STOPPED
     my $pkg = $dir.add('package.json');
     $pkg.spurt(to-wire('WorkPackage', %wp) ~ "\n");
     my $receipt = $dir.add('receipt.json');
+    my $said = $dir.add('stdout');
     my %env = %*ENV, |script-env(@steps);
     my sub q(Str $s) { "'" ~ $s.subst("'", "'\\''", :g) ~ "'" }
     my @cmd = |runtime-command().map(*.Str), 'run', '--package', '-', '--package-dir', $helper.Str, '--adapter', 'fake', '--receipt', $receipt.Str;
-    my $shell = @cmd.map(&q).join(' ') ~ " < {q($pkg.Str)} > /dev/null 2>&1 & p=\$!; sleep 2; kill -TERM \$p; (sleep 15; kill -KILL \$p) 2>/dev/null & w=\$!; wait \$p; rc=\$?; kill \$w 2>/dev/null; exit \$rc";
+    my $until-it-has-spoken = "n=0; while [ ! -s {q($said.Str)} ] && [ \$n -lt 600 ]; do sleep 0.1; n=\$((n+1)); done";
+    my $shell = @cmd.map(&q).join(' ') ~ " < {q($pkg.Str)} > {q($said.Str)} 2>/dev/null & p=\$!; $until-it-has-spoken; kill -TERM \$p; "
+        ~ "(sleep 15; kill -KILL \$p) 2>/dev/null & w=\$!; wait \$p; rc=\$?; kill \$w 2>/dev/null; exit \$rc";
     my $proc = run 'bash', '-c', $shell, :%env;
     is $proc.exitcode, EXIT-STOPPED, 'SIGTERM after stdin closed stops the run: exit 3';
     my %r = load('RunReceipt', parse-json($receipt.slurp));
