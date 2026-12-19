@@ -34,7 +34,7 @@ Keyed by what someone wants to change. Open the first file named.
 | the Christmas demo, `321 tui demo` | `lib/Do321/Deck/Demo.rakumod` | `t/68-demo.rakutest` | seasonal: to take it out, remove the module, its test, the `launch` seam and `$.demo` in Deck, and `demo` in `cmd-tui` and the tui help |
 | a slash command, or a word that acts on a run | `lib/Do321/CLI/Slash.rakumod`, `lib/Do321/Run/Words.rakumod` | `t/75-slash.rakutest`, `t/30-run-words.rakutest` | |
 | how operations, steps and reports are kept | `lib/Do321/Operations.rakumod` | `t/81-operations.rakutest` | `docs/terrain.md` |
-| the `321 operations` and `321 reports` commands | `lib/Do321/CLI/Operations.rakumod` | `t/82-operations-cli.rakutest` | `lib/Do321/CLI/Help.rakumod` |
+| the `321 operations` and `321 reports` commands | `lib/Do321/CLI/Command/Operations.rakumod` | `t/82-operations-cli.rakutest` | `lib/Do321/CLI/Help.rakumod` |
 | what an agent is told for a step (its dossier) | `lib/Do321/Operations/NeedToKnow.rakumod` (what is chosen, and why), `lib/Do321/Operations/Dossier.rakumod` (how it is worded and kept) | `t/83-dossier.rakutest`, `t/89-understanding.rakutest` | `docs/terrain-measurement.md` |
 | what a sweep consolidates | `lib/Do321/Operations/Sweep.rakumod` | `t/87-sweep.rakutest` | |
 | steps set to run later, and the wake | `lib/Do321/Operations/Schedule.rakumod` | `t/85-schedule.rakutest` | |
@@ -69,7 +69,6 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/CLI/Help.rakumod` | every help screen |
 | `lib/Do321/CLI/Interactions.rakumod` | 321's own record of how it is used |
 | `lib/Do321/CLI/Mission.rakumod` | the words of Mission Control: open it, start a run, orchestrate |
-| `lib/Do321/CLI/Operations.rakumod` | the `321 operations`, `321 reports` and `321 issuers` screens |
 | `lib/Do321/CLI/Slash.rakumod` | slash commands |
 | `lib/Do321/CLI/Upgrade.rakumod` | `321 upgrade` |
 | `lib/Do321/CLI/Wire.rakumod` | the machine-facing invocation: NDJSON in, NDJSON out |
@@ -106,6 +105,14 @@ are being split (`lib/Do321/CLI.rakumod`, `lib/Do321/Deck.rakumod`,
 | `lib/Do321/CLI/Command/Controller.rakumod` | 321 controller |
 | `lib/Do321/CLI/Command/Hooks.rakumod` | 321 hooks |
 | `lib/Do321/CLI/Command/Agent.rakumod` | 321 AGENT REQUEST, a run typed by hand |
+| `lib/Do321/CLI/Command/Operations.rakumod` | the `321 operations`, `321 reports` and `321 issuers` screens |
+| `lib/Do321/CLI/Command/Operations/Answer.rakumod` | how an operations, reports or issuers command takes its options and says its answer |
+| `lib/Do321/CLI/Command/Operations/Links.rakumod` | 321 operations link, links, unlink, suspend and resume |
+| `lib/Do321/CLI/Command/Operations/Dossier.rakumod` | 321 operations dossier |
+| `lib/Do321/CLI/Command/Operations/Steps.rakumod` | 321 operations step |
+| `lib/Do321/CLI/Command/Operations/Wake.rakumod` | 321 operations due, hold, release and wake |
+| `lib/Do321/CLI/Command/Issuers.rakumod` | 321 issuers |
+| `lib/Do321/CLI/Command/Reports.rakumod` | 321 reports |
 | `lib/Do321/Controller.rakumod` | controllers: things outside a harness that say what must hold |
 | `lib/Do321/Controller/ClaudeHooks.rakumod` | what 321 knows about Claude Code's hooks |
 | `lib/Do321/Controller/Exercised.rakumod` | what the hooks really did for a project |

@@ -5,7 +5,9 @@ unit module Do321::CLI::Command::Terrain;
 use Do321::JSON;
 use Do321::CLI::Wire;
 use Do321::Screen::Look;
-use Do321::CLI::Operations;
+use Do321::CLI::Command::Operations;
+use Do321::CLI::Command::Issuers;
+use Do321::CLI::Command::Reports;
 use Do321::Run::Resources;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
@@ -139,7 +141,7 @@ sub cmd-resources(Env $env, Global $g, @args --> Int) is export {
 }
 
 #| `321 operations` and `321 reports`: agent work in this repository, step by
-#| step, and what each action left.  The screens are Do321::CLI::Operations.
+#| step, and what each action left.  The screens are Do321::CLI::Command::Operations.
 my sub operation-flags(Global $g, @args --> List) {
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
