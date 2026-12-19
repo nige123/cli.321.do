@@ -9,6 +9,7 @@ use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
 use Do321::Run::Tool;
+use Do321::Run::Directives::Words;
 
 constant BOUNDARY-NONE  = '';
 
@@ -110,10 +111,10 @@ class DirectiveState is export {
     #| Why a directive is not for this run, or is no directive at all; nothing where it is good.
     method !what-is-wrong-with-it(%dir --> Str) {
         my $ps = validate-work-directive(%dir);
-        return 'invalid directive: ' ~ $ps.Str if $ps;
-        return "directive names package {%dir<packageId>} but this run is {$!session.wp<packageId>}"
+        return it-is-no-directive($ps.Str) if $ps;
+        return it-names-another-package(%dir<packageId>, $!session.wp<packageId>)
             if %dir<packageId> ne $!session.wp<packageId>;
-        return "directive names run {%dir<runRef>} but this run is {$!session.receipt<runId>}"
+        return it-names-another-run(%dir<runRef>, $!session.receipt<runId>)
             if %dir<runRef> ne '' && %dir<runRef> ne $!session.receipt<runId>;
         Str;
     }
@@ -159,7 +160,7 @@ class DirectiveState is export {
             ));
         }
         # with/else, not without/else: Raku++ 5.1 refuses an else on without.
-        with $!stop { self!reject-locked(%dir<directiveId>, 'already stopping on ' ~ $!stop<directiveId>) }
+        with $!stop { self!reject-locked(%dir<directiveId>, already-stopping-on($!stop<directiveId>)) }
         else {
             $!stop = %dir;
             $!stop-at = $!session.now.();
@@ -209,7 +210,7 @@ class DirectiveState is export {
     #| attempt and takes effect at the boundary.
     method !dispatch-a-pause-locked(%dir) {
         if enforces(%!live, FEAT-PAUSE) && $!live-ch.defined { self!forward-locked(%dir); return }
-        if $!paused || $!pause-pending.defined { self!reject-locked(%dir<directiveId>, 'already paused'); return }
+        if $!paused || $!pause-pending.defined { self!reject-locked(%dir<directiveId>, IT-IS-ALREADY-PAUSED); return }
         $!pause-pending = %dir;
         if $!attempt-cancel.defined { $!boundary = BOUNDARY-PAUSE; $!attempt-cancel.cancel }
     }
@@ -218,7 +219,7 @@ class DirectiveState is export {
     #| paused run go on.
     method !dispatch-a-resume-locked(%dir) {
         if enforces(%!live, FEAT-PAUSE) && $!live-ch.defined { self!forward-locked(%dir); return }
-        unless $!paused { self!reject-locked(%dir<directiveId>, 'not paused'); return }
+        unless $!paused { self!reject-locked(%dir<directiveId>, IT-IS-NOT-PAUSED); return }
         $!resume-id = %dir<directiveId>;
         $!paused = False;
         if $!resume-p.defined { $!resume-p.keep(True); $!resume-p = Promise }
@@ -322,7 +323,7 @@ class DirectiveState is export {
             last without $d;
             next if %!applied-set{$d<directiveId>};
             if $d<kind> eq DIRECTIVE-CLARIFY || $d<kind> eq DIRECTIVE-STEER { @!instr-queue.push($d) }
-            else { self!reject-locked($d<directiveId>, 'attempt ended before it could be applied') }
+            else { self!reject-locked($d<directiveId>, THE-ATTEMPT-ENDED-FIRST) }
         }
         $!live-ch = Mailbox;
     }
@@ -365,13 +366,12 @@ class DirectiveState is export {
             @!instr-queue = ();
             if $!pause-pending.defined { @leftovers.push($!pause-pending); $!pause-pending = Any }
             for %!waiting.keys.map(*.Int).sort -> $seq {
-                self!reject-locked(%!waiting{$seq}<directiveId>,
-                    "sequence $!next-seq never arrived, so seq $seq was never applied");
+                self!reject-locked(%!waiting{$seq}<directiveId>, the-one-before-never-arrived($!next-seq, $seq));
             }
             %!waiting = ();
             for @leftovers -> $l {
                 next if %!applied-set{$l<directiveId>};
-                self!reject-locked($l<directiveId>, 'the run ended before it could be applied');
+                self!reject-locked($l<directiveId>, THE-RUN-ENDED-FIRST);
             }
             $!stop;
         });
@@ -391,7 +391,7 @@ class DirectiveState is export {
     method !reject-as-late-locked($d) {
         return if $!run-done || %!seen-id{$d<directiveId>};
         %!seen-id{$d<directiveId>} = True;
-        self!reject-locked($d<directiveId>, 'arrived after the run ended');
+        self!reject-locked($d<directiveId>, IT-ARRIVED-AFTER-THE-RUN-ENDED);
     }
 
     method stop-info(Str $now --> Hash) {
@@ -404,7 +404,7 @@ class DirectiveState is export {
                 );
             }
             my $reason = $!stop<payload><reason>;
-            $reason = 'stop directive' if $reason eq '';
+            $reason = A-STOP-THAT-GAVE-NO-REASON if $reason eq '';
             doc('StopInfo',
                 issuer      => $!stop<issuer>,
                 at          => $!stop-at,

@@ -16,6 +16,8 @@ unit module Do321::Skill::Format;
 #|   compatibility: at most 500; metadata: a mapping, read as strings.
 #| Lengths count code points, as Python's len() does.
 
+use Do321::Skill::Format::Words;
+
 constant MAX-NAME is export = 64;
 constant MAX-DESCRIPTION is export = 1024;
 constant MAX-COMPATIBILITY is export = 500;
@@ -111,9 +113,9 @@ my sub codes(Str $s --> Int) { $s.NFC.codes }
 #| Split SKILL.md's text into (frontmatter, body), or fail with the reason,
 #| worded as skills-ref words it.
 sub split-skill-md(Str $text --> List) is export {
-    return (Nil, 'SKILL.md must start with YAML frontmatter (---)') unless $text.starts-with('---');
+    return (Nil, MUST-START-WITH-FRONTMATTER) unless $text.starts-with('---');
     my $end = $text.index('---', 3);
-    return (Nil, 'SKILL.md frontmatter not properly closed with ---') without $end;
+    return (Nil, FRONTMATTER-IS-NOT-CLOSED) without $end;
     ($text.substr(3, $end - 3).subst(/^ \N* \n/, ''), $text.substr($end + 3).trim);
 }
 
@@ -123,12 +125,11 @@ sub parse-frontmatter(Str $text --> List) is export {
     my ($fm, $why) = split-skill-md($text);
     return (Nil, $why) without $fm;
     my $m = Frontmatter.parse($fm);
-    return (Nil, 'Invalid YAML in frontmatter: only plain, quoted and block values, with one level of nesting, '
-        ~ 'are allowed (no flow style, anchors or tags)') without $m;
+    return (Nil, FRONTMATTER-IS-NOT-STRICT-YAML) without $m;
     my %h;
     for $m<entry>.list -> $e {
         my $k = ~$e<key>;
-        return (Nil, "Invalid YAML in frontmatter: the key '$k' is given twice") if %h{$k}:exists;
+        return (Nil, frontmatter-key-is-given-twice($k)) if %h{$k}:exists;
         my ($value, $why) = entry-value($k, $e);
         return (Nil, $why) with $why;
         %h{$k} = $value;
@@ -143,7 +144,7 @@ my sub entry-value(Str $k, $e --> List) {
     my %n;
     for $e<nested><nested-entry>.list -> $n {
         my $nk = ~$n<key>;
-        return (Nil, "Invalid YAML in frontmatter: the key '$k.$nk' is given twice") if %n{$nk}:exists;
+        return (Nil, frontmatter-key-is-given-twice("$k.$nk")) if %n{$nk}:exists;
         %n{$nk} = $n<value> ?? value-of($n<value>) !! '';
     }
     (%n, Nil);
@@ -158,8 +159,7 @@ sub skill-problems(Str $text, Str :$folder --> List) is export {
     my %h = $h.Hash;
     my @e;
     my @extra = %h.keys.grep({ $_ ∉ ALLOWED-FIELDS }).sort;
-    @e.push("Unexpected fields in frontmatter: {@extra.join(', ')}. "
-        ~ "Only {ALLOWED-FIELDS.sort.map({ "'$_'" }).join(', ')} are allowed.") if @extra;
+    @e.push(unexpected-frontmatter-fields(@extra, ALLOWED-FIELDS)) if @extra;
     @e.append(name-problems(%h, $folder));
     @e.append(description-problems(%h));
     @e.append(compatibility-problems(%h));
@@ -168,26 +168,26 @@ sub skill-problems(Str $text, Str :$folder --> List) is export {
 
 #| What is wrong with the skill's name, in skills-ref's words.
 my sub name-problems(%h, $folder --> List) {
-    return ('Missing required field in frontmatter: name',) if %h<name>:!exists;
-    return ("Field 'name' must be a non-empty string",) if %h<name> !~~ Str || %h<name>.trim eq '';
+    return (NAME-FIELD-IS-MISSING,) if %h<name>:!exists;
+    return (NAME-MUST-BE-A-NON-EMPTY-STRING,) if %h<name> !~~ Str || %h<name>.trim eq '';
     my $n = %h<name>.trim.NFKC.Str;
     my @e;
-    @e.push("Skill name '$n' exceeds {MAX-NAME} character limit ({codes($n)} chars)") if codes($n) > MAX-NAME;
-    @e.push("Skill name '$n' must be lowercase") if $n ne $n.lc;
-    @e.push('Skill name cannot start or end with a hyphen') if $n.starts-with('-') || $n.ends-with('-');
-    @e.push('Skill name cannot contain consecutive hyphens') if $n.contains('--');
-    @e.push("Skill name '$n' contains invalid characters. Only letters, digits, and hyphens are allowed.")
+    @e.push(skill-name-exceeds-its-limit($n, MAX-NAME, codes($n))) if codes($n) > MAX-NAME;
+    @e.push(skill-name-must-be-lowercase($n)) if $n ne $n.lc;
+    @e.push(NAME-CANNOT-START-OR-END-WITH-A-HYPHEN) if $n.starts-with('-') || $n.ends-with('-');
+    @e.push(NAME-CANNOT-CONTAIN-CONSECUTIVE-HYPHENS) if $n.contains('--');
+    @e.push(skill-name-contains-invalid-characters($n))
         unless $n ~~ / ^ [ <:L> | <:N> | '-' ]+ $ /;
-    @e.push("Directory name '$folder' must match skill name '$n'") if $folder.defined && $folder.NFKC.Str ne $n;
+    @e.push(directory-must-match-skill-name($folder, $n)) if $folder.defined && $folder.NFKC.Str ne $n;
     @e.List;
 }
 
 #| What is wrong with the skill's description, in skills-ref's words.
 my sub description-problems(%h --> List) {
-    return ('Missing required field in frontmatter: description',) if %h<description>:!exists;
-    return ("Field 'description' must be a non-empty string",)
+    return (DESCRIPTION-FIELD-IS-MISSING,) if %h<description>:!exists;
+    return (DESCRIPTION-MUST-BE-A-NON-EMPTY-STRING,)
         if %h<description> !~~ Str || %h<description>.trim eq '';
-    return ("Description exceeds {MAX-DESCRIPTION} character limit ({codes(%h<description>)} chars)",)
+    return (description-exceeds-its-limit(MAX-DESCRIPTION, codes(%h<description>)),)
         if codes(%h<description>) > MAX-DESCRIPTION;
     ();
 }
@@ -195,8 +195,8 @@ my sub description-problems(%h --> List) {
 #| What is wrong with the skill's compatibility, where it gives one.
 my sub compatibility-problems(%h --> List) {
     return () if %h<compatibility>:!exists;
-    return ("Field 'compatibility' must be a string",) if %h<compatibility> !~~ Str;
-    return ("Compatibility exceeds {MAX-COMPATIBILITY} character limit ({codes(%h<compatibility>)} chars)",)
+    return (COMPATIBILITY-MUST-BE-A-STRING,) if %h<compatibility> !~~ Str;
+    return (compatibility-exceeds-its-limit(MAX-COMPATIBILITY, codes(%h<compatibility>)),)
         if codes(%h<compatibility>) > MAX-COMPATIBILITY;
     ();
 }
@@ -204,9 +204,9 @@ my sub compatibility-problems(%h --> List) {
 #| Check a skill folder: SKILL.md (or skill.md) in it, valid, named as the
 #| folder.  Returns the problems; none means valid.
 sub folder-problems(IO::Path $dir --> List) is export {
-    return ("Path does not exist: $dir",) unless $dir.e;
-    return ("Not a directory: $dir",) unless $dir.d;
+    return (skill-path-does-not-exist($dir),) unless $dir.e;
+    return (skill-path-is-not-a-directory($dir),) unless $dir.d;
     my $f = <SKILL.md skill.md>.map({ $dir.add($_) }).first(*.e);
-    return ('Missing required file: SKILL.md',) without $f;
+    return (MISSING-SKILL-MD,) without $f;
     skill-problems($f.slurp, folder => $dir.basename);
 }

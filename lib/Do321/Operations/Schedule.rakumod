@@ -5,6 +5,7 @@ use Do321::Protocol;
 use Do321::Run::Dir;
 use Do321::Sys;
 use Do321::Operations;
+use Do321::Operations::Schedule::Words;
 use Do321::Clock;
 
 #| Future work is NEXT work with a time on it.  A step may say who runs it
@@ -40,7 +41,7 @@ sub epoch-at(Str $date, Str $time, Str $tz = 'UTC' --> Int) is export {
     my $p = run 'date', '-d', "$date $time", '+%s', :out, :err, :env(%( |%*ENV, TZ => $tz ));
     my $o = $p.out.slurp(:close).trim;
     $p.err.slurp(:close);
-    die "the time $date $time could not be read in the zone $tz" unless $p.exitcode == 0 && $o ~~ /^ \d+ $/;
+    die the-time-could-not-be-read($date, $time, $tz) unless $p.exitcode == 0 && $o ~~ /^ \d+ $/;
     $o.Int;
 }
 
@@ -57,18 +58,17 @@ sub date-in(Int $epoch, Str $tz = 'UTC' --> Str) is export {
 #| offset, or `every day` at HH:MM in a zone the system knows.
 sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 'UTC' --> Hash) is export {
     if $at ne '' {
-        return %( error => 'give --at or --every, not both' ) if $every ne '';
+        return %( error => AT-OR-EVERY-NOT-BOTH ) if $every ne '';
         my $d = try DateTime.new($at);
-        return %( error => "--at $at: give the time with its zone, "
-                         ~ "as 2026-12-14T02:00:00Z or 2026-12-14T02:00:00+01:00" ) without $d;
+        return %( error => give-the-time-with-its-zone($at) ) without $d;
         return %( once => $d.utc.Str.subst(/\.\d+/, '') );
     }
     return %() if $every eq '';
-    return %( error => "--every is day, for now; not '$every'" ) unless $every eq 'day';
-    return %( error => "--time is HH:MM, not '$time'" ) unless $time ~~ /^ (\d\d) ':' (\d\d) $/ && $0 < 24 && $1 < 60;
+    return %( error => every-is-day-for-now($every) ) unless $every eq 'day';
+    return %( error => time-is-hours-and-minutes($time) ) unless $time ~~ /^ (\d\d) ':' (\d\d) $/ && $0 < 24 && $1 < 60;
     # date(1) reads an unknown zone as UTC without a word: ask the zone files
     my $zones = (%*ENV<TZDIR> // '/usr/share/zoneinfo').IO;
-    return %( error => "the zone '$tz' is not one this system knows" )
+    return %( error => not-a-zone-this-system-knows($tz) )
         unless $tz eq 'UTC' || ($tz ~~ /^ <[A..Za..z0..9_+-]>+ ['/' <[A..Za..z0..9_+-]>+]* $/ && $zones.add($tz).f);
     %( every => 'day', :$time, :$tz );
 }
@@ -144,35 +144,35 @@ sub occurrence(%step, Int $now = time --> Hash) is export {
 sub standing(Str $place, %operation, %step, Int $now = time --> Hash) is export {
     my $name = %operation<name>;
     my $n = %step<n>.Int;
-    return %( state => 'unscheduled', why => 'no one is set to run it' ) unless %step<run>;
-    return %( state => 'held', why => 'a person held it: 321 operations release ' ~ "$name/$n" )
+    return %( state => 'unscheduled', why => NO-ONE-IS-SET-TO-RUN-IT ) unless %step<run>;
+    return %( state => 'held', why => a-person-held-it("$name/$n") )
         if held($place, $name, $n);
     my %o = %step<schedule>
         ?? (occurrence(%step, $now) // %())
         !! %( slot => 'once', at => DateTime.new(%step<created>).posix, missed => 0 );
-    return %( state => 'waiting', why => "its time is {DateTime.new(%o<next>).Str}", next => %o<next> )
+    return %( state => 'waiting', why => its-time-is(DateTime.new(%o<next>).Str), next => %o<next> )
         unless %o<slot>;
     my @c = claims($place, $name, $n);
     my %mine = @c.first({ .<slot> eq %o<slot> }) // %();
     return standing-when-claimed(%o, %mine, $name, $n) if %mine;
     for @(%step<after> // []) -> $a {
         my @t = reports($place, $name, $a.Int);
-        return %( state => 'blocked', why => "it waits on $name/$a, which has no completed report yet" )
+        return %( state => 'blocked', why => it-waits-on-a-step-not-completed("$name/$a") )
             unless @t && @t[*-1]<status> eq any(DONE-STATES);
     }
-    return %( state => 'running', why => 'an action on it is in flight' )
+    return %( state => 'running', why => AN-ACTION-ON-IT-IS-IN-FLIGHT )
         if pending($place).first({ .<step> eq %step<address> });
     # a step to run once that someone has since done (a person, or a run
     # started by hand) is done: the wake does not do it again
     if %o<slot> eq 'once' && !%mine {
         my %done = done-since-it-was-set($place, $name, $n, %step);
-        return %( state => 'done', why => "done since it was set to run: %done<address>" ) if %done;
+        return %( state => 'done', why => done-since-it-was-set-to-run(%done<address>) ) if %done;
     }
     my $missed = %step<schedule> && %step<schedule><every> && @c
         ?? ((%o<at> - DateTime.new(@c[*-1]<at>).posix) / 86400).Int - 1 !! 0;
     %(
         state  => 'due',
-        why    => 'due now',
+        why    => DUE-NOW,
         slot   => %o<slot>,
         at     => %o<at>,
         missed => max(0, $missed),
@@ -182,11 +182,11 @@ sub standing(Str $place, %operation, %step, Int $now = time --> Hash) is export 
 #| A step whose occurrence is already claimed: what came of the claim,
 #| and when the next one falls.
 my sub standing-when-claimed(%o, %mine, $name, $n --> Hash) {
-    my $then = %o<next> ?? "; next {DateTime.new(%o<next>).Str}" !! '';
+    my $then = %o<next> ?? and-the-next-is(DateTime.new(%o<next>).Str) !! '';
     my $how = how-the-claim-went(%mine, $name, $n);
     %(
         state => 'claimed',
-        why   => "the {%o<slot>} occurrence is claimed: $how$then",
+        why   => the-occurrence-is-claimed(%o<slot>, $how, $then),
         slot  => %o<slot>,
         |(%o<next> ?? (next => %o<next>) !! ()),
     );
@@ -195,11 +195,10 @@ my sub standing-when-claimed(%o, %mine, $name, $n --> Hash) {
 #| What became of a claim, in words: the run it started, or why none did.
 my sub how-the-claim-went(%mine, $name, $n --> Str) {
     my $run = %mine<run>;
-    return 'claimed, and no run was recorded: the waker may have stopped' unless $run;
-    return "it could not start: $run<error>; 321 operations release $name/$n lets the next wake try again"
-        if $run<error>;
-    return "swept, $run<report>" if $run<swept>;
-    "run $run<runId>";
+    return CLAIMED-AND-NO-RUN-RECORDED unless $run;
+    return its-run-could-not-start($run<error>, "$name/$n") if $run<error>;
+    return it-was-swept($run<report>) if $run<swept>;
+    the-run-it-started($run<runId>);
 }
 
 #| The report that did a step's work since it was set to run, if one did.
@@ -301,16 +300,16 @@ sub set-crontab(Str $text --> Str) {
     try { $p.in.close; Nil };
     $p.out.slurp(:close);
     my $e = $p.err.slurp(:close);
-    $p.exitcode == 0 ?? '' !! ($e.trim || 'crontab refused it');
+    $p.exitcode == 0 ?? '' !! ($e.trim || CRONTAB-REFUSED-IT);
 }
 
 sub install-wake(--> Str) is export {
-    my $c = crontab-now() // return 'there is no crontab on this machine';
+    my $c = crontab-now() // return NO-CRONTAB-ON-THIS-MACHINE;
     return '' if $c.lines.first(*.ends-with(CRON-MARK));
     set-crontab($c ~ ($c eq '' || $c.ends-with("\n") ?? '' !! "\n") ~ wake-line() ~ "\n");
 }
 
 sub remove-wake(--> Str) is export {
-    my $c = crontab-now() // return 'there is no crontab on this machine';
+    my $c = crontab-now() // return NO-CRONTAB-ON-THIS-MACHINE;
     set-crontab($c.lines.grep({ !.ends-with(CRON-MARK) }).map({ "$_\n" }).join);
 }

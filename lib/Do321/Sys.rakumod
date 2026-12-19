@@ -7,6 +7,7 @@ unit module Do321::Sys;
 #| /proc is missing every answer is "unknown", never "alive".
 
 use NativeCall;
+use Do321::Sys::Words;
 
 sub getpid(--> int32) is native {*}
 sub getuid(--> uint32) is native {*}
@@ -239,26 +240,26 @@ sub usage-of(@pids --> List) is export {
 #| the reason says why it was not read.
 sub read-owned(Str $path, Int :$max = 1_048_576, Bool :$private = True, Bool :$group-ok = False --> List) is export {
     my $fd = c-open($path, O-RDONLY +| O-NOFOLLOW, 0);
-    return (Str, 'it is a symlink or cannot be opened') if $fd < 0;
+    return (Str, A-SYMLINK-OR-CANNOT-BE-OPENED) if $fd < 0;
     LEAVE c-close($fd);
     my $st = Buf.allocate(144);
-    return (Str, 'it cannot be examined') if c-fstat($fd, $st) != 0;
+    return (Str, IT-CANNOT-BE-EXAMINED) if c-fstat($fd, $st) != 0;
     my ($mode, $owner, $size) = stat-fields($st);
-    return (Str, 'it is not a regular file') if ($mode +& S-IFMT) != S-IFREG;
-    return (Str, 'it is owned by another user') if $owner != getuid();
-    return (Str, 'others may read or write it') if $private && $mode +& 0o077;
-    return (Str, 'others may write it') if $mode +& ($group-ok ?? 0o002 !! 0o022);
-    return (Str, 'it is too large') if $size > $max;
+    return (Str, IT-IS-NOT-A-REGULAR-FILE) if ($mode +& S-IFMT) != S-IFREG;
+    return (Str, IT-IS-OWNED-BY-ANOTHER-USER) if $owner != getuid();
+    return (Str, OTHERS-MAY-READ-OR-WRITE-IT) if $private && $mode +& 0o077;
+    return (Str, OTHERS-MAY-WRITE-IT) if $mode +& ($group-ok ?? 0o002 !! 0o022);
+    return (Str, IT-IS-TOO-LARGE) if $size > $max;
     my $buf = Buf.new;
     my $chunk = Buf.allocate(65536);
     loop {
         my $n = c-read($fd, $chunk, 65536);
         last if $n <= 0;
         $buf.append($chunk.subbuf(0, $n));
-        return (Str, 'it is too large') if $buf.elems > $max;
+        return (Str, IT-IS-TOO-LARGE) if $buf.elems > $max;
     }
     my $text = try $buf.decode('utf-8');
-    return (Str, 'it is not UTF-8') without $text;
+    return (Str, IT-IS-NOT-UTF8) without $text;
     ($text, Str);
 }
 
@@ -268,10 +269,10 @@ sub read-owned(Str $path, Int :$max = 1_048_576, Bool :$private = True, Bool :$g
 sub unsafe-dir(Str $path, Bool :$windows = $*DISTRO.is-win --> Str) is export {
     return unsafe-dir-on-windows($path) if $windows;
     my $st = Buf.allocate(144);
-    return 'it does not exist' if c-lstat($path, $st) != 0;
+    return IT-DOES-NOT-EXIST if c-lstat($path, $st) != 0;
     my ($mode, $owner) = stat-fields($st);
-    return 'it is a symlink or not a directory' if ($mode +& S-IFMT) != S-IFDIR;
-    return 'it is owned by another user' if $owner != getuid();
+    return A-SYMLINK-OR-NOT-A-DIRECTORY if ($mode +& S-IFMT) != S-IFDIR;
+    return IT-IS-OWNED-BY-ANOTHER-USER if $owner != getuid();
     return 'others may write to it' if $mode +& 0o022;
     Str;
 }
@@ -281,9 +282,9 @@ sub unsafe-dir(Str $path, Bool :$windows = $*DISTRO.is-win --> Str) is export {
 #| link.  Who else may write to it is Windows' to say, and is not checked.
 my sub unsafe-dir-on-windows(Str $path --> Str) {
     my $d = $path.IO;
-    return 'it is a symlink or not a directory' if $d.l;
-    return 'it does not exist' unless $d.e;
-    return 'it is a symlink or not a directory' unless $d.d;
+    return A-SYMLINK-OR-NOT-A-DIRECTORY if $d.l;
+    return IT-DOES-NOT-EXIST unless $d.e;
+    return A-SYMLINK-OR-NOT-A-DIRECTORY unless $d.d;
     Str;
 }
 

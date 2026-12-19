@@ -8,6 +8,7 @@ use Do321::Skill::Format;
 use Do321::Skill::Bundle;
 use Do321::Clock;
 use Do321::Settings;
+use Do321::Skill::Promote::Words;
 
 #| A person's own skills.  A lesson is one piece of advice a repository's
 #| runs have tried; a skill is know-how a person wrote, under a name, with
@@ -80,7 +81,7 @@ my class SkillCheck {
     #| release.  Only a copy that is still the release is read.
     method read-kept(IO::Path $home, Str $what) {
         my $m = installed-skill($home, $what);
-        fail-with("$what is not a skill on this machine, nor a folder: 321 skills lists them") without $m;
+        fail-with(not-a-skill-here-nor-a-folder($what)) without $m;
         @!format = skill-problems(skill-text($home, $what), folder => ($m<name> // $what.split('/')[1]).Str);
         return if ($m<bundleDigest> // '') eq '';
         @!bundle = installed-bundle-problems($home, $what, $m<version>.Str);
@@ -103,14 +104,13 @@ my class SkillCheck {
     }
     method !look-in($f) {
         my $p = $f<path>;
-        @!warnings.push("$p is a script: it runs only if a run is granted what running it takes, "
-            ~ "and nothing here ran it") if file-role($p) eq 'script' || $f<executable>;
+        @!warnings.push(is-a-script-nothing-ran($p)) if file-role($p) eq 'script' || $f<executable>;
         my $text = try $f<bytes>.decode('utf-8');
         return if $! || !$text.defined;
         @!warnings.push("$p: $_") for private-in($text);
-        @!warnings.push("$p fetches something and runs it")
+        @!warnings.push(fetches-something-and-runs-it($p))
             if $text ~~ / [ 'curl' | 'wget' ] \N* '|' \s* [ 'sudo' \s+ ]? [ 'ba' | 'z' ]? 'sh' /;
-        @!warnings.push("$p tells its reader to set aside what it was told")
+        @!warnings.push(tells-its-reader-to-set-aside($p))
             if $text ~~ m:i/ 'ignore' \s+ [ 'all' \s+ ]? [ 'previous' | 'prior' | 'above' ] \s+ 'instructions' /;
     }
 
@@ -143,7 +143,7 @@ sub check-skill-layers(IO::Path $home, Str $what --> Hash) is export {
 #| SKILL.md.
 sub export-skill(IO::Path $home, Str $id, IO::Path $to --> IO::Path) is export {
     my $m = installed-skill($home, $id);
-    fail-with("$id is not a skill on this machine: 321 skills lists them") without $m;
+    fail-with(not-a-skill-on-this-machine($id)) without $m;
     my $dir = try export-bundle($home, $id, $m<version>.Str, $to);
     fail-with($!.message) if $!;
     $dir.add('SKILL.md');
@@ -159,14 +159,13 @@ sub skill-text-from(Str $name, Str $description, @lessons --> Str) is export {
     my $desc = $description.subst(/\s+/, ' ', :g).trim;
     my @l = skill-frontmatter($name, $desc).chomp, '',
         "# $name", '', $desc, '',
-        'What was learnt doing this work, kept because the runs bore it out. '
-            ~ 'It is advice on how to work: it grants nothing, and never overrides the task or its limits.', '';
+        WHAT-WAS-LEARNT-AND-ITS-LIMITS, '';
     for @lessons -> %l {
-        my $line = '- ' ~ ((%l<when> // '') ne '' ?? "When {%l<when>}: " !! '') ~ %l<text>.Str.trim;
-        $line ~= " (because {%l<because>})" if (%l<because> // '') ne '';
+        my $line = '- ' ~ ((%l<when> // '') ne '' ?? when-the-lesson-applies(%l<when>) !! '') ~ %l<text>.Str.trim;
+        $line ~= because-the-lesson-says(%l<because>) if (%l<because> // '') ne '';
         @l.push: $line;
     }
-    @l.push: '', 'Made from lessons ' ~ @lessons.map(*<id>).join(', ') ~ '.';
+    @l.push: '', made-from-the-lessons(@lessons.map(*<id>).List);
     @l.join("\n") ~ "\n";
 }
 
@@ -245,25 +244,24 @@ my sub is-still-kept(IO::Path $home, Str $id, $was, Str $digest, Str $desc, Str 
 #| shared; a repository's make a shared one unless a person says private.
 sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$description = '', :%policy,
                        Str :$sharing = '', Str :$by = '' --> List) is export {
-    fail-with("a skill made of lessons is private or shared, not '$sharing'")
+    fail-with(private-or-shared-not($sharing))
         unless $sharing eq '' | 'private' | 'shared';
-    fail-with("'$name' is not a skill name: 2 to 48 lowercase letters, numbers and single hyphens, "
-        ~ "not starting or ending with one") unless skill-name-ok($name);
-    fail-with('name the lessons that make it: 321 lessons lists them') unless @ids;
-    fail-with('this directory is in no repository, so there are no lessons here to make a skill of') if $place eq '';
+    fail-with(not-a-skill-name($name)) unless skill-name-ok($name);
+    fail-with(NAME-THE-LESSONS-THAT-MAKE-IT) unless @ids;
+    fail-with(NO-LESSONS-HERE-TO-MAKE-A-SKILL-OF) if $place eq '';
     my @ls = kept-lessons-called(@ids, $place, %policy);
     my @owners = @ls.map({ (.<owner> // '').Str }).unique;
     my $private = $sharing eq 'private' || ($sharing eq '' && @owners.first(* ne '').defined);
-    fail-with('a private skill is confidential to one scope, and these lessons belong to more than one: '
-        ~ @owners.map({ $_ eq '' ?? place-name($place) !! $_ }).join(', ')) if $private && @owners > 1;
+    fail-with(private-skill-has-one-scope(@owners.map({ $_ eq '' ?? place-name($place) !! $_ }).List))
+        if $private && @owners > 1;
     refuse-what-shows-somebody(@ls) unless $private;
     my @agents = @ls.map({ ((.<scope> // {})<agent> // '').Str }).grep(* ne '').unique;
     my $desc = description-of(@ls, @agents, $description);
-    fail-with('the description is longer than the 300 characters the registry takes') if $desc.chars > 300;
+    fail-with(DESCRIPTION-IS-TOO-LONG-FOR-THE-REGISTRY) if $desc.chars > 300;
     my $text = skill-text-from($name, $desc, @ls);
     my @problems = skill-problems($text, folder => $name);
-    fail-with("the skill made would not meet the open format: {@problems.join('; ')}") if @problems;
-    my $purpose = "Made from {@ls.elems == 1 ?? 'a lesson' !! 'lessons'} kept by the runs.";
+    fail-with(skill-made-would-not-meet-the-format(@problems)) if @problems;
+    my $purpose = made-from-lessons-kept-by-the-runs(@ls.elems);
     my %provenance = lessons-provenance(@ls, @agents, @owners, $place, $by, $private);
     my ($meta, $what) = keep-own($home, $name, $text, $desc, $purpose, %provenance, 'lessons');
     mark-in-skill($_, $meta<id>.Str) for @ls;
@@ -294,11 +292,10 @@ my sub kept-lessons-called(@ids, Str $place, %policy --> List) {
     my @ls;
     for @ids.unique -> $id {
         my $l = lessons-in-reach($place, %policy).first({ (.<id> // '') eq $id });
-        fail-with("no lesson here is called '$id'") without $l;
+        fail-with(no-lesson-here-is-called($id)) without $l;
         my $state = ($l<state> // '').Str;
-        fail-with("lesson $id is on trial: it goes into a skill once the runs or a person have kept it "
-            ~ "(321 lessons keep $id)") if $state eq 'trial';
-        fail-with("lesson $id was reverted: it is not advice anyone should be given") unless $state eq 'kept';
+        fail-with(lesson-is-on-trial($id)) if $state eq 'trial';
+        fail-with(lesson-was-reverted($id)) unless $state eq 'kept';
         @ls.push($l.Hash);
     }
     @ls.List;
@@ -309,17 +306,15 @@ my sub kept-lessons-called(@ids, Str $place, %policy --> List) {
 my sub refuse-what-shows-somebody(@ls) {
     for @ls -> $l {
         my @why = private-in($l<text>.Str);
-        fail-with("lesson {$l<id>} cannot go into a skill that may be shared: {@why.join('; ')}. "
-            ~ "--private keeps the skill to where the lesson belongs") if @why;
+        fail-with(lesson-cannot-go-into-a-shared-skill($l<id>, @why)) if @why;
     }
 }
 
 #| What it is and when to use it, as the format asks of a description:
 #| the person's own words where they gave some.
 my sub description-of(@ls, @agents, Str $description --> Str) {
-    my $who = @agents ?? @agents.map(*.uc).join(' and ') !! 'an agent';
-    my $lessons = @ls.elems == 1 ?? 'lesson' !! 'lessons';
-    my $made = "How $who works, from {@ls.elems} $lessons kept by its runs. Use when giving $who work of this kind.";
+    my $who = who-the-lessons-are-about(@agents);
+    my $made = how-the-agent-works($who, @ls.elems, :one-is-a-lesson);
     ($description ne '' ?? $description !! $made).subst(/\s+/, ' ', :g).trim;
 }
 
@@ -327,16 +322,15 @@ my sub description-of(@ls, @agents, Str $description --> Str) {
 #| person wrote, in the open format and naming itself NAME.  The words are
 #| kept as written.  Returns (meta, 'installed' | 'updated' | 'unchanged').
 sub skill-from-file(IO::Path $home, Str $name, IO::Path $file --> List) is export {
-    fail-with("'$name' is not a skill name: 2 to 48 lowercase letters, numbers and single hyphens, "
-        ~ "not starting or ending with one") unless skill-name-ok($name);
+    fail-with(not-a-skill-name($name)) unless skill-name-ok($name);
     return skill-from-folder($home, $name, $file) if $file.d;
-    fail-with("there is no file at $file") unless $file.f;
+    fail-with(there-is-no-file-at($file)) unless $file.f;
     my $text = $file.slurp;
     my @problems = skill-problems($text, folder => $name);
-    fail-with("$file does not meet the open skill format: {@problems.join('; ')}") if @problems;
+    fail-with(does-not-meet-the-open-skill-format($file, @problems)) if @problems;
     my ($h) = parse-frontmatter($text);
     my $desc = ($h<description> // '').Str.subst(/\s+/, ' ', :g).trim;
-    fail-with('the description is longer than the 300 characters the registry takes') if $desc.chars > 300;
+    fail-with(DESCRIPTION-IS-TOO-LONG-FOR-THE-REGISTRY) if $desc.chars > 300;
     keep-own($home, $name, $text, $desc, '', %( from => 'person' ), 'person');
 }
 
@@ -346,13 +340,13 @@ sub skill-from-file(IO::Path $home, Str $name, IO::Path $file --> List) is expor
 #| and a folder past the limits are refused.
 sub skill-from-folder(IO::Path $home, Str $name, IO::Path $dir --> List) is export {
     my ($files, $problems) = read-bundle-folder($dir);
-    fail-with("$dir cannot be made a skill: {@$problems.join('; ')}") if @$problems;
+    fail-with(cannot-be-made-a-skill($dir, @$problems)) if @$problems;
     my $text = @$files.first({ .<path> eq 'SKILL.md' })<bytes>.decode('utf-8');
     my @problems = skill-problems($text, folder => $name);
-    fail-with("$dir/SKILL.md does not meet the open skill format: {@problems.join('; ')}") if @problems;
+    fail-with(does-not-meet-the-open-skill-format("$dir/SKILL.md", @problems)) if @problems;
     my ($h) = parse-frontmatter($text);
     my $desc = ($h<description> // '').Str.subst(/\s+/, ' ', :g).trim;
-    fail-with('the description is longer than the 300 characters the registry takes') if $desc.chars > 300;
+    fail-with(DESCRIPTION-IS-TOO-LONG-FOR-THE-REGISTRY) if $desc.chars > 300;
     keep-own($home, $name, $text, $desc, '', %( from => 'person' ), 'person', files => @$files);
 }
 
@@ -366,14 +360,13 @@ sub skill-scope-refusal($meta, Str $place, %policy --> Str) is export {
     my $id = ($meta<id> // '').Str;
     if (%scope<store> // '') ne '' {
         my $store = knowledge-stores(%policy)[0].first({ .<name> eq %scope<store> });
-        return "$id is confidential to {%scope<store>}, and policy here names no knowledge store of that name"
+        return confidential-to-a-store-not-named-here($id, %scope<store>)
             without $store;
-        return "$id is confidential to {%scope<store>}, "
-            ~ "which does not list this repository among the places that may draw on it"
+        return confidential-to-a-store-not-serving-here($id, %scope<store>)
             unless store-serves($store, $place);
         return '';
     }
-    return "$id is confidential to {%from<owner> // 'the repository it was made in'}, and this work is somewhere else"
+    return confidential-to-another-place($id, %from<owner>)
         unless $place ne '' && $place eq (%scope<place> // '');
     '';
 }
@@ -419,7 +412,7 @@ sub skill-draft(Str $place, Str $agent --> Hash) is export {
         left-out => @kept.elems - @ls.elems;
     return %( |%d, ready => False ) if @ls < SKILL-SUGGEST-AT || !skill-name-ok($name);
     my $who  = $agent.uc;
-    my $desc = "How $who works, from {@ls.elems} lessons kept by its runs. Use when giving $who work of this kind.";
+    my $desc = how-the-agent-works($who, @ls.elems);
     my $text = skill-text-from($name, $desc, @ls);
     return %( |%d, ready => False ) if skill-problems($text, folder => $name);
     %(
@@ -445,19 +438,18 @@ my sub private-in-bytes(Blob $bytes --> List) {
 #| when it changed.  What it answered is kept on the skill.
 sub publish-skill(IO::Path $home, Str $id --> Hash) is export {
     my $m = installed-skill($home, $id);
-    fail-with("$id is not a skill on this machine: 321 skills lists them") without $m;
-    fail-with("$id is not yours to publish: only a skill of your own, {LOCAL-PUBLISHER}/NAME, is published from here")
+    fail-with(not-a-skill-on-this-machine($id)) without $m;
+    fail-with(not-yours-to-publish($id, LOCAL-PUBLISHER))
         unless $id.starts-with(LOCAL-PUBLISHER ~ '/');
     my $text = skill-text($home, $id);
-    fail-with("the copy of $id here no longer matches its digest: make it again")
+    fail-with(copy-no-longer-matches-make-it-again($id))
         unless text-digest($text) eq ($m<digest> // '');
     my %from = $m<provenance> ~~ Associative ?? $m<provenance>.Hash !! %();
-    fail-with("$id is confidential to {%from<owner> // 'where it was made'}: it was made private from lessons there, "
-        ~ "and is not published. A person who may share those lessons makes it again with --shared")
+    fail-with(confidential-so-not-published($id, %from<owner>))
         if %from<confidential>;
     my @why = private-in($text);
-    fail-with("$id cannot be shared: {@why.join('; ')}") if @why;
-    fail-with('publishing needs your registry token: 321 registry token') if registry-token($home) eq '';
+    fail-with(cannot-be-shared($id, @why)) if @why;
+    fail-with(PUBLISHING-NEEDS-YOUR-REGISTRY-TOKEN) if registry-token($home) eq '';
     my %body = publish-body($home, $id, $m);
     my $doc = registry-get($home, '/api/skills/bundle', send => encode-json(%body));
     my %pub =
@@ -484,15 +476,15 @@ my sub publish-body(IO::Path $home, Str $id, $m --> Hash) {
         purpose     => ($m<purpose> // '').Str,
         harnesses   => [ |@($m<harnesses> // []) ],
         requires    => [ |@($m<requires> // []) ],
-        note        => "version {$m<version>}, published from 321";
+        note        => the-version-published-from-here($m<version>);
     my $v = $m<version>.Str;
     my @problems = installed-bundle-problems($home, $id, $v);
-    fail-with("the copy of $id here is not what was made: {@problems.join('; ')}. Make it again") if @problems;
+    fail-with(copy-is-not-what-was-made($id, @problems)) if @problems;
     my $man = installed-manifest($home, $id, $v);
     my %contents = @($man<files>).map({ .<path>.Str => bundle-file($home, $id, $v, .<path>.Str) });
     for %contents.sort(*.key) -> $kv {
         my @w = private-in-bytes($kv.value);
-        fail-with("$id cannot be shared: {$kv.key}: {@w.join('; ')}") if @w;
+        fail-with(cannot-be-shared($id, @w, in-file => $kv.key)) if @w;
     }
     %body<requires> = [ |@($man<needs><requires> // []) ];
     %body<prefers> = [ |@($man<needs><prefers> // []) ];

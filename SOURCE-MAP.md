@@ -148,6 +148,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Controller/ClaudeHooks.rakumod` | what 321 knows about Claude Code's hooks |
 | `lib/Do321/Controller/Exercised.rakumod` | what the hooks really did for a project |
 | `lib/Do321/Controller/Hooks.rakumod` | the older direct wiring of a controller's own hook command |
+| `lib/Do321/Controller/Words.rakumod` | what 321 says of a controller and for one: why iz4 could not be asked, what a hook tells the agent and the person, what the hooks' records come to |
 | `lib/Do321/Deck.rakumod` | Mission Control's loop: read a key, change the model, draw the frame; and please-fix-this notes |
 | `lib/Do321/Deck/Actions.rakumod` | what a key or word does to a run or to the view |
 | `lib/Do321/Deck/Choices.rakumod` | the 3 2 1: the choices offered for a run, and doing one |
@@ -194,24 +195,35 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Learn/Proposals.rakumod` | a lesson proposed from an outcome or a steer, put on trial, judged and kept or reverted |
 | `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
 | `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
+| `lib/Do321/Learn/Words.rakumod` | what learning says: a lesson or knowledge store that cannot be kept, who may be told a lesson, a lesson as a run is told it, what the runs say of one, what a saving rests on, and an agent's record (Learn and the modules under Learn/) |
 | `lib/Do321/Operations.rakumod` | operations, steps and reports as kept on disk, and their addresses |
 | `lib/Do321/Operations/Dossier.rakumod` | a step's dossier, worded, kept by digest and told beside the package |
+| `lib/Do321/Operations/Dossier/Words.rakumod` | what a step's dossier says: the lines an action is told, the closing instruction, why a package joins no step, and what is said of an action whose run never ended it |
 | `lib/Do321/Operations/Earlier.rakumod` | carrying over a store an earlier 321 kept as tracks |
 | `lib/Do321/Operations/NeedToKnow.rakumod` | need to know: which reports a step's dossier takes, and why |
+| `lib/Do321/Operations/NeedToKnow/Words.rakumod` | what need to know says: how a report reads to an action, why a thing was left out, a name that is no report here, and what comes next |
 | `lib/Do321/Operations/Schedule.rakumod` | steps set to run later, and what is due |
+| `lib/Do321/Operations/Schedule/Words.rakumod` | what a schedule says: a time or zone not taken, why a step set to run stands where it does, and what the crontab said |
 | `lib/Do321/Operations/Sweep.rakumod` | sweep: an operation's reports consolidated into a digest |
+| `lib/Do321/Operations/Sweep/Words.rakumod` | what a sweep says: the digest as a run is told it in short and whole, why none was made, and what a look over the digests found |
+| `lib/Do321/Operations/Words.rakumod` | what the store of operations says: why an operation, a step, a report or an address is refused, what a look over the store found, and why a work reference joins no operation (Operations, WorkLinks, and a few said by Sweep) |
 | `lib/Do321/Operations/WorkLinks.rakumod` | links from a work system's references to operations here |
 | `lib/Do321/Orchestrate.rakumod` | an orchestration: one objective, divided, run and brought back |
+| `lib/Do321/Orchestrate/Words.rakumod` | what an orchestration says: why a plan is refused, its host's notes, what a unit's agent is told, what its receipt established |
 | `lib/Do321/Protocol.rakumod` | the public protocols: schema names, vocabularies, identities |
 | `lib/Do321/Protocol/Shape.rakumod` | the protocol documents as field tables, in their order |
+| `lib/Do321/Protocol/Words.rakumod` | what the protocol says of a document that is not sound: the validators' findings, bad identities, times and durations, and the shapes' type errors |
 | `lib/Do321/Registry.rakumod` | talking to the agent registry |
+| `lib/Do321/Registry/Words.rakumod` | what 321 says of the agent registry and the skills kept here: why one cannot be reached, installed, put back or given to a run |
 | `lib/Do321/Run.rakumod` | executing one work package: the session's story and its attempt loop, the runner, the directives; its parts are under `Run/Session/` |
 | `lib/Do321/Run/Choose.rakumod` | the one place a run's curation is asked for |
 | `lib/Do321/Run/Curate.rakumod` | how an agent decides what a piece of work needs |
 | `lib/Do321/Run/Dir.rakumod` | one directory a run, one writer a file |
 | `lib/Do321/Run/Directives.rakumod` | directives to a run under way: taken in order, applied once, summarised on the receipt |
+| `lib/Do321/Run/Directives/Words.rakumod` | why a directive to a run under way is rejected |
 | `lib/Do321/Run/Evidence.rakumod` | what a receipt shows, in the order a person asks |
 | `lib/Do321/Run/Fold.rakumod` | a run's state, folded from its events |
+| `lib/Do321/Run/Fold/Words.rakumod` | what a run's conversation says of the run itself: its notes, the mark on a thing you sent, its tokens, model and cost |
 | `lib/Do321/Run/History.rakumod` | what the crew has done, read from the receipts |
 | `lib/Do321/Run/Host.rakumod` | hosting a run: the doors to launch a run or a package under a host of its own, and restart |
 | `lib/Do321/Run/Host/HostOfARun.rakumod` | the host of one run: it waits its turn, runs the session, keeps the log and the heartbeat |
@@ -220,7 +232,10 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Run/Host/Spawn.rakumod` | starting the host process of a run, detached from the terminal |
 | `lib/Do321/Run/Host/Stopping.rakumod` | stopping a run's host, and sweeping up what a host that is gone left behind |
 | `lib/Do321/Run/Plan.rakumod` | the execution plan a run is pinned to before it begins |
+| `lib/Do321/Run/Plan/Words.rakumod` | what an execution plan says: why a harness cannot run what was asked, what stood in, the configuration in a few words |
+| `lib/Do321/Run/Prompt/Words.rakumod` | what a run is told before it starts: the prompt a harness is handed, heading by heading |
 | `lib/Do321/Run/Resources.rakumod` | what a piece of work may be given besides its workspace |
+| `lib/Do321/Run/Runner/Words.rakumod` | what the session and the runner say of a run: why a package is refused, what a completion check came to, the guarantees, why this harness |
 | `lib/Do321/Run/Session/AnswersToItsControllers.rakumod` | controllers on a run: their context in the prompt, the hooks that report back, the finished work put to each |
 | `lib/Do321/Run/Session/ChecksBeforeItStarts.rakumod` | what stops a run before it starts: the package, the receipt it goes on from, the agent's own IZ4 |
 | `lib/Do321/Run/Session/FillsItsReceipt.rakumod` | what the last attempt left, copied onto the receipt |
@@ -230,6 +245,7 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Run/Session/SeesItsSkillsUsed.rakumod` | what a run saw of the skills pinned for it, and the receipt's account of each |
 | `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod` | what a run may do: its effective grants, the exact approval, and what a person may do about a need |
 | `lib/Do321/Run/Tool.rakumod` | the bounded interface between a procedure and an outside tool |
+| `lib/Do321/Run/Tool/Words.rakumod` | what a bound tool says: why an approval does not hold, why a call to dp is refused, a status or a plan in a line, what the engine did |
 | `lib/Do321/Run/Words.rakumod` | the words that act on runs, the same at the terminal and in Mission Control |
 | `lib/Do321/Screen.rakumod` | what a command says, as values, before it is text |
 | `lib/Do321/Screen/Catalogue.rakumod` | each screen built from facts: one function a screen, nothing printed |
@@ -238,14 +254,21 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Screen/Result.rakumod` | what a command says, for a program |
 | `lib/Do321/Settings.rakumod` | how 321 paces itself and how much it holds: every such number, named and explained |
 | `lib/Do321/Skill/Bundle.rakumod` | a skill as a whole folder |
+| `lib/Do321/Skill/Bundle/Words.rakumod` | what is said about a skill as a whole folder: why a path, a manifest, a kept copy or an archive is refused |
 | `lib/Do321/Skill/Format.rakumod` | the open Agent Skills format, checked |
+| `lib/Do321/Skill/Format/Words.rakumod` | what is wrong with a skill against the open Agent Skills format, in the reference validator's words |
 | `lib/Do321/Skill/Promote.rakumod` | a person's own skills, made from kept lessons |
+| `lib/Do321/Skill/Promote/Words.rakumod` | what is said about a person's own skills: check warnings, the text of a skill made of lessons, why one is not made, given or published |
 | `lib/Do321/Sys.rakumod` | the operating-system facts Mission Control rests on |
+| `lib/Do321/Sys/Words.rakumod` | why a file was not read as ours, and why a directory is not safe to hold control files |
 | `lib/Do321/Trust.rakumod` | resolving an agent's name to a pinned package, and loading it |
 | `lib/Do321/Trust/Digest.rakumod` | a package directory's digest, and checking its signature |
+| `lib/Do321/Trust/Digest/Words.rakumod` | what the digest and signature checks say: why a package folder, its DIGEST, its SIGNATURE or a public key does not hold |
 | `lib/Do321/Trust/Ed25519.rakumod` | Ed25519 signatures in plain Raku |
 | `lib/Do321/Trust/Issuers.rakumod` | issuers a person trusts, their keys, and whether a signature holds |
+| `lib/Do321/Trust/Issuers/Words.rakumod` | what is said about issuers: why an issuer, a key or a key document is not taken, who revoked a key, why a signed package is told nothing or refused |
 | `lib/Do321/Trust/Keys.rakumod` | the runtime's own signing key |
+| `lib/Do321/Trust/Words.rakumod` | what trust says: why a trust file, a name, a package or a key is refused, what a loaded package is labelled; shared by Trust, Trust::Keys and Trust::Ed25519 |
 | `tools/bench` | the benchmark runner's command |
 | `tools/bench.raku` | the benchmark runner, and its spending ledger |
 | `tools/harness-matrix` | prints the harness table `docs/harnesses.md` carries |

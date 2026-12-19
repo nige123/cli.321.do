@@ -16,6 +16,7 @@ unit module Do321::Controller::Hooks;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Harness::Adapter;
+use Do321::Controller::Words;
 use Do321::Controller::ClaudeHooks :settings;   # where Claude Code keeps its settings: one name, kept there
 
 constant EVENTS is export = <session-start pre-edit stop>;
@@ -59,7 +60,7 @@ sub remove-claude-hooks(IO::Path $workspace, Str $command --> Str) is export {
     my $target = $workspace.add(CLAUDE-SETTINGS);
     return 'unchanged' unless $target.e;
     my $parsed = try parse-json($target.slurp);
-    die "{CLAUDE-SETTINGS} is not valid JSON; fix it by hand, nothing was changed" unless $parsed ~~ Associative;
+    die the-settings-are-not-valid-json(CLAUDE-SETTINGS) unless $parsed ~~ Associative;
     my %settings = %$parsed;
     my $before = canonical(%settings);
     my %hooks = %(%settings<hooks> // %());
@@ -104,8 +105,7 @@ sub harness-record(Harness $h, IO::Path $workspace, Str $command, Str :$action =
         events    => %( EVENTS.map({ $_ => (%wired{$_} ?? 'wired' !! 'not wired') }) ),
         enforced  => [ |@enforced ],
         advisory  => [ |@advisory ],
-        note      => 'a wired hook is only as strong as the harness: pre-edit and stop can refuse, '
-                   ~ 'session-start can only inject';
+        note      => A-HOOK-IS-AS-STRONG-AS-ITS-HARNESS;
     %r<action> = $action if $action ne '';
     %r;
 }

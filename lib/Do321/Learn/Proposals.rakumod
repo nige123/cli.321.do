@@ -6,6 +6,7 @@ unit module Do321::Learn::Proposals;
 use Do321::Learn :DEFAULT, :parts;
 use Do321::Learn::Measures;
 use Do321::Learn::Outcomes;
+use Do321::Learn::Words;
 use Do321::Settings;
 
 #| A lesson against the work it could have helped: the runs in its place
@@ -51,13 +52,13 @@ constant EVIDENCE is export = 'evidence';
 #| `refused`, with why, and nothing is written.
 sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
     return %() if $place eq '';
-    return %( skipped => "the agent's word on its own run teaches nothing" ) if self-judged(%o);
+    return %( skipped => ITS-OWN-WORD-TEACHES-NOTHING ) if self-judged(%o);
     return %() unless (%o<outcome> // '') eq 'corrected' | 'rejected';
     my $text = (%o<note> // '').Str.trim.subst(/\s+/, ' ', :g);
     return %() if $text eq '';
     # what went wrong with the request, the harness, the model or the
     # authority is not something the agent should be taught
-    return %( skipped => "the cause was the {%o<cause>}, not the agent" ) if (%o<cause> // '') (elem) NOT-THE-AGENT;
+    return %( skipped => the-cause-was-not-the-agent(%o<cause>) ) if (%o<cause> // '') (elem) NOT-THE-AGENT;
     my $run = (%o<runId> // '').Str;
     return %() if $run eq '';
     my $existing = lessons($place).first({ ((.<provenance> // {})<fromOutcome> // '') eq $run });
@@ -174,14 +175,14 @@ sub judge-lesson(%l, @work --> Hash) is export {
     my $or = rate(%c<without><accepted>, $oj);
     my sub pct($r) { ($r * 100).round ~ '%' }
     my sub the-verdict(Str $verdict, Str $why) { %( :$verdict, figures => %f, :$why ) }
-    my $rates = "accepted {pct($wr)} of {$wj} runs with it, against {pct($or)} of {$oj} without";
-    return the-verdict('too-few', "{$wj} judged runs with it; {MIN-SAMPLE} are needed") if $wj < MIN-SAMPLE;
-    return the-verdict('contradicted', "none of the {$wj} judged runs with it was accepted")
+    my $rates = accepted-with-it-against-without(pct($wr), $wj, pct($or), $oj);
+    return the-verdict('too-few', too-few-judged-runs-with-it($wj, MIN-SAMPLE)) if $wj < MIN-SAMPLE;
+    return the-verdict('contradicted', none-with-it-was-accepted($wj))
         if %c<with><accepted> == 0;
-    return the-verdict('no-baseline', "{$oj} judged comparable runs without it; {MIN-SAMPLE} are needed to compare")
+    return the-verdict('no-baseline', too-few-judged-runs-without-it($oj, MIN-SAMPLE))
         if $oj < MIN-SAMPLE;
     return the-verdict('contradicted', $rates) if $wr < $or;
-    return the-verdict('too-few', "{%c<with><accepted>} accepted runs with it; {MIN-SAMPLE} are needed")
+    return the-verdict('too-few', too-few-accepted-runs-with-it(%c<with><accepted>, MIN-SAMPLE))
         if %c<with><accepted> < MIN-SAMPLE;
     the-verdict('supported', $rates);
 }

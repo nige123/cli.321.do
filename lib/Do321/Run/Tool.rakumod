@@ -18,6 +18,7 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Settings;
+use Do321::Run::Tool::Words;
 
 class X::Do321::Run::Tool is Exception is export {
     has Str $.message;
@@ -168,24 +169,22 @@ sub approval-params(%p --> Hash) is export {
 #| Whether approval authorises executing proposal now.  Returns Nil only
 #| when every binding holds; otherwise the reason.
 sub match-approval($p, $a, CurrentState $now --> Str) is export {
-    return 'no proposal' without $p;
-    return 'no approval is attached' without $a;
-    return "the proposal is {$p<status>}, not planned" unless $p<status> eq 'planned';
-    return 'the proposal does not match its own digest' unless proposal-digest($p) eq $p<proposalDigest>;
-    return "the approval is for \"{$a<action>}\", not deploy" unless $a<action> eq 'deploy';
+    return THERE-IS-NO-PROPOSAL without $p;
+    return NO-APPROVAL-IS-ATTACHED without $a;
+    return the-proposal-is-not-planned($p<status>) unless $p<status> eq 'planned';
+    return THE-PROPOSAL-DOES-NOT-MATCH-ITS-DIGEST unless proposal-digest($p) eq $p<proposalDigest>;
+    return the-approval-is-not-for-deploy($a<action>) unless $a<action> eq 'deploy';
     my $want-target = $p<service> ~ '@' ~ $p<target>;
-    return "the approval targets \"{$a<target>}\", the proposal \"$want-target\"" unless $a<target> eq $want-target;
-    return 'paramsHash does not match the approved params' unless params-hash($a<params>) eq $a<paramsHash>;
-    return 'the approved parameters are not this proposal\'s: a changed service, target, revision or manifest '
-        ~ 'needs a new proposal and a renewed approval'
-        unless canonical(approval-params($p)) eq canonical($a<params> // {});
+    return the-approval-targets-another($a<target>, $want-target) unless $a<target> eq $want-target;
+    return THE-PARAMS-DO-NOT-MATCH-THEIR-HASH unless params-hash($a<params>) eq $a<paramsHash>;
+    return THE-APPROVED-PARAMETERS-ARE-NOT-THESE unless canonical(approval-params($p)) eq canonical($a<params> // {});
     my $md = (%$p<manifest> // {})<digest>; $md = '' unless $md ~~ Str;
-    return 'the manifest has changed since the plan was observed; plan again' unless $now.manifest-digest eq $md;
+    return THE-MANIFEST-HAS-CHANGED unless $now.manifest-digest eq $md;
     my $obs = ($p<observed> // {})<deployedRevision>;
     if $obs ~~ Str && $obs ne '' && $now.deployed-revision ne $obs {
-        return 'the deployed revision has changed since the plan was observed; plan again';
+        return THE-DEPLOYED-REVISION-HAS-CHANGED;
     }
-    return 'the approved revision is no longer reachable' unless $now.revision-exists;
+    return THE-APPROVED-REVISION-IS-GONE unless $now.revision-exists;
     Str;
 }
 
@@ -203,7 +202,7 @@ class RecordingExecutor does Executor is export {
     method name(--> Str) { 'recording' }
     method execute($p, $a --> Str) {
         $!lock.protect({ @!calls.push($p<proposalId> ~ ' under ' ~ $a<approvalRef>) });
-        'recorded by the recording executor; nothing was deployed';
+        RECORDED-AND-NOTHING-DEPLOYED;
     }
 }
 
@@ -319,26 +318,26 @@ class DP does Tool is export {
     #| metacharacter; the vector goes to exec directly, never to a shell.
     method argv(Str $op, %params --> List) {
         for %params.keys -> $k {
-            tool-error("dp: unsupported parameter \"$k\"") unless is-in($k, <service target revision>);
+            tool-error(dp-takes-no-such-parameter($k)) unless is-in($k, <service target revision>);
         }
         my ($service, $target, $revision) = %params<service> // '', %params<target> // '', %params<revision> // '';
-        tool-error("dp: service \"$service\" is not a group.name service name")
+        tool-error(dp-wants-a-service-name($service))
             if $service ne '' && $service !~~ m:P5/$SERVICE_RE/;
-        tool-error("dp: target \"$target\" is not a target name")
+        tool-error(dp-wants-a-target-name($target))
             if $target ne '' && $target !~~ m:P5/$TARGET_RE/;
-        tool-error("dp: revision \"$revision\" is not a commit sha")
+        tool-error(dp-wants-a-commit-sha($revision))
             if $revision ne '' && $revision !~~ m:P5/$REVISION_RE/;
         given $op {
             when 'status' {
                 my @argv = 'status';
                 @argv.push($service) if $service ne '';
                 @argv.push($target) if $target ne '';
-                tool-error('dp: status takes no revision') if $revision ne '';
+                tool-error(DP-STATUS-TAKES-NO-REVISION) if $revision ne '';
                 return (|@argv, '--json');
             }
             when 'plan' | 'execute' { return plan-argv($service, $target, $revision) }
         }
-        tool-error("dp: unsupported operation \"$op\"");
+        tool-error(dp-has-no-such-operation($op));
     }
 
     #| The argument vector of a plan (an execute is planned first).
@@ -355,24 +354,24 @@ class DP does Tool is export {
 
     method run(Cancel $cancel, Str $op, %params --> Result) {
         my $o = self.op-of($op);
-        tool-error("dp: unsupported operation \"$op\"") without $o;
+        tool-error(dp-has-no-such-operation($op)) without $o;
         my @argv = self.argv($op, %params);
         if $o.unavailable ne '' {
             # The boundary exists so a caller cannot smuggle execution
             # through planning parameters; it is not enabled.  Nothing runs.
             return Result.new(:!ok, :exit-code(-1), :unavailable($o.unavailable));
         }
-        tool-error('dp: not configured (set DP_BIN to the engine\'s explicit entry point)') unless self.bound;
+        tool-error(DP-IS-NOT-CONFIGURED) unless self.bound;
         my $timeout = $!timeout > 0 ?? $!timeout !! TOOL-TIMEOUT;
         my $max-out = $!max-output > 0 ?? $!max-output !! TOOL-MAX-OUTPUT;
         my $start = now;
         my ($started, $code, $stdout, $stderr, $timed-out, $) =
             run-bounded($!bin, @argv, :%!env, :$timeout, :$max-out, :$cancel);
-        tool-error("dp: process did not start: $stderr") unless $started;
+        tool-error(dp-did-not-start($stderr)) unless $started;
         my $duration = now - $start;
         if $timed-out {
             return Result.new(:!ok, :exit-code($code), :@argv, :$duration,
-                :output(redact("dp: no answer within {go-duration($timeout)}\n$stderr")));
+                :output(redact(dp-gave-no-answer-within(go-duration($timeout)) ~ "\n$stderr")));
         }
         my $truncated = $stdout.encode('utf-8').elems >= $max-out;
         my $ok = $code == 0;
@@ -413,8 +412,8 @@ sub status-summary($data --> Str) {
         @parts.push("$name {service-state($s)}");
     }
     @parts .= sort;
-    return 'no services matched' unless @parts;
-    "{@parts.elems} service(s): {@parts.join('; ')}";
+    return NO-SERVICES-MATCHED unless @parts;
+    the-services-in-a-line(@parts);
 }
 
 #| One service's state, as dp found it.
@@ -424,10 +423,10 @@ sub service-state($s --> Str) {
     # dp calls a service running only when its process is up
     # and its port answers; the two halves are said apart, so
     # "not running" is never written beside "running (pid N)"
-    return ($pid ?? "running (pid $pid)" !! 'running') if $s<running> ~~ Bool && $s<running>;
-    return "up (pid $pid) but port {$s<port> // '?'} does not answer" if $pid && $s<portOk> ~~ Bool && !$s<portOk>;
-    return "up (pid $pid), not yet answering" if $pid;
-    "not running ($ubic)";
+    return the-service-is-running($pid) if $s<running> ~~ Bool && $s<running>;
+    return up-but-its-port-does-not-answer($pid, $s<port> // '?') if $pid && $s<portOk> ~~ Bool && !$s<portOk>;
+    return up-and-not-yet-answering($pid) if $pid;
+    the-service-is-not-running($ubic);
 }
 
 #| What a plan would do, or why it is blocked.
@@ -435,7 +434,7 @@ sub plan-summary($data --> Str) {
     my $status = $data<status> ~~ Str ?? $data<status> !! '';
     if $status ne 'planned' {
         my $q = $data<question> ~~ Str ?? $data<question> !! '';
-        return "plan blocked: $q";
+        return the-plan-is-blocked($q);
     }
     my $svc = $data<service> ~~ Associative ?? $data<service> !! {};
     my $rev = $data<revision> ~~ Associative ?? $data<revision> !! {};
@@ -443,7 +442,7 @@ sub plan-summary($data --> Str) {
     my $target = $svc<target> ~~ Str ?? $svc<target> !! '';
     my $sha = $rev<sha> ~~ Str ?? $rev<sha> !! '';
     my $n = ($data<unperformed> // []).elems;
-    "planned: deploy $name to $target at {short-sha($sha)}; $n check(s) not run";
+    what-is-planned($name, $target, short-sha($sha), $n);
 }
 
 sub short-sha(Str $sha --> Str) is export { $sha.chars > 12 ?? $sha.substr(0, 12) !! $sha }
@@ -462,26 +461,25 @@ class EngineExecutor does Executor is export {
     method allowed(Str $target --> Bool) { is-in($target, @!allowed-targets) }
 
     method execute($p, $a --> Str) {
-        tool-error("execution on target \"{$p<target>}\" is not enabled here "
-            ~ "(DP_EXECUTE lists: {@!allowed-targets.join(', ')})") unless self.allowed($p<target>);
-        tool-error('the approved proposal names an invalid service or target')
+        tool-error(execution-is-not-enabled-on($p<target>, @!allowed-targets)) unless self.allowed($p<target>);
+        tool-error(THE-PROPOSAL-NAMES-AN-INVALID-TARGET)
             unless $p<service> ~~ m:P5/$SERVICE_RE/ && $p<target> ~~ m:P5/$TARGET_RE/;
-        tool-error('no engine executable is configured') if $!bin eq '';
+        tool-error(NO-ENGINE-IS-CONFIGURED) if $!bin eq '';
         my $timeout = $!timeout > 0 ?? $!timeout !! 15 * 60;
         my @argv = 'go', $p<service>, $p<target>;
         my ($started, $code, $stdout, $stderr, $timed-out, $) =
             run-bounded($!bin, @argv, :%!env, :$timeout, :max-out(64 * 1024), :max-err(64 * 1024));
         my $text = redact(($stdout ~ $stderr).trim);
         my $tail = $text.chars > 2000 ?? '…' ~ $text.substr(*-2000) !! $text;
-        tool-error("engine go did not start: $tail") unless $started;
-        engine-failed("engine go did not finish within {go-duration($timeout)}: $tail") if $timed-out;
-        engine-failed("engine go failed: exit $code: $tail") unless $code == 0;
+        tool-error(engine-go-did-not-start($tail)) unless $started;
+        engine-failed(engine-go-did-not-finish-within(go-duration($timeout), $tail)) if $timed-out;
+        engine-failed(engine-go-failed($code, $tail)) unless $code == 0;
         # The engine's go reports a failed gate, an aborted deploy or a
         # rollback in words and exits 0; read them rather than the exit code.
         my $lower = $text.lc;
         for 'deploy aborted', 'rolled back', '[fail]', 'did not recover', "can't reach" -> $bad {
             next unless $lower.contains($bad);
-            engine-failed("engine go did not succeed: $tail", rolled-back => $lower.contains('rolled back'));
+            engine-failed(engine-go-did-not-succeed($tail), rolled-back => $lower.contains('rolled back'));
         }
         # What it reports is what it printed.  Its timestamped log lines are
         # its own deploy log's, which it keeps; they are not said again here.
@@ -489,6 +487,6 @@ class EngineExecutor does Executor is export {
         my @said = @lines.grep({ $_ !~~ / ^ \h* '[' \d ** 4 '-' \d\d '-' \d\d \h <-[\]]>* ']' \h* '[' / });
         my $said = @said.join("\n").trim;
         $said = '…' ~ $said.substr(*-2000) if $said.chars > 2000;
-        "engine go {$p<service>} {$p<target>} completed: $said";
+        engine-go-completed($p<service>, $p<target>, $said);
     }
 }

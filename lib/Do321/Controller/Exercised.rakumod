@@ -27,6 +27,7 @@ use Do321::JSON;
 use Do321::Protocol;
 use Do321::Controller;
 use Do321::Settings;
+use Do321::Controller::Words;
 
 constant OUT-CHECKED    is export = 'checked';
 constant OUT-REFUSED    is export = 'refused';
@@ -138,28 +139,28 @@ sub ago-words(Str $iso --> Str) is export {
     my $t = try parse-time($iso);
     return '' without $t;
     my $s = (now - $t.Instant).Int max 0;
-    return 'just now' if $s < 60;
+    return ONLY-JUST-NOW if $s < 60;
     my ($n, $unit) = $s < 3600 ?? ($s div 60, 'minute') !! $s < 86400 ?? ($s div 3600, 'hour') !! ($s div 86400, 'day');
-    "$n {$unit}{$n == 1 ?? '' !! 's'} ago";
+    so-long-ago($n, $unit);
 }
 
 #| The clause a status row adds after what is wired: what really happened.
 #| Something to act on comes first; otherwise when the controller last
 #| answered; '' when there is nothing to say.
-sub exercised-words(%x, Str :$controller = 'the controller' --> Str) is export {
+sub exercised-words(%x, Str :$controller = THE-CONTROLLER-UNNAMED --> Str) is export {
     return '' unless %x;
     my $u = %x<unansweredSince> // 0;
-    return ", but $u check{$u == 1 ?? '' !! 's'} could not reach $controller" if $u > 0;
+    return but-checks-could-not-reach($u, $controller) if $u > 0;
     return '' if (%x<lastAnswered> // '') eq '';
-    ", last checked {ago-words(%x<lastAnswered>)}";
+    last-checked-so-long-ago(ago-words(%x<lastAnswered>));
 }
 
 #| The counts as one row, for --verbose.
 sub exercised-row(%x --> Str) is export {
     return '' unless %x;
-    my @p = "{%x<checked>} checked";
-    @p.push("{%x<refused>} kept back") if %x<refused>;
-    @p.push("{%x<unanswered>} unanswered") if %x<unanswered>;
-    my $latest = (%x<latest> // '') ne '' ?? "; latest {ago-words(%x<latest>)}" !! '';
-    "{@p.join(', ')} in the last {%x<days>} days" ~ $latest;
+    my @p = so-many-checked(%x<checked>);
+    @p.push(so-many-kept-back(%x<refused>)) if %x<refused>;
+    @p.push(so-many-unanswered(%x<unanswered>)) if %x<unanswered>;
+    my $latest = (%x<latest> // '') ne '' ?? the-latest-was(ago-words(%x<latest>)) !! '';
+    counted-in-the-last-days(@p.join(', '), %x<days>) ~ $latest;
 }

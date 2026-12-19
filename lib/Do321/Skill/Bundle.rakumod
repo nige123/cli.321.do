@@ -5,6 +5,8 @@ use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Trust::Digest;
 use Do321::Skill::Format;
+use Do321::Skill::Format::Words;
+use Do321::Skill::Bundle::Words;
 
 #| A skill as a whole folder: SKILL.md and whatever stands beside it
 #| (scripts/, references/, assets/, evals/), as the open Agent Skills
@@ -62,16 +64,16 @@ sub blob-digest(Blob $b --> Str) is export { 'sha256:' ~ sha256-hex($b) }
 
 #| Why a path may not be in a bundle, or ''.
 sub bundle-path-problem(Str $p --> Str) is export {
-    return 'a path is empty' if $p eq '';
-    return "'$p' is longer than {BUNDLE-MAX-PATH} bytes" if $p.encode('utf-8').elems > BUNDLE-MAX-PATH;
-    return "'$p' is an absolute path" if $p.starts-with('/') || $p ~~ / ^ <[A..Za..z]> ':' /;
-    return "'$p' has a backslash or a control character" if $p.contains('\\') || $p ~~ / <[\x00..\x1f\x7f]> /;
+    return A-PATH-IS-EMPTY if $p eq '';
+    return path-is-too-long($p, BUNDLE-MAX-PATH) if $p.encode('utf-8').elems > BUNDLE-MAX-PATH;
+    return path-is-absolute($p) if $p.starts-with('/') || $p ~~ / ^ <[A..Za..z]> ':' /;
+    return path-has-a-backslash-or-control($p) if $p.contains('\\') || $p ~~ / <[\x00..\x1f\x7f]> /;
     my @seg = $p.split('/');
-    return "'$p' is more than {BUNDLE-MAX-DEPTH} folders deep" if @seg > BUNDLE-MAX-DEPTH;
+    return path-is-too-deep($p, BUNDLE-MAX-DEPTH) if @seg > BUNDLE-MAX-DEPTH;
     for @seg -> $s {
-        return "'$p' climbs out of the skill's folder" if $s eq '..';
-        return "'$p' has an empty or dot segment" if $s eq '' || $s eq '.';
-        return "'$p' has a name outside letters, digits, dot, underscore and hyphen"
+        return path-climbs-out($p) if $s eq '..';
+        return path-has-an-empty-or-dot-segment($p) if $s eq '' || $s eq '.';
+        return path-has-a-name-outside-the-letters($p)
             unless $s ~~ / ^ <[A..Za..z0..9._-]>+ $ /;
     }
     '';
@@ -148,7 +150,7 @@ sub bundle-digest(%m --> Str) is export { blob-digest(bundle-canonical-text(%m).
 #| instructions.  `@files` are (path, bytes, executable).  Empty when sound.
 sub bundle-file-problems(@files, Str :$name = '' --> List) is export {
     my @e;
-    @e.push("a bundle holds at most {BUNDLE-MAX-FILES} files, and this has {@files.elems}")
+    @e.push(bundle-has-too-many-files(BUNDLE-MAX-FILES, @files.elems))
         if @files > BUNDLE-MAX-FILES;
     my %seen;
     my $total = 0;
@@ -157,13 +159,13 @@ sub bundle-file-problems(@files, Str :$name = '' --> List) is export {
         my $why = bundle-path-problem($p);
         if $why ne '' { @e.push($why); next }
         my $fold = $p.lc;
-        @e.push("'$p' and '{%seen{$fold}}' are the same path but for case") if %seen{$fold}:exists;
+        @e.push(same-path-but-for-case($p, %seen{$fold})) if %seen{$fold}:exists;
         %seen{$fold} = $p;
         my $n = $f<bytes> ~~ Blob ?? $f<bytes>.elems !! ($f<size> // 0).Int;
-        @e.push("'$p' is $n bytes, past the {BUNDLE-MAX-FILE-BYTES} a file may be") if $n > BUNDLE-MAX-FILE-BYTES;
+        @e.push(file-is-past-the-size($p, $n, BUNDLE-MAX-FILE-BYTES)) if $n > BUNDLE-MAX-FILE-BYTES;
         $total += $n;
     }
-    @e.push("the bundle is $total bytes, past the {BUNDLE-MAX-BYTES} one may be") if $total > BUNDLE-MAX-BYTES;
+    @e.push(bundle-is-past-the-size($total, BUNDLE-MAX-BYTES)) if $total > BUNDLE-MAX-BYTES;
     @e.append(instructions-problems(@files, $name));
     @e.List;
 }
@@ -172,17 +174,17 @@ sub bundle-file-problems(@files, Str :$name = '' --> List) is export {
 #| in the open format.  One known only by its size is not read.
 my sub instructions-problems(@files, Str $name --> List) {
     my $md = @files.first({ ($_<path> // '') eq 'SKILL.md' });
-    return ('Missing required file: SKILL.md',) unless $md.defined;
+    return (MISSING-SKILL-MD,) unless $md.defined;
     return () unless $md<bytes> ~~ Blob;
     my $text = try $md<bytes>.decode('utf-8');
-    return ('SKILL.md is not UTF-8 text',) if $! || !$text.defined;
+    return (SKILL-MD-IS-NOT-UTF8,) if $! || !$text.defined;
     skill-problems($text, |($name ne '' ?? (folder => $name) !! ()));
 }
 
 #| The manifest of a release, from its files as (path, bytes, executable).
 sub build-manifest(Str :$id!, Str :$version!, :@files!, :%provenance, :%needs,
                    Str :$invocation = INVOCATION-BOTH --> Hash) is export {
-    fail-with("a skill may be started as explicit, model or both, not '$invocation'")
+    fail-with(may-be-started-as($invocation))
         unless $invocation eq any(INVOCATIONS);
     my @f = by-bytes(@files).map(-> $f {
         %(
@@ -216,27 +218,27 @@ sub build-manifest(Str :$id!, Str :$version!, :@files!, :%provenance, :%needs,
 #| What is wrong with a manifest as a document.  Empty when it is sound
 #| and its digest is the one its own lines give.
 sub manifest-problems($doc --> List) is export {
-    return ('the manifest is not a JSON object',) unless $doc ~~ Associative;
+    return (MANIFEST-IS-NOT-A-JSON-OBJECT,) unless $doc ~~ Associative;
     my %m = $doc.Hash;
     my @e;
-    @e.push("the manifest's schema is '{%m<schema> // ''}', not {SCHEMA-SKILL-BUNDLE}")
+    @e.push(manifest-schema-is-not(%m<schema>, SCHEMA-SKILL-BUNDLE))
         unless (%m<schema> // '') eq SCHEMA-SKILL-BUNDLE;
-    @e.push('the manifest names no id') unless (%m<id> // '') ~~ Str && (%m<id> // '') ne '';
-    @e.push('the manifest names no version') unless (%m<version> // '').Str ne '';
+    @e.push(MANIFEST-NAMES-NO-ID) unless (%m<id> // '') ~~ Str && (%m<id> // '') ne '';
+    @e.push(MANIFEST-NAMES-NO-VERSION) unless (%m<version> // '').Str ne '';
     my @files = @(%m<files> // []).grep(Associative);
-    @e.push('the manifest lists no files') unless @files;
+    @e.push(MANIFEST-LISTS-NO-FILES) unless @files;
     for @files -> $f {
-        @e.push("'{$f<path> // ''}' has no sha256 digest")
+        @e.push(listed-file-has-no-digest($f<path>))
             unless ($f<digest> // '') ~~ / ^ 'sha256:' <[0..9a..f]> ** 64 $ /;
-        @e.push("'{$f<path> // ''}' has no size") unless $f<size> ~~ Int && $f<size> >= 0;
+        @e.push(listed-file-has-no-size($f<path>)) unless $f<size> ~~ Int && $f<size> >= 0;
     }
     @e.append(bundle-file-problems(@files));
     my $inv = ((%m<invocation> // {})<default> // '').Str;
-    @e.push("the manifest's invocation is '$inv', not explicit, model or both") unless $inv eq any(INVOCATIONS);
+    @e.push(manifest-invocation-is-not-one($inv)) unless $inv eq any(INVOCATIONS);
     return @e.List if @e;
     my $want = (%m<bundleDigest> // '').Str;
     my $got = bundle-digest(%m);
-    @e.push("the manifest's digest is not the one its own lines give (it says $want, they give $got)")
+    @e.push(manifest-digest-is-not-its-own($want, $got))
         unless $want eq $got;
     @e.List;
 }
@@ -260,9 +262,9 @@ my class FolderReading {
     #| problem; a folder is walked, but never `.git`; past the limits a
     #| file is counted and never read.
     method !take(IO::Path $e, Str $rel) {
-        if $e.l { @!problems.push("'$rel' is a link: a bundle holds files, not links"); return }
+        if $e.l { @!problems.push(bundle-holds-files-not-links($rel)); return }
         if $e.d { self.walk($e, $rel) unless $e.basename eq '.git'; return }
-        unless $e.f { @!problems.push("'$rel' is not a regular file"); return }
+        unless $e.f { @!problems.push(not-a-regular-file-in-the-bundle($rel)); return }
         return self!count-one-too-many($rel) if @!files >= BUNDLE-MAX-FILES;
         my $size = $e.s;
         my $is-past-the-limits = $size > BUNDLE-MAX-FILE-BYTES || $!total + $size > BUNDLE-MAX-BYTES;
@@ -285,7 +287,7 @@ my class FolderReading {
     #| A file past the most a bundle may hold is only counted, and the
     #| limit is said once.
     method !count-one-too-many(Str $rel) {
-        @!problems.push("a bundle holds at most {BUNDLE-MAX-FILES} files") if @!files == BUNDLE-MAX-FILES;
+        @!problems.push(bundle-holds-at-most(BUNDLE-MAX-FILES)) if @!files == BUNDLE-MAX-FILES;
         @!files.push(%( path => $rel, bytes => Blob.new ));
     }
 }
@@ -294,9 +296,9 @@ my class FolderReading {
 #| device or anything else that is not a plain file or folder is a
 #| problem, never skipped.  `.git` is left out, as is 321's own marker.
 sub read-bundle-folder(IO::Path $dir --> List) is export {
-    return ((), ("Path does not exist: $dir",)) unless $dir.e;
-    return ((), ("$dir is a link: a skill's folder may not be one",)) if $dir.l;
-    return ((), ("Not a directory: $dir",)) unless $dir.d;
+    return ((), (skill-path-does-not-exist($dir),)) unless $dir.e;
+    return ((), (skill-folder-is-a-link($dir),)) if $dir.l;
+    return ((), (skill-path-is-not-a-directory($dir),)) unless $dir.d;
     my $reading = FolderReading.new;
     $reading.walk($dir.absolute.IO, '');
     my @files = $reading.files;
@@ -311,7 +313,7 @@ sub read-bundle-folder(IO::Path $dir --> List) is export {
 #| machine: the manifest, and the files in a folder named for the skill, exactly as published.
 sub bundle-dir(IO::Path $home, Str $id, Str $version --> IO::Path) is export {
     my ($pub, $name) = $id.split('/', 2);
-    fail-with("'$version' cannot name a kept version")
+    fail-with(cannot-name-a-kept-version($version))
         unless $version ~~ / ^ <[A..Za..z0..9._-]>+ $ / && $version ne '.' | '..';
     $home.add('skills').add($pub).add($name).add('bundles').add($version);
 }
@@ -345,20 +347,20 @@ my sub write-tree(IO::Path $root, @files) {
 #| `%contents` is path => bytes.  Returns 'installed' | 'unchanged'.
 sub install-bundle(IO::Path $home, %manifest, %contents --> Str) is export {
     my @problems = manifest-problems(%manifest);
-    fail-with("the bundle's manifest is not sound: {@problems.join('; ')}") if @problems;
+    fail-with(bundles-manifest-is-not-sound(@problems)) if @problems;
     my @files;
     for @(%manifest<files> // []) -> $f {
         my $b = %contents{$f<path>};
-        fail-with("the file {$f<path>} named in the manifest was not sent") unless $b ~~ Blob;
-        fail-with("{$f<path>} is {$b.elems} bytes, and the manifest says {$f<size>}: not installed")
+        fail-with(named-file-was-not-sent($f<path>)) unless $b ~~ Blob;
+        fail-with(file-is-not-the-size-stated($f<path>, $b.elems, $f<size>))
             unless $b.elems == $f<size>;
         my $got = blob-digest($b);
-        fail-with("{$f<path>} does not match its digest (wanted {$f<digest>}, got $got): not installed")
+        fail-with(file-does-not-match-its-digest($f<path>, $f<digest>, $got))
             unless $got eq $f<digest>;
         @files.push(%( path => $f<path>.Str, bytes => $b ));
     }
     my $extra = %contents.keys.first({ $_ ∉ @files.map(*<path>) });
-    fail-with("the file $extra was sent and is not in the manifest: not installed") if $extra;
+    fail-with(file-sent-is-not-in-the-manifest($extra)) if $extra;
     my $dir = bundle-dir($home, %manifest<id>.Str, %manifest<version>.Str);
     return 'unchanged' if is-kept-already($home, %manifest, $dir);
     private-dir($home);
@@ -370,7 +372,7 @@ sub install-bundle(IO::Path $home, %manifest, %contents --> Str) is export {
     write-tree($tmp.add(%manifest<id>.Str.split('/', 2)[1]), @files);
     $tmp.add('manifest.json').spurt(encode-json(%manifest) ~ "\n");
     rm-tree($dir);
-    fail-with("could not put the bundle in place at $dir") unless $tmp.rename($dir);
+    fail-with(could-not-put-the-bundle-in-place($dir)) unless $tmp.rename($dir);
     'installed';
 }
 
@@ -380,8 +382,7 @@ my sub is-kept-already(IO::Path $home, %manifest, IO::Path $dir --> Bool) {
     return False unless $dir.add('manifest.json').e;
     my $was = try parse-json($dir.add('manifest.json').slurp);
     return False unless $was ~~ Associative;
-    fail-with("{%manifest<id>} version {%manifest<version>} is kept here with another digest "
-        ~ "({$was<bundleDigest> // 'none'}): a release never changes, so this is not it")
+    fail-with(kept-with-another-digest(%manifest<id>, %manifest<version>, $was<bundleDigest>))
         unless ($was<bundleDigest> // '') eq %manifest<bundleDigest>;
     !installed-bundle-problems($home, %manifest<id>.Str, %manifest<version>.Str);
 }
@@ -400,23 +401,23 @@ sub installed-manifest(IO::Path $home, Str $id, Str $version) is export {
 #| replaced by a link.  Empty when the copy is exactly the release.
 sub installed-bundle-problems(IO::Path $home, Str $id, Str $version --> List) is export {
     my $m = installed-manifest($home, $id, $version);
-    return ("no bundle of $id version $version is kept here",) without $m;
-    with manifest-problems($m) -> @p { return @p.map({ "the kept manifest: $_" }).List if @p }
+    return (no-bundle-is-kept-here($id, $version),) without $m;
+    with manifest-problems($m) -> @p { return @p.map({ about-the-kept-manifest($_) }).List if @p }
     my $tree = bundle-tree($home, $id, $version);
     my @e;
     my %want = @($m<files>).map({ .<path> => $_ });
     for %want.sort(*.key) -> $kv {
         my $f = $tree.add($kv.key);
-        if $f.l { @e.push("{$kv.key} was replaced by a link"); next }
-        unless $f.f { @e.push("{$kv.key} is gone"); next }
-        @e.push("{$kv.key} no longer matches its digest") unless blob-digest($f.slurp(:bin)) eq $kv.value<digest>;
+        if $f.l { @e.push(kept-file-was-replaced-by-a-link($kv.key)); next }
+        unless $f.f { @e.push(kept-file-is-gone($kv.key)); next }
+        @e.push(kept-file-no-longer-matches($kv.key)) unless blob-digest($f.slurp(:bin)) eq $kv.value<digest>;
     }
     my sub walk(IO::Path $d, Str $rel-dir) {
         return unless $d.d;
         for $d.dir -> $e {
             my $rel = $rel-dir eq '' ?? $e.basename !! "$rel-dir/{$e.basename}";
             if $e.d && !$e.l { walk($e, $rel) }
-            elsif %want{$rel}:!exists { @e.push("$rel was added and is in no manifest") }
+            elsif %want{$rel}:!exists { @e.push(file-was-added-to-the-copy($rel)) }
         }
     }
     walk($tree, '');
@@ -428,13 +429,13 @@ sub installed-bundle-problems(IO::Path $home, Str $id, Str $version --> List) is
 #| is refused whatever is on disk.
 sub bundle-file(IO::Path $home, Str $id, Str $version, Str $path --> Blob) is export {
     my $m = installed-manifest($home, $id, $version);
-    fail-with("no bundle of $id version $version is kept here") without $m;
+    fail-with(no-bundle-is-kept-here($id, $version)) without $m;
     my $f = @($m<files>).first({ .<path> eq $path });
-    fail-with("$path is not a file of $id version $version") without $f;
+    fail-with(not-a-file-of-the-release($path, $id, $version)) without $f;
     my $at = bundle-tree($home, $id, $version).add($path);
-    fail-with("the kept copy of $path is not a plain file") if $at.l || !$at.f;
+    fail-with(kept-copy-is-not-a-plain-file($path)) if $at.l || !$at.f;
     my $b = $at.slurp(:bin);
-    fail-with("the kept copy of $path no longer matches its digest") unless blob-digest($b) eq $f<digest>;
+    fail-with(kept-copy-no-longer-matches($path)) unless blob-digest($b) eq $f<digest>;
     $b;
 }
 
@@ -443,14 +444,14 @@ sub bundle-file(IO::Path $home, Str $id, Str $version, Str $path --> Blob) is ex
 #| release, and when a different folder of that name is already there.
 sub export-bundle(IO::Path $home, Str $id, Str $version, IO::Path $to --> IO::Path) is export {
     my @problems = installed-bundle-problems($home, $id, $version);
-    fail-with("the copy of $id version $version here is not the release: {@problems.join('; ')}") if @problems;
-    fail-with("there is no folder at $to") unless $to.d;
+    fail-with(copy-here-is-not-the-release($id, $version, @problems)) if @problems;
+    fail-with(there-is-no-folder-at($to)) unless $to.d;
     my $m = installed-manifest($home, $id, $version);
     my $dir = $to.add($id.split('/')[1]);
     if $dir.e || $dir.l {
         # the same folder written before is left as it is; anything else is not replaced
         return $dir if is-this-release($dir, $m);
-        fail-with("$dir is already there and is not this release: move it away, or write the skill somewhere else");
+        fail-with(already-there-and-not-this-release($dir));
     }
     my $tmp = $to.add(".{$dir.basename}.{$*PID}.tmp");
     rm-tree($tmp);
@@ -461,7 +462,7 @@ sub export-bundle(IO::Path $home, Str $id, Str $version, IO::Path $to --> IO::Pa
         $out.spurt(bundle-file($home, $id, $version, $f<path>.Str), :bin);
         $out.chmod($f<executable> ?? 0o755 !! 0o644);
     }
-    fail-with("could not write $dir") unless $tmp.rename($dir);
+    fail-with(could-not-write-the-folder($dir)) unless $tmp.rename($dir);
     $dir;
 }
 
@@ -489,16 +490,16 @@ my sub note-digests-under(IO::Path $d, Str $rel-dir, %have) {
 #| An archive as the registry sends one, taken apart: (manifest, contents
 #| as path => bytes).  Nothing is checked here but its shape.
 sub read-archive($doc --> List) is export {
-    fail-with('what the registry sent is not a skill bundle archive')
+    fail-with(NOT-A-SKILL-BUNDLE-ARCHIVE)
         unless $doc ~~ Associative && ($doc<schema> // '') eq SCHEMA-SKILL-ARCHIVE && $doc<manifest> ~~ Associative;
     my %c;
     for @($doc<files> // []).grep(Associative) -> $f {
         my $p = ($f<path> // '').Str;
         my $why = bundle-path-problem($p);
-        fail-with("the archive holds a path a bundle may not: $why") if $why ne '';
-        fail-with("the archive holds $p twice") if %c{$p}:exists;
+        fail-with(archive-holds-a-path-it-may-not($why)) if $why ne '';
+        fail-with(archive-holds-a-path-twice($p)) if %c{$p}:exists;
         my $b = try base64-decode(($f<content> // '').Str);
-        fail-with("the archive's copy of $p is not base64") if $! || $b !~~ Blob;
+        fail-with(archives-copy-is-not-base64($p)) if $! || $b !~~ Blob;
         %c{$p} = $b;
     }
     ($doc<manifest>.Hash, %c);

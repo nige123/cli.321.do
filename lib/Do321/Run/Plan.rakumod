@@ -20,6 +20,7 @@ use Do321::JSON;
 use Do321::Protocol::Shape;
 use Do321::Harness::Adapter;
 use Do321::Harness::Models;
+use Do321::Run::Plan::Words;
 
 constant SCHEMA-EXECUTION-PLAN is export = 'execution-plan.v1';
 
@@ -48,19 +49,19 @@ sub fit-harness(Adapter $a, Str $tier, Str $effort, Str $named, @models --> List
     my @providers = @(%m<providers> // []);
     my @notes;
     unless @providers {
-        return (Model, '', @notes, "it runs no model, and '$named' was asked for") if $named ne '';
+        return (Model, '', @notes, it-runs-no-model($named)) if $named ne '';
         return (Model, '', @notes, '');
     }
     my @reach = models-for(@models, @providers).grep({ .access eq (%m<access> // '') });
     my $model = Model;
     if $named ne '' {
         $model = find-model(@reach, $named);
-        return (Model, '', @notes, "it cannot reach '$named' (it reaches {@providers.join(', ')})") without $model;
-        return (Model, '', @notes, 'it cannot be given a model for one run') unless %m<sets-model> || $model.flag eq '';
+        return (Model, '', @notes, it-cannot-reach-the-model($named, @providers)) without $model;
+        return (Model, '', @notes, IT-TAKES-NO-MODEL-FOR-ONE-RUN) unless %m<sets-model> || $model.flag eq '';
     }
     elsif $tier ne '' {
         $model = model-of-the-class(@reach, $tier, $a, @notes);
-        return (Model, '', @notes, "no model is known for it") without $model;
+        return (Model, '', @notes, NO-MODEL-IS-KNOWN-FOR-IT) without $model;
         $model = Model unless %m<sets-model> || $model.flag eq '';
     }
     my $given = $effort ne '' ?? effort-to-give(%m, $model, $effort, @notes) !! '';
@@ -75,7 +76,7 @@ my sub model-of-the-class(@reach, Str $tier, Adapter $a, @notes) {
     return $model with $model;
     # the nearest class above, so the work is not under-served; then below
     $model = @reach.grep({ tier-rank(.tier) > $want }).head // @reach.grep({ tier-rank(.tier) < $want }).tail // Model;
-    @notes.push("no $tier model is known for {harness-word($a.name)}; {$model.label} ({$model.tier}) stands in")
+    @notes.push(another-model-stands-in($tier, harness-word($a.name), $model.label, $model.tier))
         with $model;
     $model;
 }
@@ -87,8 +88,8 @@ my sub effort-to-give(%m, $model, Str $effort, @notes) {
     return $effort if @can.first($effort);
     my $given = @can.grep({ effort-rank($_) <= effort-rank($effort) }).tail // '';
     @notes.push($given ne ''
-        ?? "effort $effort is not offered there; $given is used"
-        !! "effort cannot be set there; its own is used");
+        ?? a-lower-effort-is-used($effort, $given)
+        !! EFFORT-CANNOT-BE-SET-THERE);
     $given;
 }
 
@@ -184,7 +185,7 @@ sub procedure-plan(Adapter $a --> Hash) is export {
         schema         => SCHEMA-EXECUTION-PLAN,
         harness        => $a.name,
         harnessVersion => $a.detect.version,
-        reasons        => ['a procedure of the package matched the request: no model is used']);
+        reasons        => [A-PROCEDURE-USES-NO-MODEL]);
     %plan<planDigest> = plan-digest(%plan);
     %plan;
 }
@@ -207,13 +208,13 @@ sub escalate-plan(%plan, Adapter $a, @models, Int $attempt, Str $why --> Str) is
     my $to = plan-words(%plan);
     return '' if $to eq $from;
     %plan<escalated> = [ |@done, doc('PlanEscalation', :$attempt, :$from, :$to, :$why) ];
-    "$from to $to";
+    from-one-to-the-next($from, $to);
 }
 
 #| The configuration in a few words, for a person: model, then effort.
 sub plan-words(%plan --> Str) is export {
     my @w;
     @w.push(%plan<modelName>) if (%plan<modelName> // '') ne '';
-    @w.push(%plan<effort> ~ ' effort') if (%plan<effort> // '') ne '';
-    @w ?? @w.join(', ') !! 'its own model';
+    @w.push(at-this-effort(%plan<effort>)) if (%plan<effort> // '') ne '';
+    @w ?? @w.join(', ') !! THE-HARNESS-OWN-MODEL;
 }

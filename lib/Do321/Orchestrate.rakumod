@@ -30,6 +30,7 @@ use Do321::Learn;
 use Do321::Operations;
 use Do321::Clock;
 use Do321::Settings;
+use Do321::Orchestrate::Words;
 
 constant SCHEMA-ORCHESTRATION is export = '321.orchestration.v1';
 constant SCHEMA-ORCHESTRATION-RECEIPT is export = 'orchestration-receipt.v1';
@@ -78,8 +79,8 @@ sub all-orchestrations(IO::Path $home = home-dir() --> List) is export {
 sub find-orchestration(Str $name, IO::Path $home = home-dir() --> List) is export {
     my $n = $name.uc;
     my @hit = all-orchestrations($home).grep({ .id eq $n || .id.ends-with($n) });
-    return (Orch, "no orchestration is called '$name'; 321 orchestration lists them") unless @hit;
-    return (Orch, "'$name' names {@hit.elems} orchestrations; give more of it") if @hit > 1;
+    return (Orch, no-orchestration-is-called($name)) unless @hit;
+    return (Orch, names-several-orchestrations($name, @hit.elems)) if @hit > 1;
     (@hit[0], Str);
 }
 
@@ -97,18 +98,18 @@ sub plan-limits(%delegates --> Hash) is export {
 #| outside it is anyone's to hand work to.
 sub plan-problems(@units, :@team, :@delegable, :%limits --> List) is export {
     my @why;
-    return ('the plan has no units',) unless @units;
-    @why.push("the plan has {@units.elems} units, and may have {%limits<maxUnits>}") if @units > %limits<maxUnits>;
+    return (THE-PLAN-HAS-NO-UNITS,) unless @units;
+    @why.push(the-plan-has-too-many-units(@units.elems, %limits<maxUnits>)) if @units > %limits<maxUnits>;
     my %seen;
     for @units -> %u {
         my $id = (%u<id> // '').Str;
-        if $id !~~ /^ <[a..z A..Z 0..9 _ -]> ** 1..40 $/ { @why.push("a unit's id '$id' is not a short name"); next }
-        @why.push("two units are called '$id'") if %seen{$id}++;
+        if $id !~~ /^ <[a..z A..Z 0..9 _ -]> ** 1..40 $/ { @why.push(a-units-id-is-no-short-name($id)); next }
+        @why.push(two-units-are-called($id)) if %seen{$id}++;
     }
     for @units -> %u {
         @why.append(problems-of-unit(%u, :@team, :@delegable, :%seen));
     }
-    @why.push('the units wait for each other in a circle') if !@why && cyclic(@units);
+    @why.push(THE-UNITS-WAIT-IN-A-CIRCLE) if !@why && cyclic(@units);
     @why.List;
 }
 
@@ -118,14 +119,14 @@ my sub problems-of-unit(%u, :@team, :@delegable, :%seen --> List) {
     my @why;
     my $id = (%u<id> // '').Str;
     @why.append(problems-of-its-agent($id, (%u<agent> // '').Str, @team, @delegable));
-    @why.push("'$id' says nothing to do") if (%u<request> // '').trim eq '';
+    @why.push(the-unit-says-nothing-to-do($id)) if (%u<request> // '').trim eq '';
     for @(%u<after> // []) -> $a {
-        @why.push("'$id' waits for '$a', which is not in the plan") unless %seen{$a};
-        @why.push("'$id' waits for itself") if $a eq $id;
+        @why.push(waits-for-one-not-in-the-plan($id, $a)) unless %seen{$a};
+        @why.push(the-unit-waits-for-itself($id)) if $a eq $id;
     }
     with %u<reviews> -> $r {
-        @why.push("'$id' reviews '$r', which is not in the plan") unless %seen{$r};
-        @why.push("'$id' reviews itself") if $r eq $id;
+        @why.push(reviews-one-not-in-the-plan($id, $r)) unless %seen{$r};
+        @why.push(the-unit-reviews-itself($id)) if $r eq $id;
     }
     @why.List;
 }
@@ -134,10 +135,10 @@ my sub problems-of-unit(%u, :@team, :@delegable, :%seen --> List) {
 #| handed on.
 my sub problems-of-its-agent(Str $id, Str $agent, @team, @delegable --> List) {
     my $m = @team.first({ (.<agent> // '') eq $agent });
-    return ("'$id' is for '$agent', who is not on the team",) without $m;
+    return (is-for-one-not-on-the-team($id, $agent),) without $m;
     my @over = @($m<needs> // []).grep({ !is-in($_, @delegable) });
     return () unless @over;
-    ("'$id' is for $agent, who needs {@over.join(', ')}, which may not be handed on",);
+    (its-agent-needs-what-may-not-be-handed-on($id, $agent, @over),);
 }
 
 sub waits-for(%u --> List) { (|@(%u<after> // []), |(%u<reviews>.defined ?? (%u<reviews>,) !! ())).unique.List }
@@ -164,7 +165,7 @@ sub cyclic(@units --> Bool) {
 sub start-orchestration(Str $agent, Str $objective, Str :$workspace = '', Str :$trust-path = '',
                         IO::Path :$home = home-dir(), Str :$via = '321', Str :$package = '',
                         Str :$step = '' --> List) is export {
-    return (Orch, 'say what should be done') if $objective.trim eq '' && $package eq '';
+    return (Orch, SAY-WHAT-SHOULD-BE-DONE) if $objective.trim eq '' && $package eq '';
     # On a step, the plan is made knowing the step's dossier, each unit is
     # a step of its own on the same operation, and the end is a report on it.
     my ($on-step, $step-error) = step-to-work-on($step, $workspace);
@@ -186,7 +187,7 @@ sub start-orchestration(Str $agent, Str $objective, Str :$workspace = '', Str :$
     write-atomic($o.record-file, encode-json-pretty(%record) ~ "\n", :durable);
     write-atomic($o.state-file, encode-json-pretty(%( phase => 'planning', units => {} )) ~ "\n", :durable);
     my $why = spawn($o);
-    return ($o, "the orchestration's host did not start: $why") with $why;
+    return ($o, the-orchestrations-host-did-not-start($why)) with $why;
     ($o, Str);
 }
 
@@ -196,8 +197,8 @@ my sub step-to-work-on(Str $step, Str $workspace --> List) {
     return ('', Str) if $step eq '';
     my $place = place-of($workspace ne '' ?? $workspace.IO.absolute.Str !! '');
     my %r = resolve($place, $step);
-    return ('', "--step $step: %r<error>") if %r<error>;
-    return ('', "--step $step: %r<address> is a %r<kind>, not a step") unless %r<kind> eq 'step';
+    return ('', the-step-cannot-be-worked-on($step, %r<error>)) if %r<error>;
+    return ('', it-is-not-a-step($step, %r<address>, %r<kind>)) unless %r<kind> eq 'step';
     (%r<address>, Str);
 }
 
@@ -207,8 +208,7 @@ my sub new-orchestration-dir(IO::Path $home --> Orch) {
     private-dir($home);
     private-dir(orchestrations-root($home));
     with weak-filesystem(orchestrations-root($home).Str) {
-        die "{orchestrations-root($home)} is on $_, and orchestrations need a local filesystem; "
-            ~ "set DO_321_HOME to a local directory" if $_ ne '';
+        die orchestrations-need-a-local-filesystem(orchestrations-root($home), $_) if $_ ne '';
     }
     my $d = orchestrations-root($home).add(new-ulid());
     private-dir($d);
@@ -216,21 +216,21 @@ my sub new-orchestration-dir(IO::Path $home --> Orch) {
 }
 
 sub spawn(Orch $o --> Str) {
-    my $setsid = </usr/bin/setsid /bin/setsid>.first(*.IO.x) // return 'setsid is not installed';
+    my $setsid = </usr/bin/setsid /bin/setsid>.first(*.IO.x) // return THERE-IS-NO-SETSID;
     $o.log-file.spurt('') unless $o.log-file.e;
     $o.log-file.chmod(0o600);
     my $p = Proc::Async.new('sh', '-c', 'exec "$1" -f "$@" </dev/null >>"$0" 2>&1', $o.log-file.Str, $setsid,
                             |mission-argv(), 'orchestration', 'host', $o.dir.Str);
     my $res = try await $p.start;
-    return "could not run setsid: {$!.message}" if $!;
-    return "setsid exited {$res.exitcode}" if $res.exitcode != 0;
+    return setsid-could-not-be-run($!.message) if $!;
+    return setsid-did-not-start-the-host($res.exitcode) if $res.exitcode != 0;
     Str;
 }
 
 #| Ask an orchestration to stop: its host stops every unit still going
 #| and starts no more.  Returns an error or Str.
-sub request-orchestration-stop(Orch $o, Str :$reason = 'stopped by a person' --> Str) is export {
-    return "it has already ended: {$o.receipt<status> // ''}" if $o.receipt-file.e;
+sub request-orchestration-stop(Orch $o, Str :$reason = AN-ORCHESTRATION-STOPPED-BY-A-PERSON --> Str) is export {
+    return the-orchestration-has-already-ended($o.receipt<status> // '') if $o.receipt-file.e;
     write-atomic($o.stop-file, encode-json(%( reason => $reason, at => now-to-the-second() )) ~ "\n", :durable);
     Str;
 }
@@ -247,8 +247,8 @@ sub orchestration-phase(Orch $o --> Str) is export {
 #| kept, what was running is looked at again, nothing done is redone.
 sub resume-orchestration(Orch $o --> Str) is export {
     my $p = orchestration-phase($o);
-    return 'it has ended' if $p eq 'ended';
-    return 'its host is running' if $p eq 'running';
+    return THE-ORCHESTRATION-HAS-ENDED if $p eq 'ended';
+    return THE-ORCHESTRATIONS-HOST-IS-RUNNING if $p eq 'running';
     spawn($o);
 }
 
@@ -290,7 +290,7 @@ my class Hosting {
     method ask-for-the-plan {
         return Nil if (%!st<planner> // '') ne '';
         my ($rd, $err) = (%!rec<package> // '') ne '' ?? self!launch-the-package !! self!launch-the-planner;
-        with $err { return self.end-with('denied', "the plan could not be asked for: $err") }
+        with $err { return self.end-with('denied', the-plan-could-not-be-asked-for($err)) }
         %!st<planner> = $rd.id;
         %!st<startedAt> = now-to-the-second();
         self.save;
@@ -325,7 +325,7 @@ my class Hosting {
         my $asked = False;
         until $!planner.receipt-file.e {
             $asked = self!ask-the-planner-to-stop if $!o.stop-file.e && !$asked;
-            return self.end-with('failed', 'the plan was never made: its run was lost')
+            return self.end-with('failed', THE-PLAN-WAS-NEVER-MADE)
                 if liveness($!planner)<phase> eq 'lost';
             sleep ORCHESTRATE-POLL;
         }
@@ -335,7 +335,7 @@ my class Hosting {
     #| A person stopped the orchestration while its plan was being made, so
     #| the run making it is asked to stop too.  True once asked.
     method !ask-the-planner-to-stop(--> True) {
-        try request-stop($!planner, reason => 'the orchestration was stopped', client => 'orchestration');
+        try request-stop($!planner, reason => THE-ORCHESTRATION-WAS-STOPPED, client => 'orchestration');
     }
 
     #| Read the plan from its run's receipt, with the authority it may be
@@ -373,13 +373,13 @@ my class Hosting {
 
     #| A plan that was not made ends the orchestration as its run ended.
     method end-as-the-plan-did(%pr --> Int) {
-        my $why = (%pr<blockedOn> // '') ne '' ?? %pr<blockedOn> !! (%pr<summary> // 'the plan was not made');
+        my $why = (%pr<blockedOn> // '') ne '' ?? %pr<blockedOn> !! (%pr<summary> // THE-PLAN-WAS-NOT-MADE);
         self.end-with((%pr<status> // 'failed') eq 'blocked' ?? 'blocked' !! (%pr<status> // 'failed'), $why);
     }
 
     method refuse-the-plan(@units, @why --> Int) {
         %!st<plan> = [ |@units ];
-        self.end-with('denied', 'the plan was refused before anything started: ' ~ @why.join('; '));
+        self.end-with('denied', the-plan-was-refused(@why));
     }
 
     method begin-the-work-on(@units) {
@@ -404,16 +404,16 @@ my class Hosting {
             my $req = %u<request>.Str.lines.first(*.trim ne '') // %u<request>.Str;
             $req = $req.substr(0, 199) ~ '…' if $req.chars > 200;
             my ($step, $why) = made-or-why({
-                new-step($place, %parent<operation><name>, "%u<id> for %u<agent>: $req",
+                new-step($place, %parent<operation><name>, a-unit-as-a-step(%u<id>, %u<agent>, $req),
                     after => (%parent<step><n>.Int, |waits-for(%u).map({ %made{$_}<n> })))
             });
-            self.make-note("the units could not be made steps of {%!rec<step>}: $why") without $step;
+            self.make-note(the-units-could-not-be-made-steps(%!rec<step>, $why)) without $step;
             last without $step;
             %made{%u<id>} = $step;
         }
         %!st<unitSteps> = %( %made.map({ .key => .value<address> }) );
         my $unit-steps = %!st<unitSteps>.values.sort.join(', ');
-        self.make-note("each unit is a step of {%!rec<step>}'s operation: $unit-steps") if %made;
+        self.make-note(each-unit-is-a-step(%!rec<step>, $unit-steps)) if %made;
         self.save;
     }
 
@@ -455,7 +455,7 @@ my class Hosting {
         # a review most of all
         if (%rc<status> // '') eq 'completed' | 'no_change' {
             %s<status> = U-DONE;
-            self.make-note("{%u<id>} done ({%u<agent>}): {first-line(%s<summary>)}");
+            self.make-note(the-unit-is-done(%u<id>, %u<agent>, first-line(%s<summary>)));
             return;
         }
         # recovery: a run that failed is tried again, up to the limit; a
@@ -464,12 +464,12 @@ my class Hosting {
             && %s<attempts>.elems <= %!st<authority><maxRetries>
             && !$!o.stop-file.e;
         if $may-try-again {
-            self.make-note("{%u<id>} failed and is tried again: {first-line(%s<summary>)}");
+            self.make-note(the-unit-is-tried-again(%u<id>, first-line(%s<summary>)));
             %s<status> = U-WAITING;
             return;
         }
         %s<status> = U-FAILED;
-        self.make-note("{%u<id>} ended {%s<attempts>[*-1]<status>}: {first-line(%s<summary>)}");
+        self.make-note(the-unit-ended(%u<id>, %s<attempts>[*-1]<status>, first-line(%s<summary>)));
     }
 
     #| A unit that waits for one that did not get done will never start.
@@ -478,7 +478,7 @@ my class Hosting {
             my $d = waits-for(%u).first({ %!st<units>{$_}<status> eq U-FAILED | U-SKIPPED | U-UNSTARTED });
             next unless $d;
             %!st<units>{%u<id>}<status> = U-SKIPPED;
-            %!st<units>{%u<id>}<why> = "'$d' did not get done";
+            %!st<units>{%u<id>}<why> = what-it-waited-for-did-not-get-done($d);
         }
     }
 
@@ -487,8 +487,8 @@ my class Hosting {
     method why-stop-now($spent) {
         my $stop = $!o.stop-file.e ?? ((read-json-file($!o.stop-file) // {})<reason> // 'stopped') !! '';
         %!st<stoppedBy> = $stop if $stop ne '' && !%!st<stoppedBy>;
-        $stop = 'the time allowed ran out' if $stop eq '' && now > $!deadline;
-        $stop = "the budget of \${%!st<authority><maxUsd>} is spent"
+        $stop = THE-TIME-ALLOWED-RAN-OUT if $stop eq '' && now > $!deadline;
+        $stop = the-budget-is-spent(%!st<authority><maxUsd>)
             if $stop eq '' && %!st<authority><maxUsd>.defined && $spent >= %!st<authority><maxUsd>;
         $stop;
     }
@@ -504,7 +504,7 @@ my class Hosting {
             my %s := %!st<units>{%u<id>};
             next if %s<attempts>[*-1]<stopAsked>;
             try request-stop(run-dir(%s<attempts>[*-1]<runId>, $!home),
-                reason => "the orchestration: $stop",
+                reason => the-orchestration-is-stopping($stop),
                 client => 'orchestration');
             %s<attempts>[*-1]<stopAsked> = True;
         }
@@ -548,12 +548,12 @@ my class Hosting {
         with $err {
             %s<status> = U-FAILED;
             %s<why> = $err;
-            self.make-note("{%u<id>} could not start: $err");
+            self.make-note(the-unit-could-not-start(%u<id>, $err));
             return False;
         }
         %s<attempts>.push(%( runId => $rd.id, startedAt => now-to-the-second() ));
         %s<status> = U-RUNNING;
-        self.make-note("{%u<id>} started ({%u<agent>})");
+        self.make-note(the-unit-started(%u<id>, %u<agent>));
         True;
     }
 
@@ -601,20 +601,18 @@ sub request-for(%u, %st, IO::Path $home, Bool :$on-steps = False --> Str) {
     return $t unless @before;
     # on steps, what the units before it left is in its dossier, as reports
     if $on-steps {
-        $t ~= "\n\nThis follows other agents' work ({@before.join(', ')}): what each left is among what you "
-            ~ "already know, as its report. Check what matters; do not take it on trust.";
+        $t ~= it-follows-work-it-already-knows(@before.join(', '));
         $t ~= as-the-review-of($_) with %u<reviews>;
         return $t;
     }
-    $t ~= "\n\nThis follows other agents' work. What each reported, in its own words "
-        ~ "(check what matters; do not take it on trust):";
+    $t ~= IT-FOLLOWS-WORK-REPORTED-HERE;
     for @before -> $id {
         my %p = %st<plan>.first({ .<id> eq $id }) // {};
         my %s = %st<units>{$id} // {};
         my %rc = %s<attempts> ?? run-dir(%s<attempts>[*-1]<runId>, $home).receipt !! {};
         my @files = @(((%rc<evidence> // {})<filesChanged>) // []);
-        $t ~= "\n- $id, by {%p<agent> // '?'}: {(%s<summary> // 'no summary').trim}";
-        $t ~= " Files changed: {@files.head(20).join(', ')}." if @files;
+        $t ~= what-a-unit-before-it-reported($id, %p<agent> // '?', (%s<summary> // IT-LEFT-NO-SUMMARY).trim);
+        $t ~= the-files-it-changed(@files.head(20).join(', ')) if @files;
     }
     $t ~= as-the-review-of($_) with %u<reviews>;
     $t;
@@ -622,8 +620,7 @@ sub request-for(%u, %st, IO::Path $home, Bool :$on-steps = False --> Str) {
 
 #| What a unit that reviews another is told of its part.
 my sub as-the-review-of($r --> Str) {
-    "\n\nYou are the independent review of '$r'. Judge the work itself, not its report of it; "
-        ~ "say what is wrong and what you could not check.";
+    you-are-the-review-of($r);
 }
 
 #| What the orchestration has spent, as far as any run reported: the plan
@@ -701,21 +698,19 @@ my class ReceiptBeingMade {
     method !say-what-it-established(%p, %s, @checks) {
         my $checked = @checks.elems && !@checks.first({ (.<result> // '') ne 'passed' }).defined;
         return unless (%s<status> // '') eq U-DONE;
-        my $and-checked = $checked ?? ', and every check 321 ran on it passed' !! '';
-        @!established.push("'{%p<id>}' ({%p<agent>}) completed, by its own receipt" ~ $and-checked);
+        my $and-checked = $checked ?? AND-EVERY-CHECK-ON-IT-PASSED !! '';
+        @!established.push(completed-by-its-own-receipt(%p<id>, %p<agent>) ~ $and-checked);
         return if $checked;
-        @!not.push("whether '{%p<id>}' did what it was asked: its done conditions are the agent's word, "
-            ~ "and no check of 321's decided them");
+        @!not.push(whether-it-did-what-it-was-asked(%p<id>));
     }
 
     #| What the whole leaves open: costs nobody reported, and whether the
     #| units' work fits together.
     method say-what-the-whole-leaves-open(Str $status, Int $units) {
         if $!unreported {
-            @!not.push("what $!unreported of $!runs runs cost: their harness did not report it, "
-                ~ "so the budget held only what was reported");
+            @!not.push(what-some-runs-cost($!unreported, $!runs));
         }
-        @!not.push('that the units\' work fits together: each was judged alone')
+        @!not.push(WHETHER-THE-UNITS-WORK-FITS-TOGETHER)
             if $units > 1 && $status eq 'completed';
     }
 }
@@ -742,7 +737,7 @@ sub the-orchestration-receipt(Orch $o, %rec, %st, Str $status, Str $why, @units,
     my $done = @units.grep(*<status> eq U-DONE).elems;
     my $stopping = (%st<stopping> // '') ne '' ?? "; {%st<stopping>}" !! '';
     my $summary = $why ne '' ?? $why
-        !! "{$done} of {@units.elems} unit{@units.elems == 1 ?? '' !! 's'} done" ~ $stopping;
+        !! how-many-units-are-done($done, @units.elems) ~ $stopping;
     my %r =
         schema          => SCHEMA-ORCHESTRATION-RECEIPT,
         orchestrationId => $o.id,
@@ -787,7 +782,7 @@ sub leave-orchestration-report(%rec, %st, %r) {
         @lines.push("%u<id> (%u<agent>): %u<status>" ~ $where);
     }
     add-report($place, %at<operation><name>, %at<step><n>.Int, %(
-        headline   => "orchestration %r<status>: %r<summary>",
+        headline   => the-orchestration-came-to(%r<status>, %r<summary>),
         summary    => @lines.join("\n"),
         status     => %r<status>,
         by         => %( kind => 'runtime', name => '321' ),

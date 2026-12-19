@@ -15,6 +15,7 @@ use Data::Native;
 use Do321::JSON;
 use Do321::Protocol::Shape;
 use Do321::Trust::Ed25519;
+use Do321::Trust::Digest::Words;
 
 constant DIGEST-FILE    is export = 'DIGEST';
 constant SIGNATURE-FILE is export = 'SIGNATURE';
@@ -37,9 +38,9 @@ class Entry is export {
 #| on any path with a backslash or NUL, and on a root that is not a
 #| directory.
 sub compute(IO() $root --> List) is export {
-    digest-error("package root \"$root\" does not exist") unless $root.e;
-    digest-error("package root \"$root\" is a symlink") if $root.l;
-    digest-error("package root \"$root\" is not a directory") unless $root.d;
+    digest-error(package-root-does-not-exist($root)) unless $root.e;
+    digest-error(package-root-is-a-symlink($root)) if $root.l;
+    digest-error(package-root-is-not-a-directory($root)) unless $root.d;
     my $abs = $root.absolute.IO;
     my @entries;
     walk-the-package($abs, '', @entries);
@@ -66,14 +67,14 @@ my sub walk-the-package(IO::Path $dir, Str $rel-dir, @entries) {
 #| folder is refused; a folder is walked (but never .git); DIGEST and
 #| SIGNATURE are left out, since they speak about the rest.
 my sub take-one-path(IO::Path $e, Str $rel, @entries) {
-    digest-error("\"$rel\" is a symlink; packages may not contain symlinks") if $e.l;
+    digest-error(packages-may-not-contain-symlinks($rel)) if $e.l;
     if $e.d {
         walk-the-package($e, $rel, @entries) unless $e.basename eq '.git';
         return;
     }
-    digest-error("\"$rel\" is not a regular file") unless $e.f;
+    digest-error(not-a-regular-file-in-the-package($rel)) unless $e.f;
     return if $rel eq DIGEST-FILE || $rel eq SIGNATURE-FILE;
-    digest-error("\"$rel\" has an unsafe path") if $rel.contains('\\') || $rel.contains("\0");
+    digest-error(has-an-unsafe-path($rel)) if $rel.contains('\\') || $rel.contains("\0");
     my $bytes = $e.slurp(:bin);
     @entries.push(Entry.new(:path($rel), :sha256(sha256-hex($bytes)), :size($bytes.elems)));
 }
@@ -81,9 +82,9 @@ my sub take-one-path(IO::Path $e, Str $rel, @entries) {
 #| Read the DIGEST file: one line, "sha256:<hex>".
 sub read-digest-file(IO() $root --> Str) is export {
     my $f = $root.add(DIGEST-FILE);
-    digest-error("{$f.Str}: no such file") unless $f.f;
+    digest-error(no-such-file-beside-the-package($f.Str)) unless $f.f;
     my $s = $f.slurp.trim;
-    digest-error('DIGEST file is not a sha256 digest line') unless $s.starts-with('sha256:') && $s.chars == 7 + 64;
+    digest-error(DIGEST-FILE-IS-NOT-A-DIGEST-LINE) unless $s.starts-with('sha256:') && $s.chars == 7 + 64;
     $s;
 }
 
@@ -98,9 +99,9 @@ sub write-digest-file(IO() $root, Str $digest) is export {
 sub verify-digest(IO() $root, Str $want = '' --> Str) is export {
     my ($computed, $) = compute($root);
     my $recorded = try read-digest-file($root);
-    digest-error("digest: " ~ $!.message) if $!;
-    digest-error("digest: DIGEST says $recorded but the content is $computed") if $recorded ne $computed;
-    digest-error("digest: pinned $want but the content is $computed") if $want ne '' && $want ne $computed;
+    digest-error(about-the-digest($!.message)) if $!;
+    digest-error(digest-file-is-not-the-content($recorded, $computed)) if $recorded ne $computed;
+    digest-error(pinned-digest-is-not-the-content($want, $computed)) if $want ne '' && $want ne $computed;
     $computed;
 }
 
@@ -123,7 +124,7 @@ sub base64-encode(Blob $b --> Str) is export {
 
 #| Standard base64 with padding; throws X::Do321::Trust::Digest on anything else.
 sub base64-decode(Str $s --> Blob) is export {
-    digest-error('not base64') unless $s ~~ m:P5/^[A-Za-z0-9+\/]*={0,2}$/ && $s.chars %% 4;
+    digest-error(NOT-BASE64) unless $s ~~ m:P5/^[A-Za-z0-9+\/]*={0,2}$/ && $s.chars %% 4;
     my @out;
     my $stripped = $s.subst(/'='+$/, '');
     my $pad = $s.chars - $stripped.chars;
@@ -155,20 +156,20 @@ sub sign-digest(Str $digest, Blob $priv --> Hash) is export {
 #| Check a signature document over a digest with a public key; throws
 #| with the reason when it does not hold.
 sub verify-signature(Str $digest, %sig, Blob $pub) is export {
-    digest-error("signature: unsupported algorithm \"{%sig<algorithm>}\"") unless %sig<algorithm> eq ALGORITHM-ED25519;
-    digest-error("signature: key id {%sig<keyId>} does not name this key") unless %sig<keyId> eq key-id($pub);
+    digest-error(signature-algorithm-is-unsupported(%sig<algorithm>)) unless %sig<algorithm> eq ALGORITHM-ED25519;
+    digest-error(signature-names-another-key(%sig<keyId>)) unless %sig<keyId> eq key-id($pub);
     my $raw = try base64-decode(%sig<value>);
-    digest-error('signature: value is not base64') if $!;
-    digest-error('signature: verification failed') unless verify($pub, $digest.encode('utf-8'), $raw);
+    digest-error(SIGNATURE-VALUE-IS-NOT-BASE64) if $!;
+    digest-error(SIGNATURE-VERIFICATION-FAILED) unless verify($pub, $digest.encode('utf-8'), $raw);
     True;
 }
 
 #| Read the SIGNATURE file, a JSON Signature.
 sub read-signature-file(IO() $root --> Hash) is export {
     my $f = $root.add(SIGNATURE-FILE);
-    digest-error("{$f.Str}: no such file") unless $f.f;
+    digest-error(no-such-file-beside-the-package($f.Str)) unless $f.f;
     my $data = try parse-json($f.slurp);
-    digest-error("signature: SIGNATURE is not valid JSON: {$!.message}") if $!;
+    digest-error(signature-file-is-not-json($!.message)) if $!;
     load('Signature', $data);
 }
 
@@ -180,8 +181,8 @@ sub write-signature-file(IO() $root, %sig) is export {
 #| Decode a base64 ed25519 public key.
 sub parse-public-key(Str $b64 --> Blob) is export {
     my $raw = try base64-decode($b64);
-    digest-error('public key is not base64') if $!;
-    digest-error('public key must be 32 bytes') unless $raw.elems == 32;
+    digest-error(PUBLIC-KEY-IS-NOT-BASE64) if $!;
+    digest-error(PUBLIC-KEY-IS-THE-WRONG-LENGTH) unless $raw.elems == 32;
     $raw;
 }
 
