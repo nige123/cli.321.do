@@ -58,9 +58,9 @@ sub t(Str $name, Str $group, Str $summary, @usage, Str $more = '', Str $example 
     Topic.new(:$name, :$shown, :$group, :$summary, :@usage, :$more, :$example);
 }
 
-constant EVERY-DAY is export = 'Every day';
-constant HOLD      is export = 'When intent must hold';
-constant MACHINE   is export = 'For tools';
+constant EVERY-DAY = 'Every day';
+constant HOLD      = 'When intent must hold';
+constant MACHINE   = 'For tools';
 constant RUNS      = 'Runs that outlive the terminal';
 constant RUNS-MORE = 'Runs';
 constant STEERING  = 'Steering a run';

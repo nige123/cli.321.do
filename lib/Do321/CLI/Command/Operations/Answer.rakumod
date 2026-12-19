@@ -7,7 +7,7 @@ use Do321::JSON;
 use Do321::Screen::Look;
 use Do321::Operations;
 
-constant EXIT-USAGE is export = 64;
+constant EXIT-USAGE = 64;
 
 constant EXIT-FOUND is export = 1;
 

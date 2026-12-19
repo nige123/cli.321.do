@@ -23,7 +23,7 @@ use Do321::Controller;
 use Do321::Screen::Look;
 
 constant CLAUDE-HARNESS  is export = 'claude_code';
-constant CLAUDE-SETTINGS is export = '.claude/settings.json';
+constant CLAUDE-SETTINGS is export(:DEFAULT, :settings) = '.claude/settings.json';
 
 #| The native event and matcher for a control; an empty list when Claude
 #| Code has no place for it.

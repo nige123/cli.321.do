@@ -1,0 +1,26 @@
+use Test;
+
+# No two modules export a constant of the same name.  In Raku++ 5.12.0 every
+# module that imports either one sees whichever was loaded last
+# (ash/rakupp#357), so which sentence is printed would turn on the order
+# modules happen to load in, and nothing else would say so.  A sentence
+# two modules say alike has one home, and the others import it by a tag.
+
+my $lib = $*PROGRAM.parent.parent.add('lib');
+
+sub modules-under(IO::Path $dir) {
+    $dir.dir.sort.map({ .d ?? |modules-under($_) !! .extension eq 'rakumod' ?? $_ !! Empty });
+}
+
+my %homes;
+for modules-under($lib) -> $module {
+    my @names = $module.slurp.match(/ ^^ \h* [ [ 'my' | 'our' ] \h+ ]? 'constant' \h+ $<name>=[<[\w-]>+] \h+ 'is export' /, :g);
+    %homes{~.<name>}.push($module.relative($lib)) for @names;
+}
+
+plan 2;
+
+ok %homes.elems > 500, "read {%homes.elems} exported constants";
+
+my @shared = %homes.grep({ .value.elems > 1 }).sort(*.key).map({ "{.key}: {.value.join(', ')}" });
+is @shared.join("\n"), '', 'each exported constant has one home';

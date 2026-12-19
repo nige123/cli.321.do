@@ -16,6 +16,7 @@ unit module Do321::Controller::Hooks;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Harness::Adapter;
+use Do321::Controller::ClaudeHooks :settings;   # where Claude Code keeps its settings: one name, kept there
 
 constant EVENTS is export = <session-start pre-edit stop>;
 
@@ -28,8 +29,6 @@ class Harness is export {
     has %.enforces;                    # event => Bool
     has Str $.detect-binary;
 }
-
-constant CLAUDE-SETTINGS is export = '.claude/settings.json';
 
 sub known-harnesses(--> List) is export {
     (Harness.new(:name<claude_code>, :settings-path(CLAUDE-SETTINGS), :detect-binary<claude>,

@@ -33,9 +33,11 @@ my constant %EXIT = (
     denied    => 5,
 );
 #| Where a command could not even begin: the caller's fault, not the run's.
-constant EXIT-USAGE     is export = 64;
-constant EXIT-MALFORMED is export = 65;
-constant EXIT-INTERNAL  is export = 70;
+#| These three are this module's own; the commands take theirs from
+#| Do321::CLI::Wire, the one module that exports them.
+constant EXIT-USAGE     = 64;
+constant EXIT-MALFORMED = 65;
+constant EXIT-INTERNAL  = 70;
 
 sub exit-for(Str $outcome --> Int) is export { %EXIT{$outcome} // EXIT-INTERNAL }
 

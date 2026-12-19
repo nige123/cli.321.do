@@ -584,7 +584,7 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) is export {
     @a = @($said<pos>);
     return usage-error($env, 'outcome', SAY-WHICH-RUN-AND-WHAT-CAME-OF-IT) if @a < 2;
     my ($ref, $word) = @a[0], @a[1];
-    unless is-in($word, OUTCOMES) {
+    unless is-in($word, OUTCOMES-A-PERSON-SAYS) {
         return usage-error($env, 'outcome', not-an-outcome($word));
     }
     my $run = run-called($env, $home, $ref);

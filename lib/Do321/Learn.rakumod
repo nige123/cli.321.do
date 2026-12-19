@@ -31,7 +31,8 @@ use Do321::Clock;
 constant SCHEMA-LESSON   is export = 'lesson.v1';
 constant SCHEMA-OUTCOME  is export = 'run-outcome.v1';
 constant SCHEMA-VALUE    is export = 'value-report.v1';
-constant OUTCOMES        is export = <accepted rejected corrected>;
+#| What a person may say came of a run.
+constant OUTCOMES-A-PERSON-SAYS is export = <accepted rejected corrected>;
 #| What a run's outcome may say went wrong, when something did: the
 #| request, what it was given to know, the skill, the harness, the model,
 #| the authority it held, or how it went about the work.
