@@ -63,7 +63,8 @@ sub curation-problems(%c --> List) is export {
         my ($name, $v) = $kv.key, $kv.value;
         unless $v ~~ Associative { @p.push("profiles.$name must be an object"); next }
         @p.push("profiles.$name.tier must be one of {tiers().join(', ')}") unless tier-rank(($v<tier> // '').Str) >= 0;
-        @p.push("profiles.$name.effort must be one of {efforts().join(', ')}") unless ($v<effort> // '') eq '' || effort-rank(($v<effort> // '').Str) >= 0;
+        @p.push("profiles.$name.effort must be one of {efforts().join(', ')}")
+            unless ($v<effort> // '') eq '' || effort-rank(($v<effort> // '').Str) >= 0;
         # A profile is a class and an effort and nothing else: a vendor's
         # model named here would tie the agent to it.
         @p.push("profiles.$name names a model: a profile asks for a class, never a vendor's model") if $v<model>:exists;
@@ -74,13 +75,18 @@ sub curation-problems(%c --> List) is export {
     @p.push("default: no profile is called '{%c<default> // ''}'") unless %profiles{(%c<default> // '').Str}:exists;
     for @(%c<tasks> // []).kv -> $i, $t {
         unless $t ~~ Associative { @p.push("tasks[$i] must be an object"); next }
-        @p.push("tasks[$i].type must be a short lower-case name") unless ($t<type> // '') ~~ Str && ($t<type> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
-        @p.push("tasks[$i].profile: no profile is called '{$t<profile> // ''}'") unless %profiles{($t<profile> // '').Str}:exists;
+        @p.push("tasks[$i].type must be a short lower-case name")
+            unless ($t<type> // '') ~~ Str && ($t<type> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
+        @p.push("tasks[$i].profile: no profile is called '{$t<profile> // ''}'")
+            unless %profiles{($t<profile> // '').Str}:exists;
         @p.push("tasks[$i].words must list the words that mark this kind of work") unless @($t<words> // []);
     }
     my $max = %c<maxEscalations> // 0;
     @p.push('maxEscalations must be 0, 1, 2 or 3') unless $max ~~ Int && 0 <= $max <= 3;
-    for @(%c<escalateOn> // []) -> $e { @p.push("escalateOn: '$e' is not harness_failure or unmet_conditions") unless $e eq 'harness_failure' | 'unmet_conditions' }
+    for @(%c<escalateOn> // []) -> $e {
+        @p.push("escalateOn: '$e' is not harness_failure or unmet_conditions")
+            unless $e eq 'harness_failure' | 'unmet_conditions';
+    }
     # Curation asks for a configuration.  It has no word for a grant or a limit.
     for <grants capabilities limits permissions network> -> $k {
         @p.push("$k has no place in curation: it grants nothing and moves no limit") if %c{$k}:exists;
@@ -108,19 +114,29 @@ sub read-curation($text --> Hash) is export {
 sub task-of(%c, Str $objective, Str $stated = '' --> List) is export {
     my @tasks = @(%c<tasks> // []);
     if $stated ne '' {
-        X::Do321::Run::Curate.new(message => "no kind of work is called '$stated' for this agent (it tells apart: {@tasks.map(*<type>).join(', ')})").throw
-            unless @tasks.first({ .<type> eq $stated });
+        my $kinds = @tasks.map(*<type>).join(', ');
+        my $message = "no kind of work is called '$stated' for this agent (it tells apart: $kinds)";
+        X::Do321::Run::Curate.new(:$message).throw unless @tasks.first({ .<type> eq $stated });
         return ($stated, 'stated', '');
     }
     my @words = $objective.lc.comb(/ <[a..z]>+ /);
     my ($best, $at, $word) = ('', Inf, '');
     for @tasks -> $t {
-        for @($t<words>) -> $w {
-            my $i = @words.first($w.lc, :k) // next;
-            ($best, $at, $word) = ($t<type>, $i, $w.lc) if $i < $at;
-        }
+        my ($i, $w) = first-mark(@words, $t);
+        ($best, $at, $word) = ($t<type>, $i, $w) if $i < $at;
     }
     $best ne '' ?? ($best, 'matched', $word) !! ('', 'default', '');
+}
+
+#| Where a kind of work's first marking word comes in the request, and
+#| which word it is: (Inf, '') where none of its words does.
+my sub first-mark(@words, $t --> List) {
+    my ($at, $word) = (Inf, '');
+    for @($t<words>) -> $w {
+        my $i = @words.first($w.lc, :k) // next;
+        ($at, $word) = ($i, $w.lc) if $i < $at;
+    }
+    ($at, $word);
 }
 
 my sub median(@n) {
@@ -142,8 +158,15 @@ sub profile-evidence(@runs, Str $profile, Str $basis --> Hash) is export {
     my @priced = @on.grep({ .usd.defined });
     my $usd = median(@priced.map(*.usd));
     my $secs = median(@on.map(*.seconds));
-    doc('PlanEvidence', comparable => @on.elems, judged => @judged.elems, accepted => @judged.grep({ .outcome eq 'accepted' }).elems,
-        medianUsd => ($usd // 0), usdRuns => @priced.elems, medianSeconds => (($secs // 0).Int), :$basis);
+    doc('PlanEvidence',
+        comparable    => @on.elems,
+        judged        => @judged.elems,
+        accepted      => @judged.grep({ .outcome eq 'accepted' }).elems,
+        medianUsd     => ($usd // 0),
+        usdRuns       => @priced.elems,
+        medianSeconds => (($secs // 0).Int),
+        :$basis
+    );
 }
 
 #| A choice of profile as it is made: the profile in hand, and every
@@ -165,7 +188,8 @@ my class Choosing {
 
     #| A person who named the profile made the choice.
     method take-the-profile-named(Str $profile, %profiles) {
-        X::Do321::Run::Curate.new(message => "no profile is called '$profile' for this agent (it has: {@!order.join(', ')})").throw unless %profiles{$profile}:exists;
+        my $message = "no profile is called '$profile' for this agent (it has: {@!order.join(', ')})";
+        X::Do321::Run::Curate.new(:$message).throw unless %profiles{$profile}:exists;
         $!chosen = $profile;
         @!overrides.push("profile $profile");
         @!reasons.push("you asked for $profile");
@@ -179,13 +203,15 @@ my class Choosing {
         my %e = self.evidence($chosen);
         if %e<judged> >= MIN-JUDGED && %e<accepted> * 2 < %e<judged> && self.rank($chosen) < @!order.end {
             my $up = @!order[self.rank($chosen) + 1];
-            return self!move-to($up, "{%e<judged> - %e<accepted>} of {%e<judged>} comparable runs on $chosen were not accepted: $up is used");
+            return self!move-to($up, "{%e<judged> - %e<accepted>} of {%e<judged>} comparable runs on $chosen "
+                ~ "were not accepted: $up is used");
         }
         return unless self.rank($chosen) > 0;
         my $down = @!order[self.rank($chosen) - 1];
         my %d = self.evidence($down);
         return unless %d<judged> >= MIN-JUDGED && %d<accepted> * 5 >= %d<judged> * 4;
-        self!move-to($down, "{%d<accepted>} of {%d<judged>} comparable runs on $down were accepted: the cheaper configuration is used");
+        self!move-to($down, "{%d<accepted>} of {%d<judged>} comparable runs on $down were accepted: "
+            ~ "the cheaper configuration is used");
     }
 
     #| The budget: step down while comparable runs say this costs more
@@ -197,7 +223,8 @@ my class Choosing {
             my %e = self.evidence($chosen);
             last unless %e<usdRuns> >= MIN-JUDGED && %e<medianUsd> > $max-usd;
             my $down = @!order[self.rank($chosen) - 1];
-            self!move-to($down, sprintf('comparable runs on %s cost about $%.2f and the limit is $%.2f: %s is used', $chosen, %e<medianUsd>, $max-usd, $down));
+            self!move-to($down, sprintf('comparable runs on %s cost about $%.2f and the limit is $%.2f: %s is used',
+                $chosen, %e<medianUsd>, $max-usd, $down));
         }
     }
 
@@ -206,19 +233,24 @@ my class Choosing {
     method say-what-it-rests-on(%ev) {
         my $chosen = $!chosen;
         return if @!reasons.first(*.contains("comparable runs on $chosen were"));
-        @!reasons.push(%ev<judged> >= MIN-JUDGED
-            ?? "{%ev<accepted>} of {%ev<judged>} comparable runs on $chosen were accepted"
-            !! %ev<comparable> > 0
-                ?? "{%ev<comparable>} comparable run{%ev<comparable> == 1 ?? '' !! 's'} on $chosen, {%ev<judged>} with a word said of {%ev<judged> == 1 ?? 'it' !! 'them'}: too few to weigh"
-                !! "no comparable run on $chosen yet");
+        @!reasons.push(what-comparable-runs-say(%ev, $chosen));
+    }
+
+    #| What the comparable runs on the chosen profile say, in words.
+    my sub what-comparable-runs-say(%ev, Str $chosen --> Str) {
+        return "{%ev<accepted>} of {%ev<judged>} comparable runs on $chosen were accepted" if %ev<judged> >= MIN-JUDGED;
+        return "no comparable run on $chosen yet" unless %ev<comparable> > 0;
+        my $runs = "{%ev<comparable>} comparable run{%ev<comparable> == 1 ?? '' !! 's'}";
+        "$runs on $chosen, {%ev<judged>} with a word said of {%ev<judged> == 1 ?? 'it' !! 'them'}: too few to weigh";
     }
 }
 
 #| Why the agent's usual profile for this work is where the choice starts.
 my sub why-the-usual(Str $from, Str $type, Str $word, $usual --> Str) {
-    $from eq 'stated' ?? "you said this is $type work: {$usual} is what the agent uses for it"
-        !! $from eq 'matched' ?? "the request reads as $type work (it says '$word'): {$usual} is what the agent uses for it"
-        !! "the request names no kind of work the agent tells apart: its usual, {$usual}, is used";
+    return "you said this is $type work: {$usual} is what the agent uses for it" if $from eq 'stated';
+    return "the request reads as $type work (it says '$word'): {$usual} is what the agent uses for it"
+        if $from eq 'matched';
+    "the request names no kind of work the agent tells apart: its usual, {$usual}, is used";
 }
 
 #| What makes an earlier run comparable, in words.
@@ -243,8 +275,11 @@ sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$
     my ($type, $from, $word) = task-of(%c, $objective, $task);
     my $rule = @(%c<tasks> // []).first({ .<type> eq $type });
     my $usual = $rule.defined ?? $rule<profile> !! %c<default>;
-    my $choice = Choosing.new(:@order, chosen => $usual, basis => comparable-basis($type, $place),
-        runs => comparable(@work, :$agent, task => $type, :$place), reasons => [ why-the-usual($from, $type, $word, $usual), ]);
+    my $choice = Choosing.new(:@order,
+        chosen  => $usual,
+        basis   => comparable-basis($type, $place),
+        runs    => comparable(@work, :$agent, task => $type, :$place),
+        reasons => [ why-the-usual($from, $type, $word, $usual), ]);
     if $profile ne '' { $choice.take-the-profile-named($profile, %profiles) }
     else {
         $choice.step-by-what-people-said;
@@ -256,14 +291,36 @@ sub curate(%c, Str :$objective = '', Str :$task = '', Str :$profile = '', Str :$
 
     my $ask-effort = (%profiles{$chosen}<effort> // '').Str;
     if $effort ne '' {
-        X::Do321::Run::Curate.new(message => "--effort must be one of {efforts().join(', ')}").throw unless effort-rank($effort) >= 0;
+        X::Do321::Run::Curate.new(message => "--effort must be one of {efforts().join(', ')}").throw
+            unless effort-rank($effort) >= 0;
         $ask-effort = $effort;
         $choice.overrides.push("effort $effort");
     }
     $choice.overrides.push("model $model") if $model ne '';
     # A person who named the model made the choice: nothing climbs past it.
-    my @ladder = $model ne '' ?? () !! @order[($choice.rank($chosen) + 1) .. *].map({ %( profile => $_, tier => %profiles{$_}<tier>, effort => (%profiles{$_}<effort> // '') ) });
-    Want.new(task => $type, task-from => $from, profile => $chosen, tier => %profiles{$chosen}<tier>, effort => $ask-effort,
-        :@ladder, max-escalations => ($model ne '' ?? 0 !! (%c<maxEscalations> // 0)), :$model, reasons => $choice.reasons, overrides => $choice.overrides, :@skills, evidence => %ev,
-        escalate-on => (@(%c<escalateOn> // []) ?? @(%c<escalateOn> // []).map(*.Str).List !! ('harness_failure',)));
+    my @ladder = $model ne '' ?? () !! ladder-above(@order, %profiles, $choice.rank($chosen));
+    Want.new(
+        task            => $type,
+        task-from       => $from,
+        profile         => $chosen,
+        tier            => %profiles{$chosen}<tier>,
+        effort          => $ask-effort,
+        :@ladder,
+        max-escalations => ($model ne '' ?? 0 !! (%c<maxEscalations> // 0)),
+        :$model,
+        reasons         => $choice.reasons,
+        overrides       => $choice.overrides,
+        :@skills,
+        evidence        => %ev,
+        escalate-on     => (@(%c<escalateOn> // []) ?? @(%c<escalateOn> // []).map(*.Str).List !! ('harness_failure',))
+    );
+}
+
+#| The profiles above the chosen one, cheapest first: the steps a run may climb.
+my sub ladder-above(@order, %profiles, Int $rank) {
+    @order[($rank + 1) .. *].map({ %(
+        profile => $_,
+        tier    => %profiles{$_}<tier>,
+        effort  => (%profiles{$_}<effort> // '')
+    ) });
 }

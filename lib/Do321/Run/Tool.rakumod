@@ -79,9 +79,11 @@ sub registry-names(%tools --> List) is export { %tools.keys.sort.List }
 # looks like a credential is replaced whether or not it is one.
 
 my $SENSITIVE_KEY = '(?i)(password|passwd|secret|token|api[_-]?key|private[_-]?key|credential|authorization|cookie)';
-my $ASSIGNMENT    = '(?i)\b(password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization)\s*[=:]\s*("[^"]*"|\'[^\']*\'|\S+)';
+my $ASSIGNMENT    = '(?i)\b(password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization)'
+                  ~ '\s*[=:]\s*("[^"]*"|\'[^\']*\'|\S+)';
 my $BEARER        = '(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}';
-my $KNOWN_SHAPES  = '\b(sk-[A-Za-z0-9_-]{8,}|sk-ant-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b';
+my $KNOWN_SHAPES  = '\b(sk-[A-Za-z0-9_-]{8,}|sk-ant-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}'
+                  ~ '|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b';
 my $PEM_BLOCK     = '-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----';
 
 constant REDACTED is export = '<redacted>';
@@ -125,7 +127,9 @@ sub redact-value($v) {
         when Associative { redact-map($v) }
         when Positional { [ @$v.map({ redact-value($_) }) ] }
         when Str {
-            ($v.contains('=') || $v.contains(':') || $v ~~ m:P5/$KNOWN_SHAPES/ || $v.contains('-----BEGIN')) ?? redact($v) !! $v
+            my $may-hide-a-secret = $v.contains('=') || $v.contains(':') || $v ~~ m:P5/$KNOWN_SHAPES/
+                || $v.contains('-----BEGIN');
+            $may-hide-a-secret ?? redact($v) !! $v
         }
         default { $v }
     }
@@ -150,8 +154,14 @@ class CurrentState is export {
 sub approval-params(%p --> Hash) is export {
     my $sha = (%p<revision> // {})<sha>; $sha = '' unless $sha ~~ Str;
     my $md = (%p<manifest> // {})<digest>; $md = '' unless $md ~~ Str;
-    %( proposalId => %p<proposalId>, proposalDigest => %p<proposalDigest>, service => %p<service>,
-       target => %p<target>, revision => $sha, manifestDigest => $md );
+    %(
+        proposalId     => %p<proposalId>,
+        proposalDigest => %p<proposalDigest>,
+        service        => %p<service>,
+        target         => %p<target>,
+        revision       => $sha,
+        manifestDigest => $md
+    );
 }
 
 #| Whether approval authorises executing proposal now.  Returns Nil only
@@ -165,7 +175,8 @@ sub match-approval($p, $a, CurrentState $now --> Str) is export {
     my $want-target = $p<service> ~ '@' ~ $p<target>;
     return "the approval targets \"{$a<target>}\", the proposal \"$want-target\"" unless $a<target> eq $want-target;
     return 'paramsHash does not match the approved params' unless params-hash($a<params>) eq $a<paramsHash>;
-    return 'the approved parameters are not this proposal\'s: a changed service, target, revision or manifest needs a new proposal and a renewed approval'
+    return 'the approved parameters are not this proposal\'s: a changed service, target, revision or manifest '
+        ~ 'needs a new proposal and a renewed approval'
         unless canonical(approval-params($p)) eq canonical($a<params> // {});
     my $md = (%$p<manifest> // {})<digest>; $md = '' unless $md ~~ Str;
     return 'the manifest has changed since the plan was observed; plan again' unless $now.manifest-digest eq $md;
@@ -274,7 +285,8 @@ sub go-duration(Numeric $seconds --> Str) is export {
 constant DEFAULT-TIMEOUT    is export = 120;
 constant DEFAULT-MAX-OUTPUT is export = 256 * 1024;
 #| The message every execute call returns when no executor is bound.
-constant EXECUTION-UNAVAILABLE is export = 'execution is unavailable here (DP_EXECUTE is unset): the proposal was prepared and nothing was deployed';
+constant EXECUTION-UNAVAILABLE is export = 'execution is unavailable here (DP_EXECUTE is unset): '
+    ~ 'the proposal was prepared and nothing was deployed';
 
 my $SERVICE_RE  = '^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$';
 my $TARGET_RE   = '^[a-z][a-z0-9-]{0,15}$';
@@ -298,7 +310,8 @@ class DP does Tool is export {
     method ops(--> List) {
         (Op.new(:name<status>, :capability(CAP-DEPLOY-READ)),
          Op.new(:name<plan>, :capability(CAP-DEPLOY-PLAN)),
-         Op.new(:name<execute>, :capability(CAP-DEPLOY-INVOKE), :mutates, :unavailable($!exec.defined ?? '' !! EXECUTION-UNAVAILABLE)));
+         Op.new(:name<execute>, :capability(CAP-DEPLOY-INVOKE), :mutates,
+                :unavailable($!exec.defined ?? '' !! EXECUTION-UNAVAILABLE)));
     }
 
     #| The argument vector for an operation, refusing anything that is
@@ -310,9 +323,12 @@ class DP does Tool is export {
             tool-error("dp: unsupported parameter \"$k\"") unless is-in($k, <service target revision>);
         }
         my ($service, $target, $revision) = %params<service> // '', %params<target> // '', %params<revision> // '';
-        tool-error("dp: service \"$service\" is not a group.name service name") if $service ne '' && $service !~~ m:P5/$SERVICE_RE/;
-        tool-error("dp: target \"$target\" is not a target name") if $target ne '' && $target !~~ m:P5/$TARGET_RE/;
-        tool-error("dp: revision \"$revision\" is not a commit sha") if $revision ne '' && $revision !~~ m:P5/$REVISION_RE/;
+        tool-error("dp: service \"$service\" is not a group.name service name")
+            if $service ne '' && $service !~~ m:P5/$SERVICE_RE/;
+        tool-error("dp: target \"$target\" is not a target name")
+            if $target ne '' && $target !~~ m:P5/$TARGET_RE/;
+        tool-error("dp: revision \"$revision\" is not a commit sha")
+            if $revision ne '' && $revision !~~ m:P5/$REVISION_RE/;
         given $op {
             when 'status' {
                 my @argv = 'status';
@@ -321,20 +337,21 @@ class DP does Tool is export {
                 tool-error('dp: status takes no revision') if $revision ne '';
                 return (|@argv, '--json');
             }
-            when 'plan' | 'execute' {
-                my @argv = 'plan';
-                @argv.push($service) if $service ne '';
-                if $target ne '' {
-                    # A lone target would be read as a service name by the
-                    # engine; make the ambiguity explicit instead.
-                    @argv.push('') if $service eq '';
-                    @argv.push($target);
-                }
-                @argv.push('--revision', $revision) if $revision ne '';
-                return (|@argv, '--json');
-            }
+            when 'plan' | 'execute' { return plan-argv($service, $target, $revision) }
         }
         tool-error("dp: unsupported operation \"$op\"");
+    }
+
+    #| The argument vector of a plan (an execute is planned first).
+    my sub plan-argv($service, $target, $revision --> List) {
+        my @argv = 'plan';
+        @argv.push($service) if $service ne '';
+        # A lone target would be read as a service name by the
+        # engine; make the ambiguity explicit instead.
+        @argv.push('') if $target ne '' && $service eq '';
+        @argv.push($target) if $target ne '';
+        @argv.push('--revision', $revision) if $revision ne '';
+        (|@argv, '--json');
     }
 
     method run(Cancel $cancel, Str $op, %params --> Result) {
@@ -363,9 +380,11 @@ class DP does Tool is export {
         my $doc = $truncated ?? Any !! parse-doc($stdout);
         if $doc.defined {
             my %data = redact-map($doc);
-            return Result.new(:$ok, :exit-code($code), :@argv, :$duration, :$truncated, :data(%data), :output(encode-json(%data)));
+            return Result.new(:$ok, :exit-code($code), :@argv, :$duration, :$truncated,
+                :data(%data), :output(encode-json(%data)));
         }
-        Result.new(:$ok, :exit-code($code), :@argv, :$duration, :$truncated, :output(redact(($stdout ~ "\n" ~ $stderr).trim)));
+        Result.new(:$ok, :exit-code($code), :@argv, :$duration, :$truncated,
+            :output(redact(($stdout ~ "\n" ~ $stderr).trim)));
     }
 }
 
@@ -380,42 +399,52 @@ sub parse-doc(Str $raw) {
 sub summarise(Str $op, $data --> Str) is export {
     return '' without $data;
     given $op {
-        when 'status' {
-            my @parts;
-            for @($data<services> // []) -> $s {
-                next unless $s ~~ Associative;
-                my $name = $s<name> ~~ Str ?? $s<name> !! '';
-                my $ubic = $s<ubic> ~~ Str ?? $s<ubic> !! '';
-                my $pid = $s<pid> ~~ Int ?? $s<pid> !! 0;
-                # dp calls a service running only when its process is up
-                # and its port answers; the two halves are said apart, so
-                # "not running" is never written beside "running (pid N)"
-                my $state = do if $s<running> ~~ Bool && $s<running> { $pid ?? "running (pid $pid)" !! 'running' }
-                    elsif $pid && $s<portOk> ~~ Bool && !$s<portOk> { "up (pid $pid) but port {$s<port> // '?'} does not answer" }
-                    elsif $pid { "up (pid $pid), not yet answering" }
-                    else { "not running ($ubic)" };
-                @parts.push("$name $state");
-            }
-            @parts .= sort;
-            return 'no services matched' unless @parts;
-            return "{@parts.elems} service(s): {@parts.join('; ')}";
-        }
-        when 'plan' {
-            my $status = $data<status> ~~ Str ?? $data<status> !! '';
-            if $status ne 'planned' {
-                my $q = $data<question> ~~ Str ?? $data<question> !! '';
-                return "plan blocked: $q";
-            }
-            my $svc = $data<service> ~~ Associative ?? $data<service> !! {};
-            my $rev = $data<revision> ~~ Associative ?? $data<revision> !! {};
-            my $name = $svc<name> ~~ Str ?? $svc<name> !! '';
-            my $target = $svc<target> ~~ Str ?? $svc<target> !! '';
-            my $sha = $rev<sha> ~~ Str ?? $rev<sha> !! '';
-            my $n = ($data<unperformed> // []).elems;
-            return "planned: deploy $name to $target at {short-sha($sha)}; $n check(s) not run";
-        }
+        when 'status' { return status-summary($data) }
+        when 'plan'   { return plan-summary($data) }
     }
     '';
+}
+
+#| Each service a status names, in a line.
+sub status-summary($data --> Str) {
+    my @parts;
+    for @($data<services> // []) -> $s {
+        next unless $s ~~ Associative;
+        my $name = $s<name> ~~ Str ?? $s<name> !! '';
+        @parts.push("$name {service-state($s)}");
+    }
+    @parts .= sort;
+    return 'no services matched' unless @parts;
+    "{@parts.elems} service(s): {@parts.join('; ')}";
+}
+
+#| One service's state, as dp found it.
+sub service-state($s --> Str) {
+    my $ubic = $s<ubic> ~~ Str ?? $s<ubic> !! '';
+    my $pid = $s<pid> ~~ Int ?? $s<pid> !! 0;
+    # dp calls a service running only when its process is up
+    # and its port answers; the two halves are said apart, so
+    # "not running" is never written beside "running (pid N)"
+    return ($pid ?? "running (pid $pid)" !! 'running') if $s<running> ~~ Bool && $s<running>;
+    return "up (pid $pid) but port {$s<port> // '?'} does not answer" if $pid && $s<portOk> ~~ Bool && !$s<portOk>;
+    return "up (pid $pid), not yet answering" if $pid;
+    "not running ($ubic)";
+}
+
+#| What a plan would do, or why it is blocked.
+sub plan-summary($data --> Str) {
+    my $status = $data<status> ~~ Str ?? $data<status> !! '';
+    if $status ne 'planned' {
+        my $q = $data<question> ~~ Str ?? $data<question> !! '';
+        return "plan blocked: $q";
+    }
+    my $svc = $data<service> ~~ Associative ?? $data<service> !! {};
+    my $rev = $data<revision> ~~ Associative ?? $data<revision> !! {};
+    my $name = $svc<name> ~~ Str ?? $svc<name> !! '';
+    my $target = $svc<target> ~~ Str ?? $svc<target> !! '';
+    my $sha = $rev<sha> ~~ Str ?? $rev<sha> !! '';
+    my $n = ($data<unperformed> // []).elems;
+    "planned: deploy $name to $target at {short-sha($sha)}; $n check(s) not run";
 }
 
 sub short-sha(Str $sha --> Str) is export { $sha.chars > 12 ?? $sha.substr(0, 12) !! $sha }
@@ -434,8 +463,8 @@ class EngineExecutor does Executor is export {
     method allowed(Str $target --> Bool) { is-in($target, @!allowed-targets) }
 
     method execute($p, $a --> Str) {
-        tool-error("execution on target \"{$p<target>}\" is not enabled here (DP_EXECUTE lists: {@!allowed-targets.join(', ')})")
-            unless self.allowed($p<target>);
+        tool-error("execution on target \"{$p<target>}\" is not enabled here "
+            ~ "(DP_EXECUTE lists: {@!allowed-targets.join(', ')})") unless self.allowed($p<target>);
         tool-error('the approved proposal names an invalid service or target')
             unless $p<service> ~~ m:P5/$SERVICE_RE/ && $p<target> ~~ m:P5/$TARGET_RE/;
         tool-error('no engine executable is configured') if $!bin eq '';
@@ -452,11 +481,14 @@ class EngineExecutor does Executor is export {
         # rollback in words and exits 0; read them rather than the exit code.
         my $lower = $text.lc;
         for 'deploy aborted', 'rolled back', '[fail]', 'did not recover', "can't reach" -> $bad {
-            engine-failed("engine go did not succeed: $tail", rolled-back => $lower.contains('rolled back')) if $lower.contains($bad);
+            next unless $lower.contains($bad);
+            engine-failed("engine go did not succeed: $tail", rolled-back => $lower.contains('rolled back'));
         }
         # What it reports is what it printed.  Its timestamped log lines are
         # its own deploy log's, which it keeps; they are not said again here.
-        my $said = redact($stdout ~ "\n" ~ $stderr).lines.grep({ $_ !~~ / ^ \h* '[' \d ** 4 '-' \d\d '-' \d\d \h <-[\]]>* ']' \h* '[' / }).join("\n").trim;
+        my @lines = redact($stdout ~ "\n" ~ $stderr).lines;
+        my @said = @lines.grep({ $_ !~~ / ^ \h* '[' \d ** 4 '-' \d\d '-' \d\d \h <-[\]]>* ']' \h* '[' / });
+        my $said = @said.join("\n").trim;
         $said = '…' ~ $said.substr(*-2000) if $said.chars > 2000;
         "engine go {$p<service>} {$p<target>} completed: $said";
     }

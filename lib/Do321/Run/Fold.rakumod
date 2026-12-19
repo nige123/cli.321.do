@@ -120,15 +120,19 @@ class RunState is export {
     #| Every control of one kind that is not yet confirmed is, now: the run
     #| itself has shown it took effect.
     method !confirm-controls(Str $kind) {
-        for %!controls.kv -> $id, %c { self!control($id, :state<confirmed>) if %c<kind> eq $kind && %c<state> ne 'confirmed' }
+        for %!controls.kv -> $id, %c {
+            self!control($id, :state<confirmed>) if %c<kind> eq $kind && %c<state> ne 'confirmed';
+        }
     }
 
     method !on-host-started(%p) {
         $!phase = 'running';
         $!activity = 'starting';
-        self!add-line(:who<note>, :text("a new run of the request {%p<continues>} ran; that run's receipt is unchanged"), :tone<dim>)
+        self!add-line(:who<note>, :tone<dim>,
+            :text("a new run of the request {%p<continues>} ran; that run's receipt is unchanged"))
             if (%p<continues> // '') ne '';
-        self!add-line(:who<note>, :text("goes on from {%p<follows>.substr(*-3)}'s conversation (←→ to read it)"), :tone<dim>)
+        self!add-line(:who<note>, :tone<dim>,
+            :text("goes on from {%p<follows>.substr(*-3)}'s conversation (←→ to read it)"))
             if (%p<follows> // '') ne '';
         self!add-line(:who<you>, :text(%p<request> // '')) if (%p<request> // '') ne '';
     }
@@ -149,7 +153,8 @@ class RunState is export {
     method !on-directive-delivered(%p) {
         self!control(%p<directiveId> // '', :kind(%p<kind> // ''), :text(%p<text> // ''), :state<acknowledged>);
         return unless %p<kind> eq 'steer' | 'clarify';
-        self!add-line(:who<you>, :text(%p<text> // ''), :mark('· delivered'), :tone<dim>, :directive(%p<directiveId> // ''));
+        self!add-line(:who<you>, :text(%p<text> // ''), :mark('· delivered'), :tone<dim>,
+            :directive(%p<directiveId> // ''));
     }
 
     method !on-directive-refused(%p) {
@@ -165,15 +170,20 @@ class RunState is export {
     method !on-swept(%p) {
         @!swept.append(@(%p<processes> // []));
         my $n = @(%p<processes> // []).elems;
-        self!add-line(:who<note>, :text("stopped {$n} process{$n == 1 ?? '' !! 'es'} the agent left running"), :tone<wait>) if $n;
+        return unless $n;
+        self!add-line(:who<note>, :tone<wait>,
+            :text("stopped {$n} process{$n == 1 ?? '' !! 'es'} the agent left running"));
     }
 
     method !on-log-truncated(%p) {
-        self!add-line(:who<note>, :text("the log reached {(%p<bytes> // 0) div 1_048_576} MB: the agent's words from here are not kept, everything else is"), :tone<wait>);
+        self!add-line(:who<note>, :tone<wait>,
+            :text("the log reached {(%p<bytes> // 0) div 1_048_576} MB: "
+                ~ "the agent's words from here are not kept, everything else is"));
     }
 
     method !on-runtime-exited(%p) {
-        self!add-line(:who<note>, :text("the runtime exited {%p<exitCode> // '?'} without a receipt"), :tone<bad>) unless %p<receipt>;
+        return if %p<receipt>;
+        self!add-line(:who<note>, :text("the runtime exited {%p<exitCode> // '?'} without a receipt"), :tone<bad>);
     }
 
     method !on-receipt(%p) {
@@ -196,8 +206,11 @@ class RunState is export {
 
     method !on-adapter-selected(%p) {
         $!harness = %p<adapter> // '';
-        $!model = (%p<model> // '').Str; $!effort = (%p<effort> // '').Str; $!profile = (%p<profile> // '').Str;
-        self!add-line(:who<note>, :text("running in {%p<adapter> // '?'}" ~ (self.ran-on ne '' ?? " on {self.ran-on}" !! '')), :tone<dim>);
+        $!model = (%p<model> // '').Str;
+        $!effort = (%p<effort> // '').Str;
+        $!profile = (%p<profile> // '').Str;
+        my $on = self.ran-on ne '' ?? " on {self.ran-on}" !! '';
+        self!add-line(:who<note>, :text("running in {%p<adapter> // '?'}" ~ $on), :tone<dim>);
     }
 
     method !on-attempt-started(%p) {
@@ -218,7 +231,8 @@ class RunState is export {
 
     method !on-tool-result(%p) {
         return unless %p<ok>.defined && !%p<ok>;
-        self!add-line(:who<tool>, :text("{(%p<tool> // '?').lc} {%p<op> // ''}".trim), :mark("✗ exit {%p<exitCode> // '?'}"), :tone<bad>);
+        self!add-line(:who<tool>, :text("{(%p<tool> // '?').lc} {%p<op> // ''}".trim),
+            :mark("✗ exit {%p<exitCode> // '?'}"), :tone<bad>);
     }
 
     method !on-progress(%p) {
@@ -229,7 +243,9 @@ class RunState is export {
 
     method !on-cost(%p) {
         if %p<usd>.defined { $!usd += %p<usd>.Rat; $!cost-reported = True }
-        if %p<tokens> ~~ Associative { %!usage{.key} = (%!usage{.key} // 0) + .value.Int for %p<tokens>.pairs.grep({ .value ~~ Numeric }) }
+        if %p<tokens> ~~ Associative {
+            %!usage{.key} = (%!usage{.key} // 0) + .value.Int for %p<tokens>.pairs.grep({ .value ~~ Numeric });
+        }
         elsif %p<tokens> ~~ Numeric && %p<tokens> > 0 { %!usage<total> = (%!usage<total> // 0) + %p<tokens>.Int }
     }
 
@@ -269,7 +285,11 @@ class RunState is export {
     #| The tokens in words, or '' when the harness reported none: never a zero.
     method tokens-text(--> Str) {
         return '' unless %!usage;
-        my sub n(Int $v) { $v >= 1_000_000 ?? sprintf('%.1fM', $v / 1_000_000) !! $v >= 10_000 ?? sprintf('%.0fk', $v / 1000) !! $v.Str }
+        my sub n(Int $v) {
+            return sprintf('%.1fM', $v / 1_000_000) if $v >= 1_000_000;
+            return sprintf('%.0fk', $v / 1000) if $v >= 10_000;
+            $v.Str;
+        }
         return n(%!usage<total>) ~ ' tokens' if %!usage<total>:exists;
         my @p;
         @p.push(n(%!usage<input>) ~ ' in') if %!usage<input>:exists;

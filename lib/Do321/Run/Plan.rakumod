@@ -59,26 +59,37 @@ sub fit-harness(Adapter $a, Str $tier, Str $effort, Str $named, @models --> List
         return (Model, '', @notes, 'it cannot be given a model for one run') unless %m<sets-model> || $model.flag eq '';
     }
     elsif $tier ne '' {
-        my $want = tier-rank($tier);
-        $model = @reach.first({ .tier eq $tier });
-        without $model {
-            # the nearest class above, so the work is not under-served; then below
-            $model = @reach.grep({ tier-rank(.tier) > $want }).head // @reach.grep({ tier-rank(.tier) < $want }).tail // Model;
-            @notes.push("no $tier model is known for {harness-word($a.name)}; {$model.label} ({$model.tier}) stands in") with $model;
-        }
+        $model = model-of-the-class(@reach, $tier, $a, @notes);
         return (Model, '', @notes, "no model is known for it") without $model;
         $model = Model unless %m<sets-model> || $model.flag eq '';
     }
-    my $given = '';
-    if $effort ne '' {
-        my @can = @(%m<efforts> // []).grep({ !$model.defined || !$model.efforts || $model.takes-effort($_) });
-        if @can.first($effort) { $given = $effort }
-        else {
-            $given = @can.grep({ effort-rank($_) <= effort-rank($effort) }).tail // '';
-            @notes.push($given ne '' ?? "effort $effort is not offered there; $given is used" !! "effort cannot be set there; its own is used");
-        }
-    }
+    my $given = $effort ne '' ?? effort-to-give(%m, $model, $effort, @notes) !! '';
     ($model, $given, @notes, '');
+}
+
+#| A model of the class asked for, or the nearest that stands in for it,
+#| saying so in the notes.
+my sub model-of-the-class(@reach, Str $tier, Adapter $a, @notes) {
+    my $want = tier-rank($tier);
+    my $model = @reach.first({ .tier eq $tier });
+    return $model with $model;
+    # the nearest class above, so the work is not under-served; then below
+    $model = @reach.grep({ tier-rank(.tier) > $want }).head // @reach.grep({ tier-rank(.tier) < $want }).tail // Model;
+    @notes.push("no $tier model is known for {harness-word($a.name)}; {$model.label} ({$model.tier}) stands in")
+        with $model;
+    $model;
+}
+
+#| The effort the harness is given: the one asked for where it is
+#| offered, else the nearest below it, saying so in the notes.
+my sub effort-to-give(%m, $model, Str $effort, @notes) {
+    my @can = @(%m<efforts> // []).grep({ !$model.defined || !$model.efforts || $model.takes-effort($_) });
+    return $effort if @can.first($effort);
+    my $given = @can.grep({ effort-rank($_) <= effort-rank($effort) }).tail // '';
+    @notes.push($given ne ''
+        ?? "effort $effort is not offered there; $given is used"
+        !! "effort cannot be set there; its own is used");
+    $given;
 }
 
 sub harness-word(Str $name --> Str) { harness-display($name) }
@@ -93,9 +104,18 @@ sub plan-digest(%plan --> Str) is export {
 
 sub fill-model(%plan, $model, Str $effort) {
     with $model {
-        %plan<provider> = .provider; %plan<model> = .flag; %plan<modelName> = .label; %plan<tier> = .tier; %plan<access> = .access;
+        %plan<provider> = .provider;
+        %plan<model> = .flag;
+        %plan<modelName> = .label;
+        %plan<tier> = .tier;
+        %plan<access> = .access;
     }
-    else { %plan<provider> = ''; %plan<model> = ''; %plan<modelName> = ''; %plan<access> = '' }
+    else {
+        %plan<provider> = '';
+        %plan<model> = '';
+        %plan<modelName> = '';
+        %plan<access> = '';
+    }
     %plan<effort> = $effort;
 }
 
@@ -109,32 +129,62 @@ sub pin-plan(Registry $reg, @reqs, %policy, Str $only, Want $want, @models --> L
     my @considered;
     for @$ok -> $a {
         my ($model, $effort, $notes, $why-not) = fit-harness($a, $want.tier, $want.effort, $want.model, @models);
-        if $why-not ne '' {
-            @rejections.push(Rejection.new(:adapter($a.name), :unfit($why-not)));
-            @considered.push(doc('PlanRejected', harness => $a.name, why => $why-not));
-            next;
-        }
-        my %plan = doc('ExecutionPlan', schema => SCHEMA-EXECUTION-PLAN, task => $want.task, taskFrom => $want.task-from,
-            profile => $want.profile, harness => $a.name, harnessVersion => $a.detect.version,
-            reasons => [ |$want.reasons, |@$notes ], overrides => [ |$want.overrides ],
-            ladder => [ $want.ladder.map({ doc('PlanStep', profile => .<profile>, tier => .<tier>, effort => (.<effort> // '')) }) ],
-            maxEscalations => $want.max-escalations, escalateOn => [ |$want.escalate-on ],
-            skills => [ $want.skills.map({ doc('PlanSkill', name => .<name>, version => (.<version> // ''), digest => (.<digest> // '')) }) ]);
-        %plan<tier> = $want.tier;
-        fill-model(%plan, $model, $effort);
-        %plan<considered> = [ |@considered, |@rejections.grep({ .unfit eq '' }).map({ doc('PlanRejected', harness => .adapter, why => .Str.subst(/ ^ <-[:]>+ ':' \s* /, '')) }) ];
-        %plan<evidence> = $want.evidence with $want.evidence;
-        %plan<planDigest> = plan-digest(%plan);
-        return ($a, %plan, @rejections.List);
+        return pinned-on($a, $want, $model, $effort, $notes, @considered, @rejections) if $why-not eq '';
+        @rejections.push(Rejection.new(:adapter($a.name), :unfit($why-not)));
+        @considered.push(doc('PlanRejected', harness => $a.name, why => $why-not));
     }
     (Adapter, Any, @rejections.List);
+}
+
+#| The plan pinned on the first harness that can run the want: the
+#| adapter, the plan and every rejection on the way to it.
+my sub pinned-on(Adapter $a, Want $want, $model, $effort, $notes, @considered, @rejections --> List) {
+    my %plan = doc('ExecutionPlan',
+        schema         => SCHEMA-EXECUTION-PLAN,
+        task           => $want.task,
+        taskFrom       => $want.task-from,
+        profile        => $want.profile,
+        harness        => $a.name,
+        harnessVersion => $a.detect.version,
+        reasons        => [ |$want.reasons, |@$notes ],
+        overrides      => [ |$want.overrides ],
+        ladder         => [ $want.ladder.map({ plan-step($_) }) ],
+        maxEscalations => $want.max-escalations,
+        escalateOn     => [ |$want.escalate-on ],
+        skills         => [ $want.skills.map({ plan-skill($_) }) ]);
+    %plan<tier> = $want.tier;
+    fill-model(%plan, $model, $effort);
+    my @passed-over = @rejections.grep({ .unfit eq '' }).map({
+        doc('PlanRejected', harness => .adapter, why => .Str.subst(/ ^ <-[:]>+ ':' \s* /, ''))
+    });
+    %plan<considered> = [ |@considered, |@passed-over ];
+    %plan<evidence> = $want.evidence with $want.evidence;
+    %plan<planDigest> = plan-digest(%plan);
+    ($a, %plan, @rejections.List);
+}
+
+my sub plan-step($s) {
+    doc('PlanStep',
+        profile => $s<profile>,
+        tier    => $s<tier>,
+        effort  => ($s<effort> // ''));
+}
+
+my sub plan-skill($s) {
+    doc('PlanSkill',
+        name    => $s<name>,
+        version => ($s<version> // ''),
+        digest  => ($s<digest> // ''));
 }
 
 #| A plan for a run no model drives: the procedure executor, pinned to
 #| its version, with nothing to choose.
 sub procedure-plan(Adapter $a --> Hash) is export {
-    my %plan = doc('ExecutionPlan', schema => SCHEMA-EXECUTION-PLAN, harness => $a.name, harnessVersion => $a.detect.version,
-        reasons => ['a procedure of the package matched the request: no model is used']);
+    my %plan = doc('ExecutionPlan',
+        schema         => SCHEMA-EXECUTION-PLAN,
+        harness        => $a.name,
+        harnessVersion => $a.detect.version,
+        reasons        => ['a procedure of the package matched the request: no model is used']);
     %plan<planDigest> = plan-digest(%plan);
     %plan;
 }

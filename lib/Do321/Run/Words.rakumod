@@ -23,19 +23,30 @@ constant RUN-VIEWS is export = <all active needs flow lines table evidence>;
 #| Every word, in the order the screen offers them.
 sub run-words(--> List) is export {
     (
-    RunWord.new(name => 'start',   usage => '[--harness NAME] [--isolate] [--lease NAME] [--with NAME[:write]] [--grant CAP] <agent> <request...>', what => 'start a run that keeps going when you leave'),
+    RunWord.new(name => 'start',
+        usage => '[--harness NAME] [--isolate] [--lease NAME] [--with NAME[:write]] [--grant CAP] <agent> <request...>',
+        what  => 'start a run that keeps going when you leave'),
     RunWord.new(name => 'steer',   usage => '<run> <words...>', what => 'say something to a run while it works'),
     RunWord.new(name => 'hold',    usage => '<run>',            what => 'end its current step now and wait'),
     RunWord.new(name => 'resume',  usage => '<run>',            what => 'carry on a held run where it was'),
     RunWord.new(name => 'stop',    usage => '<run> [--force]',  what => 'ask a run to stop, and wait for its own word'),
-    RunWord.new(name => 'restart', usage => '<run> [--harness NAME] [--grant CAP] [--skill ID]', what => "run an ended run's request again, with its own budget"),
+    RunWord.new(name => 'restart', usage => '<run> [--harness NAME] [--grant CAP] [--skill ID]',
+        what  => "run an ended run's request again, with its own budget"),
     RunWord.new(name => 'attach',  usage => '<run>',            what => 'open Mission Control on one run'),
-    RunWord.new(name => 'find',    usage => '<words...>',       what => "find words in this run's conversation", :screen-only),
-    RunWord.new(name => 'edit',    usage => '[words...]',       what => 'write what you are saying in your own editor ($EDITOR)', :screen-only),
-    RunWord.new(name => 'view',    usage => '[all|active|needs|flow|lines|table|evidence]', what => 'which runs the deck shows, as the flow, a line per agent or a table; evidence shows or hides a run\'s', :screen-only),
-    RunWord.new(name => 'pft',     usage => '<words...>',       what => 'please fix this: a note for whoever mends 321, with this screen; kept on this machine', :screen-only),
-    RunWord.new(name => 'help',    usage => '',                 what => 'every word and key of this screen', :screen-only),
-    RunWord.new(name => 'quit',    usage => '',                 what => 'leave Mission Control; every run keeps going', :screen-only),
+    RunWord.new(name => 'find',    usage => '<words...>',       what => "find words in this run's conversation",
+        :screen-only),
+    RunWord.new(name => 'edit',    usage => '[words...]',
+        what  => 'write what you are saying in your own editor ($EDITOR)', :screen-only),
+    RunWord.new(name => 'view',    usage => '[all|active|needs|flow|lines|table|evidence]',
+        what  => 'which runs the deck shows, as the flow, a line per agent or a table; '
+                 ~ 'evidence shows or hides a run\'s',
+        :screen-only),
+    RunWord.new(name => 'pft',     usage => '<words...>',
+        what  => 'please fix this: a note for whoever mends 321, with this screen; kept on this machine', :screen-only),
+    RunWord.new(name => 'help',    usage => '',
+        what  => 'every word and key of this screen', :screen-only),
+    RunWord.new(name => 'quit',    usage => '',
+        what  => 'leave Mission Control; every run keeps going', :screen-only),
     )
 }
 
@@ -47,6 +58,21 @@ sub run-words-starting(Str $prefix, Bool :$screen = True --> List) is export {
     run-words().grep({ ($screen || !.screen-only) && .name.starts-with($prefix) }).List;
 }
 
+#| What each option of start that takes a word wants after it.
+my constant WHAT-AN-OPTION-OF-START-NEEDS = %(
+    '--harness'   => 'a name; 321 harness can lists them',
+    '--grant'     => 'a capability the agent lists as optional',
+    '--with'      => 'a resource name; 321 resources lists them',
+    '--step'      => 'a step: OPERATION/STEP',
+    '--recall'    => 'a report\'s address',
+    '--schema'    => 'the name of an output schema the agent\'s package lists',
+    '--workspace' => 'a directory',
+    '--package'   => 'a work package file',
+    '--continue'  => 'a receipt file',
+    '--follows'   => 'a receipt file',
+    '--signature' => 'the file of the package\'s signature',
+);
+
 #| The words after a run word, as they are read: those still to come, and what has been made of them so far.
 my class WordsBeingRead {
     has $.verb is required;
@@ -55,8 +81,29 @@ my class WordsBeingRead {
     has %!r;        # what was asked, so far
 
     submethod TWEAK {
-        %!r = verb => $!verb, run => '', words => '', harness => '', isolate => False, workspace => '', with => [], grant => [], skill => [], step => '', recall => [], lease => [], schema => '',
-                force => False, yes => False, view => '', package => '', continue => '', follows => '', signature => '', json => False, brief => False;
+        %!r =
+            verb      => $!verb,
+            run       => '',
+            words     => '',
+            harness   => '',
+            isolate   => False,
+            workspace => '',
+            with      => [],
+            grant     => [],
+            skill     => [],
+            step      => '',
+            recall    => [],
+            lease     => [],
+            schema    => '',
+            force     => False,
+            yes       => False,
+            view      => '',
+            package   => '',
+            continue  => '',
+            follows   => '',
+            signature => '',
+            json      => False,
+            brief     => False;
     }
 
     method !err(Str $e --> Hash) { %( |%!r, error => $e ) }
@@ -100,33 +147,39 @@ my class WordsBeingRead {
     #| One option of start.  Gives what is wrong with it, or nothing where the next word follows.
     method !take-an-option-of-start($option --> Hash) {
         given $option {
-            when '--harness'   { return self!err('--harness needs a name; 321 harness can lists them') unless @!a; %!r<harness> = @!a.shift }
-            when '--isolate'   { %!r<isolate> = True }
-            when '--grant'     { return self!err('--grant needs a capability the agent lists as optional') unless @!a; %!r<grant>.push(@!a.shift) }
-            when '--with'      { return self!err('--with needs a resource name; 321 resources lists them') unless @!a; %!r<with>.push(@!a.shift) }
-            when '--step'      { return self!err('--step needs a step: OPERATION/STEP') unless @!a; %!r<step> = @!a.shift }
-            when '--recall'    { return self!err('--recall needs a report\'s address') unless @!a; %!r<recall>.push(@!a.shift) }
-            when '--schema'    { return self!err('--schema needs the name of an output schema the agent\'s package lists') unless @!a; %!r<schema> = @!a.shift }
-            when '--lease'     { return self!take-a-lease }
-            when '--workspace' { return self!err('--workspace needs a directory') unless @!a; %!r<workspace> = @!a.shift }
-            when '--package'   { return self!err('--package needs a work package file') unless @!a; %!r<package> = @!a.shift }
-            when '--continue'  { return self!err('--continue needs a receipt file') unless @!a; %!r<continue> = @!a.shift }
-            when '--follows'   { return self!err('--follows needs a receipt file') unless @!a; %!r<follows> = @!a.shift }
-            when '--signature' { return self!err('--signature needs the file of the package\'s signature') unless @!a; %!r<signature> = @!a.shift }
+            when '--isolate' { %!r<isolate> = True }
+            when '--lease'   { return self!take-a-lease }
             # the forms a pipe asks for are accepted anywhere around
             # the word; after the agent they are the request's own
-            when '--json'      { %!r<json> = True }
-            when '--brief'     { %!r<brief> = True }
-            when '--plain'     { }
-            default            { return self!err("'$_' is not an option of start") }
+            when '--json'    { %!r<json> = True }
+            when '--brief'   { %!r<brief> = True }
+            when '--plain'   { }
+            default          { return self!take-the-word-after($_) }
         }
+        Hash;
+    }
+
+    #| An option of start that takes the word after it: the word is kept
+    #| under the option's name, or what is wrong is said.
+    method !take-the-word-after($option --> Hash) {
+        my $needs = WHAT-AN-OPTION-OF-START-NEEDS{$option};
+        return self!err("'$option' is not an option of start") without $needs;
+        return self!err("$option needs $needs") unless @!a;
+        my $name = $option.substr(2);
+        # these may be said more than once, and each is kept
+        if $name eq 'grant' | 'with' | 'recall' {
+            %!r{$name}.push(@!a.shift);
+            return Hash;
+        }
+        %!r{$name} = @!a.shift;
         Hash;
     }
 
     method !take-a-lease(--> Hash) {
         return self!err('--lease needs the name of what it holds, as port:3000 or db:dev') unless @!a;
         my $l = @!a.shift;
-        return self!err("--lease $l: a name is letters, digits and . _ : / @ -, up to 100") unless $l ~~ /^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ : / @ -]> ** 0..99 $/;
+        return self!err("--lease $l: a name is letters, digits and . _ : / @ -, up to 100")
+            unless $l ~~ /^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ : / @ -]> ** 0..99 $/;
         %!r<lease>.push($l);
         Hash;
     }
@@ -135,7 +188,8 @@ my class WordsBeingRead {
     method !read-a-package-start(--> Hash) {
         return self!err('--package takes the package file alone, not an agent and a request') if @!a;
         return self!err('--isolate is for a run 321 builds; a package names its own workspace') if %!r<isolate>;
-        return self!err('--continue goes on with the same package, --follows comes after another: give one') if %!r<continue> ne '' && %!r<follows> ne '';
+        return self!err('--continue goes on with the same package, --follows comes after another: give one')
+            if %!r<continue> ne '' && %!r<follows> ne '';
         %!r;
     }
 
@@ -157,7 +211,8 @@ my class WordsBeingRead {
     }
 
     method !read-a-view(--> Hash) {
-        return self!err('view takes one of: ' ~ RUN-VIEWS.join(', ')) if @!a > 1 || (@!a && @!a[0] ne any(RUN-VIEWS));
+        return self!err('view takes one of: ' ~ RUN-VIEWS.join(', '))
+            if @!a > 1 || (@!a && @!a[0] ne any(RUN-VIEWS));
         %!r<view> = @!a ?? @!a[0] !! '';
         return %!r;
     }
@@ -176,7 +231,8 @@ my class WordsBeingRead {
             with self!take-an-option-of-a-run($x) { return $_ }
         }
         return self!err("say one run; its last three characters will do") if @runs > 1;
-        return self!err("say which run; its last three characters will do") if !@runs && (!$!screen || $!verb eq 'attach');
+        return self!err("say which run; its last three characters will do")
+            if !@runs && (!$!screen || $!verb eq 'attach');
         %!r<run> = @runs ?? @runs[0] !! '';
         %!r;
     }
@@ -184,8 +240,14 @@ my class WordsBeingRead {
     #| One option of a word that acts on a run.  Gives what is wrong with it, or nothing where the next word follows.
     method !take-an-option-of-a-run($x --> Hash) {
         given $x {
-            when '--force'   { return self!err("'--force' is not an option of $!verb") unless $!verb eq 'stop'; %!r<force> = True }
-            when '--yes'     { return self!err("'--yes' is not an option of $!verb") unless $!verb eq 'restart'; %!r<yes> = True }
+            when '--force'   {
+                return self!err("'--force' is not an option of $!verb") unless $!verb eq 'stop';
+                %!r<force> = True;
+            }
+            when '--yes'     {
+                return self!err("'--yes' is not an option of $!verb") unless $!verb eq 'restart';
+                %!r<yes> = True;
+            }
             when '--harness' {
                 return self!err("'--harness' is not an option of $!verb") unless $!verb eq 'restart';
                 return self!err('--harness needs a name; 321 harness can lists them') unless @!a;

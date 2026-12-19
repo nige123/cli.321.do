@@ -25,7 +25,9 @@ constant ACCESS-WRITE     is export = 'write';
 
 sub resources-file(IO::Path $home --> IO::Path) is export { $home.add('resources.json') }
 
-sub resource-name-ok(Str $n --> Bool) is export { so $n ~~ / ^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ -]> ** 0..63 $ / }
+sub resource-name-ok(Str $n --> Bool) is export {
+    so $n ~~ / ^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ -]> ** 0..63 $ /;
+}
 
 #| Why an address cannot be kept, or '' when it can.  An address says
 #| which repository, never how to get in: a password or token in it would
@@ -33,9 +35,11 @@ sub resource-name-ok(Str $n --> Bool) is export { so $n ~~ / ^ <[a..z A..Z 0..9]
 sub address-problem(Str $url --> Str) is export {
     return '' if $url eq '';
     return 'an address is one line' if $url.contains("\n");
-    return 'the address carries credentials (the part before @); keep the address without them and let git find the credentials on this machine'
+    return 'the address carries credentials (the part before @); keep the address without them '
+        ~ 'and let git find the credentials on this machine'
         if $url ~~ / ^ <[a..z A..Z]> <[a..z A..Z 0..9 + . -]>* '://' <-[/@]>* '@' /;
-    return 'the address carries a token in its query; keep the address without it' if $url ~~ / <[?&]> [ 'token' | 'access_token' | 'key' | 'password' ] '=' /;
+    return 'the address carries a token in its query; keep the address without it'
+        if $url ~~ / <[?&]> [ 'token' | 'access_token' | 'key' | 'password' ] '=' /;
     '';
 }
 
@@ -83,7 +87,8 @@ sub resources(IO::Path $home --> List) is export {
 
 #| Say where a resource is on this machine.  Returns (resource, error).
 sub add-resource(IO::Path $home, Str $name, Str $path, Str :$url = '' --> List) is export {
-    return (Nil, "'$name' is not a name a resource can have: letters, digits, dot, dash and underscore") unless resource-name-ok($name);
+    return (Nil, "'$name' is not a name a resource can have: letters, digits, dot, dash and underscore")
+        unless resource-name-ok($name);
     return (Nil, "'workspace' is the run's own working area, and is not a resource's name") if $name eq 'workspace';
     my $abs = (try $path.IO.absolute.IO.resolve.Str) // '';
     my $kind = $abs ne '' ?? kind-at($abs) !! '';
@@ -114,25 +119,34 @@ sub resolve-resources(IO::Path $home, @refs, :%at --> List) is export {
     my @known = resources($home);
     my (@found, @problems);
     for @refs.grep(Associative) -> %ref {
-        my $name = (%ref<name> // '').Str;
-        my $url = (%ref<url> // '').Str;
-        my $access = (%ref<access> // '') eq ACCESS-WRITE ?? ACCESS-WRITE !! ACCESS-READ;
-        my $hit = @known.first({ .<name> eq $name }) // ($url ne '' ?? @known.first({ same-address((.<url> // '').Str, $url) }) !! Nil);
-        without $hit {
-            @problems.push("the resource '$name' is not known on this machine; say where it is: 321 resources add $name <path>"
-                ~ ($url ne '' ?? " --url $url" !! ''));
-            next;
+        given find-a-resource(%ref, @known, %at) {
+            when Str { @problems.push($_) }
+            default  { @found.push($_) }
         }
-        my %here = %at{$name} ~~ Associative ?? %at{$name}.Hash !! {};
-        my $path = (%here<path> // $hit<path> // '').Str;
-        my $kind = kind-at($path);
-        if $kind eq '' { @problems.push("the resource '$name' was at $path, and nothing is there now"); next }
-        my %f = name => $name, kind => $kind, path => $path, access => $access;
-        %f<url> = ($hit<url> // $url).Str if ($hit<url> // $url).Str ne '';
-        %f<worktreeOf> = %here<of>.Str if (%here<of> // '') ne '';
-        @found.push(%f);
     }
     (@found.List, @problems.List);
+}
+
+#| One resource a package names, as found on this machine: a hash, or a
+#| string saying why it cannot be found.
+my sub find-a-resource(%ref, @known, %at) {
+    my $name = (%ref<name> // '').Str;
+    my $url = (%ref<url> // '').Str;
+    my $access = (%ref<access> // '') eq ACCESS-WRITE ?? ACCESS-WRITE !! ACCESS-READ;
+    my $hit = @known.first({ .<name> eq $name })
+        // ($url ne '' ?? @known.first({ same-address((.<url> // '').Str, $url) }) !! Nil);
+    without $hit {
+        return "the resource '$name' is not known on this machine; say where it is: 321 resources add $name <path>"
+            ~ ($url ne '' ?? " --url $url" !! '');
+    }
+    my %here = %at{$name} ~~ Associative ?? %at{$name}.Hash !! {};
+    my $path = (%here<path> // $hit<path> // '').Str;
+    my $kind = kind-at($path);
+    return "the resource '$name' was at $path, and nothing is there now" if $kind eq '';
+    my %f = name => $name, kind => $kind, path => $path, access => $access;
+    %f<url> = ($hit<url> // $url).Str if ($hit<url> // $url).Str ne '';
+    %f<worktreeOf> = %here<of>.Str if (%here<of> // '') ne '';
+    %f;
 }
 
 my sub git-out(Str $dir, *@args --> Str) {
@@ -181,8 +195,8 @@ sub resource-evidence(%r, %before --> Hash) is export {
     my %was = @(%before<changed> // []).map({ $_ => True });
     my @new = @(%after<changed> // []).grep({ !%was{$_} });
     %e<filesChanged> = [ |@new ] if @new;
-    %e<changedThoughReadOnly> = True
-        if %r<access> ne ACCESS-WRITE && (@new || ((%before<commit> // '') ne '' && %before<commit> ne (%after<commit> // '')));
+    my $moved = (%before<commit> // '') ne '' && %before<commit> ne (%after<commit> // '');
+    %e<changedThoughReadOnly> = True if %r<access> ne ACCESS-WRITE && (@new || $moved);
     %e;
 }
 
@@ -195,17 +209,23 @@ sub make-worktree(Str $ws, IO::Path $home --> List) is export {
     my $head = run 'git', '-C', $ws, 'rev-parse', 'HEAD', :out, :err;
     my $base = $head.out.slurp(:close).trim;
     $head.err.slurp(:close);
-    return (Str, Str, "$ws has no commit yet, so there is nothing to make a worktree of") if $head.exitcode != 0 || $base eq '';
+    return (Str, Str, "$ws has no commit yet, so there is nothing to make a worktree of")
+        if $head.exitcode != 0 || $base eq '';
     my $add = run 'git', '-C', $ws, 'worktree', 'add', '--detach', $path, $base, :out, :err;
     $add.out.slurp(:close);
     my $err = $add.err.slurp(:close);
-    return (Str, Str, "git could not make a worktree: {$err.lines.grep(*.trim ne '').tail // 'it said nothing'}") if $add.exitcode != 0;
+    return (Str, Str, "git could not make a worktree: {$err.lines.grep(*.trim ne '').tail // 'it said nothing'}")
+        if $add.exitcode != 0;
     ($path, $base, Str);
 }
 
 #| Take back a worktree no run used.
 sub drop-worktree(%iso) is export {
-    try { my $p = run 'git', '-C', %iso<of>, 'worktree', 'remove', '--force', %iso<path>, :out, :err; $p.out.slurp(:close); $p.err.slurp(:close) }
+    try {
+        my $p = run 'git', '-C', %iso<of>, 'worktree', 'remove', '--force', %iso<path>, :out, :err;
+        $p.out.slurp(:close);
+        $p.err.slurp(:close);
+    }
 }
 
 #| Where a run's own worktrees of its resources are written, in its run

@@ -125,7 +125,8 @@ sub run-dir(Str $id, IO::Path $home = home-dir() --> RunDir) is export {
 sub all-runs(IO::Path $home = home-dir() --> List) is export {
     my $root = runs-root($home);
     return () unless $root.d;
-    $root.dir.grep({ valid-run-id(.basename) && .d }).sort({ $^b.basename cmp $^a.basename }).map({ RunDir.new(:dir($_)) }).List;
+    my @dirs = $root.dir.grep({ valid-run-id(.basename) && .d }).sort({ $^b.basename cmp $^a.basename });
+    @dirs.map({ RunDir.new(:dir($_)) }).List;
 }
 
 #| A run named by a person: the whole id, or an unambiguous ending of it
@@ -145,14 +146,22 @@ sub find-run(Str $name, IO::Path $home = home-dir() --> List) is export {
 #| Ask something of a run: write the directive whole in inbox/.tmp, then
 #| rename it in, so the host never reads half a file.  Returns the
 #| directive id, the key that makes a retry harmless.
-sub send-directive(RunDir $r, Str $kind, Str :$text = '', Str :$reason = '', Str :$client = 'mission-control', Str :$id = new-ulid() --> Str) is export {
+sub send-directive(RunDir $r, Str $kind, Str :$text = '', Str :$reason = '', Str :$client = 'mission-control',
+                   Str :$id = new-ulid() --> Str) is export {
     die "a run can be asked to {INBOX-KINDS.join(', ')}; not '$kind'" unless $kind (elem) INBOX-KINDS;
     die "a $kind needs words" if $kind eq 'steer' | 'clarify' && $text.trim eq '';
     my $inbox = $r.inbox;
     die "run {$r.id} has no inbox; it has not started" unless $inbox.d;
     my $tmpd = private-dir($inbox.add('.tmp'));
-    my %d = schema => SCHEMA-DIRECTIVE, directiveId => $id, runId => $r.id, kind => $kind, text => $text, reason => $reason,
-        from => { client => $client, uid => my-uid(), tty => (%*ENV<SSH_TTY> // '') }, sentAt => now-stamp();
+    my %d =
+        schema      => SCHEMA-DIRECTIVE,
+        directiveId => $id,
+        runId       => $r.id,
+        kind        => $kind,
+        text        => $text,
+        reason      => $reason,
+        from        => { client => $client, uid => my-uid(), tty => (%*ENV<SSH_TTY> // '') },
+        sentAt      => now-stamp();
     my $tmp = $tmpd.add("$id.json");
     create-exclusive($tmp.Str, encode-json(%d) ~ "\n") or die "directive $id was already sent";
     rename-into($tmp.Str, $inbox.add("$id-$kind.json").Str) or die "could not deliver $id to run {$r.id}";
@@ -171,30 +180,37 @@ sub take-inbox(RunDir $r --> List) is export {
     my @out;
     for $inbox.dir.grep({ .basename ~~ /^ <[0..9 A..Z]> ** 26 '-' <[a..z]>+ '.json' $/ }).sort(*.basename) -> $f {
         my $name = $f.basename;
-        my ($text, $why) = read-owned($f.Str, :max(65536));
-        my %d;
-        my $reason = $why;
-        without $reason {
-            my $data = try parse-json($text);
-            if $data !~~ Associative { $reason = 'it is not a JSON object' }
-            else {
-                %d = $data.Hash;
-                my $fid = $name.substr(0, 26);
-                $reason = do {
-                    if (%d<schema> // '') ne SCHEMA-DIRECTIVE { "its schema is not {SCHEMA-DIRECTIVE}" }
-                    elsif (%d<directiveId> // '') ne $fid { 'its id does not match its file name' }
-                    elsif (%d<runId> // '') ne $r.id { "it is addressed to run {%d<runId> // 'none'}, not {$r.id}" }
-                    elsif !((%d<kind> // '') (elem) INBOX-KINDS) { "a run cannot be asked to '{%d<kind> // ''}' through its inbox" }
-                    elsif %d<kind> eq 'steer' | 'clarify' && (%d<text> // '').trim eq '' { 'a steer needs words' }
-                    else { Str }
-                };
-            }
-        }
+        my ($reason, $d) = read-a-request($f, $r);
         my $to = ($reason.defined ?? $rejected !! $done).add($name);
         rename-into($f.Str, $to.Str) or try $f.unlink;
-        @out.push($reason.defined ?? %( file => $name, refused => $reason, directiveId => $name.substr(0, 26) ) !! %( directive => %d ));
+        @out.push($reason.defined
+            ?? %( file => $name, refused => $reason, directiveId => $name.substr(0, 26) )
+            !! %( directive => %$d ));
     }
     @out.List;
+}
+
+#| One request in the inbox, read: (nothing, the directive) where it is
+#| believed, or (why not, an empty one) where it is not.
+sub read-a-request(IO::Path $f, RunDir $r --> List) {
+    my $name = $f.basename;
+    my ($text, $why) = read-owned($f.Str, :max(65536));
+    return ($why, %().item) with $why;
+    my $data = try parse-json($text);
+    return ('it is not a JSON object', %().item) unless $data ~~ Associative;
+    my %d = $data.Hash;
+    (why-it-is-refused(%d, $name, $r), %d.item);
+}
+
+#| Why a well-formed request is not believed, or nothing where it is.
+sub why-it-is-refused(%d, Str $name, RunDir $r --> Str) {
+    my $fid = $name.substr(0, 26);
+    return "its schema is not {SCHEMA-DIRECTIVE}" if (%d<schema> // '') ne SCHEMA-DIRECTIVE;
+    return 'its id does not match its file name' if (%d<directiveId> // '') ne $fid;
+    return "it is addressed to run {%d<runId> // 'none'}, not {$r.id}" if (%d<runId> // '') ne $r.id;
+    return "a run cannot be asked to '{%d<kind> // ''}' through its inbox" unless (%d<kind> // '') (elem) INBOX-KINDS;
+    return 'a steer needs words' if %d<kind> eq 'steer' | 'clarify' && (%d<text> // '').trim eq '';
+    Str;
 }
 
 # ------------------------------------------------------------ the event log
@@ -209,20 +225,28 @@ class EventLog is export {
 
     submethod TWEAK() {
         # a host that restarts on an existing log continues its sequence
-        if $!path.e {
-            for $!path.slurp.lines -> $l {
-                my $e = try parse-json($l);
-                $!seq = $e<seq> if $e ~~ Associative && ($e<seq> // 0) > $!seq;
-            }
-        }
+        self!continue-the-sequence if $!path.e;
         $!h = $!path.open(:a);
         $!path.chmod(0o600);
+    }
+
+    #| The highest sequence number the log already holds.
+    method !continue-the-sequence() {
+        for $!path.slurp.lines -> $l {
+            my $e = try parse-json($l);
+            $!seq = $e<seq> if $e ~~ Associative && ($e<seq> // 0) > $!seq;
+        }
     }
 
     method append(Str $src, Str $kind, %payload, Str :$at = now-stamp() --> Hash) {
         $!mu.protect({
             $!seq++;
-            my %e = seq => $!seq, at => $at, src => $src, kind => $kind, payload => %payload;
+            my %e =
+                seq     => $!seq,
+                at      => $at,
+                src     => $src,
+                kind    => $kind,
+                payload => %payload;
             $!h.print(encode-json(%e) ~ "\n");
             $!h.flush;
             %e;
@@ -279,23 +303,15 @@ class EventTail is export {
 #|   lost     no receipt, and the host is gone or was never born
 #| Returns a hash: phase, why, and the outcome when ended.
 sub liveness(RunDir $r, Int :$grace = 15 --> Hash) is export {
-    if $r.receipt-file.e {
-        my %rc = $r.receipt;
-        my %l = phase => 'ended', outcome => outcome-word(%rc<status> // ''), why => 'the receipt', receipt => %rc;
-        # The live marker outlasting a dead host means the host never swept
-        # what the agent may have left running.
-        if $r.live-file.e {
-            my %h = $r.host;
-            unless %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') {
-                %l<unswept> = True;
-                %l<why> = 'the receipt; its host died before checking for anything left running';
-            }
-        }
-        return %l;
-    }
+    return ended-with-a-receipt($r) if $r.receipt-file.e;
     if $r.ended-file.e {
         my %e = $r.ended;
-        return %( phase => 'ended', outcome => 'lost', why => (%e<basis><summary> // 'ended.json'), ended => %e );
+        return %(
+            phase   => 'ended',
+            outcome => 'lost',
+            why     => (%e<basis><summary> // 'ended.json'),
+            ended   => %e
+        );
     }
     my %h = $r.host;
     unless %h {
@@ -305,11 +321,29 @@ sub liveness(RunDir $r, Int :$grace = 15 --> Hash) is export {
         return %( phase => 'lost', why => 'no host ever started for it' );
     }
     if same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') {
-        return %( phase => 'queued', why => "host {%h<pid>} is alive and waits its turn", host => %h ) if $r.queued-file.e;
+        return %( phase => 'queued', why => "host {%h<pid>} is alive and waits its turn", host => %h )
+            if $r.queued-file.e;
         return %( phase => 'running', why => "host {%h<pid>} is alive", host => %h );
     }
     my $why = (%h<bootId> // '') ne boot-id() ?? 'the machine restarted since it began' !! "host {%h<pid>} is gone";
     %( phase => 'lost', why => "$why and left no receipt", host => %h );
+}
+
+#| A run with its receipt has ended.  The live marker outlasting a dead
+#| host means the host never swept what the agent may have left running.
+sub ended-with-a-receipt(RunDir $r --> Hash) {
+    my %rc = $r.receipt;
+    my %l =
+        phase   => 'ended',
+        outcome => outcome-word(%rc<status> // ''),
+        why     => 'the receipt',
+        receipt => %rc;
+    return %l unless $r.live-file.e;
+    my %h = $r.host;
+    return %l if %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '');
+    %l<unswept> = True;
+    %l<why> = 'the receipt; its host died before checking for anything left running';
+    %l;
 }
 
 sub run-age(Str $iso --> Real) {
@@ -334,8 +368,13 @@ sub outcome-word(Str $status --> Str) is export {
 #| never writes over a receipt, and the first writer wins.
 sub record-ended(RunDir $r, %basis --> Bool) is export {
     return False if $r.receipt-file.e;
-    my %e = schema => SCHEMA-ENDED, runId => $r.id, outcome => 'lost', recordedAt => now-stamp(), recordedBy => my-pid(),
-        basis => %basis;
+    my %e =
+        schema     => SCHEMA-ENDED,
+        runId      => $r.id,
+        outcome    => 'lost',
+        recordedAt => now-stamp(),
+        recordedBy => my-pid(),
+        basis      => %basis;
     my $ok = create-exclusive($r.ended-file.Str, encode-json-pretty(%e) ~ "\n");
     try $r.live-file.unlink if $ok;
     $ok;

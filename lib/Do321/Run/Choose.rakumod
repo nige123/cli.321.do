@@ -58,14 +58,19 @@ sub want-for(IO::Path $home, $agent, %wp, Asked $asked = Asked.new --> Want) is 
     # earlier runs are comparable where they worked in the same repository
     my $place = place-of(((%wp<workspace> // {})<path> // '').Str);
     my @work = read-work($home, days => 90);
+    my $limit = %wp<capabilities><limits><maxUsd> // 0;
     curate(%c, objective => (%wp<objective> // '').Str, task => $asked.task, profile => $asked.profile,
         model => $asked.model, effort => $asked.effort,
-        max-usd => ((%wp<capabilities><limits><maxUsd> // 0) ~~ Numeric ?? (%wp<capabilities><limits><maxUsd> // 0) !! 0),
+        max-usd => ($limit ~~ Numeric ?? $limit !! 0),
         :@work, agent => (%wp<agent><id> // '').Str, :$place,
         # a skill is pinned as it is installed here: its version and the digest of its text
         skills => @(%applied<skills> // []).map({
             my $d = installed-skill($home, .Str);
-            %( name => .Str, version => (($d // {})<version> // '').Str, digest => (($d // {})<digest> // '').Str )
+            %(
+                name    => .Str,
+                version => (($d // {})<version> // '').Str,
+                digest  => (($d // {})<digest> // '').Str
+            )
         }).List);
 }
 
@@ -86,13 +91,17 @@ sub read-project-pins(Str $root --> Hash) is export {
     my $f = project-pins-file($root);
     my $d = $f.f ?? (try parse-json($f.slurp)) !! Any;
     return %() unless $d ~~ Associative && ($d<schema> // '') eq SCHEMA-PROJECT-PINS;
-    %( agents => %(($d<agents> // {}) ~~ Associative ?? $d<agents> !! {}), skills => %(($d<skills> // {}) ~~ Associative ?? $d<skills> !! {}) );
+    %(
+        agents => %(($d<agents> // {}) ~~ Associative ?? $d<agents> !! {}),
+        skills => %(($d<skills> // {}) ~~ Associative ?? $d<skills> !! {})
+    );
 }
 
 #| Pin an agent as it is loaded here, and any skills as installed here.
 sub write-project-pins(Str $root, IO::Path $home, $agent, @skills --> Hash) is export {
     my %p = read-project-pins($root);
-    %p<agents> //= %(); %p<skills> //= %();
+    %p<agents> //= %();
+    %p<skills> //= %();
     %p<agents>{$agent.id} = %( version => ($agent.manifest<version> // '').Str, digest => $agent.digest ) with $agent;
     for @skills -> $id {
         my $d = installed-skill($home, $id) // die "$id is not installed here, so there is no version to pin\n";
@@ -100,7 +109,11 @@ sub write-project-pins(Str $root, IO::Path $home, $agent, @skills --> Hash) is e
     }
     my $f = project-pins-file($root);
     $f.parent.mkdir unless $f.parent.d;
-    write-atomic($f, encode-json-pretty(%( schema => SCHEMA-PROJECT-PINS, agents => %p<agents>, skills => %p<skills> )) ~ "\n");
+    my %pins =
+        schema => SCHEMA-PROJECT-PINS,
+        agents => %p<agents>,
+        skills => %p<skills>;
+    write-atomic($f, encode-json-pretty(%pins) ~ "\n");
     %p;
 }
 
@@ -110,21 +123,34 @@ sub pin-problems(Str $root, IO::Path $home, $agent, @skills --> List) is export 
     my %p = read-project-pins($root);
     return () unless %p;
     my @out;
-    with $agent {
-        with %p<agents>{$agent.id} -> %want {
-            @out.push("this project pins {$agent.id} {%want<version>} ({short(%want<digest>)}); here it is {$agent.manifest<version>} ({short($agent.digest)})")
-                if (%want<digest> // '') ne $agent.digest;
-        }
-    }
+    @out.push($_) with agent-pin-problem(%p, $agent);
     for @skills -> $id {
-        with %p<skills>{$id} -> %want {
-            my $d = installed-skill($home, $id);
-            my $have = (($d // {})<digest> // '').Str;
-            @out.push("this project pins the skill $id {%want<version>} ({short(%want<digest>)}); here it is " ~ ($have eq '' ?? 'not installed' !! "{$d<version>} ({short($have)})"))
-                if (%want<digest> // '') ne $have;
-        }
+        @out.push($_) with skill-pin-problem(%p, $home, $id);
     }
     @out.List;
+}
+
+#| Where the agent loaded here is not the one the project pins.
+my sub agent-pin-problem(%p, $agent) {
+    return Str without $agent;
+    with %p<agents>{$agent.id} -> %want {
+        return "this project pins {$agent.id} {%want<version>} ({short(%want<digest>)}); "
+            ~ "here it is {$agent.manifest<version>} ({short($agent.digest)})"
+            if (%want<digest> // '') ne $agent.digest;
+    }
+    Str;
+}
+
+#| Where a skill installed here is not the one the project pins.
+my sub skill-pin-problem(%p, IO::Path $home, $id) {
+    with %p<skills>{$id} -> %want {
+        my $d = installed-skill($home, $id);
+        my $have = (($d // {})<digest> // '').Str;
+        return "this project pins the skill $id {%want<version>} ({short(%want<digest>)}); here it is "
+            ~ ($have eq '' ?? 'not installed' !! "{$d<version>} ({short($have)})")
+            if (%want<digest> // '') ne $have;
+    }
+    Str;
 }
 
 my sub short(Str $digest --> Str) { $digest.subst(/ ^ 'sha256:' /, '').substr(0, 12) }
