@@ -73,8 +73,15 @@ sub proc-stat(Int $pid --> Hash) is export {
     return Nil without $close;
     my @f = $s.substr($close + 2).words;    # field 3 onwards
     return Nil if @f < 20;
-    %( pid => $pid, state => @f[0], ppid => @f[1].Int, pgid => @f[2].Int, sid => @f[3].Int, start => @f[19].Int,
-       comm => $s.substr($s.index('(') + 1, $close - $s.index('(') - 1) );
+    %(
+        pid   => $pid,
+        state => @f[0],
+        ppid  => @f[1].Int,
+        pgid  => @f[2].Int,
+        sid   => @f[3].Int,
+        start => @f[19].Int,
+        comm  => $s.substr($s.index('(') + 1, $close - $s.index('(') - 1),
+    );
 }
 
 sub proc-cmdline(Int $pid --> Str) is export {
@@ -105,15 +112,24 @@ sub descendants(Int $root --> List) is export {
     }
     my %depth;
     for %parent.keys -> $p {
-        my ($cur, $d) = ($p, 0);
-        my %seen;
-        while %parent{$cur}:exists && !%seen{$cur}++ {
-            $d++;
-            if %parent{$cur} == $root { %depth{$p} = $d; last }
-            $cur = %parent{$cur};
-        }
+        my $steps = steps-below($root, $p, %parent);
+        %depth{$p} = $steps with $steps;
     }
     %depth.keys.map(*.Int).sort({ %depth{$^b} <=> %depth{$^a} || $^a <=> $^b }).List;
+}
+
+#| How many steps up its parent chain a process is from $root; Nil when
+#| the chain never reaches it.  Each process is passed once, so a loop in
+#| the chain ends the walk.
+my sub steps-below(Int $root, $pid, %parent) {
+    my ($cur, $d) = ($pid, 0);
+    my %seen;
+    while %parent{$cur}:exists && !%seen{$cur}++ {
+        $d++;
+        return $d if %parent{$cur} == $root;
+        $cur = %parent{$cur};
+    }
+    Nil;
 }
 
 #| Write a new file that must not exist yet, never through a symlink, mode

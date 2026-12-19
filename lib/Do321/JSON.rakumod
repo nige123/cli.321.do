@@ -110,7 +110,6 @@ sub format-number(Numeric $n --> Str) is export {
 sub escape-string(Str $s, Bool :$wire = False --> Str) {
     my $out = '"';
     for $s.comb -> $c {
-        my $o = $c.ord;
         $out ~= do given $c {
             when '"'  { '\\"' }
             when '\\' { '\\\\' }
@@ -119,14 +118,19 @@ sub escape-string(Str $s, Bool :$wire = False --> Str) {
             when "\n" { '\\n' }
             when "\r" { '\\r' }
             when "\t" { '\\t' }
-            default {
-                if $o < 0x20 { sprintf('\\u%04x', $o) }
-                elsif $wire && ($o == 0x2028 || $o == 0x2029) { sprintf('\\u%04x', $o) }
-                else { $c }
-            }
+            default   { escape-any-other($c, :$wire) }
         }
     }
     $out ~ '"';
+}
+
+#| Any other character: a control below U+0020 as \u00xx, and on the wire
+#| U+2028 and U+2029 as well, as Go's encoder does; everything else as it is.
+my sub escape-any-other(Str $c, Bool :$wire --> Str) {
+    my $o = $c.ord;
+    return sprintf('\\u%04x', $o) if $o < 0x20;
+    return sprintf('\\u%04x', $o) if $wire && ($o == 0x2028 || $o == 0x2029);
+    $c;
 }
 
 # ------------------------------------------------------------ encoding

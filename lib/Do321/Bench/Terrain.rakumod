@@ -67,7 +67,12 @@ my sub long-lived(Str $p --> Hash) {
         my %made = add-report($p, 'pay', $s, %( status => 'completed', by => by(<b1ll 1da>[$i % 2]), |%t ));
         %at{$i} = %made<id>;
         %at{"a$i"} = %made<address>.subst('local/operation/', '');
-        add-report($p, 'docs', 1, %( headline => "guide page $i reworded", status => 'completed', by => by('prompt') )) if $i %% 6;
+        next unless $i %% 6;
+        add-report($p, 'docs', 1, %(
+            headline => "guide page $i reworded",
+            status   => 'completed',
+            by       => by('prompt'),
+        ));
     }
     new-step($p, 'pay', 'add partial refunds', :after(12));
     %( step => 'pay/13', facts => %(
@@ -150,7 +155,9 @@ my sub reachable(Str $place, Str $context, Str $fact --> Bool) {
     for $context.comb(/ <[a..z0..9-]>+ '/' [ 'digest/' \d+ ['#' <[a..z]>+]? | \d+ '/' \d+ ] /).unique -> $a {
         my %r = resolve($place, $a);
         next if %r<error>;
-        my $body = %r<kind> eq 'digest' ?? digest-text(%r<digest>, 'full') !! report-text(%r<report>, 'summary') ~ ' ' ~ (%r<report><findings> // []).map({ |(.<evidence> // []) }).join(' ');
+        my $body = %r<kind> eq 'digest'
+            ?? digest-text(%r<digest>, 'full')
+            !! report-text(%r<report>, 'summary') ~ ' ' ~ (%r<report><findings> // []).map({ |(.<evidence> // []) }).join(' ');
         return True if $body.contains($fact);
     }
     False;
@@ -162,30 +169,63 @@ sub score-context(Str $place, Str $context, %facts --> Hash) is export {
     for <decision done open evidence hypothesis> -> $k {
         my @f = @(%facts{$k} // []);
         next unless @f;
-        my $here = @f.grep({ $context.contains($_) }).elems;
-        my $reach = @f.grep({ !$context.contains($_) && reachable($place, $context, $_) }).elems;
-        %s{$k} = %( of => @f.elems, told => $here, reachable => $reach, lost => @f.elems - $here - $reach );
+        %s{$k} = how-the-facts-fared($place, $context, @f);
     }
     with %facts<stale> -> @f {
-        # told as if it stood: on a line that does not say it was superseded
-        %s<stale-as-standing> = @f.grep(-> $f { $context.lines.first({ .contains($f) && !.lc.contains('supersed') && !.lc.contains('overturned') }) }).elems;
+        %s<stale-as-standing> = stale-told-as-standing($context, @f);
     }
     with %facts<contradiction> -> @pairs {
-        my ($both, $marked) = 0, 0;
-        # told as a disagreement: a line that says so and names both sides,
-        # by what they said or by their addresses
-        for @pairs -> ($a, $b, $at-a = '', $at-b = '') {
-            $both++ if $context.contains($a) && $context.contains($b);
-            $marked++ if $context.lines.first({ .lc.contains('contradict')
-                && ((.contains($a) && .contains($b)) || ($at-a ne '' && .contains($at-a) && .contains($at-b))) });
-        }
-        %s<contradiction> = %( of => @pairs.elems, both-told => $both, marked => $marked );
+        %s<contradiction> = how-the-disagreements-fared($context, @pairs);
     }
     with %facts<unrelated> -> @f {
-        my @l = $context.lines;
-        %s<unrelated-share> = @l ?? (@l.grep(-> $l { @f.first({ $l.contains($_) }) }).elems / @l.elems).round(0.01) !! 0;
+        %s<unrelated-share> = unrelated-share($context, @f);
     }
     %s;
+}
+
+#| Of one kind of fact: how many were told, how many can be reached from
+#| what was told, and how many were lost.
+my sub how-the-facts-fared(Str $place, Str $context, @f --> Hash) {
+    my $here = @f.grep({ $context.contains($_) }).elems;
+    my $reach = @f.grep({ !$context.contains($_) && reachable($place, $context, $_) }).elems;
+    %(
+        of        => @f.elems,
+        told      => $here,
+        reachable => $reach,
+        lost      => @f.elems - $here - $reach,
+    );
+}
+
+#| How many overturned decisions were told as if they stood: on a line
+#| that does not say they were superseded.
+my sub stale-told-as-standing(Str $context, @f) {
+    @f.grep(-> $f {
+        $context.lines.first({ .contains($f) && !.lc.contains('supersed') && !.lc.contains('overturned') })
+    }).elems;
+}
+
+#| Of the disagreements: how many had both sides told, and how many were
+#| told as a disagreement, on a line that says so and names both sides,
+#| by what they said or by their addresses.
+my sub how-the-disagreements-fared(Str $context, @pairs --> Hash) {
+    my ($both, $marked) = 0, 0;
+    for @pairs -> ($a, $b, $at-a = '', $at-b = '') {
+        $both++ if $context.contains($a) && $context.contains($b);
+        $marked++ if $context.lines.first({ .lc.contains('contradict')
+            && ((.contains($a) && .contains($b)) || ($at-a ne '' && .contains($at-a) && .contains($at-b))) });
+    }
+    %(
+        of        => @pairs.elems,
+        both-told => $both,
+        marked    => $marked,
+    );
+}
+
+#| The share of the lines told that come from work the step does not
+#| depend on.
+my sub unrelated-share(Str $context, @f) {
+    my @l = $context.lines;
+    @l ?? (@l.grep(-> $l { @f.first({ $l.contains($_) }) }).elems / @l.elems).round(0.01) !! 0;
 }
 
 #| Build a scenario under $root, give it to each arm, score each.
@@ -197,19 +237,29 @@ sub run-scenario(Str $name, IO::Path $root, Int :$budget = DEFAULT-BUDGET --> Li
     for ARMS -> $arm {
         sweep-operation($p, %sc<step>.split('/')[0]) if $arm eq 'C';
         my $t = now;
-        my $context = do given $arm {
-            when 'A' { conventional-context($p, $budget) }
-            default  {
-                my %c = compile-dossier($p, %sc<step>, :$budget);
-                %c<error> ?? "ERROR %c<error>" !! %c<lines>.join("\n");
-            }
-        };
+        my $context = context-for-arm($arm, $p, %sc<step>, $budget);
         my $ms = ((now - $t) * 1000).round(0.1);
-        @rows.push(%( schema => SCHEMA-TERRAIN-BENCH, scenario => $name, arm => $arm, :$budget, tokens => tokens-of($context),
-                      tokenBasis => TOKEN-BASIS, ms => $ms, all-tokens => tokens-of(conventional-context($p, 10 ** 9)),
-                      score => score-context($p, $context, %sc<facts>) ));
+        @rows.push(%(
+            schema     => SCHEMA-TERRAIN-BENCH,
+            scenario   => $name,
+            arm        => $arm,
+            :$budget,
+            tokens     => tokens-of($context),
+            tokenBasis => TOKEN-BASIS,
+            ms         => $ms,
+            all-tokens => tokens-of(conventional-context($p, 10 ** 9)),
+            score      => score-context($p, $context, %sc<facts>),
+        ));
     }
     @rows.List;
+}
+
+#| What an arm is told at the step: arm A every report as it was written,
+#| arms B and C the step's dossier.
+my sub context-for-arm($arm, Str $p, $step, Int $budget --> Str) {
+    return conventional-context($p, $budget) if $arm eq 'A';
+    my %c = compile-dossier($p, $step, :$budget);
+    %c<error> ?? "ERROR %c<error>" !! %c<lines>.join("\n");
 }
 
 my sub cell($k --> Str) { $k ?? "{$k<told>}+{$k<reachable>}/{$k<of>}" !! '-' }
@@ -220,21 +270,30 @@ sub terrain-report(@rows --> Str) is export {
     @out.push: "tokens are an estimate: {TOKEN-BASIS}";
     for @rows.map(*<scenario>).unique -> $s {
         my @r = @rows.grep(*<scenario> eq $s);
-        @out.push: '';
-        @out.push: "$s: " ~ SCENARIO-WORDS{$s} ~ "; all earlier work is {@r[0]<all-tokens>} tokens, the budget {@r[0]<budget>}";
-        @out.push: sprintf('  %-3s %7s %7s  %-9s %-9s %-9s %-9s %-6s %-8s %s', <arm tokens ms decision done open evidence stale contra unrelated>);
-        for @r -> %r {
-            my %s = %r<score>;
-            @out.push: sprintf('  %-3s %7d %7s  %-9s %-9s %-9s %-9s %-6s %-8s %s', %r<arm>, %r<tokens>, %r<ms>,
-                cell(%s<decision>), cell(%s<done>), cell(%s<open>), cell(%s<evidence>),
-                %s<stale-as-standing>.defined ?? ~%s<stale-as-standing> !! '-',
-                %s<contradiction> ?? "{%s<contradiction><marked>}/{%s<contradiction><of>}" !! '-',
-                %s<unrelated-share>.defined ?? ~%s<unrelated-share> !! '-');
-        }
+        @out.append(scenario-lines($s, @r));
     }
     @out.push: '';
     @out.push: "$_  " ~ ARM-WORDS{$_} for ARMS;
     @out.push: 'stale: an overturned decision told as if it stood.  contra: disagreements told as such.';
     @out.push: 'unrelated: the share of lines from work the step does not depend on.';
     @out.join("\n") ~ "\n";
+}
+
+#| One scenario's part of the report: what it is, the heads, and a row for
+#| each arm.
+my sub scenario-lines($s, @r --> List) {
+    my @out = '';
+    @out.push: "$s: " ~ SCENARIO-WORDS{$s}
+        ~ "; all earlier work is {@r[0]<all-tokens>} tokens, the budget {@r[0]<budget>}";
+    @out.push: sprintf('  %-3s %7s %7s  %-9s %-9s %-9s %-9s %-6s %-8s %s',
+        <arm tokens ms decision done open evidence stale contra unrelated>);
+    for @r -> %r {
+        my %s = %r<score>;
+        @out.push: sprintf('  %-3s %7d %7s  %-9s %-9s %-9s %-9s %-6s %-8s %s', %r<arm>, %r<tokens>, %r<ms>,
+            cell(%s<decision>), cell(%s<done>), cell(%s<open>), cell(%s<evidence>),
+            %s<stale-as-standing>.defined ?? ~%s<stale-as-standing> !! '-',
+            %s<contradiction> ?? "{%s<contradiction><marked>}/{%s<contradiction><of>}" !! '-',
+            %s<unrelated-share>.defined ?? ~%s<unrelated-share> !! '-');
+    }
+    @out.List;
 }

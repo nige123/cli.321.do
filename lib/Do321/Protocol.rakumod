@@ -104,11 +104,19 @@ sub controls(--> List) is export {
 
 #| How a person reads a control's name.
 sub control-label(Str $c --> Str) is export {
-    my %l = CTRL-AUTHORITATIVE-CONTEXT, 'Context injection', CTRL-PRE-ACTION, 'Action interception',
-        CTRL-POST-ACTION, 'After-action check', CTRL-PRE-TOOL, 'Tool interception', CTRL-POST-TOOL, 'After-tool check',
-        CTRL-FILESYSTEM-GUARD, 'Filesystem guard', CTRL-SHELL-GUARD, 'Shell guard', CTRL-NETWORK-GUARD, 'Network interception',
-        CTRL-PRE-COMMIT, 'Commit check', CTRL-POST-COMMIT, 'After-commit check', CTRL-HUMAN-APPROVAL, 'Human approval',
-        CTRL-POST-RUN, 'Post-run verification';
+    my %l =
+        CTRL-AUTHORITATIVE-CONTEXT, 'Context injection',
+        CTRL-PRE-ACTION,            'Action interception',
+        CTRL-POST-ACTION,           'After-action check',
+        CTRL-PRE-TOOL,              'Tool interception',
+        CTRL-POST-TOOL,             'After-tool check',
+        CTRL-FILESYSTEM-GUARD,      'Filesystem guard',
+        CTRL-SHELL-GUARD,           'Shell guard',
+        CTRL-NETWORK-GUARD,         'Network interception',
+        CTRL-PRE-COMMIT,            'Commit check',
+        CTRL-POST-COMMIT,           'After-commit check',
+        CTRL-HUMAN-APPROVAL,        'Human approval',
+        CTRL-POST-RUN,              'Post-run verification';
     %l{$c} // $c;
 }
 
@@ -223,13 +231,21 @@ sub path-dirs(--> List) is export {
 
 #| The executable of that name on PATH, or IO::Path:U.
 sub on-path(Str $name --> IO::Path) is export {
+    my @names = ($name, |($*DISTRO.is-win ?? ("$name.exe", "$name.cmd", "$name.bat") !! ()));
     for path-dirs() -> $d {
-        for ($name, |($*DISTRO.is-win ?? ("$name.exe", "$name.cmd", "$name.bat") !! ())) -> $n {
-            my $f = $d.add($n);
-            return $f if $f.f && ($*DISTRO.is-win || $f.x);
-        }
+        with executable-in($d, @names) { return $_ }
     }
     IO::Path;
+}
+
+#| The first of these names that is an executable file in one directory,
+#| or Nil.  Windows has no executable bit: there a file of the name is enough.
+my sub executable-in(IO::Path $d, @names) {
+    for @names -> $n {
+        my $f = $d.add($n);
+        return $f if $f.f && ($*DISTRO.is-win || $f.x);
+    }
+    Nil;
 }
 
 #| Whether $inner is $outer or lies below it, comparing resolved paths.
@@ -341,7 +357,15 @@ sub parse-duration(Str $s --> Numeric) is export {
     my $neg = $s.starts-with('-');
     my $rest = $s.subst(/^<[-+]>/, '');
     protocol-error("invalid duration \"$s\"") if $rest eq '';
-    my %unit = ns => 1e-9, us => 1e-6, 'µs' => 1e-6, 'μs' => 1e-6, ms => 1e-3, s => 1, m => 60, h => 3600;
+    my %unit =
+        ns   => 1e-9,
+        us   => 1e-6,
+        'µs' => 1e-6,
+        'μs' => 1e-6,
+        ms   => 1e-3,
+        s    => 1,
+        m    => 60,
+        h    => 3600;
     my $total = 0;
     while $rest ne '' {
         $rest ~~ m:P5/^([0-9]*(?:\.[0-9]*)?)(ns|us|µs|μs|ms|s|m|h)/
@@ -444,14 +468,7 @@ my @STEP-KINDS = <emit write assert blocked external_action no_change fail await
 sub validate-step(Problems $c, Str $path, %s) {
     $c.one-of("$path.kind", %s<kind>, |@STEP-KINDS);
     given %s<kind> {
-        when 'tool' {
-            $c.require("$path.tool", %s<tool>);
-            $c.require("$path.op", %s<op>);
-            for (%s<params> // {}).kv -> $k, $v {
-                $c.add("$path.params.$k", 'tool parameters are strings (a literal, or a {{capture}} from the objective)')
-                    unless $v ~~ Str;
-            }
-        }
+        when 'tool' { check-tool-step($c, $path, %s) }
         when 'write' {
             $c.add("$path.path", 'must be a safe relative path inside the workspace') unless safe-rel-path(%s<path>);
         }
@@ -463,6 +480,17 @@ sub validate-step(Problems $c, Str $path, %s) {
         when 'sleep' {
             $c.add("$path.duration", 'must be a Go duration') unless is-duration(%s<duration>);
         }
+    }
+}
+
+#| A tool step names its tool and its operation, and every parameter it
+#| gives is a string.
+my sub check-tool-step(Problems $c, Str $path, %s) {
+    $c.require("$path.tool", %s<tool>);
+    $c.require("$path.op", %s<op>);
+    for (%s<params> // {}).kv -> $k, $v {
+        $c.add("$path.params.$k", 'tool parameters are strings (a literal, or a {{capture}} from the objective)')
+            unless $v ~~ Str;
     }
 }
 
@@ -514,9 +542,14 @@ my sub check-manifest-publisher(Problems $c, %m, $id) {
 my sub check-manifest-files(Problems $c, %m) {
     my @prompts = @(%m<prompts> // []);
     $c.add('prompts', 'at least one prompt file is required') unless @prompts;
-    for @prompts.kv -> $i, $p { $c.add("prompts[$i]", 'must be a safe relative path') unless safe-rel-path($p) }
-    for @(%m<skills> // []).kv -> $i, $p { $c.add("skills[$i]", 'must be a safe relative path') unless safe-rel-path($p) }
-    for @(%m<evaluations> // []).kv -> $i, $p { $c.add("evaluations[$i]", 'must be a safe relative path') unless safe-rel-path($p) }
+    check-safe-paths($c, 'prompts', @prompts);
+    check-safe-paths($c, 'skills', @(%m<skills> // []));
+    check-safe-paths($c, 'evaluations', @(%m<evaluations> // []));
+}
+
+#| Every path in one of the manifest's lists must be a safe relative path.
+my sub check-safe-paths(Problems $c, Str $list, @paths) {
+    for @paths.kv -> $i, $p { $c.add($list ~ "[$i]", 'must be a safe relative path') unless safe-rel-path($p) }
 }
 
 #| What it needs, may use and refuses: known capabilities, and none both
@@ -564,7 +597,8 @@ my sub check-manifest-procedures(Problems $c, %m) {
     my %seen;
     for @(%m<procedures> // []).kv -> $i, %p {
         my $path = "procedures[$i]";
-        $c.add("$path.name", "duplicate procedure name \"{%p<name>}\"") if $c.require("$path.name", %p<name>) && %seen{%p<name>}++;
+        $c.add("$path.name", "duplicate procedure name \"{%p<name>}\"")
+            if $c.require("$path.name", %p<name>) && %seen{%p<name>}++;
         check-manifest-procedure($c, $path, %p, @caps);
     }
 }
@@ -604,7 +638,8 @@ my sub check-package-envelope(Problems $c, %w) {
     $c.require('issuer.id', %w<issuer><id>);
     $c.timestamp('issuedAt', %w<issuedAt>, True);
     $c.timestamp('expiresAt', %w<expiresAt>, False);
-    $c.add('supersedesPackageId', 'must be a ULID') if %w<supersedesPackageId> ne '' && !is-ulid(%w<supersedesPackageId>);
+    $c.add('supersedesPackageId', 'must be a ULID')
+        if %w<supersedesPackageId> ne '' && !is-ulid(%w<supersedesPackageId>);
     for @(%w<correlation><refs> // []).kv -> $i, %r {
         $c.require("correlation.refs[$i].kind", %r<kind>);
         $c.require("correlation.refs[$i].id", %r<id>);
@@ -617,12 +652,14 @@ my sub check-package-agent-and-workspace(Problems $c, %w) {
         try parse-agent-id(%w<agent><id>);
         $c.add('agent.id', $!.message) if $!;
     }
-    $c.add('agent.version', 'must be a semantic version') if %w<agent><version> ne '' && !is-version(%w<agent><version>);
+    $c.add('agent.version', 'must be a semantic version')
+        if %w<agent><version> ne '' && !is-version(%w<agent><version>);
     $c.add('agent.digest', 'must be sha256:<hex>') if %w<agent><digest> ne '' && !is-digest(%w<agent><digest>);
     $c.one-of('placement', %w<placement>, PLACEMENT-CLIENT, PLACEMENT-SERVER, PLACEMENT-EITHER);
     $c.one-of('workspace.kind', %w<workspace><kind>, 'git', 'none');
     $c.one-of('workspace.ownership', %w<workspace><ownership>, 'caller', 'runtime');
-    $c.add('workspace.path', 'is required for a git workspace') if %w<workspace><kind> eq 'git' && %w<workspace><path> eq '';
+    $c.add('workspace.path', 'is required for a git workspace')
+        if %w<workspace><kind> eq 'git' && %w<workspace><path> eq '';
     $c.require('objective', %w<objective>);
 }
 
@@ -631,13 +668,20 @@ my sub check-package-resources(Problems $c, %w) {
     my %named;
     for @(%w<resources> // []).kv -> $i, %r {
         my $n = (%r<name> // '').Str;
-        $c.add("resources[$i].name", 'must be letters, digits, dot, dash or underscore') unless $n ~~ / ^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ -]> ** 0..63 $ /;
+        $c.add("resources[$i].name", 'must be letters, digits, dot, dash or underscore')
+            unless $n ~~ / ^ <[a..z A..Z 0..9]> <[a..z A..Z 0..9 . _ -]> ** 0..63 $ /;
         $c.add("resources[$i].name", 'is named twice') if %named{$n}++;
         $c.one-of("resources[$i].access", %r<access>, 'read', 'write') if (%r<access> // '') ne '';
         # an address says which repository, never how to get in
-        $c.add("resources[$i].url", 'must not carry credentials')
-            if (%r<url> // '') ~~ / ^ <[a..z A..Z]> <[a..z A..Z 0..9 + . -]>* '://' <-[/@]>* '@' / || (%r<url> // '') ~~ / <[?&]> [ 'token' | 'access_token' | 'key' | 'password' ] '=' /;
+        $c.add("resources[$i].url", 'must not carry credentials') if carries-credentials(%r<url> // '');
     }
+}
+
+#| Does an address carry a way in: a name or password before its host, or
+#| a token, key or password in its query?
+my sub carries-credentials($url --> Bool) {
+    so $url ~~ / ^ <[a..z A..Z]> <[a..z A..Z 0..9 + . -]>* '://' <-[/@]>* '@' /
+        || $url ~~ / <[?&]> [ 'token' | 'access_token' | 'key' | 'password' ] '=' /;
 }
 
 my sub check-package-context-and-completion(Problems $c, %w) {
@@ -662,8 +706,10 @@ my sub check-package-capabilities(Problems $c, %w) {
 my sub check-package-limits(Problems $c, %l) {
     $c.add('capabilities.limits.maxUsd', 'must not be negative') if (%l<maxUsd> // 0) < 0;
     $c.add('capabilities.limits.maxTurns', 'must not be negative') if (%l<maxTurns> // 0) < 0;
-    $c.add('capabilities.limits.timeout', 'must be a Go duration') if (%l<timeout> // '') ne '' && !is-duration(%l<timeout>);
-    $c.one-of('capabilities.limits.network', %l<network>, NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN) if (%l<network> // '') ne '';
+    $c.add('capabilities.limits.timeout', 'must be a Go duration')
+        if (%l<timeout> // '') ne '' && !is-duration(%l<timeout>);
+    $c.one-of('capabilities.limits.network', %l<network>, NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN)
+        if (%l<network> // '') ne '';
 }
 
 #| An approval names what was approved, by whom, and the exact parameters:
@@ -673,15 +719,19 @@ my sub check-package-approval(Problems $c, %a) {
     $c.require('approval.approvalRef', %a<approvalRef>);
     $c.require('approval.approvedBy', %a<approvedBy>);
     $c.require('approval.action', %a<action>);
-    if $c.require('approval.paramsHash', %a<paramsHash>) {
-        if !is-digest(%a<paramsHash>) {
-            $c.add('approval.paramsHash', 'must be sha256:<hex>');
-        }
-        elsif params-hash(%a<params>) ne %a<paramsHash> {
-            $c.add('approval.paramsHash', 'does not match the canonical hash of approval.params');
-        }
-    }
+    check-params-hash($c, %a) if $c.require('approval.paramsHash', %a<paramsHash>);
     check-approved-proposal($c, %a, $_) with %a<proposal>;
+}
+
+#| The hash an approval carries is a digest, and the canonical hash of
+#| the parameters it carries.
+my sub check-params-hash(Problems $c, %a) {
+    if !is-digest(%a<paramsHash>) {
+        $c.add('approval.paramsHash', 'must be sha256:<hex>');
+    }
+    elsif params-hash(%a<params>) ne %a<paramsHash> {
+        $c.add('approval.paramsHash', 'does not match the canonical hash of approval.params');
+    }
 }
 
 #| The proposal an approval carries is sound, and is the one its parameters name.
@@ -741,8 +791,10 @@ sub validate-run-receipt(%r --> Problems) is export {
     }
     $c.add('agent.digest', 'must be sha256:<hex>') if %r<agent><digest> ne '' && !is-digest(%r<agent><digest>);
     $c.require('harness.adapter', %r<harness><adapter>);
-    $c.add('packageDigest', 'must be sha256:<hex>') if $c.require('packageDigest', %r<packageDigest>) && !is-digest(%r<packageDigest>);
-    $c.add('conditionsDigest', 'must be sha256:<hex>') if $c.require('conditionsDigest', %r<conditionsDigest>) && !is-digest(%r<conditionsDigest>);
+    $c.add('packageDigest', 'must be sha256:<hex>')
+        if $c.require('packageDigest', %r<packageDigest>) && !is-digest(%r<packageDigest>);
+    $c.add('conditionsDigest', 'must be sha256:<hex>')
+        if $c.require('conditionsDigest', %r<conditionsDigest>) && !is-digest(%r<conditionsDigest>);
     with %r<continues> -> %cn {
         $c.require('continues.runId', %cn<runId>);
         $c.require('continues.receiptId', %cn<receiptId>);
@@ -751,7 +803,8 @@ sub validate-run-receipt(%r --> Problems) is export {
     }
     $c.timestamp('startedAt', %r<startedAt>, True);
     $c.timestamp('endedAt', %r<endedAt>, True);
-    $c.one-of('status', %r<status>, STATUS-COMPLETED, STATUS-NO-CHANGE, STATUS-BLOCKED, STATUS-FAILED, STATUS-STOPPED, STATUS-DENIED);
+    $c.one-of('status', %r<status>,
+        STATUS-COMPLETED, STATUS-NO-CHANGE, STATUS-BLOCKED, STATUS-FAILED, STATUS-STOPPED, STATUS-DENIED);
     $c.add('conditions', 'is required (an empty list is allowed)') unless %r<conditions>.defined;
     $c.add('directives', 'received, applied and rejected lists are required')
         unless %r<directives><received>.defined && %r<directives><applied>.defined && %r<directives><rejected>.defined;
@@ -769,16 +822,20 @@ sub validate-run-receipt(%r --> Problems) is export {
 my sub check-receipt-plan(Problems $c, %p) {
     $c.schema('plan.schema', %p<schema>, 'execution-plan.v1');
     $c.require('plan.harness', %p<harness>);
-    $c.add('plan.planDigest', 'must be sha256:<hex>') if $c.require('plan.planDigest', %p<planDigest>) && !is-digest(%p<planDigest>);
-    $c.add('plan.effort', 'must be low, medium, high, xhigh or max') if (%p<effort> // '') ne '' && (%p<effort> // '') ne 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-    $c.add('plan.tier', 'must be small, medium or large') if (%p<tier> // '') ne '' && (%p<tier> // '') ne 'small' | 'medium' | 'large';
+    $c.add('plan.planDigest', 'must be sha256:<hex>')
+        if $c.require('plan.planDigest', %p<planDigest>) && !is-digest(%p<planDigest>);
+    $c.add('plan.effort', 'must be low, medium, high, xhigh or max')
+        if (%p<effort> // '') ne '' && (%p<effort> // '') ne 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+    $c.add('plan.tier', 'must be small, medium or large')
+        if (%p<tier> // '') ne '' && (%p<tier> // '') ne 'small' | 'medium' | 'large';
 }
 
 #| A signature, when there is one, has a shape; whether it verifies needs a
 #| key, and is a separate question.
 my sub check-receipt-signature(Problems $c, %s) {
     $c.require('signature.keyId', %s<keyId>);
-    $c.add('signature.algorithm', 'must be ed25519') if $c.require('signature.algorithm', %s<algorithm>) && %s<algorithm> ne 'ed25519';
+    $c.add('signature.algorithm', 'must be ed25519')
+        if $c.require('signature.algorithm', %s<algorithm>) && %s<algorithm> ne 'ed25519';
     $c.require('signature.value', %s<value>);
 }
 

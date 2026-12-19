@@ -288,7 +288,7 @@ constant THERE-ONLY-WHEN-GIVEN = set <strs anys any map ptr list>;
 #| One field's value, as its kind wants it; a value of the wrong kind throws.
 sub a-field-of-its-kind(Str $kind, Str $sub, $v, Str $here, Str $spec) {
     given $kind {
-        when 'str'  { return $v.defined ?? ($v ~~ Str ?? $v !! shape-error("cannot unmarshal {json-type($v)} into $here of type string")) !! '' }
+        when 'str'  { return a-string($v, $here) }
         when 'int'  { return an-int($v, $here) }
         when 'num'  { return a-number($v, $here) }
         when 'bool' { return a-bool($v, $here) }
@@ -309,6 +309,12 @@ sub a-field-of-its-kind(Str $kind, Str $sub, $v, Str $here, Str $spec) {
         }
         default { shape-error("bad spec $spec for $here") }
     }
+}
+
+sub a-string($v, Str $here) {
+    return '' unless $v.defined;
+    return $v if $v ~~ Str;
+    shape-error("cannot unmarshal {json-type($v)} into $here of type string");
 }
 
 sub an-int($v, Str $here) {
@@ -379,35 +385,48 @@ sub marshal(Str $type, Any $doc --> Ordered) is export {
         my ($name, $spec) = $field.key, $field.value;
         my ($kind, $sub, $omit) = parse-spec($spec);
         my $v = %in{$name};
-        given $kind {
-            when 'str'  { next if $omit && empty-scalar('str', $v);  @pairs.push($name => ($v // '')) }
-            when 'int'  { next if $omit && empty-scalar('int', $v);  @pairs.push($name => ($v // 0).Int) }
-            when 'num'  { next if $omit && empty-scalar('num', $v);  @pairs.push($name => ($v // 0)) }
-            when 'bool' { next if $omit && empty-scalar('bool', $v); @pairs.push($name => ($v // False)) }
-            when 'strs' | 'anys' {
-                if !$v.defined { next if $omit; @pairs.push($name => Any) }
-                else { next if $omit && $v.elems == 0; @pairs.push($name => [ |@$v ]) }   # Raku++: [ @$v ] nests; |@$v flattens
-            }
-            when 'any' {
-                if !$v.defined { next if $omit; @pairs.push($name => Any) }
-                else { next if $omit && $v.elems == 0; @pairs.push($name => %($v)) }
-            }
-            when 'map' {
-                if !$v.defined { next if $omit; @pairs.push($name => Any) }
-                else {
-                    next if $omit && $v.elems == 0;
-                    @pairs.push($name => %( $v.kv.map(-> $k, $e { $k => ($sub eq 'str' ?? $e !! marshal($sub, $e)) }) ));
-                }
-            }
-            when 'obj' { @pairs.push($name => marshal($sub, $v)) }
-            when 'ptr' { next unless $v.defined; @pairs.push($name => marshal($sub, $v)) }
-            when 'list' {
-                if !$v.defined { next if $omit; @pairs.push($name => Any) }
-                else { next if $omit && $v.elems == 0; @pairs.push($name => [ @$v.map({ marshal($sub, $_) }) ]) }
-            }
-        }
+        next if is-left-out($kind, $omit, $v);
+        @pairs.push($name => as-written($kind, $sub, $v));
     }
     Ordered.new(:@pairs);
+}
+
+#| Whether Go's encoding/json leaves a field out: an omitempty field that
+#| is empty, or a pointer that is not set.  A nested struct is always
+#| there, and so is a list, map or any without omitempty (as null when it
+#| was never given).
+sub is-left-out(Str $kind, Bool $omit, $v --> Bool) {
+    given $kind {
+        when 'obj' { False }
+        when 'ptr' { !$v.defined }
+        when 'str' | 'int' | 'num' | 'bool' | 'strs' | 'anys' | 'any' | 'map' | 'list' {
+            $omit && empty-scalar($kind, $v)
+        }
+        default    { True }
+    }
+}
+
+#| A field's value as Go's encoding/json writes it.  A list, map or any
+#| that was never given is null.
+sub as-written(Str $kind, Str $sub, $v) {
+    given $kind {
+        when 'str'         { $v // '' }
+        when 'int'         { ($v // 0).Int }
+        when 'num'         { $v // 0 }
+        when 'bool'        { $v // False }
+        when 'obj' | 'ptr' { marshal($sub, $v) }
+        default            { $v.defined ?? a-collection-as-written($kind, $sub, $v) !! Any }
+    }
+}
+
+#| A list, map or any that was given, written out whole.
+sub a-collection-as-written(Str $kind, Str $sub, $v) {
+    given $kind {
+        when 'strs' | 'anys' { [ |@$v ] }   # Raku++: [ @$v ] nests; |@$v flattens
+        when 'any'           { %($v) }
+        when 'map'           { %( $v.kv.map(-> $k, $e { $k => ($sub eq 'str' ?? $e !! marshal($sub, $e)) }) ) }
+        when 'list'          { [ @$v.map({ marshal($sub, $_) }) ] }
+    }
 }
 
 #| Wire JSON of a document, one line.

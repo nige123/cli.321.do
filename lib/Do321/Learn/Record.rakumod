@@ -55,8 +55,11 @@ sub set-sharing(IO::Path $home, Bool $on) is export {
     private-dir($home);
     private-dir(registry-dir($home));
     my %was = (read-doc(share-file($home)) // {}).Hash;
-    my %d = on => $on, salt => ((%was<salt> // '').Str || fresh-salt()),
-        since => ($on ?? ((%was<on> ?? %was<since> !! Str) // stamp()) !! ''), changedAt => stamp();
+    my %d =
+        on        => $on,
+        salt      => ((%was<salt> // '').Str || fresh-salt()),
+        since     => ($on ?? ((%was<on> ?? %was<since> !! Str) // stamp()) !! ''),
+        changedAt => stamp();
     write-atomic(share-file($home), encode-json(%d) ~ "\n");
     share-file($home).chmod(0o600);
 }
@@ -85,11 +88,21 @@ sub report-key(IO::Path $home --> Hash) is export {
 #| has now: a signature nobody here can answer for is not sent.
 sub report-of(IO::Path $home, Work $w, Str :$key-id = (report-key($home)<keyId> // '') --> Hash) is export {
     my $signed = $key-id ne '' && $w.signature ne '' && $w.signed-by eq $key-id && $w.receipt-digest ne '';
-    %( |($signed ?? (receiptDigest => $w.receipt-digest, signature => $w.signature) !! ()),
-       run => run-key($home, $w.id), agent => $w.agent, version => $w.version, digest => $w.digest, harness => $w.harness,
-       status => $w.status, outcome => $w.outcome,
-       tokens => ($w.tokens.defined ?? $w.tokens.Int !! Nil), usd => ($w.usd.defined ?? $w.usd + 0 !! Nil),
-       seconds => $w.seconds.Int, attempts => $w.attempts, endedAt => $w.ended );
+    %(
+        |($signed ?? (receiptDigest => $w.receipt-digest, signature => $w.signature) !! ()),
+        run      => run-key($home, $w.id),
+        agent    => $w.agent,
+        version  => $w.version,
+        digest   => $w.digest,
+        harness  => $w.harness,
+        status   => $w.status,
+        outcome  => $w.outcome,
+        tokens   => ($w.tokens.defined ?? $w.tokens.Int !! Nil),
+        usd      => ($w.usd.defined ?? $w.usd + 0 !! Nil),
+        seconds  => $w.seconds.Int,
+        attempts => $w.attempts,
+        endedAt  => $w.ended,
+    );
 }
 
 #| What would be sent now: every run this person has said an outcome
@@ -97,8 +110,11 @@ sub report-of(IO::Path $home, Work $w, Str :$key-id = (report-key($home)<keyId> 
 sub reports-pending(IO::Path $home, Int :$days = 90 --> List) is export {
     my %sent = reports-sent($home);
     my $key-id = (report-key($home)<keyId> // '').Str;
-    read-work($home, :$days).grep({ .outcome ne '' && .agent ne '' && .ended ne '' }).map({ report-of($home, $_, :$key-id) })
-        .grep({ (%sent{.<run>} // '') ne .<outcome> }).List;
+    read-work($home, :$days)
+        .grep({ .outcome ne '' && .agent ne '' && .ended ne '' })
+        .map({ report-of($home, $_, :$key-id) })
+        .grep({ (%sent{.<run>} // '') ne .<outcome> })
+        .List;
 }
 
 #| Send what is pending.  Returns what the registry said it did with it.
@@ -107,20 +123,43 @@ sub reports-pending(IO::Path $home, Int :$days = 90 --> List) is export {
 sub send-reports(IO::Path $home --> Hash) is export {
     die X::Do321::Registry.new(message => 'sharing is off: 321 record share on turns it on') unless sharing-on($home);
     my @all = reports-pending($home);
-    my %sum = sent => 0, stored => 0, replaced => 0, unknownAgent => 0, signed => 0, duplicateReceipt => 0;
+    my %sum =
+        sent             => 0,
+        stored           => 0,
+        replaced         => 0,
+        unknownAgent     => 0,
+        signed           => 0,
+        duplicateReceipt => 0;
     my %key = report-key($home);
     return %sum unless @all;
     my $f = sent-file($home);
     for @all.rotor(REPORT-BATCH, :partial) -> @batch {
-        my $said = registry-get($home, '/api/reports', send => encode-json(%( schema => SCHEMA-REPORT, |(@batch.first({ .<signature>:exists }) ?? (key => %key) !! ()), reports => [ |@batch ] )));
-        my $h = $f.open(:a);
-        $h.say(encode-json(%( run => .<run>, outcome => .<outcome>, agent => .<agent>, at => stamp() ))) for @batch;
-        $h.close;
-        $f.chmod(0o600);
+        my $said = registry-get($home, '/api/reports', send => encode-json(%(
+            schema  => SCHEMA-REPORT,
+            |(@batch.first({ .<signature>:exists }) ?? (key => %key) !! ()),
+            reports => [ |@batch ],
+        )));
+        write-down-as-sent($f, @batch);
         %sum<sent> += @batch.elems;
         %sum{$_} += ($said{$_} // 0).Int for <stored replaced unknownAgent signed duplicateReceipt>;
     }
     %sum;
+}
+
+#| Write down what went, so it can be read: each report's run key, its
+#| outcome and agent, and when.
+my sub write-down-as-sent(IO::Path $f, @batch) {
+    my $h = $f.open(:a);
+    for @batch {
+        $h.say(encode-json(%(
+            run     => .<run>,
+            outcome => .<outcome>,
+            agent   => .<agent>,
+            at      => stamp(),
+        )));
+    }
+    $h.close;
+    $f.chmod(0o600);
 }
 
 #| The registry's name for an agent: the last part, in lower case.
@@ -129,7 +168,8 @@ sub record-name(Str $agent --> Str) is export { $agent.split('/').tail.lc }
 #| An agent's record, read from the registry now.
 sub agent-record(IO::Path $home, Str $agent --> Hash) is export {
     my $n = record-name($agent);
-    die X::Do321::Registry.new(message => "'$agent' is not a name the registry could hold") unless $n ~~ / ^ <[a..z 0..9]> <[a..z 0..9 . _ -]> ** 0..63 $ /;
+    die X::Do321::Registry.new(message => "'$agent' is not a name the registry could hold")
+        unless $n ~~ / ^ <[a..z 0..9]> <[a..z 0..9 . _ -]> ** 0..63 $ /;
     registry-get($home, "/api/agents/$n/record").Hash;
 }
 
@@ -144,10 +184,20 @@ sub version-lines(%v --> List) is export {
     my %o = (%v<outcomes> // {}).Hash;
     my @l = "$r report{$r == 1 ?? '' !! 's'} from {(%v<accounts> // 0).Int} accounts";
     @l.push: <accepted corrected rejected>.map({ pct((%o{$_} // 0).Int, $r) ~ " $_" }).join(', ');
-    with %v<tokens> { @l.push: "median {count-text(.<median>.Int)} tokens" ~ ((.<reports> // $r).Int < $r ?? " (of the {.<reports>} that said)" !! '') if $_ ~~ Associative }
+    with %v<tokens> {
+        @l.push: "median {count-text(.<median>.Int)} tokens" ~ of-those-that-said($_, $r) if $_ ~~ Associative;
+    }
     else { @l.push: 'tokens not reported' }
-    with %v<usd> { @l.push: "median {money(.<median>)}" ~ ((.<reports> // $r).Int < $r ?? " (of the {.<reports>} that said)" !! '') if $_ ~~ Associative }
+    with %v<usd> {
+        @l.push: "median {money(.<median>)}" ~ of-those-that-said($_, $r) if $_ ~~ Associative;
+    }
     with %v<seconds> { @l.push: "median {duration(.<median>)}" if $_ ~~ Associative }
     with %v<signed> { @l.push: "{(.<reports> // 0).Int} signed" if $_ ~~ Associative }
     ($name, |@l).List;
+}
+
+#| Where a figure rests on fewer reports than the version has, how many it
+#| rests on.
+my sub of-those-that-said($figure, Int $r --> Str) {
+    ($figure<reports> // $r).Int < $r ?? " (of the {$figure<reports>} that said)" !! '';
 }

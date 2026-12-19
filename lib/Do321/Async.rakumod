@@ -86,20 +86,28 @@ class Mailbox is export {
     #| the box is closed or the wait was cancelled.
     method send($item, Cancel :$cancel --> Bool) {
         loop {
-            my ($ok, $wait);
-            $!lock.protect({
-                if $!closed { $ok = False }
-                elsif $!capacity == 0 || @!items < $!capacity {
-                    @!items.push($item);
-                    self!signal-arrived;
-                    $ok = True;
-                }
-                else { $wait = $!room }
-            });
+            my ($ok, $wait) = self!queue-if-room($item);
             return $ok if $ok.defined;
             if $cancel { await Promise.anyof($cancel.promise, $wait); return False if $cancel.done }
             else { await $wait }
         }
+    }
+
+    #| Under the lock, queue the item if the box has room.  Gives back
+    #| whether it was queued (False when the box is closed), or else the
+    #| promise to wait on for room.
+    method !queue-if-room($item) {
+        my ($ok, $wait);
+        $!lock.protect({
+            if $!closed { $ok = False }
+            elsif $!capacity == 0 || @!items < $!capacity {
+                @!items.push($item);
+                self!signal-arrived;
+                $ok = True;
+            }
+            else { $wait = $!room }
+        });
+        ($ok, $wait);
     }
 
     #| Queue an item only if there is room; False otherwise.

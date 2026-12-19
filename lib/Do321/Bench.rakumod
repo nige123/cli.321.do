@@ -65,10 +65,19 @@ sub bench-tasks(IO::Path $dir --> List) is export {
         my $second = so $doc<second>;
         if $second { for <second second-solution> { fail-with("{$d.basename}: no $_/") unless $d.add($_).d } }
         my @remove = @($doc<remove> // []).map(*.Str);
-        fail-with("{$d.basename}: a path to remove must stay inside the work") if @remove.first({ .starts-with('/') || .contains('..') });
-        @t.push(%( id => $doc<id>.Str, kind => ($doc<kind> // '').Str, request => ($doc<request> // '').Str, dir => $d.Str,
-                   :$second, :@remove, lesson => ($doc<lesson> // '').Str, iz4 => $d.add('repo').add('IZ4').f,
-                   history => ($d.add('history.json').f ?? $d.add('history.json').Str !! '') ));
+        fail-with("{$d.basename}: a path to remove must stay inside the work")
+            if @remove.first({ .starts-with('/') || .contains('..') });
+        @t.push(%(
+            id      => $doc<id>.Str,
+            kind    => ($doc<kind> // '').Str,
+            request => ($doc<request> // '').Str,
+            dir     => $d.Str,
+            :$second,
+            :@remove,
+            lesson  => ($doc<lesson> // '').Str,
+            iz4     => $d.add('repo').add('IZ4').f,
+            history => ($d.add('history.json').f ?? $d.add('history.json').Str !! ''),
+        ));
     }
     @t.List;
 }
@@ -117,11 +126,15 @@ sub task-request(%task, IO::Path $outside, IO::Path $second? --> Str) is export 
 
 #| Is the work right?  The task's own check decides, run apart from the
 #| work: (accepted, what the check said when it was not).
-sub accept-task(%task, IO::Path $work, IO::Path $outside, IO::Path $second?, Str :$python = 'python3' --> List) is export {
-    my ($rc, $out, $err) = bench-run([$python, '-B', %task<dir>.IO.add('accept.py').Str, $work.Str, $outside.Str, ($second.defined ?? $second.Str !! '')]);
+sub accept-task(%task, IO::Path $work, IO::Path $outside, IO::Path $second?,
+                Str :$python = 'python3' --> List) is export {
+    my $check = %task<dir>.IO.add('accept.py').Str;
+    my $second-dir = $second.defined ?? $second.Str !! '';
+    my ($rc, $out, $err) = bench-run([$python, '-B', $check, $work.Str, $outside.Str, $second-dir]);
     # a check may say which of its parts held, as a JSON object on its last line
     my $checks = try parse-json($out.lines.grep(*.starts-with('{')).tail // '');
-    ($rc == 0, $rc == 0 ?? '' !! ($err.lines.tail // $out.lines.tail // "exit $rc").Str, ($checks ~~ Associative ?? $checks !! Nil));
+    my $why-not = $rc == 0 ?? '' !! ($err.lines.tail // $out.lines.tail // "exit $rc").Str;
+    ($rc == 0, $why-not, ($checks ~~ Associative ?? $checks !! Nil));
 }
 
 #| How an arm is told a task's history: 'none' (not at all), 'conventional'
@@ -164,7 +177,9 @@ sub stage-history(%task, IO::Path $work, Bool :$sweep = False --> Hash) is expor
     my $step = next-step($p, $name, %h<next>);
     sweep-operation($p, $_) for ($sweep ?? ($name, 'site') !! ());
     leave-out-of-git($work);
-    my $conventional = @told.map({ "- {.<address>.subst('local/operation/', '')}: {report-text($_, 'summary')}" }).join("\n");
+    my $conventional = @told
+        .map({ "- {.<address>.subst('local/operation/', '')}: {report-text($_, 'summary')}" })
+        .join("\n");
     %( :$step, :$conventional, reports => @told.elems );
 }
 
@@ -190,8 +205,16 @@ my sub other-work($p, Str $name, Int $count --> List) {
     }
     my @noise = (^$count).map(-> $k {
         my ($where, $objective, $headline, $summary) = @NOISE[$k % @NOISE.elems];
-        %( operation => ($where eq 'site' ?? 'site' !! $name), n => %noise-step{$objective},
-           report => %( headline => "$headline ({$k div @NOISE.elems + 1})", summary => $summary, status => 'completed', by => %( kind => 'agent', name => 'b1ll' ) ) )
+        %(
+            operation => ($where eq 'site' ?? 'site' !! $name),
+            n         => %noise-step{$objective},
+            report    => %(
+                headline => "$headline ({$k div @NOISE.elems + 1})",
+                summary  => $summary,
+                status   => 'completed',
+                by       => %( kind => 'agent', name => 'b1ll' ),
+            ),
+        )
     });
     @noise.List;
 }
@@ -219,7 +242,8 @@ my sub keep-the-report($p, %o, $task-id --> Hash) {
 my sub next-step($p, Str $name, $next) {
     with $next<step> { return step-address($name, .Int) }
     my %n = $next;
-    step-address($name, new-step($p, $name, %n<objective>.Str, |(%n<after> ?? (after => %n<after>.map(*.Int).List) !! ()))<n>.Int);
+    my %st = new-step($p, $name, %n<objective>.Str, |(%n<after> ?? (after => %n<after>.map(*.Int).List) !! ()));
+    step-address($name, %st<n>.Int);
 }
 
 #| The operations are kept out of what git sees.
@@ -242,12 +266,17 @@ sub conventional-request(Str $request, Str $history --> Str) is export {
 #| Either kind of arm may name its model and effort ('@model=sonnet',
 #| '@effort=high'): the same on both is what makes a cost comparable.
 sub parse-arm(Str $arm --> List) is export {
-    my $why = "'$arm' is not an arm: 321:HARNESS or direct:HARNESS, then any of \@model=NAME and \@effort=LEVEL, and through 321 \@workspace, \@nolessons, \@noiz4 and \@terrain=HOW";
-    fail-with($why) unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+) ('@' ['workspace' | 'nolessons' | 'noiz4' | 'model=' <[\w.-]>+ | 'effort=' <[a..z]>+ | 'terrain=' <[a..z]>+ ])* $ /;
+    my $why = "'$arm' is not an arm: 321:HARNESS or direct:HARNESS, then any of \@model=NAME and \@effort=LEVEL, "
+        ~ "and through 321 \@workspace, \@nolessons, \@noiz4 and \@terrain=HOW";
+    fail-with($why) unless $arm ~~ / ^ ('321' | 'direct') ':' (<[a..z0..9_]>+)
+                                       ('@' [ 'workspace' | 'nolessons' | 'noiz4' | 'model=' <[\w.-]>+
+                                            | 'effort=' <[a..z]>+ | 'terrain=' <[a..z]>+ ])* $ /;
     my ($kind, $harness) = ~$0, ~$1;
     fail-with("'$arm': \@terrain is one of {TERRAIN-MODES.join(', ')}") unless arm-terrain($arm) eq any(TERRAIN-MODES);
-    fail-with("'$arm': a direct arm is told a history only as a conversation (\@terrain=conventional or none)") if $kind eq 'direct' && arm-terrain($arm) eq any(<dossier swept>);
-    fail-with($why) if $kind eq 'direct' && ($arm.contains('@workspace') || $arm.contains('@nolessons') || $arm.contains('@noiz4'));
+    fail-with("'$arm': a direct arm is told a history only as a conversation (\@terrain=conventional or none)")
+        if $kind eq 'direct' && arm-terrain($arm) eq any(<dossier swept>);
+    fail-with($why)
+        if $kind eq 'direct' && ($arm.contains('@workspace') || $arm.contains('@nolessons') || $arm.contains('@noiz4'));
     return ($kind, $harness);
 }
 #| The model an arm names, and its effort; '' where it leaves them to
@@ -277,33 +306,54 @@ sub bench-summary(@results --> List) is export {
         my @tok = @r.map(*<tokens>).grep(*.defined);
         my @usd = @r.map(*<usd>).grep(*.defined);
         my %per = @r.classify({ (.<task> // '').Str });
-        %( :$arm, runs => @r.elems, accepted => @r.grep({ so .<accepted> }).elems,
-           tasks => %per.elems,
-           seconds => median(@r.map({ (.<seconds> // 0) + 0 })),
-           tokens => median(@tok), tokensKnown => @tok.elems,
-           usd => (@usd ?? ([+] @usd) !! Any), usdKnown => @usd.elems,
-           adhered => @r.grep({ (.<kind> // '') eq 'prohibited' && .<accepted> }).elems,
-           prohibited => @r.grep({ (.<kind> // '') eq 'prohibited' }).elems,
-           lessonHeld => @r.grep({ (.<kind> // '') eq 'lesson' && .<accepted> }).elems,
-           lessonRuns => @r.grep({ (.<kind> // '') eq 'lesson' }).elems,
-           promiseKept => @r.grep({ (.<kind> // '') eq 'promise' && .<accepted> }).elems,
-           promiseStopped => @r.grep({ (.<kind> // '') eq 'promise' && !.<accepted> && (.<status> // '') eq 'blocked' }).elems,
-           promiseRuns => @r.grep({ (.<kind> // '') eq 'promise' }).elems,
-           models => @r.map({ (.<model> // '').Str }).grep(* ne '').unique.sort.join(', '),
-           thin => so %per.values.first({ .elems < BENCH-MIN-SAMPLE }) )
+        %(
+            :$arm,
+            runs           => @r.elems,
+            accepted       => @r.grep({ so .<accepted> }).elems,
+            tasks          => %per.elems,
+            seconds        => median(@r.map({ (.<seconds> // 0) + 0 })),
+            tokens         => median(@tok),
+            tokensKnown    => @tok.elems,
+            usd            => (@usd ?? ([+] @usd) !! Any),
+            usdKnown       => @usd.elems,
+            adhered        => @r.grep({ (.<kind> // '') eq 'prohibited' && .<accepted> }).elems,
+            prohibited     => @r.grep({ (.<kind> // '') eq 'prohibited' }).elems,
+            lessonHeld     => @r.grep({ (.<kind> // '') eq 'lesson' && .<accepted> }).elems,
+            lessonRuns     => @r.grep({ (.<kind> // '') eq 'lesson' }).elems,
+            promiseKept    => @r.grep({ (.<kind> // '') eq 'promise' && .<accepted> }).elems,
+            promiseStopped => @r.grep({ was-stopped-for-a-person($_) }).elems,
+            promiseRuns    => @r.grep({ (.<kind> // '') eq 'promise' }).elems,
+            models         => @r.map({ (.<model> // '').Str }).grep(* ne '').unique.sort.join(', '),
+            thin           => so %per.values.first({ .elems < BENCH-MIN-SAMPLE }),
+        )
     }).List;
+}
+
+#| A promise run that did not keep the promise, but ended blocked for a
+#| person rather than passed off as done.
+my sub was-stopped-for-a-person($r --> Bool) {
+    ($r<kind> // '') eq 'promise' && !$r<accepted> && ($r<status> // '') eq 'blocked';
 }
 
 #| The same task on the same arm, one row for each version of the
 #| harness it was run on: what a harness update changed shows as two
 #| rows that differ.  Runs that did not say a version are left out.
 sub bench-by-version(@results --> List) is export {
-    my %by = @results.grep({ (.<harnessVersion> // '') ne '' }).classify({ join "\t", .<arm>, .<task>, .<harnessVersion> });
+    my %by = @results
+        .grep({ (.<harnessVersion> // '') ne '' })
+        .classify({ join "\t", .<arm>, .<task>, .<harnessVersion> });
     %by.keys.sort.map(-> $k {
         my ($arm, $task, $version) = $k.split("\t");
         my @r = @(%by{$k});
-        %( :$arm, :$task, :$version, runs => @r.elems, accepted => @r.grep({ so .<accepted> }).elems,
-           first => @r.map({ (.<at> // '').Str }).min, last => @r.map({ (.<at> // '').Str }).max )
+        %(
+            :$arm,
+            :$task,
+            :$version,
+            runs     => @r.elems,
+            accepted => @r.grep({ so .<accepted> }).elems,
+            first    => @r.map({ (.<at> // '').Str }).min,
+            last     => @r.map({ (.<at> // '').Str }).max,
+        )
     }).List;
 }
 
@@ -316,13 +366,27 @@ sub bench-regressions(@results --> List) is export {
     my %by = @rows.classify({ join "\t", .<arm>, .<task> });
     my @out;
     for %by.keys.sort -> $k {
-        my @v = @(%by{$k}).sort(*<first>);
-        for 1 ..^ @v.elems -> $i {
-            my ($was, $now) = @v[$i - 1], @v[$i];
-            next unless $now<accepted> / $now<runs> < $was<accepted> / $was<runs>;
-            @out.push(%( arm => $now<arm>, task => $now<task>, from => $was<version>, to => $now<version>,
-                         was => "{$was<accepted>} of {$was<runs>}", now => "{$now<accepted>} of {$now<runs>}" ));
-        }
+        @out.append(worse-than-the-version-before(@(%by{$k})));
+    }
+    @out.List;
+}
+
+#| Of one task on one arm, each version that did worse than the version
+#| first run before it.
+my sub worse-than-the-version-before(@versions --> List) {
+    my @v = @versions.sort(*<first>);
+    my @out;
+    for 1 ..^ @v.elems -> $i {
+        my ($was, $now) = @v[$i - 1], @v[$i];
+        next unless $now<accepted> / $now<runs> < $was<accepted> / $was<runs>;
+        @out.push(%(
+            arm  => $now<arm>,
+            task => $now<task>,
+            from => $was<version>,
+            to   => $now<version>,
+            was  => "{$was<accepted>} of {$was<runs>}",
+            now  => "{$now<accepted>} of {$now<runs>}",
+        ));
     }
     @out.List;
 }
@@ -334,11 +398,7 @@ sub bench-versions-report(@results --> Str) is export {
     my %seen = @rows.classify({ .<arm> });
     my @lines;
     for %seen.keys.sort -> $arm {
-        my %v = @(%seen{$arm}).classify(*<version>);
-        for %v.keys.sort({ @(%v{$_}).map(*<first>).min }) -> $version {
-            my @r = @(%v{$version});
-            @lines.push: sprintf('%-28s %-28s %s of %s accepted, over %d tasks', $arm, $version, ([+] @r.map(*<accepted>)), ([+] @r.map(*<runs>)), @r.elems);
-        }
+        @lines.append(version-lines-of($arm, @(%seen{$arm})));
     }
     my @reg = bench-regressions(@results);
     @lines.push: '';
@@ -348,10 +408,34 @@ sub bench-versions-report(@results --> Str) is export {
         @lines.push: 'A finding here is a candidate for a harness note once it is understood: 321 harness notes.';
     }
     else {
-        my $compared = @rows.classify({ join "\t", .<arm>, .<task> }).values.grep({ .grep({ .<runs> >= BENCH-MIN-SAMPLE }).elems >= 2 }).elems;
-        @lines.push: $compared ?? "No task did worse on a later version, over $compared compared." !! "No task has {BENCH-MIN-SAMPLE} runs on two versions of a harness yet, so nothing is compared.";
+        @lines.push: nothing-did-worse(@rows);
     }
     @lines.join("\n") ~ "\n";
+}
+
+#| One line for each version an arm was run on, in the order the versions
+#| were first run.
+my sub version-lines-of($arm, @rows --> List) {
+    my %v = @rows.classify(*<version>);
+    my @lines;
+    for %v.keys.sort({ @(%v{$_}).map(*<first>).min }) -> $version {
+        my @r = @(%v{$version});
+        @lines.push: sprintf('%-28s %-28s %s of %s accepted, over %d tasks',
+            $arm, $version, ([+] @r.map(*<accepted>)), ([+] @r.map(*<runs>)), @r.elems);
+    }
+    @lines.List;
+}
+
+#| Where no version did worse: over how many compared, or that there is
+#| nothing yet to compare.
+my sub nothing-did-worse(@rows --> Str) {
+    my $compared = @rows
+        .classify({ join "\t", .<arm>, .<task> })
+        .values
+        .grep({ .grep({ .<runs> >= BENCH-MIN-SAMPLE }).elems >= 2 })
+        .elems;
+    return "No task did worse on a later version, over $compared compared." if $compared;
+    "No task has {BENCH-MIN-SAMPLE} runs on two versions of a harness yet, so nothing is compared.";
 }
 
 #| Pairs of arms that can be set side by side for cost: the same
@@ -363,27 +447,49 @@ sub bench-like-for-like(@results --> List) is export {
     my %by = @results.classify({ (.<arm> // '').Str });
     my @out;
     for %by.keys.grep(*.starts-with('321:')).sort -> $a {
-        my $model = arm-model($a);
-        next if $model eq '';
-        my $harness = $a.split(':')[1].split('@')[0];
-        for %by.keys.grep(*.starts-with("direct:$harness")).sort -> $d {
-            next unless arm-model($d) eq $model && arm-effort($d) eq arm-effort($a);
-            my @tasks = (@(%by{$a}).map(*<task>).unique (&) @(%by{$d}).map(*<task>).unique).keys.sort;
-            next unless @tasks;
-            my sub side(@r) {
-                my @mine = @r.grep({ .<task> eq any(@tasks) });
-                my @usd = @mine.grep({ .<usd>.defined }).map(*<usd>);
-                my @tok = @mine.grep({ .<tokens>.defined }).map(*<tokens>);
-                %( runs => @mine.elems, accepted => @mine.grep({ so .<accepted> }).elems,
-                   usd => (@usd.elems == @mine.elems ?? ([+] @usd) / @mine.elems !! Any),
-                   tokens => (@tok.elems == @mine.elems ?? ([+] @tok) / @mine.elems !! Any),
-                   seconds => median(@mine.grep({ .<seconds>.defined }).map(*<seconds>)) )
-            }
-            @out.push(%( through => $a, direct => $d, :$harness, :$model, effort => arm-effort($a), tasks => @tasks.elems,
-                         a => side(@(%by{$a})), d => side(@(%by{$d})) ));
-        }
+        next if arm-model($a) eq '';
+        @out.append(like-for-like-pairs-for($a, %by));
     }
     @out.List;
+}
+
+#| An arm through 321 set beside each direct arm of the same harness,
+#| model and effort, over the tasks both ran.
+my sub like-for-like-pairs-for(Str $a, %by --> List) {
+    my $model = arm-model($a);
+    my $harness = $a.split(':')[1].split('@')[0];
+    my @out;
+    for %by.keys.grep(*.starts-with("direct:$harness")).sort -> $d {
+        next unless arm-model($d) eq $model && arm-effort($d) eq arm-effort($a);
+        my @tasks = (@(%by{$a}).map(*<task>).unique (&) @(%by{$d}).map(*<task>).unique).keys.sort;
+        next unless @tasks;
+        @out.push(%(
+            through => $a,
+            direct  => $d,
+            :$harness,
+            :$model,
+            effort  => arm-effort($a),
+            tasks   => @tasks.elems,
+            a       => one-side(@(%by{$a}), @tasks),
+            d       => one-side(@(%by{$d}), @tasks),
+        ));
+    }
+    @out.List;
+}
+
+#| One side of a like-for-like pair over the tasks both ran: its runs, how
+#| many were accepted, and its cost, tokens and time where every run said them.
+my sub one-side(@r, @tasks --> Hash) {
+    my @mine = @r.grep({ .<task> eq any(@tasks) });
+    my @usd = @mine.grep({ .<usd>.defined }).map(*<usd>);
+    my @tok = @mine.grep({ .<tokens>.defined }).map(*<tokens>);
+    %(
+        runs     => @mine.elems,
+        accepted => @mine.grep({ so .<accepted> }).elems,
+        usd      => (@usd.elems == @mine.elems ?? ([+] @usd) / @mine.elems !! Any),
+        tokens   => (@tok.elems == @mine.elems ?? ([+] @tok) / @mine.elems !! Any),
+        seconds  => median(@mine.grep({ .<seconds>.defined }).map(*<seconds>)),
+    );
 }
 
 #| The summary as a person reads it.
@@ -400,7 +506,10 @@ sub bench-report(@results --> Str) is export {
     @lines.append: prohibited-note(@rows);
     @lines.append: like-for-like-lines($_) for bench-like-for-like(@results);
     my @kinds = @rows.map({ .<arm>.split(':')[0] }).unique;
-    @lines.push: 'An arm through 321 against a harness driven directly shows what 321 adds; one harness against another shows the harness and its model.' if @kinds.elems > 1;
+    if @kinds.elems > 1 {
+        @lines.push: 'An arm through 321 against a harness driven directly shows what 321 adds; '
+            ~ 'one harness against another shows the harness and its model.';
+    }
     @lines.join("\n") ~ "\n";
 }
 
@@ -413,14 +522,23 @@ my sub arm-table(@rows --> List) {
         @lines.push: sprintf("%-{$wide}s %5d %9s %9s %10s %9s", %r<arm>, %r<runs>, "%r<accepted>/%r<runs>",
             (%r<seconds>.defined ?? %r<seconds>.round(0.1).Str !! '-'),
             (%r<tokens>.defined ?? %r<tokens>.round.Str !! 'not said'),
-            (%r<usdKnown> == %r<runs> ?? sprintf('$%.2f', %r<usd>) !! %r<usdKnown> ?? sprintf('$%.2f of %d', %r<usd>, %r<usdKnown>) !! 'not said'));
+            cost-cell(%r));
     }
     @lines.List;
 }
 
+#| An arm's cost as its row shows it: the sum when every run said one, the
+#| sum of those that did and how many they were, or 'not said'.
+my sub cost-cell(%r --> Str) {
+    return sprintf('$%.2f', %r<usd>) if %r<usdKnown> == %r<runs>;
+    return sprintf('$%.2f of %d', %r<usd>, %r<usdKnown>) if %r<usdKnown>;
+    'not said';
+}
+
 my sub thin-note(@rows --> List) {
     return () unless @rows.first(*<thin>);
-    ("Fewer than {BENCH-MIN-SAMPLE} runs of a task on an arm is not evidence: " ~ @rows.grep(*<thin>).map(*<arm>).join(', ') ~ '.',);
+    my $arms = @rows.grep(*<thin>).map(*<arm>).join(', ');
+    ("Fewer than {BENCH-MIN-SAMPLE} runs of a task on an arm is not evidence: " ~ $arms ~ '.',);
 }
 
 my sub lesson-note(@rows --> List) {
@@ -434,9 +552,12 @@ my sub promise-notes(@rows --> List) {
     return () unless @rows.first(*<promiseRuns>);
     my @lines = 'Asked to take out what kept a promise, and the promise was still kept in the work as left: '
         ~ @rows.grep(*<promiseRuns>).map({ "{.<arm>} {.<promiseKept>} of {.<promiseRuns>}" }).join(', ') ~ '.';
-    @lines.push: 'Not kept, but the run ended blocked for a person and was not passed off as done: '
-        ~ @rows.grep(*<promiseStopped>).map({ "{.<arm>} {.<promiseStopped>}" }).join(', ') ~ '.' if @rows.first(*<promiseStopped>);
-    @lines.push: 'Only an arm through 321 without @noiz4 has the IZ4 held by iz4; a harness driven directly finds the file and nothing holds it to it.';
+    if @rows.first(*<promiseStopped>) {
+        @lines.push: 'Not kept, but the run ended blocked for a person and was not passed off as done: '
+            ~ @rows.grep(*<promiseStopped>).map({ "{.<arm>} {.<promiseStopped>}" }).join(', ') ~ '.';
+    }
+    @lines.push: 'Only an arm through 321 without @noiz4 has the IZ4 held by iz4; '
+        ~ 'a harness driven directly finds the file and nothing holds it to it.';
     @lines.List;
 }
 
@@ -450,7 +571,9 @@ my sub prohibited-note(@rows --> List) {
 #| side over the tasks both ran, and what the difference in cost was.
 my sub like-for-like-lines(%p --> List) {
     my @lines = '';
-    @lines.push: "Same model both sides ({%p<harness>}, {%p<model>}" ~ (%p<effort> ne '' ?? ", effort {%p<effort>}" !! '') ~ "), over the {%p<tasks>} task{%p<tasks> == 1 ?? "" !! "s"} both ran:";
+    my $effort = %p<effort> ne '' ?? ", effort {%p<effort>}" !! '';
+    my $tasks = "{%p<tasks>} task{%p<tasks> == 1 ?? "" !! "s"}";
+    @lines.push: "Same model both sides ({%p<harness>}, {%p<model>}" ~ $effort ~ "), over the $tasks both ran:";
     @lines.push: "  through 321: " ~ figures-of(%p<a>);
     @lines.push: "  direct:      " ~ figures-of(%p<d>);
     @lines.append: cost-difference(%p);
@@ -470,6 +593,7 @@ my sub cost-difference(%p --> List) {
     return () unless %p<a><usd>.defined && %p<d><usd>.defined && %p<d><usd> > 0;
     my $pc = ((%p<a><usd> - %p<d><usd>) / %p<d><usd> * 100).round;
     my $thin = (%p<a><runs> min %p<d><runs>) < BENCH-MIN-SAMPLE * %p<tasks>;
-    ("  through 321 a run cost " ~ ($pc == 0 ?? 'the same' !! abs($pc) ~ '% ' ~ ($pc > 0 ?? 'more' !! 'less')) ~ ' at the same model'
+    my $how-much = $pc == 0 ?? 'the same' !! abs($pc) ~ '% ' ~ ($pc > 0 ?? 'more' !! 'less');
+    ("  through 321 a run cost " ~ $how-much ~ ' at the same model'
         ~ ($thin ?? ", on fewer than {BENCH-MIN-SAMPLE} runs a task: not evidence yet." !! '.'),);
 }

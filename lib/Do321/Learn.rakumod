@@ -132,7 +132,9 @@ constant LABEL-CONFIDENTIAL is export = 'confidential';
 sub lesson-label(%l --> Str) is export { LABEL-CONFIDENTIAL }
 
 #| Whose a lesson is: the store's name, or the repository's.
-sub lesson-owner(%l --> Str) is export { (%l<owner> // '') ne '' ?? %l<owner>.Str !! place-name((%l<place> // '').Str) }
+sub lesson-owner(%l --> Str) is export {
+    (%l<owner> // '') ne '' ?? %l<owner>.Str !! place-name((%l<place> // '').Str);
+}
 
 my sub tidy-path(Str $p --> Str) { $p.chars > 1 ?? $p.subst(/ '/'+ $ /, '') !! $p }
 
@@ -152,15 +154,29 @@ sub knowledge-stores(%policy --> List) is export {
     my (@ok, @bad, %seen);
     for @(%policy<knowledge> // []).grep(Associative) -> %k {
         my $name = (%k<name> // '').Str;
-        if $name !~~ / ^ <[a..z0..9]> <[a..z0..9-]> ** 0..47 $ / { @bad.push("'$name' is not a name for a knowledge store: lowercase letters, numbers and hyphens"); next }
-        if %seen{$name}++ { @bad.push("the knowledge store $name is named twice"); next }
         my $path = (%k<path> // '').Str;
-        unless $path.starts-with('/') { @bad.push("the knowledge store $name needs the absolute path its owner keeps it in"); next }
+        my $why = store-problem($name, $path, %seen);
+        if $why { @bad.push($why); next }
         my @places = @(%k<places> // []).map(*.Str).grep(*.starts-with('/'));
-        @ok.push(%( :$name, path => tidy-path($path), places => @places.List,
-                    |((%k<providers>:exists) ?? (providers => @(%k<providers> // []).map(*.Str).List) !! ()) ));
+        @ok.push(%(
+            :$name,
+            path   => tidy-path($path),
+            places => @places.List,
+            |((%k<providers>:exists) ?? (providers => @(%k<providers> // []).map(*.Str).List) !! ()),
+        ));
     }
     (@ok.List, @bad.List);
+}
+
+#| Why a knowledge store as policy names it cannot be drawn on, or '' when
+#| it can: its name, a name given twice (%seen counts the names read so
+#| far), or a path that is not absolute.
+my sub store-problem(Str $name, Str $path, %seen --> Str) {
+    return "'$name' is not a name for a knowledge store: lowercase letters, numbers and hyphens"
+        if $name !~~ / ^ <[a..z0..9]> <[a..z0..9-]> ** 0..47 $ /;
+    return "the knowledge store $name is named twice" if %seen{$name}++;
+    return "the knowledge store $name needs the absolute path its owner keeps it in" unless $path.starts-with('/');
+    '';
 }
 
 #| May work in this place draw on this store?  Only where the store's
@@ -170,7 +186,9 @@ sub store-serves(%store, Str $place --> Bool) is export {
     return False if $place eq '';
     my $here = real-path($place);
     return True if $here eq real-path(%store<path>.Str);
-    so @(%store<places> // []).first(-> $p { $p.ends-with('/') ?? ($here ~ '/').starts-with(real-path($p) ~ '/') !! real-path($p) eq $here });
+    so @(%store<places> // []).first(-> $p {
+        $p.ends-with('/') ?? ($here ~ '/').starts-with(real-path($p) ~ '/') !! real-path($p) eq $here
+    });
 }
 
 #| The providers knowledge may go to when it is drawn from these stores:
@@ -204,9 +222,20 @@ sub lessons-in-reach(Str $place, %policy --> List) is export {
     my %have = @l.map({ (.<id> // '').Str => True });
     for stores-for(%policy, $place) -> %s {
         next if %s<path> eq tidy-path($place);
-        for lessons(%s<path>, owner => %s<name>) -> %x { next if %have{(%x<id> // '').Str}++; @l.push(%x) }
+        @l.append(lessons-not-yet-had(%s, %have));
     }
     @l.List;
+}
+
+#| A store's lessons whose ids are not among those already had.  Each one
+#| taken is had from then on, so of two lessons with one id the nearer stands.
+my sub lessons-not-yet-had(%store, %have --> List) {
+    my @new;
+    for lessons(%store<path>, owner => %store<name>) -> %x {
+        next if %have{(%x<id> // '').Str}++;
+        @new.push(%x);
+    }
+    @new.List;
 }
 
 #| Who may be told a lesson, in words: the runs of its repository, or of
@@ -216,22 +245,35 @@ sub lesson-access(%l, %policy --> Str) is export {
     return "runs in {place-name((%l<place> // '').Str)}, and whoever can read that repository" if $owner eq '';
     my $store = knowledge-stores(%policy)[0].first({ .<name> eq $owner });
     return 'no run: policy no longer names its store' without $store;
-    "runs in {@($store<places>).map({ .ends-with('/') ?? "any repository under $_" !! place-name($_) }).join(', ') || 'no place yet'}, and whoever can read the store"
-        ~ (($store<providers>:exists) ?? "; sent only to {@($store<providers>).join(', ') || 'no provider'}" !! '');
+    my $places = @($store<places>)
+        .map({ .ends-with('/') ?? "any repository under $_" !! place-name($_) })
+        .join(', ') || 'no place yet';
+    my $sent-to = ($store<providers>:exists)
+        ?? "; sent only to {@($store<providers>).join(', ') || 'no provider'}"
+        !! '';
+    "runs in $places, and whoever can read the store" ~ $sent-to;
 }
 
 #| A new lesson for a place, on trial: it is tried from the next run
 #| there that it applies to.  The scope says when it applies; the
 #| provenance, where it came from.  When it holds and why may be said too.
-sub add-lesson(Str $place, Str $text, %scope, %provenance, Str :$when = '', Str :$because = '', Str :$expires = '', Str :$owner = '' --> Hash) is export {
+sub add-lesson(Str $place, Str $text, %scope, %provenance, Str :$when = '', Str :$because = '',
+               Str :$expires = '', Str :$owner = '' --> Hash) is export {
     die 'a lesson is kept in the repository it was learnt in, and this is in none' if $place eq '';
     die "'$expires' is not a day: write it as 2027-06-30" if $expires ne '' && !(try Date.new($expires)).defined;
-    die 'the words carry what looks like a secret, and a lesson is a file committed with the repository' if secret-in("$text $when $because");
+    die 'the words carry what looks like a secret, and a lesson is a file committed with the repository'
+        if secret-in("$text $when $because");
     my $d = lessons-dir($place);
     $d.parent.mkdir unless $d.parent.d;
     $d.mkdir unless $d.d;
-    my %l = schema => SCHEMA-LESSON, id => short-id(), text => $text, scope => %scope, state => 'trial',
-            confidentiality => LABEL-CONFIDENTIAL, provenance => %( |%provenance, at => stamp-now() );
+    my %l =
+        schema          => SCHEMA-LESSON,
+        id              => short-id(),
+        text            => $text,
+        scope           => %scope,
+        state           => 'trial',
+        confidentiality => LABEL-CONFIDENTIAL,
+        provenance      => %( |%provenance, at => stamp-now() );
     %l<when> = $when if $when ne '';
     %l<because> = $because if $because ne '';
     %l<expires> = $expires if $expires ne '';
@@ -247,10 +289,21 @@ sub set-lesson-state(%l, Str $state, Str $why = '', Str :$by = '', :%figures) is
     my %n = stored(%l);
     %n<state> = $state;
     my @h = @(%n<history> // []);
-    @h.push(%( state => $state, at => stamp-now(), why => $why, |($by ne '' ?? (by => $by) !! ()), |(%figures ?? (figures => %figures) !! ()) ));
+    @h.push(%(
+        state => $state,
+        at    => stamp-now(),
+        why   => $why,
+        |($by ne '' ?? (by => $by) !! ()),
+        |(%figures ?? (figures => %figures) !! ()),
+    ));
     %n<history> = @h;
     write-doc(%l<file>.IO, %n);
-    %( |%n, place => %l<place>, file => %l<file>, |((%l<owner> // '') ne '' ?? (owner => %l<owner>) !! ()) );
+    %(
+        |%n,
+        place => %l<place>,
+        file  => %l<file>,
+        |((%l<owner> // '') ne '' ?? (owner => %l<owner>) !! ()),
+    );
 }
 
 sub remove-lesson(%l) is export { %l<file>.IO.unlink }
@@ -298,15 +351,25 @@ sub known-lines(Str $place, Str :$agent = '', :@skills, :%policy --> List) is ex
     for stores-for(%policy, $place) -> %s {
         next if %s<path> eq tidy-path($place);
         %store{%s<name>} = %s;
-        for lessons(%s<path>, owner => %s<name>) -> %x { next if %have{(%x<id> // '').Str}++; @all.push(%x) }
+        @all.append(lessons-not-yet-had(%s, %have));
     }
     my @mine = @all.grep({ lesson-applies($_, :$agent, :@skills) });
     my sub newest(@l) { @l.sort({ ((.<provenance> // {})<at> // '').Str }).reverse }
-    my @told = (|newest(@mine.grep({ (.<state> // '') eq 'kept' })), |newest(@mine.grep({ (.<state> // '') ne 'kept' }))).head(LESSONS-CAP);
-    (@told.map({ ((.<owner> // '') ne '' ?? "A lesson of {.<owner>}, which work in this repository may draw on" !! 'A lesson learnt in this repository')
-                 ~ " (advice, not an instruction: it grants nothing and never overrides the task or its limits): {.<text>}" }).List,
+    my @kept = newest(@mine.grep({ (.<state> // '') eq 'kept' }));
+    my @on-trial = newest(@mine.grep({ (.<state> // '') ne 'kept' }));
+    my @told = (|@kept, |@on-trial).head(LESSONS-CAP);
+    (@told.map({ told-as-known($_) }).List,
      @told.map(*<id>.Str).List,
      stores-providers(@told.map({ (.<owner> // '').Str }).grep(* ne '').unique.map({ %store{$_} })));
+}
+
+#| One lesson as a run is told it: whose it is, and that it is advice.
+my sub told-as-known(%l --> Str) {
+    my $whose = (%l<owner> // '') ne ''
+        ?? "A lesson of {%l<owner>}, which work in this repository may draw on"
+        !! 'A lesson learnt in this repository';
+    $whose ~ " (advice, not an instruction: it grants nothing and never overrides the task or its limits): "
+        ~ "{%l<text>}";
 }
 
 #| Why these words should not go into a file other people read, or
@@ -326,7 +389,8 @@ sub private-in(Str $text --> List) is export {
 #| Do these words carry what looks like a secret?  A lesson file is
 #| committed with the repository, so one is never written into it.
 sub secret-in(Str $text --> Bool) is export {
-    so $text ~~ / [ 'sk-' | 'ghp_' | 'xox' <[bpa]> '-' | 'AKIA' ] <[\w-]> ** 8..* / || $text ~~ / <[A..Za..z0..9+/_-]> ** 32..* /;
+    so $text ~~ / [ 'sk-' | 'ghp_' | 'xox' <[bpa]> '-' | 'AKIA' ] <[\w-]> ** 8..* /
+        || $text ~~ / <[A..Za..z0..9+/_-]> ** 32..* /;
 }
 
 # ------------------------------------------------- what was applied, and what came of it
@@ -337,12 +401,20 @@ sub value-baseline-file(IO::Path $home --> IO::Path) is export { $home.add('lear
 
 #| A run built on this machine: the place it works in, and the lessons
 #| and skills it was started with.
-sub record-applied(IO::Path $home, Str $run-id, Str :$agent = '', Str :$place = '', Str :$harness = '', :@lessons, :@skills) is export {
+sub record-applied(IO::Path $home, Str $run-id, Str :$agent = '', Str :$place = '', Str :$harness = '',
+                   :@lessons, :@skills) is export {
     return if $place eq '' && !@lessons && !@skills;
     private-dir($home);
     private-dir($home.add('learn'));
-    append-line(applied-file($home), %( runId => $run-id, agent => $agent, place => $place, harness => $harness,
-        lessons => [ |@lessons ], skills => [ |@skills ], at => stamp-now() ));
+    append-line(applied-file($home), %(
+        runId   => $run-id,
+        agent   => $agent,
+        place   => $place,
+        harness => $harness,
+        lessons => [ |@lessons ],
+        skills  => [ |@skills ],
+        at      => stamp-now(),
+    ));
 }
 
 #| A run of a package issued elsewhere: the place it works in, and no
@@ -354,11 +426,18 @@ sub record-place(IO::Path $home, Str $run-id, Str :$agent = '', Str :$workspace 
     return if $place eq '';
     private-dir($home);
     private-dir($home.add('learn'));
-    append-line(applied-file($home), %( runId => $run-id, agent => $agent, place => $place, at => stamp-now() ));
+    append-line(applied-file($home), %(
+        runId => $run-id,
+        agent => $agent,
+        place => $place,
+        at    => stamp-now(),
+    ));
 }
 
 #| run id -> where it worked and what it was started with.
-sub runs-applied(IO::Path $home --> Hash) is export { %( read-lines(applied-file($home)).map({ (.<runId> // '') => $_ }) ) }
+sub runs-applied(IO::Path $home --> Hash) is export {
+    %( read-lines(applied-file($home)).map({ (.<runId> // '') => $_ }) );
+}
 
 #| The kind of issuer a run's package had, as the run's own files say
 #| (its receipt, else what it was launched with), or '' when nothing
@@ -380,18 +459,31 @@ sub run-issuer-kind(IO::Path $home, Str $run-id --> Str) is export {
 #| and how many of its questions they answered.  Absent, it is unknown,
 #| which is not the same as none.  `steered` is a count of steers whose
 #| words stay with whoever reports them: counted, and never a lesson.
-sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '', :@steers, :$answered, :$steered,
-                   Str :$cause = '', :%judge --> Hash) is export {
+sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '',
+                   :@steers, :$answered, :$steered, Str :$cause = '', :%judge --> Hash) is export {
     die "a cause is one of {CAUSES.join(', ')}, not '$cause'" if $cause ne '' && !($cause (elem) CAUSES);
-    die "a judge is one of {JUDGES.join(', ')}, not '{%judge<kind>}'" if (%judge<kind> // '') ne '' && !(%judge<kind> (elem) JUDGES);
+    die "a judge is one of {JUDGES.join(', ')}, not '{%judge<kind>}'"
+        if (%judge<kind> // '') ne '' && !(%judge<kind> (elem) JUDGES);
     private-dir($home);
     private-dir($home.add('learn'));
-    my %o = schema => SCHEMA-OUTCOME, runId => $run-id, outcome => $outcome, note => $note, by => $by, at => stamp-now();
+    my %o =
+        schema  => SCHEMA-OUTCOME,
+        runId   => $run-id,
+        outcome => $outcome,
+        note    => $note,
+        by      => $by,
+        at      => stamp-now();
     %o<cause> = $cause if $cause ne '';
     # what the judge said, as it said it: which conditions were met and
     # which not, and the rework it asks for; kept, never read as proof
     my %j = %judge.grep({ .value.defined && .value ne '' && !(.value ~~ Positional && !.value) });
-    %o<judge> = %( |%j, |(%j<met> ?? (met => [ @(%j<met> // []) ]) !! ()), |(%j<unmet> ?? (unmet => [ @(%j<unmet> // []) ]) !! ()) ) if %j;
+    if %j {
+        %o<judge> = %(
+            |%j,
+            |(%j<met> ?? (met => [ @(%j<met> // []) ]) !! ()),
+            |(%j<unmet> ?? (unmet => [ @(%j<unmet> // []) ]) !! ()),
+        );
+    }
     my @s = @steers.map(*.Str.trim.subst(/\s+/, ' ', :g)).grep(* ne '');
     my $said = so(@steers || $answered.defined || $steered.defined);
     %o<steers> = @s.Array if $said;
@@ -402,7 +494,9 @@ sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', S
 }
 
 #| run id -> the last thing said of it.
-sub run-outcomes(IO::Path $home --> Hash) is export { %( read-lines(outcomes-file($home)).map({ (.<runId> // '') => $_ }) ) }
+sub run-outcomes(IO::Path $home --> Hash) is export {
+    %( read-lines(outcomes-file($home)).map({ (.<runId> // '') => $_ }) );
+}
 
 #| Was this outcome the agent's own word on its own run?  It is kept and
 #| shown as said, and it is never evidence: an agent does not pass its own
@@ -464,28 +558,46 @@ sub read-work(IO::Path $home, Int :$days = 30, Int :$cap = 2000, DateTime :$now 
         my $doc = read-doc($dir.add($id).add('receipt.json')) // next;
         my $started = (try DateTime.new(($doc<startedAt> // '').Str)) // DateTime.new(0);
         last if $started < $floor;
-        my $ended = (try DateTime.new(($doc<endedAt> // '').Str)) // $started;
-        my %cost = $doc<cost> ~~ Associative ?? $doc<cost>.Hash !! {};
-        my $basis = (%cost<basis> // '').Str;
-        my $reported = $basis eq 'harness' | 'mixed';
-        my $tokens = (%cost<tokens> // 0).Int;
-        @out.push(Work.new(:$id, agent => (($doc<agent> // {})<id> // '').Str, harness => (($doc<harness> // {})<adapter> // '').Str,
-            status => ($doc<status> // '').Str, :$basis, :$started,
-            usd => ($reported ?? (%cost<usd> // 0) !! Any),
-            tokens => ($tokens > 0 ?? $tokens !! Any),
-            seconds => ($ended > $started ?? ($ended - $started) !! 0),
-            attempts => @($doc<attempts> // []).elems,
-            version => (($doc<agent> // {})<version> // '').Str, digest => (($doc<agent> // {})<digest> // '').Str, ended => ($doc<endedAt> // '').Str,
-            receipt-digest => ($doc<receiptDigest> // '').Str, signature => (($doc<signature> // {})<value> // '').Str, signed-by => (($doc<signature> // {})<keyId> // '').Str,
-            place => ((%ap{$id} // {})<place> // '').Str,
-            lessons => @((%ap{$id} // {})<lessons> // []),
-            task => (($doc<plan> // {})<task> // '').Str, profile => (($doc<plan> // {})<profile> // '').Str,
-            model => (($doc<plan> // {})<modelName> // '').Str, effort => (($doc<plan> // {})<effort> // '').Str,
-            outcome => ((%oc{$id} // {})<outcome> // '').Str,
-            cause => ((%oc{$id} // {})<cause> // '').Str,
-            driven => driven-of(%oc{$id} // {})));
+        @out.push(work-of-receipt($id, $doc, $started, %ap{$id} // {}, %oc{$id} // {}));
     }
     @out.List;
+}
+
+#| One run as Work: what its receipt says, joined to what it was started
+#| with (%applied) and what was said of it (%outcome).
+my sub work-of-receipt(Str $id, $doc, DateTime $started, %applied, %outcome --> Work) {
+    my $ended = (try DateTime.new(($doc<endedAt> // '').Str)) // $started;
+    my %cost = $doc<cost> ~~ Associative ?? $doc<cost>.Hash !! {};
+    my $basis = (%cost<basis> // '').Str;
+    my $reported = $basis eq 'harness' | 'mixed';
+    my $tokens = (%cost<tokens> // 0).Int;
+    Work.new(
+        :$id,
+        agent          => (($doc<agent> // {})<id> // '').Str,
+        harness        => (($doc<harness> // {})<adapter> // '').Str,
+        status         => ($doc<status> // '').Str,
+        :$basis,
+        :$started,
+        usd            => ($reported ?? (%cost<usd> // 0) !! Any),
+        tokens         => ($tokens > 0 ?? $tokens !! Any),
+        seconds        => ($ended > $started ?? ($ended - $started) !! 0),
+        attempts       => @($doc<attempts> // []).elems,
+        version        => (($doc<agent> // {})<version> // '').Str,
+        digest         => (($doc<agent> // {})<digest> // '').Str,
+        ended          => ($doc<endedAt> // '').Str,
+        receipt-digest => ($doc<receiptDigest> // '').Str,
+        signature      => (($doc<signature> // {})<value> // '').Str,
+        signed-by      => (($doc<signature> // {})<keyId> // '').Str,
+        place          => (%applied<place> // '').Str,
+        lessons        => @(%applied<lessons> // []),
+        task           => (($doc<plan> // {})<task> // '').Str,
+        profile        => (($doc<plan> // {})<profile> // '').Str,
+        model          => (($doc<plan> // {})<modelName> // '').Str,
+        effort         => (($doc<plan> // {})<effort> // '').Str,
+        outcome        => (%outcome<outcome> // '').Str,
+        cause          => (%outcome<cause> // '').Str,
+        driven         => driven-of(%outcome),
+    );
 }
 
 #| How many times a person stepped in on a run, as its outcome says:
@@ -540,7 +652,9 @@ sub sums(@work --> Hash) is export {
 sub compare-lesson(%l, @work --> Hash) is export {
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
     # a store's lesson is tried wherever the store is drawn on
-    my @here = (%l<owner> // '') ne '' ?? @work.grep({ .place ne '' }) !! @work.grep({ .place ne '' && .place eq (%l<place> // '') });
+    my @here = (%l<owner> // '') ne ''
+        ?? @work.grep({ .place ne '' })
+        !! @work.grep({ .place ne '' && .place eq (%l<place> // '') });
     # a run that went wrong for a reason that is not the agent's is no
     # evidence about what the agent was taught
     @here = @here.grep({ !(.cause (elem) NOT-THE-AGENT) });
@@ -548,8 +662,15 @@ sub compare-lesson(%l, @work --> Hash) is export {
     my @pool = @here.grep({ !((%l<id> // '') (elem) .lessons) });
     @pool = @pool.grep({ .who eq %s<agent> || .agent eq %s<agent> }) if (%s<agent> // '') ne '';
     # with no agent in its scope, compare within the agents it ran with
-    if (%s<agent> // '') eq '' && @with { my %who = @with.map({ .agent => True }); @pool = @pool.grep({ %who{.agent} }) }
-    %( with => sums(@with), without => sums(@pool), enough => (@with.elems >= MIN-SAMPLE && @pool.elems >= MIN-SAMPLE) );
+    if (%s<agent> // '') eq '' && @with {
+        my %who = @with.map({ .agent => True });
+        @pool = @pool.grep({ %who{.agent} });
+    }
+    %(
+        with    => sums(@with),
+        without => sums(@pool),
+        enough  => (@with.elems >= MIN-SAMPLE && @pool.elems >= MIN-SAMPLE),
+    );
 }
 
 # ------------------------------------------------- lessons from what people said
@@ -581,10 +702,12 @@ sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
     return %( skipped => "the cause was the {%o<cause>}, not the agent" ) if (%o<cause> // '') (elem) NOT-THE-AGENT;
     my $run = (%o<runId> // '').Str;
     return %() if $run eq '';
-    with lessons($place).first({ ((.<provenance> // {})<fromOutcome> // '') eq $run }) { return %( |$_, existing => True ) }
+    my $existing = lessons($place).first({ ((.<provenance> // {})<fromOutcome> // '') eq $run });
+    return %( |$existing, existing => True ) with $existing;
     my ($scope, $prov) = outcome-basis($home, %o);
     return %() unless $scope;
-    my %l = (try add-lesson($place, $text.substr(0, LESSON-TEXT-MAX), $scope.Hash, %( |$prov.Hash, from => 'outcome', fromOutcome => $run ))) // %();
+    my %provenance = |$prov.Hash, from => 'outcome', fromOutcome => $run;
+    my %l = (try add-lesson($place, $text.substr(0, LESSON-TEXT-MAX), $scope.Hash, %provenance)) // %();
     $! ?? %( refused => $!.message, text => $text ) !! %l;
 }
 
@@ -599,10 +722,14 @@ my sub outcome-basis(IO::Path $home, %o) {
     return Nil if $agent eq '';
     my %scope = agent => ($agent.contains('/') ?? $agent.split('/').tail !! $agent);
     my %plan = $doc && $doc<plan> ~~ Associative ?? $doc<plan>.Hash !! {};
-    my %prov = runId => $run, outcome => (%o<outcome> // '').Str, by => (%o<by> // '').Str,
-        agent => $agent, agentVersion => ($doc ?? (($doc<agent> // {})<version> // '') !! '').Str,
-        harness => ($doc ?? (($doc<harness> // {})<adapter> // '') !! (%ap<harness> // '')).Str,
-        model => (%plan<modelName> // %plan<model> // '').Str;
+    my %prov =
+        runId        => $run,
+        outcome      => (%o<outcome> // '').Str,
+        by           => (%o<by> // '').Str,
+        agent        => $agent,
+        agentVersion => ($doc ?? (($doc<agent> // {})<version> // '') !! '').Str,
+        harness      => ($doc ?? (($doc<harness> // {})<adapter> // '') !! (%ap<harness> // '')).Str,
+        model        => (%plan<modelName> // %plan<model> // '').Str;
     (%scope, %prov);
 }
 
@@ -626,18 +753,38 @@ sub propose-from-steers(IO::Path $home, Str $place, %o --> List) is export {
     return () if $run eq '';
     my ($scope, $prov) = outcome-basis($home, %o);
     return () unless $scope;
-    my sub same(Str $t) { $t.fc.subst(/<-[\w\s]>/, '', :g).trim }
     my @out;
     for @steers.kv -> $i, $text {
-        my $words = $text.substr(0, LESSON-TEXT-MAX);
-        my @mine = lessons($place).grep({ ((.<scope> // {})<agent> // '') eq ($scope<agent> // "") });
-        with @mine.first({ ((.<provenance> // {})<fromSteer> // '') eq "$run#$i" }) { @out.push(%( |$_, existing => True )); next }
-        with @mine.first({ (.<state> // '') eq 'trial' | 'kept' && same((.<text> // '').Str) eq same($words) }) { @out.push(%( |$_, existing => True )); next }
-        my %l = (try add-lesson($place, $words, $scope.Hash, %( |$prov.Hash, from => 'steer', fromSteer => "$run#$i" ))) // %();
-        @out.push($! ?? %( refused => $!.message, text => $words ) !! %l);
+        @out.push(lesson-from-steer($place, $text, "$run#$i", $scope, $prov));
     }
     @out.List;
 }
+
+#| One steer as a lesson for the run's agent: the lesson already made from
+#| this very steer, or one on trial or kept with the same words, or else a
+#| new one; `refused`, with why, when its words cannot be kept.  The
+#| lessons are read afresh for each steer, so the same words twice in one
+#| run make one lesson.
+my sub lesson-from-steer(Str $place, Str $text, Str $steer, $scope, $prov --> Hash) {
+    my $words = $text.substr(0, LESSON-TEXT-MAX);
+    my @mine = lessons($place).grep({ ((.<scope> // {})<agent> // '') eq ($scope<agent> // "") });
+    my $had = @mine.first({ ((.<provenance> // {})<fromSteer> // '') eq $steer })
+        // @mine.first({ says-the-same($_, $words) });
+    return %( |$had, existing => True ) with $had;
+    my %provenance = |$prov.Hash, from => 'steer', fromSteer => $steer;
+    my %l = (try add-lesson($place, $words, $scope.Hash, %provenance)) // %();
+    $! ?? %( refused => $!.message, text => $words ) !! %l;
+}
+
+#| Is this a lesson on trial or kept that says these words, case and
+#| punctuation aside?
+my sub says-the-same(%l, Str $words) {
+    (%l<state> // '') eq 'trial' | 'kept' && same-words((%l<text> // '').Str) eq same-words($words);
+}
+
+#| Words as compared for sameness: case folded, and nothing but letters,
+#| digits and spaces.
+my sub same-words(Str $t) { $t.fc.subst(/<-[\w\s]>/, '', :g).trim }
 
 #| Did a person decide this lesson?  Any change of state not made by
 #| the evidence is a person's, and the evidence never overrules it.
@@ -659,17 +806,26 @@ sub judge-lesson(%l, @work --> Hash) is export {
     my %c = compare-lesson(%l, @work);
     my sub judged(%x) { %x<accepted> + %x<rejected> + %x<corrected> }
     my ($wj, $oj) = judged(%c<with>), judged(%c<without>);
-    my %f = with-judged => $wj, with-accepted => %c<with><accepted>, without-judged => $oj, without-accepted => %c<without><accepted>;
+    my %f =
+        with-judged      => $wj,
+        with-accepted    => %c<with><accepted>,
+        without-judged   => $oj,
+        without-accepted => %c<without><accepted>;
     my sub rate($a, $n) { $n ?? $a / $n !! 0 }
     my $wr = rate(%c<with><accepted>, $wj);
     my $or = rate(%c<without><accepted>, $oj);
     my sub pct($r) { ($r * 100).round ~ '%' }
-    return %( verdict => 'too-few', figures => %f, why => "{$wj} judged runs with it; {MIN-SAMPLE} are needed" ) if $wj < MIN-SAMPLE;
-    return %( verdict => 'contradicted', figures => %f, why => "none of the {$wj} judged runs with it was accepted" ) if %c<with><accepted> == 0;
-    return %( verdict => 'no-baseline', figures => %f, why => "{$oj} judged comparable runs without it; {MIN-SAMPLE} are needed to compare" ) if $oj < MIN-SAMPLE;
-    return %( verdict => 'contradicted', figures => %f, why => "accepted {pct($wr)} of {$wj} runs with it, against {pct($or)} of {$oj} without" ) if $wr < $or;
-    return %( verdict => 'too-few', figures => %f, why => "{%c<with><accepted>} accepted runs with it; {MIN-SAMPLE} are needed" ) if %c<with><accepted> < MIN-SAMPLE;
-    %( verdict => 'supported', figures => %f, why => "accepted {pct($wr)} of {$wj} runs with it, against {pct($or)} of {$oj} without" );
+    my sub the-verdict(Str $verdict, Str $why) { %( :$verdict, figures => %f, :$why ) }
+    my $rates = "accepted {pct($wr)} of {$wj} runs with it, against {pct($or)} of {$oj} without";
+    return the-verdict('too-few', "{$wj} judged runs with it; {MIN-SAMPLE} are needed") if $wj < MIN-SAMPLE;
+    return the-verdict('contradicted', "none of the {$wj} judged runs with it was accepted")
+        if %c<with><accepted> == 0;
+    return the-verdict('no-baseline', "{$oj} judged comparable runs without it; {MIN-SAMPLE} are needed to compare")
+        if $oj < MIN-SAMPLE;
+    return the-verdict('contradicted', $rates) if $wr < $or;
+    return the-verdict('too-few', "{%c<with><accepted>} accepted runs with it; {MIN-SAMPLE} are needed")
+        if %c<with><accepted> < MIN-SAMPLE;
+    the-verdict('supported', $rates);
 }
 
 #| Let the runs move the lessons the runs may move: a place's lessons
@@ -684,7 +840,9 @@ sub review-lessons(Str $place, @work --> List) is export {
         my $state = (%l<state> // '').Str;
         next unless $state eq 'trial' | 'kept';
         my %j = judge-lesson(%l, @work);
-        my $to = %j<verdict> eq 'contradicted' ?? 'reverted' !! (%j<verdict> eq 'supported' && $state eq 'trial') ?? 'kept' !! '';
+        my $to = %j<verdict> eq 'contradicted'                     ?? 'reverted'
+              !! (%j<verdict> eq 'supported' && $state eq 'trial') ?? 'kept'
+              !! '';
         next if $to eq '';
         my %n = set-lesson-state(%l, $to, %j<why>, by => EVIDENCE, figures => %j<figures>);
         @changed.push(%( |%n, was => $state ));
@@ -716,15 +874,31 @@ sub compare-periods(@now, @before --> List) is export {
             return unless @x >= MIN-SAMPLE && @y >= MIN-SAMPLE;
             my ($was, $is) = $rate ?? (mean(@x), mean(@y)) !! (med(@x), med(@y));
             return unless $was.defined && $is.defined;
-            @out.push(%( group => $k, measure => $what, before => $was, now => $is, runsBefore => @x.elems, runsNow => @y.elems, :$rate,
-                change => ($was == 0 ?? Any !! ($is - $was) / $was), better => $better ));
+            @out.push(%(
+                group      => $k,
+                measure    => $what,
+                before     => $was,
+                now        => $is,
+                runsBefore => @x.elems,
+                runsNow    => @y.elems,
+                :$rate,
+                change     => ($was == 0 ?? Any !! ($is - $was) / $was),
+                better     => $better,
+            ));
         }
         measure('median time', { .seconds > 0 ?? .seconds !! Any }, 'lower');
         measure('median cost', { .usd }, 'lower');
         measure('stepped in', { .driven.defined ?? (.driven > 0 ?? 1 !! 0) !! Any }, 'lower', :rate);
-        measure('accepted', { .outcome ne '' && !(.cause (elem) NOT-THE-AGENT) ?? (.outcome eq 'accepted' ?? 1 !! 0) !! Any }, 'higher', :rate);
+        measure('accepted', { accepted-as-a-number($_) }, 'higher', :rate);
     }
     @out.List;
+}
+
+#| 1 for a run a person accepted and 0 for one they judged otherwise; Any
+#| where nobody judged it, or it went wrong for a reason not the agent's.
+my sub accepted-as-a-number($w) {
+    return Any if $w.outcome eq '' || ($w.cause (elem) NOT-THE-AGENT);
+    $w.outcome eq 'accepted' ?? 1 !! 0;
 }
 
 sub baseline(IO::Path $home) is export { read-doc(value-baseline-file($home)) }
@@ -734,7 +908,12 @@ sub baseline(IO::Path $home) is export { read-doc(value-baseline-file($home)) }
 sub set-baseline(IO::Path $home, Numeric $minutes, Numeric $rate, Str :$note = '' --> Hash) is export {
     private-dir($home);
     private-dir($home.add('learn'));
-    my %b = minutes => $minutes, rate => $rate, currency => 'USD', note => $note, setAt => stamp-now();
+    my %b =
+        minutes  => $minutes,
+        rate     => $rate,
+        currency => 'USD',
+        note     => $note,
+        setAt    => stamp-now();
     write-doc(value-baseline-file($home), %b);
     %b;
 }
@@ -743,20 +922,34 @@ sub set-baseline(IO::Path $home, Numeric $minutes, Numeric $rate, Str :$note = '
 #| only work a person accepted, sets the whole spend against it (failed
 #| runs and retries included), and says its assumptions.
 sub savings(%sum, $base --> Hash) is export {
-    return %( known => False, why => 'no baseline: say what accepted work would have taken you' ) unless $base ~~ Associative;
-    return %( known => False, why => "not enough comparable work yet: {%sum<accepted>} accepted, {MIN-SAMPLE} needed" ) if %sum<accepted> < MIN-SAMPLE;
+    return %( known => False, why => 'no baseline: say what accepted work would have taken you' )
+        unless $base ~~ Associative;
+    return %(
+        known => False,
+        why   => "not enough comparable work yet: {%sum<accepted>} accepted, {MIN-SAMPLE} needed",
+    ) if %sum<accepted> < MIN-SAMPLE;
     my $minutes = %sum<accepted> * $base<minutes>;
     my $worth = $minutes / 60 * $base<rate>;
-    %( known => True, accepted => %sum<accepted>, minutes => $minutes, worth => $worth, spend => %sum<usd>,
-       net => $worth - %sum<usd>, spend-is-floor => (%sum<unpriced-runs> > 0),
-       assumption => "{$base<minutes>} minutes of a person's time for each accepted run, at \${$base<rate>} an hour" );
+    %(
+        known          => True,
+        accepted       => %sum<accepted>,
+        minutes        => $minutes,
+        worth          => $worth,
+        spend          => %sum<usd>,
+        net            => $worth - %sum<usd>,
+        spend-is-floor => (%sum<unpriced-runs> > 0),
+        assumption     => "{$base<minutes>} minutes of a person's time for each accepted run, "
+                          ~ "at \${$base<rate>} an hour",
+    );
 }
 
 sub money($n --> Str) is export { $n.defined ?? sprintf('$%.2f', $n) !! 'not reported' }
 
 sub duration(Numeric $s --> Str) is export {
     my $t = $s.Int;
-    $t >= 3600 ?? sprintf('%dh %02dm', $t div 3600, ($t div 60) % 60) !! $t >= 60 ?? sprintf('%dm %02ds', $t div 60, $t % 60) !! "{$t}s";
+    return sprintf('%dh %02dm', $t div 3600, ($t div 60) % 60) if $t >= 3600;
+    return sprintf('%dm %02ds', $t div 60, $t % 60) if $t >= 60;
+    "{$t}s";
 }
 
 sub count-text(Int $n --> Str) is export {
