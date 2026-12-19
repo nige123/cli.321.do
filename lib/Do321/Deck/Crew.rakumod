@@ -94,7 +94,10 @@ class Crew is export {
     #| started on its own.
     method orchestration { %!run<orchestration> ~~ Associative && (%!run<orchestration><id> // '') ne '' ?? %!run<orchestration> !! Nil }
     #| What it is grouped under in a list: its orchestration, or itself.
-    method group(--> Str) { with self.orchestration { .<id> } else { self.id } }
+    method group(--> Str) {
+        with self.orchestration { .<id> }
+        else { self.id }
+    }
     method phase(--> Str) { $!state.phase eq 'ended' ?? 'ended' !! %!live<phase> // $!state.phase }
     method outcome(--> Str) { $!state.outcome ne '' ?? $!state.outcome !! (%!live<outcome> // '') }
     method active(--> Bool) { so self.phase eq 'starting' | 'queued' | 'running' | 'held' | 'stopping' }

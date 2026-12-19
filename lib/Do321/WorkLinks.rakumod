@@ -86,7 +86,8 @@ sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
     my $k = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k) // return %( error => "{ref-words(%ref)} is not linked here" );
     my %was = @l[$k];
     # an issuer's link is kept as unlinked, so its next package does not make it again
-    if $issuer ne '' { @l[$k] = %( |%was, state => LINK-UNLINKED, at => stamp() ) } else { @l.splice($k, 1) }
+    if $issuer ne '' { @l[$k] = %( |%was, state => LINK-UNLINKED, at => stamp() ) }
+    else { @l.splice($k, 1) }
     save($place, @l);
     %( unlinked => %was );
 }

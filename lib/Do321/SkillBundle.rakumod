@@ -242,7 +242,12 @@ sub bundle-tree(IO::Path $home, Str $id, Str $version --> IO::Path) is export {
     bundle-dir($home, $id, $version).add($id.split('/', 2)[1]);
 }
 
-my sub rm-tree(IO::Path $p) { return unless $p.e || $p.l; if $p.d && !$p.l { rm-tree($_) for $p.dir; $p.rmdir } else { $p.unlink } }
+my sub rm-tree(IO::Path $p) {
+    return unless $p.e || $p.l;
+    return $p.unlink unless $p.d && !$p.l;
+    rm-tree($_) for $p.dir;
+    $p.rmdir;
+}
 my sub write-tree(IO::Path $root, @files) {
     for @files -> $f {
         my $to = $root.add($f<path>);
@@ -355,7 +360,8 @@ sub export-bundle(IO::Path $home, Str $id, Str $version, IO::Path $to --> IO::Pa
         my sub walk(IO::Path $d, Str $rel-dir) {
             for $d.dir -> $e {
                 my $rel = $rel-dir eq '' ?? $e.basename !! "$rel-dir/{$e.basename}";
-                if $e.d && !$e.l { walk($e, $rel) } else { %have{$rel} = $e.l ?? 'link' !! blob-digest($e.slurp(:bin)) }
+                if $e.d && !$e.l { walk($e, $rel) }
+                else { %have{$rel} = $e.l ?? 'link' !! blob-digest($e.slurp(:bin)) }
             }
         }
         walk($dir, '') if $dir.d && !$dir.l;

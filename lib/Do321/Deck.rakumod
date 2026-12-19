@@ -2089,7 +2089,8 @@ my class KeyPress {
         my $action = $!m.confirm[1];
         $!m.mode = 'nav';
         $!m.confirm = Nil;
-        if $!k.name eq 'char' && $!k.text eq 'y' | 'Y' { do-action($!m, $action) } else { $!m.tell('cancelled; nothing was sent') }
+        if $!k.name eq 'char' && $!k.text eq 'y' | 'Y' { do-action($!m, $action) }
+        else { $!m.tell('cancelled; nothing was sent') }
     }
 
     method key-while-finding {
@@ -2106,11 +2107,17 @@ my class KeyPress {
             when 'right' { self.along(1) }
             when 'up'    { self.to-the-line(-1) }
             when 'down'  { self.go-down }
-            when 'tab'       { if $!m.layout eq 'flow' { self.to-the-part(1) } else { self.to-what-waits } }
+            when 'tab' {
+                if $!m.layout eq 'flow' { self.to-the-part(1) }
+                else { self.to-what-waits }
+            }
             when 'shift-tab' { self.back-with-shift-tab }
             # Enter does the first thing offered, as on 123's line.
             # Esc comes back out a level; at the top it stays.
-            when 'enter' { if $!m.layout eq 'terrain' { terrain-sheet($!m, 'why') } else { do-choice($!m, 1) } }
+            when 'enter' {
+                if $!m.layout eq 'terrain' { terrain-sheet($!m, 'why') }
+                else { do-choice($!m, 1) }
+            }
             when 'esc'   { self.come-out-a-level }
             when 'char'  { self.letter-on-the-runs }
         }
@@ -2155,7 +2162,11 @@ my class KeyPress {
             when 'enter' { do-choice($!m, $!m.lit) }
             # the lens is on the 3 2 1: left and right move nothing
             # under it, so nothing moves that the person is not on
-            when 'tab'   { $!m.lit = 0; if $!m.layout eq 'flow' { $!m.mode = 'nav'; self.to-the-part(1) } else { $!m.mode = 'input'; self.to-what-waits } }
+            when 'tab' {
+                $!m.lit = 0;
+                if $!m.layout eq 'flow' { $!m.mode = 'nav'; self.to-the-part(1) }
+                else { $!m.mode = 'input'; self.to-what-waits }
+            }
             when 'char' | 'paste' {
                 if self.digit() -> $d { do-choice($!m, $d) }
                 else { $!m.lit = 0; $!m.mode = 'input'; self.edit-the-field }
@@ -2166,7 +2177,10 @@ my class KeyPress {
     method key-in-the-field {
         given $!k.name {
             # the palette closes, and what was typed with it; the lens stays on its run
-            when 'esc' { if palette-open($!m) { $!m.input = ''; $!m.cursor = 0; $!m.pick = 0 } else { $!m.mode = 'nav' } }
+            when 'esc' {
+                if palette-open($!m) { $!m.input = ''; $!m.cursor = 0; $!m.pick = 0 }
+                else { $!m.mode = 'nav' }
+            }
             when 'tab'       { self.tab-in-the-field }
             when 'shift-tab' { self.back-with-shift-tab }
             when 'up'        { self.up-from-the-field }
@@ -2179,7 +2193,10 @@ my class KeyPress {
             when 'left' | 'right' { self.edit-the-field }
             when 'enter' { self.send-what-is-typed }
             # on an empty prompt a digit chooses; once typed on, it is a character
-            when 'char' { if $!m.input eq '' && self.digit() -> $n { do-choice($!m, $n) } else { self.edit-the-field } }
+            when 'char' {
+                if $!m.input eq '' && self.digit() -> $n { do-choice($!m, $n) }
+                else { self.edit-the-field }
+            }
             default { self.edit-the-field }
         }
     }
@@ -2275,7 +2292,8 @@ my class KeyPress {
         return self.down-in-the-flow if $!m.layout eq 'flow';
         if $!m.layout eq 'terrain' { $!m.mode = 'input' unless $!m.terrain.defined && $!m.terrain.move(1); return }
         return self.to-the-line(1) unless $!m.layout eq 'lines' && $!c.defined;
-        if $!m.zoom || $!c.name eq $!m.visible.map(*.name).unique.tail { $!m.mode = 'input' } else { self.to-the-line(1) }
+        if $!m.zoom || $!c.name eq $!m.visible.map(*.name).unique.tail { $!m.mode = 'input' }
+        else { self.to-the-line(1) }
     }
 
     #| In the flow, down from the lowest run in its part is the prompt.
@@ -2293,7 +2311,8 @@ my class KeyPress {
         my @v = $!m.visible;
         my $n = @v.elems or return;
         my $to = (1 .. $n).map({ ($!m.sel + $_) % $n }).first({ needs-you(@v[$_]) });
-        with $to { $!m.sel = $_ } else { self.move(1, :cycle) }
+        with $to { $!m.sel = $_ }
+        else { self.move(1, :cycle) }
     }
 
     #| Tab in the flow: the next part, or the field after the last.
@@ -2304,7 +2323,10 @@ my class KeyPress {
         flow-go($!m, $to);
     }
 
-    method back-with-shift-tab { if $!m.layout eq 'flow' { self.to-the-part(-1) } else { self.move(-1, :cycle) } }
+    method back-with-shift-tab {
+        if $!m.layout eq 'flow' { self.to-the-part(-1) }
+        else { self.move(-1, :cycle) }
+    }
 
     method digit(--> Int) { $!k.name eq 'char' && $!k.text eq '1' | '2' | '3' ?? $!k.text.Int !! 0 }
 

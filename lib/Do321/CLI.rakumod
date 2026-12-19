@@ -3267,7 +3267,8 @@ sub trust-now(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my %doc = $cfg.doc;
     %doc<schema> = SCHEMA-TRUST-CONFIG if (%doc<schema> // '') eq '';
     %doc<policy> = {} unless %doc<policy> ~~ Associative;
-    if $n > 0 { %doc<policy><now> = $n } else { %doc<policy><now>:delete }
+    if $n > 0 { %doc<policy><now> = $n }
+    else { %doc<policy><now>:delete }
     my $path = try keep-trust-doc($cfg, %doc);
     if $! { $env.stderr.say("321 trust: {$!.message}"); return EXIT-FAILED }
     if $g.brief { $w.say(brief-line('now', $n > 0 ?? $n.Str !! 'none', 'set', $path.Str)); return 0 }
@@ -4868,10 +4869,16 @@ sub render-event($w, %e --> Bool) {
             else { $w.say("  $d {%p<tool>} {%p<target>}") }
         }
         # a result is said with only what its event carries
-        when EVENT-TOOL-RESULT { if %p<op>:exists { $w.say("  $d tool {%p<tool>} {%p<op>}: ok={(so %p<ok>).Str.lc}" ~ (%p<exitCode>.defined ?? " exit={%p<exitCode>}" !! '')) } else { $wrote = False } }
+        when EVENT-TOOL-RESULT {
+            if %p<op>:exists { $w.say("  $d tool {%p<tool>} {%p<op>}: ok={(so %p<ok>).Str.lc}" ~ (%p<exitCode>.defined ?? " exit={%p<exitCode>}" !! '')) }
+            else { $wrote = False }
+        }
         when EVENT-ADAPTER-SELECTED { $w.say("  $d running in {%p<adapter>}") }
         when EVENT-PROCEDURE-SELECTED { $w.say("  $d procedure {%p<procedure>} (no model)") }
-        when EVENT-ATTEMPT-STARTED { if (%p<attempt> // 0) > 1 { $w.say("  $d attempt {%p<attempt>}") } else { $wrote = False } }
+        when EVENT-ATTEMPT-STARTED {
+            if (%p<attempt> // 0) > 1 { $w.say("  $d attempt {%p<attempt>}") }
+            else { $wrote = False }
+        }
         when EVENT-DIRECTIVE-APPLIED { $w.say("  $d applied {%p<directiveId>}") }
         when EVENT-DIRECTIVE-REJECTED { $w.say("  $d could not apply {%p<directiveId>}: {%p<reason>}") }
         when EVENT-PAUSED { $w.say("  $d paused") }

@@ -66,7 +66,8 @@ sub remove-claude-hooks(IO::Path $workspace, Str $command --> Str) is export {
         %hooks{$event} = [ |@(%hooks{$event} // []).grep({ !ours($_, $command) }) ];
         %hooks{$event}:delete unless %hooks{$event}.elems;
     }
-    if %hooks { %settings<hooks> = %hooks } else { %settings<hooks>:delete }
+    if %hooks { %settings<hooks> = %hooks }
+    else { %settings<hooks>:delete }
     my $after = canonical(%settings);
     return 'unchanged' if $after eq $before;
     $target.spurt(settings-json(%settings));

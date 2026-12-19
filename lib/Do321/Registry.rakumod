@@ -364,7 +364,11 @@ sub rollback-skill(IO::Path $home, Str $id --> Hash) is export {
 sub remove-skill(IO::Path $home, Str $id) is export {
     my $dir = skill-dir($home, $id);
     fail-with("$id is not installed here") unless $dir.add('skill.json').e;
-    my sub rm(IO::Path $p) { if $p.d { rm($_) for $p.dir; $p.rmdir } else { $p.unlink } }
+    my sub rm(IO::Path $p) {
+        return $p.unlink unless $p.d;
+        rm($_) for $p.dir;
+        $p.rmdir;
+    }
     rm($dir);
 }
 

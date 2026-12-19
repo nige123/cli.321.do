@@ -35,7 +35,10 @@ class Ordered does Associative is export {
     has @.pairs;
     method keys { @!pairs.map(*.key) }
     method values { @!pairs.map(*.value) }
-    method AT-KEY($k) { with @!pairs.first(*.key eq $k) { .value } else { Any } }
+    method AT-KEY($k) {
+        with @!pairs.first(*.key eq $k) { .value }
+        else { Any }
+    }
     method EXISTS-KEY($k) { so @!pairs.first(*.key eq $k) }
     method elems { @!pairs.elems }
     method kv { @!pairs.map({ |(.key, .value) }) }

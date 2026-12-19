@@ -114,7 +114,8 @@ sub claude-install(IO::Path $workspace, Str $self, Str $controller, @controls --
     my $had = so %hooks.values.grep({ @($_ // []).grep({ ours($_, $controller) }) });
     for %hooks.keys -> $event {
         my @kept = @(%hooks{$event} // []).grep({ !ours($_, $controller) });
-        if @kept { %hooks{$event} = [ |@kept ] } else { %hooks{$event}:delete }
+        if @kept { %hooks{$event} = [ |@kept ] }
+        else { %hooks{$event}:delete }
     }
     my %add = claude-entries($self, $controller, @controls);
     for %add.keys.sort -> $event { %hooks{$event} = [ |@(%hooks{$event} // []), |@(%add{$event}) ] }
@@ -142,11 +143,13 @@ sub claude-remove(IO::Path $workspace, Str $controller --> Str) is export {
         my @all = @(%hooks{$event} // []);
         my @kept = @all.grep({ !ours($_, $controller) });
         $removed = True if @kept.elems != @all.elems;
-        if @kept { %hooks{$event} = [ |@kept ] } else { %hooks{$event}:delete }
+        if @kept { %hooks{$event} = [ |@kept ] }
+        else { %hooks{$event}:delete }
     }
     if $controller eq 'iz4' && status-line-ours(%settings<statusLine>) { %settings<statusLine>:delete; $removed = True }
     return 'unchanged' unless $removed;
-    if %hooks { %settings<hooks> = %hooks } else { %settings<hooks>:delete }
+    if %hooks { %settings<hooks> = %hooks }
+    else { %settings<hooks>:delete }
     $target.spurt(settings-text(%settings));
     'removed';
 }

@@ -551,7 +551,8 @@ my class ReceiptBeingMade {
 
     method count-cost(%c) {
         $!runs++;
-        if (%c<basis> // 'unreported') eq 'unreported' { $!unreported++ } else { $!usd += (%c<usd> // 0) }
+        if (%c<basis> // 'unreported') eq 'unreported' { $!unreported++ }
+        else { $!usd += (%c<usd> // 0) }
     }
 
     #| One unit as the receipt shows it: what it was asked, how it ended, and each of its attempts.
