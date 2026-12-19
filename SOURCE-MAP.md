@@ -18,11 +18,11 @@ Keyed by what someone wants to change. Open the first file named.
 | how every screen looks: title, rows, next step, marks | `lib/Do321/Screen/Look.rakumod`, `lib/Do321/Screen.rakumod` | `t/21-screen.rakutest` | `tools/snapshot-screens` |
 | a colour | `lib/Do321/Screen/Palette.rakumod` | `t/33-palette.rakutest` | |
 | what a command prints for a program (`--brief`, `--json`) | `lib/Do321/Screen/Result.rakumod`, then the command itself | `t/20-brief.rakutest`, `t/72-json-everywhere.rakutest` | its readers: see Seams |
-| what a receipt says | `lib/Do321/Run.rakumod` (where it is written), `lib/Do321/Protocol/Shape.rakumod` (its fields and their order) | `t/06-run.rakutest`, `t/60-authority-on-the-receipt.rakutest` | `schemas/run-receipt.v1.json`, `docs/reference.md` |
+| what a receipt says | `lib/Do321/Run.rakumod` (where it is begun and sealed), `lib/Do321/Run/Session/FillsItsReceipt.rakumod` (what the last attempt left), `lib/Do321/Protocol/Shape.rakumod` (its fields and their order) | `t/06-run.rakutest`, `t/60-authority-on-the-receipt.rakutest` | `schemas/run-receipt.v1.json`, `docs/reference.md` |
 | how a receipt is shown to a person | `lib/Do321/Run/Evidence.rakumod` | `t/71-receipt-view.rakutest` | |
 | what a work package may say | `lib/Do321/Protocol.rakumod`, `lib/Do321/Protocol/Shape.rakumod` | `t/01-protocol.rakutest`, `t/00-canonical.rakutest` | `schemas/work-package.v1.json` |
-| what a run may do: grants, approvals, what is enforced | `lib/Do321/Run.rakumod`, `lib/Do321/Harness/Enforcement.rakumod`, `lib/Do321/Controller.rakumod` | `t/13-controls.rakutest`, `t/14-controller.rakutest`, `t/16-enforce-cli.rakutest` | `docs/reference.md` |
-| a completion check | `lib/Do321/Run.rakumod` | `t/73-completion-checks.rakutest` | |
+| what a run may do: grants, approvals, what is enforced | `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod`, `lib/Do321/Run/Session/ChecksBeforeItStarts.rakumod`, `lib/Do321/Run.rakumod`, `lib/Do321/Harness/Enforcement.rakumod`, `lib/Do321/Controller.rakumod` | `t/13-controls.rakutest`, `t/14-controller.rakutest`, `t/16-enforce-cli.rakutest` | `docs/reference.md` |
+| a completion check | `lib/Do321/Run.rakumod` (running one), `lib/Do321/Run/Session/HoldsTheWorkToItsConditions.rakumod` (what the conditions decide) | `t/73-completion-checks.rakutest` | |
 | how a harness is driven | `lib/Do321/Harness/Adapter.rakumod` (the contract, and Claude Code), `lib/Do321/Harness/Codex.rakumod`, `lib/Do321/Harness/ACP.rakumod`, `lib/Do321/Harness/Pi.rakumod`, `lib/Do321/Harness/Command.rakumod` | `t/05-adapter.rakutest`, `t/08-claudecode.rakutest`, `t/28-codex.rakutest`, `t/49-acp.rakutest`, `t/55-pi.rakutest`, `t/43-command-harness.rakutest` | `docs/harnesses.md` (`tools/harness-matrix` writes its table) |
 | adding a harness | `tools/new-harness`, `docs/harness-authors.md` | `t/15-harness.rakutest` | `lib/Do321/Harness/Names.rakumod` |
 | which harness and model a run goes to | `lib/Do321/Run/Choose.rakumod`, `lib/Do321/Run/Curate.rakumod`, `lib/Do321/Run/Plan.rakumod`, `lib/Do321/Harness/Recommend.rakumod` | `t/41-choose.rakutest`, `t/40-plan.rakutest`, `t/54-recommend.rakutest` | |
@@ -166,7 +166,7 @@ are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 | `lib/Do321/Protocol.rakumod` | the public protocols: schema names, vocabularies, identities |
 | `lib/Do321/Protocol/Shape.rakumod` | the protocol documents as field tables, in their order |
 | `lib/Do321/Registry.rakumod` | talking to the agent registry |
-| `lib/Do321/Run.rakumod` | executing one work package, from its checks to its receipt |
+| `lib/Do321/Run.rakumod` | executing one work package: the session's story and its attempt loop, the runner, the directives; its parts are under `Run/Session/` |
 | `lib/Do321/Run/Choose.rakumod` | the one place a run's curation is asked for |
 | `lib/Do321/Run/Curate.rakumod` | how an agent decides what a piece of work needs |
 | `lib/Do321/Run/Dir.rakumod` | one directory a run, one writer a file |
@@ -176,6 +176,14 @@ are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 | `lib/Do321/Run/Host.rakumod` | the run host: one detached process a run |
 | `lib/Do321/Run/Plan.rakumod` | the execution plan a run is pinned to before it begins |
 | `lib/Do321/Run/Resources.rakumod` | what a piece of work may be given besides its workspace |
+| `lib/Do321/Run/Session/AnswersToItsControllers.rakumod` | controllers on a run: their context in the prompt, the hooks that report back, the finished work put to each |
+| `lib/Do321/Run/Session/ChecksBeforeItStarts.rakumod` | what stops a run before it starts: the package, the receipt it goes on from, the agent's own IZ4 |
+| `lib/Do321/Run/Session/FillsItsReceipt.rakumod` | what the last attempt left, copied onto the receipt |
+| `lib/Do321/Run/Session/HoldsTheWorkToItsConditions.rakumod` | the done conditions decide whether the work is done, not the agent's word |
+| `lib/Do321/Run/Session/KeepsToItsLimits.rakumod` | the time and budget a run keeps to, and what ends it when one is reached |
+| `lib/Do321/Run/Session/KeepsWhatItWasGiven.rakumod` | what 321 put before the harness in an attempt: hashed, logged, and one salted digest on the receipt |
+| `lib/Do321/Run/Session/SeesItsSkillsUsed.rakumod` | what a run saw of the skills pinned for it, and the receipt's account of each |
+| `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod` | what a run may do: its effective grants, the exact approval, and what a person may do about a need |
 | `lib/Do321/Run/Tool.rakumod` | the bounded interface between a procedure and an outside tool |
 | `lib/Do321/Run/Words.rakumod` | the words that act on runs, the same at the terminal and in Mission Control |
 | `lib/Do321/Screen.rakumod` | what a command says, as values, before it is text |

@@ -23,6 +23,14 @@ use Do321::Run::Resources;
 use Do321::Skill::Bundle;
 use Do321::Skill::Format;
 use Do321::Run::Tool;
+use Do321::Run::Session::ChecksBeforeItStarts;
+use Do321::Run::Session::WorksWithinItsGrants;
+use Do321::Run::Session::KeepsToItsLimits;
+use Do321::Run::Session::AnswersToItsControllers;
+use Do321::Run::Session::KeepsWhatItWasGiven;
+use Do321::Run::Session::HoldsTheWorkToItsConditions;
+use Do321::Run::Session::SeesItsSkillsUsed;
+use Do321::Run::Session::FillsItsReceipt;
 
 #| Receives run events in order.  Implementations must not block for
 #| long: the wire layer buffers and coalesces; tests collect.
@@ -873,59 +881,23 @@ class DirectiveState {
     }
 }
 
-# ------------------------------------------------------------ controllers
-
-#| Controllers on a run.  When something governs the workspace (an IZ4,
-#| found and driven through its controller) and the run is model-driven,
-#| the runtime does four things and records each on the receipt:
-#|
-#|   - the controller's context goes into the prompt before the work;
-#|   - the harness's own interception points are used where it has them:
-#|     wiring already installed in the project is counted, and what is
-#|     missing is registered for this run alone, without writing to the
-#|     caller's workspace;
-#|   - the hooks report back through a log, so the receipt says how many
-#|     really fired instead of assuming they did;
-#|   - the finished work is put to the controller.  needs_human and block
-#|     end the run blocked with the reason, or the proposal a person must
-#|     decide on, in blockedOn; a warning and a check that could not run
-#|     go on the uncertain list.  The runtime never records agreement.
-#|
-#| What a controller's words mean is the controller's business: nothing
-#| here reads an IZ4.  Procedures (no model) are outside all of this.
-
-#| The 321 command a harness should call back from this run's hooks: this
-#| very program.  DO_321_HOOK_SELF overrides it (the suite runs from
-#| source).  '' when the runtime cannot name itself, which is reported as
-#| a gap, never papered over.
-sub run-hook-self(--> Str) is export {
-    with %*ENV<DO_321_HOOK_SELF> { return $_ if $_ ne '' }
-    my $exe = $*EXECUTABLE.Str;
-    $exe.IO.basename ~~ m:P5/^(rakupp|raku|rakudo|perl6)/ ?? '' !! $exe;
-}
-
-#| One controller's state on one run.
-class Governing {
-    has $.controller;
-    has %.found;
-    has Str $.text is rw = '';
-    has Bool $.aware is rw = False;
-    has Bool $.checked is rw = False;
-    has Bool $.verified is rw = False;
-    has Str $.human is rw = '';
-    has Int $.fired is rw = 0;         # hooks that reported back with the controller's answer
-    has Int $.unanswered is rw = 0;    # hooks that fired and could not get one
-    has @.checks;
-    has @.promises;              # how each promise stood when the finished work was checked
-    has @.gaps;
-    has %.controls;
-    has @.registered;            # controls registered with the harness for this run
-    has @.guards;                # guard controls operating, installed or registered
-}
-
 # --------------------------------------------------------------- session
 
-class Session is export {
+#| One run of one package, from the door to its sealed receipt.  What is
+#| written in the class itself is the story: the receipt begins, events are
+#| told, attempts are made until the run ends, the last outcome is filled
+#| in and the receipt is sealed.  Each `does` is one idea a run needs on
+#| the way, in a module of its own under Run/Session.
+class Session
+    does ChecksBeforeItStarts
+    does WorksWithinItsGrants
+    does KeepsToItsLimits
+    does AnswersToItsControllers
+    does KeepsWhatItWasGiven
+    does HoldsTheWorkToItsConditions
+    does SeesItsSkillsUsed
+    does FillsItsReceipt
+    is export {
     has $.runner;
     has %.wp;
     has $.agent;
@@ -949,25 +921,9 @@ class Session is export {
     has Int $.attempt-base = 0;
     has Str $.seed-session = '';
     has DirectiveState $.dir;
-    has @!governing;                     # a Governing per controller that applies
-    has Str $.policy-text = '';          # the controllers' context, as it goes into the prompt
-    has Str $!hook-log = '';             # where this run's hooks report back
-    # Harness-input provenance: what 321 itself put before the harness in
-    # an attempt, as sha256 per delivery in order (the material is never
-    # kept), logged to input-N.log beside the run's history, and a digest
-    # salted per run so the receipt names what was delivered without
-    # letting anyone test a guess at it.  The harness's own system prompt,
-    # tools and workspace files are outside this by definition; what 321
-    # knows reached the harness by another way is named in `incomplete`.
-    has @!inputs;
-    has @!input-gaps;
-    has Lock $!input-lock = Lock.new;
-    has Blob $!input-salt;
-    has Int $!input-n = 0;
     has Str $!final-words = '';          # what the agent said in its last attempt, beyond the summary
     has @!tool-failures;                 # failing tool results 321 saw in this run's events, in words
     has Int $!tool-failures-more = 0;    # those beyond the ones kept
-    has Int $!hook-lines = 0;
 
     method !init() {
         self!start-the-receipt;
@@ -1090,183 +1046,6 @@ class Session is export {
         });
     }
 
-    #| The agent's own IZ4, read by iz4 as the project's is, and put on
-    #| the receipt as facts: the file's sha256, its namespace and the ids
-    #| of its promises.  Never a claim that any was kept: a promise is a
-    #| guarantee only where a controller holds it.  The reason, when iz4
-    #| reads the file as invalid, so the run is refused before any
-    #| harness starts; Str otherwise.  Where iz4 cannot be asked, the
-    #| file's sha256 alone is said, with read false, and why.
-    method own-iz4(--> Str) {
-        without $!agent { return Str }
-        my $file = $!agent.root.IO.add('IZ4');
-        return Str unless $file.f;
-        my $sha = (try sha256-hex($file.slurp(:bin))) // '';
-        my @given = $!opts.controllers.defined ?? @($!opts.controllers) !! default-controllers();
-        my $iz4 = @given.first(IZ4);
-        my %d = $iz4.defined ?? $iz4.discover($!agent.root) !! %( reason => 'no iz4 controller drives this run' );
-        my $mine = (%d<subject> // '') ne '' && %d<subject>.IO.resolve.Str eq $file.resolve.Str;
-        if $mine && %d<available> {
-            %!receipt<agent><iz4> = doc('AgentIZ4', namespace => (%d<namespace> // '').Str, sha256 => $sha,
-                promises => [ @(%d<promises> // []).map(*.Str) ], read => True);
-            return Str;
-        }
-        return %d<reason>.Str if $mine && (%d<reason> // '').starts-with('the IZ4 is invalid');
-        %!receipt<agent><iz4> = doc('AgentIZ4', sha256 => $sha, promises => [], read => False);
-        self!uncertain("the agent's own IZ4 was not read, so its promises are not named: "
-            ~ ((%d<reason> // '') || 'iz4 read another file'));
-        Str;
-    }
-
-    #| Refuse packages the runtime must not execute at all.  Returns
-    #| (reason, details) with reason '' when the package may run.
-    method check(--> List) {
-        self!what-refuses-the-package
-            // self!what-refuses-the-continuation
-            // self!what-refuses-the-follow-up
-            // ('', []);
-    }
-
-    #| Why the package itself may not run here, as (reason, details); List where it may.
-    method !what-refuses-the-package(--> List) {
-        my $ps = validate-work-package(%!wp);
-        return ('the work package is invalid', [ |$ps.list.map(*.Str) ]) if $ps;
-        return ('the work package has expired', ['expiresAt ' ~ %!wp<expiresAt>]) if self!has-expired;
-        return ('the work package names a different agent', ["package wants {%!wp<agent><id>}, loaded {$!agent.id}"])
-            if %!wp<agent><id> ne $!agent.id;
-        return ('the pinned agent version does not match',
-                ["package wants {%!wp<agent><version>}, loaded {$!agent.manifest<version>}"])
-            if %!wp<agent><version> ne '' && %!wp<agent><version> ne $!agent.manifest<version>;
-        return ('the pinned agent digest does not match',
-                ["package wants {%!wp<agent><digest>}, loaded {$!agent.digest}"])
-            if %!wp<agent><digest> ne '' && %!wp<agent><digest> ne $!agent.digest;
-        if %!wp<placement> ne PLACEMENT-EITHER {
-            my @allowed = @($!agent.manifest<placement><allowed> // []);
-            return ("the package's placement is not allowed by the agent package",
-                    ["placement {%!wp<placement>}, agent allows {@allowed.join(', ')}"])
-                unless is-in(%!wp<placement>, @allowed);
-        }
-        return ('runtime-owned workspaces are not supported in this release', [])
-            if %!wp<workspace><kind> eq 'git' && %!wp<workspace><ownership> ne 'caller';
-        List;
-    }
-
-    #| Whether the package's time to start has passed.
-    method !has-expired(--> Bool) {
-        return False if %!wp<expiresAt> eq '';
-        my $t = try parse-time(%!wp<expiresAt>);
-        my $n = try parse-time(&!now());
-        so $t && $n && $n > $t;
-    }
-
-    #| Why the receipt this run continues cannot be continued, as (reason, details); List where it can.
-    method !what-refuses-the-continuation(--> List) {
-        with $!opts.continue -> %prev {
-            return ('the continued receipt is for a different package',
-                    ["receipt {%prev<packageId>}, package {%!wp<packageId>}"])
-                if %prev<packageId> ne %!wp<packageId>;
-            return ('the continued receipt saw a different package document',
-                    ["receipt {%prev<packageDigest>}, now {%!receipt<packageDigest>}"])
-                if %prev<packageDigest> ne '' && %prev<packageDigest> ne %!receipt<packageDigest>;
-            return ('the continued receipt ran a different agent package',
-                    ["receipt {%prev<agent><digest>}, loaded {$!agent.digest}"])
-                if %prev<agent><digest> ne '' && %prev<agent><digest> ne $!agent.digest;
-            return ('the continued receipt does not match its own digest', [])
-                unless receipt-digest(%prev) eq %prev<receiptDigest>;
-            return ('only a blocked, stopped or completed run can be continued', ['previous status ' ~ %prev<status>])
-                unless is-in(%prev<status>, [STATUS-BLOCKED, STATUS-STOPPED, STATUS-COMPLETED, STATUS-NO-CHANGE]);
-        }
-        List;
-    }
-
-    #| Why the receipt this run follows cannot be followed, as (reason, details); List where it can.
-    method !what-refuses-the-follow-up(--> List) {
-        with $!opts.follows -> %prev {
-            return ('the followed receipt does not match its own digest', [])
-                unless receipt-digest(%prev) eq %prev<receiptDigest>;
-            return ('the followed receipt ran a different agent package',
-                    ["receipt {%prev<agent><digest>}, loaded {$!agent.digest}"])
-                if %prev<agent><digest> ne '' && %prev<agent><digest> ne $!agent.digest;
-        }
-        List;
-    }
-
-    #| For each thing an agent said it needs, what a person may do: a
-    #| capability its package accepts and policy allows may be granted to
-    #| a run again ('ask'); one it holds already is 'held'; any other is
-    #| 'refused', with why.  A skill may be given to a run again; whether
-    #| it fits that run's grants is checked then.  Nothing is widened here.
-    method needs-paths(%n --> Hash) {
-        my %caps = $!agent.manifest<capabilities> // {};
-        my @accepts = (|@(%caps<required> // []), |@(%caps<optional> // []));
-        my @denied = @(%caps<denied> // []);
-        my $ceiling = $!opts.policy<capabilityCeiling>;
-        my @known = capabilities();
-        my @c = @(%n<capabilities> // []).map(-> $c {
-            my ($path, $why) = do {
-                if $c ∉ @known                        { 'refused', 'it is not a capability 321 knows' }
-                elsif $c ∈ @!grants                   { 'held', 'the run was granted it' }
-                elsif $c ∈ @denied                    { 'refused', 'the package denies it' }
-                elsif $c ∉ @accepts                   { 'refused', 'the package does not accept it' }
-                elsif $ceiling.defined && $c ∉ @$ceiling { 'refused', 'local policy does not allow it' }
-                else                                  { 'ask', "a person may grant it to a run again: --grant $c" }
-            };
-            %( name => $c, :$path, :$why );
-        });
-        my @s = @(%n<skills> // []).map(-> $s { self!what-may-be-done-for-a-skill($s) });
-        %( capabilities => [ |@c ], skills => [ |@s ] );
-    }
-
-    #| What a person may do about one skill the agent said it needs.
-    method !what-may-be-done-for-a-skill($s --> Hash) {
-        return %( name => $s, path => 'refused', why => 'it is not PUBLISHER/NAME' )
-            unless $s ~~ /^ <[\w.-]>+ '/' <[\w.-]>+ $/;
-        return %( name => $s, path => 'held', why => 'the run was given it' ) if $s ∈ @!skills.map({ .<id> // '' });
-        %(
-            name => $s,
-            path => 'ask',
-            why  => "a person may give it to a run again: --skill $s; it is checked against that run's grants then"
-        );
-    }
-
-    #| The caller's grants intersected with local policy and the package's
-    #| own restrictions.  Returns (grants, reason, details).
-    method effective-grants(--> List) {
-        my %granted = @(%!wp<capabilities><granted> // []).map({ $_ => True });
-        with $!opts.policy<capabilityCeiling> -> $ceiling {
-            my %c = @$ceiling.map({ $_ => True });
-            for %granted.keys -> $g { %granted{$g}:delete unless %c{$g} }
-        }
-        %granted{$_}:delete for @($!agent.manifest<capabilities><denied> // []);
-        my @missing = @($!agent.manifest<capabilities><required> // []).grep({ !%granted{$_} });
-        return ([], 'the package requires capabilities that are not granted', ['missing: ' ~ @missing.join(', ')])
-            if @missing;
-        return ([], 'net.fetch is granted but the network limit is not open', [])
-            if %granted{CAP-NET-FETCH} && effective-network(%!wp) ne NETWORK-OPEN;
-        with self!why-a-browser-is-not-given(%granted) { return ([], $_, []) }
-        ([ |%granted.keys.sort ], '', []);
-    }
-
-    #| Why the browser the run is granted cannot be given to it, or Str where it can.
-    method !why-a-browser-is-not-given(%granted --> Str) {
-        # A browser reaches the web, keeps what it visits and holds the
-        # person's sign-ins: no harness can hold one to less, so a run
-        # that must be held to less is not given one.
-        # Acting on a page is granted apart from reading it, and never
-        # without it: a run cannot act on a page it may not open.
-        return 'browser.act is granted without browser.read: a run cannot act on a page it may not open or read'
-            if %granted{CAP-BROWSER-ACT} && !%granted{CAP-BROWSER-READ};
-        return Str unless %granted{CAP-BROWSER-READ};
-        return 'browser.read is granted but the network limit is not open: a browser reaches the web'
-            if effective-network(%!wp) ne NETWORK-OPEN;
-        my %ap = ($!opts.policy<adapters> // {}).Hash;
-        return 'browser.read is granted but policy holds runs to their workspace: a browser reaches beyond it'
-            if reach-workspace(%ap);
-        return 'browser.read is granted but policy says nothing of the work is kept: a browser keeps what it visits'
-            if state-none(%ap);
-        Str;
-    }
-
     #| The first procedure whose predicate matches the objective, with the
     #| named groups it captured.
     method match-procedure(--> List) {
@@ -1290,42 +1069,7 @@ class Session is export {
         self.finish;
     }
 
-    #| Check an operation against the package's exact approval: the
-    #| recomputed params hash, and the action, target and params
-    #| themselves.  Returns (ApprovalCheck, error or Str).
-    method approval-gate(Str $action, Str $target, $params --> List) {
-        my $a = %!wp<approval>;
-        return (doc('ApprovalCheck', detail => 'no approval on the package'), no-approval-error().message) without $a;
-        my %check = doc('ApprovalCheck');
-        %check<paramsHashMatched> = params-hash($a<params>) eq $a<paramsHash>;
-        my $want = canonical($a<params> // {});
-        my $got = canonical($params // {});
-        %check<operationMatched> = $action eq $a<action> && $target eq ($a<target> // '') && $want eq $got;
-        if !%check<paramsHashMatched> {
-            %check<detail> = 'paramsHash does not match the approved params';
-            return (%check, 'approval: ' ~ %check<detail>);
-        }
-        if !%check<operationMatched> {
-            %check<detail> = "operation $action on \"$target\" does not match "
-                ~ "the approved {$a<action>} on \"{$a<target>}\"";
-            return (%check, 'approval: ' ~ %check<detail>);
-        }
-        %check<detail> = 'operation matches approval ' ~ $a<approvalRef>;
-        (%check, Str);
-    }
-
     # ------------------------------------------------------ the attempt loop
-
-    #| The run's own clock: the package's time limit, where it has one.
-    method !its-clock(Cancel $parent) {
-        my $run-ctx = $parent.child;
-        my $t = %!wp<capabilities><limits><timeout> // '';
-        if $t ne '' {
-            my $d = try parse-duration($t);
-            $run-ctx = $run-ctx.with-timeout($d) if $d && $d > 0;
-        }
-        $run-ctx;
-    }
 
     #| Where the first attempt starts from: afresh, or in the session an
     #| earlier run left, where this harness can go on in it.
@@ -1338,25 +1082,6 @@ class Session is export {
         return $last unless $earlier<harness><adapter> eq $!adapter.name && enforces(%live, FEAT-SESSION-CONTINUE);
         $last.session-ref = $!seed-session;
         $last;
-    }
-
-    #| True where the run ends before another attempt: it was stopped, or
-    #| the budget is spent.
-    method !ended-before-an-attempt(--> Bool) {
-        if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; return True }
-        my $reason = self.budget-exhausted;
-        if $reason ne '' {
-            %!receipt<status> = STATUS-FAILED;
-            %!receipt<summary> = 'budget exhausted: ' ~ $reason;
-            %!receipt<stop> //= doc('StopInfo',
-                issuer => %( kind => 'runtime', id => 'budget' ),
-                at     => &!now(),
-                |self.budget-stop
-            );
-            %!receipt<evidence><errors> = [ |@(%!receipt<evidence><errors> // []), $reason ];
-            return True;
-        }
-        False;
     }
 
     #| One attempt, from the instructions taken for it to its line in the
@@ -1447,28 +1172,6 @@ class Session is export {
         ));
     }
 
-    #| True where the run ended with the attempt: it was stopped, or its time ran out.
-    method !stopped-or-out-of-time($run-ctx --> Bool) {
-        if $!dir.stop-requested { %!receipt<status> = STATUS-STOPPED; return True }
-        if $run-ctx.deadline-exceeded {
-            %!receipt<status> = STATUS-FAILED;
-            %!receipt<summary> = 'no result within the time allowed';
-            my $secs = try parse-duration(%!wp<capabilities><limits><timeout>.Str);
-            %!receipt<stop> //= doc('StopInfo',
-                issuer => %( kind => 'runtime', id => 'timeout' ),
-                at     => &!now(),
-                reason => FEAT-TIMEOUT,
-                |($secs ?? (limit => $secs) !! ())
-            );
-            %!receipt<evidence><errors> = [
-                |@(%!receipt<evidence><errors> // []),
-                'timeout: ' ~ %!wp<capabilities><limits><timeout>
-            ];
-            return True;
-        }
-        False;
-    }
-
     #| After an attempt: True where another follows (a pause that was
     #| resumed, a steer, an instruction that came too late for this one, a
     #| step up the plan), False where the run has ended.
@@ -1542,312 +1245,10 @@ class Session is export {
         self.finish;
     }
 
-    method controllers(--> List) { $!opts.controllers.defined ?? @($!opts.controllers).List !! default-controllers() }
-
     method !uncertain(Str $line) { %!receipt<uncertain> = [ |@(%!receipt<uncertain> // []), $line ] }
 
-    method !rebuild-policy-text() {
-        my @parts = @!governing.grep({ .text ne '' }).map({ "### {.controller.name}\n\n{.text.trim-trailing}" });
-        $!policy-text = @parts.join("\n\n");
-    }
-
-    #| Find what governs the workspace, take its context for the prompt,
-    #| and plan the harness's interception points.
-    method apply-controllers() {
-        return if $!procedure.defined;
-        return if $!adapter ~~ ProcedureAdapter && !$!adapter.controls;
-        my $ws = (%!wp<workspace><path> // '').Str;
-        return if $ws eq '';
-        for self.controllers -> $c {
-            self!take-up-the-controller($c, $ws);
-        }
-        self!rebuild-policy-text;
-    }
-
-    #| One controller, where it governs the workspace: its context for the
-    #| prompt and the hooks it can have, or why it is not applied.
-    method !take-up-the-controller($c, Str $ws) {
-        my %found = $c.discover($ws);
-        return unless %found;
-        my $label = $c.name.uc;
-        my $g = Governing.new(:controller($c), :%found);
-        @!governing.push($g);
-        unless %found<available> {
-            self!uncertain("$label present at {%found<subject>}; not applied: {%found<reason>}");
-            $g.gaps.push("not driven: {%found<reason>}");
-            return;
-        }
-        my ($text, $err) = $c.context($ws);
-        with $err {
-            self!uncertain("$label present at {%found<subject>}; not applied: $err");
-            $g.gaps.push("its context could not be read: $err");
-            return;
-        }
-        $g.text = $text;
-        $g.aware = True;
-        $g.controls{CTRL-AUTHORITATIVE-CONTEXT} = 'in the prompt';
-        $g.checks.push(%(
-            point  => POINT-CONTEXT,
-            result => RESULT-PASS,
-            reason => 'the context is in the prompt'
-        ));
-        self!plan-hooks($g, $ws);
-        self.append-history(doc('HistoryLine',
-            kind         => 'controller-context',
-            instructions => [ "$label {%found<subject>} {%found<digest>}" ]
-        ));
-        # nothing is said to the person: a policy that is in place and
-        # holds is silent.  The check above keeps the fact for the record.
-    }
-
-    #| Which of the harness's controls will operate for a controller on
-    #| this run: what the project already has installed, what can be
-    #| registered for the run, and what the harness does not have.
-    method !plan-hooks(Governing $g, Str $ws) {
-        my @wants = $g.controller.wants;
-        my %caps = $!adapter.headless-controls;
-        my %installed = $!adapter.verify-controller($ws.IO, $g.controller.name, @wants);
-        my $hook-self = run-hook-self();
-        for @wants -> $ctl {
-            # the runtime puts the context in the prompt itself
-            next if $ctl eq CTRL-AUTHORITATIVE-CONTEXT;
-            self!plan-a-control($g, $ctl, control-strength(%caps, $ctl), %installed, $hook-self);
-        }
-    }
-
-    #| How one control will operate: installed in the project, or
-    #| registered for this run; otherwise it is done without.
-    method !plan-a-control(Governing $g, $ctl, $strength, %installed, Str $hook-self) {
-        my $guard = is-in($ctl, [CTRL-FILESYSTEM-GUARD, CTRL-SHELL-GUARD, CTRL-PRE-TOOL, CTRL-PRE-ACTION]);
-        if $strength eq STRENGTH-NONE {
-            return self!do-without-the-control($g, $ctl, 'unavailable',
-                "{control-label($ctl)} is not available in {$!adapter.name}");
-        }
-        if (%installed{$ctl} // '') eq 'installed' { $g.controls{$ctl} = "installed in the project ($strength)" }
-        elsif $!adapter.can-register-hooks && $hook-self ne '' {
-            $g.controls{$ctl} = "registered for this run ($strength)";
-            $g.registered.push($ctl);
-        }
-        else {
-            my $why = $hook-self eq ''
-                ?? ' (the runtime could not name its own command)'
-                !! " ({$!adapter.name} takes no hooks for a single run)";
-            return self!do-without-the-control($g, $ctl, 'not registered',
-                "{control-label($ctl)} could not be registered for this run" ~ $why);
-        }
-        $g.guards.push($ctl) if $guard && $strength eq STRENGTH-ENFORCES;
-    }
-
-    #| A control that will not operate on this run.  The check at the end
-    #| of the run the runtime makes itself; any other is a gap, as said.
-    method !do-without-the-control(Governing $g, $ctl, Str $state, Str $gap) {
-        if $ctl eq CTRL-POST-RUN { $g.controls{$ctl} = 'by the runtime, at the end of the run'; return }
-        $g.controls{$ctl} = $state;
-        $g.gaps.push($gap);
-    }
-
-    #| What the adapter needs to carry this run's hooks: the controls to
-    #| register, the command to call back, and where the hooks report.
-    method hook-spec(--> Hash) {
-        my %by;
-        for @!governing -> $g { %by{$g.controller.name} = [ |$g.registered ] if $g.registered.elems > 0 }
-        my $any = so @!governing.grep({ .registered.elems > 0 || .guards.elems > 0 });
-        return %() unless $any;
-        if $!hook-log eq '' {
-            $!hook-log = $*TMPDIR.add("321-hooks-{%!receipt<runId>}-{(^1_000_000).pick}.ndjson").Str;
-            try $!hook-log.IO.spurt('');
-        }
-        %(
-            hook-controls => %by,
-            hook-self     => run-hook-self(),
-            hook-env      => %( DO_321_HEADLESS => '1', DO_321_HOOK_LOG => $!hook-log )
-        );
-    }
-
-    #| The salt this run's input digests are made with: 32 random bytes,
-    #| kept beside the run's history (private) so the digest can be made
-    #| again from input-N.log, here and nowhere else.
-    method !salt(--> Blob) {
-        return $!input-salt if $!input-salt.defined;
-        my $dir = $!opts.history-dir;
-        my $f = $dir ne '' ?? $dir.IO.add('input.salt') !! IO::Path;
-        if $f.defined && $f.e {
-            my $hex = $f.slurp.trim;
-            return $!input-salt = Blob.new($hex.comb(2).map(*.parse-base(16))) if $hex ~~ / ^ <xdigit> ** 64 $ /;
-        }
-        $!input-salt = Blob.new((^256).roll(32));
-        with $f { try { .spurt($!input-salt.list.map(*.fmt('%02x')).join ~ "\n"); .chmod(0o600) } }
-        $!input-salt;
-    }
-    method input-begin(Int $n) {
-        $!input-lock.protect({ @!inputs = (); @!input-gaps = (); $!input-n = $n });
-    }
-    #| One delivery: hashed, counted and logged.  The material itself is
-    #| kept only where the person asked for it (DO_321_KEEP_INPUT=1), beside
-    #| the run under its own hash, readable by them alone.
-    method deliver(Str $kind, $material) {
-        my Blob $b = $material ~~ Blob ?? $material !! ($material // '').Str.encode;
-        my $sha = sha256-hex($b);
-        my $dir = $!opts.history-dir;
-        my $kept = False;
-        if ($dir ne '') && (%*ENV<DO_321_KEEP_INPUT> // '') eq '1' {
-            $kept = so try self!keep-the-material($dir, $sha, $b);
-        }
-        self.deliver-hash($kind, $sha, $b.elems, :$kept);
-    }
-
-    #| The material itself, beside the run under its own hash and readable
-    #| by the person alone.  True once it is there; it throws where it cannot be.
-    method !keep-the-material(Str $dir, Str $sha, Blob $b) {
-        my $d = $dir.IO.add('input');
-        $d.mkdir unless $d.d;
-        $d.chmod(0o700);
-        my $f = $d.add($sha);
-        return True if $f.e;
-        my $tmp = $d.add(".tmp-$sha");
-        $tmp.spurt($b);
-        $tmp.chmod(0o600);
-        $tmp.rename($f);
-        True;
-    }
-
-    method deliver-hash(Str $kind, Str $sha, Int $bytes, Bool :$kept = False) {
-        $!input-lock.protect({
-            @!inputs.push($sha);
-            my $dir = $!opts.history-dir;
-            if $dir ne '' {
-                my $ok = try {
-                    my $fh = $dir.IO.add("input-{$!input-n}.log").open(:a);
-                    $fh.say(encode-json(%(
-                        seq    => @!inputs.elems,
-                        :$kind,
-                        sha256 => $sha,
-                        :$bytes,
-                        at     => &!now(),
-                        |($kept ?? (kept => "input/$sha") !! ())
-                    )));
-                    $fh.close;
-                    True;
-                };
-                @!input-gaps.push('input_log_unwritten') unless $ok || 'input_log_unwritten' ∈ @!input-gaps;
-            }
-        });
-    }
-    #| What the receipt says of this attempt's input.
-    method input-end(Spec $spec --> Hash) {
-        my @gaps = @!input-gaps;
-        # Claude Code loading the person's own settings runs their hooks too,
-        # and those put words before the model that 321 never sees
-        @gaps.push('hook_bypasses_321') if $!adapter.defined && $!adapter.name eq 'claude_code' && !$spec.no-state;
-        my $joined = Blob.new(|self!salt.list, |@!inputs.map({ |.comb(2).map(*.parse-base(16)) }));
-        %(
-            digest     => 'sha256:' ~ sha256-hex($joined),
-            deliveries => @!inputs.elems,
-            complete   => !@gaps,
-            |(@gaps ?? (incomplete => [ |@gaps.unique ]) !! ())
-        );
-    }
-
-    #| Read what the hooks reported since the last look.  A refusal or a
-    #| warning is recorded in full; a pass is only counted.
-    method read-hook-log() {
-        return if $!hook-log eq '' || !$!hook-log.IO.f;
-        my @lines = $!hook-log.IO.lines;
-        my $i = $!hook-lines;
-        while $i < @lines.elems {
-            my $rec = try parse-json(@lines[$i]);
-            $i++;
-            self!hear-a-hook($rec);
-        }
-        $!hook-lines = @lines.elems;
-    }
-
-    #| One line a hook wrote: what it delivered, and what it said of its
-    #| controller's answer.
-    method !hear-a-hook($rec) {
-        # a hook line that cannot be read may have carried a reply the record lacks
-        unless $rec ~~ Associative {
-            $!input-lock.protect({ @!input-gaps.push('hook_unrecorded') unless 'hook_unrecorded' ∈ @!input-gaps });
-            return;
-        }
-        # what 321's own hook answered the harness is a delivery like any other
-        self.deliver-hash('hook', ~$rec<reply><sha256>, +($rec<reply><bytes> // 0))
-            if $rec<reply> ~~ Associative && ($rec<reply><sha256> // '') ne '';
-        my $g = @!governing.first({ .controller.name eq ($rec<controller> // '') });
-        return without $g;
-        # A hook that owed the controller no question (a turn that could
-        # not have changed a file) answered nothing: it is not a hook
-        # that fired, and never counts towards guarded.
-        return if ($rec<asked>:exists) && !$rec<asked>;
-        # A hook that could not get the controller's answer checked
-        # nothing: it is counted apart and never as protection.
-        return self!count-a-hook-left-unanswered($g, $rec) if ($rec<result> // '') eq RESULT-UNAVAILABLE;
-        $g.fired = $g.fired + 1;
-        return if ($rec<result> // '') eq RESULT-PASS;
-        self!record-what-the-hook-refused($g, $rec);
-    }
-
-    method !count-a-hook-left-unanswered($g, $rec) {
-        $g.unanswered = $g.unanswered + 1;
-        $g.checks.push(%(
-            point   => (($rec<point> // '') || POINT-ACTION).Str,
-            result  => RESULT-UNAVAILABLE,
-            control => ($rec<control> // '').Str,
-            reason  => ($rec<reason> // '').Str
-        ));
-        $g.gaps.push("a hook could not ask {$g.controller.name}: {($rec<reason> // '').Str}");
-    }
-
-    #| A refusal or a warning a hook brought back, recorded in full.
-    method !record-what-the-hook-refused($g, $rec) {
-        my %c = point   => ($rec<point> // 'action').Str,
-                result  => ($rec<result> // '').Str,
-                control => ($rec<control> // '').Str;
-        %c<point> = POINT-ACTION if %c<point> eq '';
-        %c<reason> = $rec<reason>.Str if ($rec<reason> // '') ne '';
-        %c<invariants> = [ |@($rec<invariants> // []).map(*.Str) ] if @($rec<invariants> // []);
-        $g.checks.push(%c);
-        $g.human = 'required during the work: an action was refused until a person decides'
-            if %c<result> eq RESULT-NEEDS-HUMAN;
-    }
-
-    #| Take the context again when what governs changed between attempts.
-    method refresh-controllers(Int $n) {
-        my $ws = (%!wp<workspace><path> // '').Str;
-        my $changed = False;
-        for @!governing.grep(*.aware) -> $g {
-            my %now = $g.controller.discover($ws);
-            next unless %now && %now<available> && (%now<digest> // '') ne ($g.found<digest> // '');
-            my ($text, $err) = $g.controller.context($ws);
-            next with $err;
-            $g.text = $text;
-            $g.found<digest> = %now<digest>;
-            $changed = True;
-            self.append-history(doc('HistoryLine',
-                kind         => 'controller-context',
-                attempt      => $n,
-                instructions => [ "{$g.controller.name.uc} {%now<subject>} changed; re-read, {%now<digest>}" ]
-            ));
-            self.emit(EVENT-PROGRESS, %( text => "{$g.controller.name.uc} policy: "
-                ~ "what governs the work changed during the run; its context was re-read" ));
-        }
-        self!rebuild-policy-text if $changed;
-    }
-
-    #| Put the finished work to each controller, and record on the receipt
-    #| what governed the run and how strongly.
-    method check-controllers() {
-        return unless @!governing;
-        my %r := %!receipt;
-        my $ws = (%!wp<workspace><path> // '').Str;
-        self.read-hook-log;
-        if is-in(%r<status>, [STATUS-COMPLETED, STATUS-NO-CHANGE]) {
-            self!put-the-work-to($_, $ws) for @!governing.grep(*.aware);
-        }
-        %r<evidence><controllers> = [ |@!governing.map({ self!controller-evidence($_) }) ];
-        try $!hook-log.IO.unlink if $!hook-log ne '';
-    }
-
+    # One step of the part that answers to the controllers stays here: it
+    # reads the agent's last words, which fill keeps on the session.
     #| Put the finished work to one controller: its verdict, or that it could not be checked, goes on the
     #| record, and a verdict that stops the work blocks the run.
     method !put-the-work-to($g, Str $ws) {
@@ -1861,109 +1262,6 @@ class Session is export {
         self!uncertain($_) for @($v.uncertain);
         return unless $v.stops && %r<status> ne STATUS-BLOCKED;
         self!block-on-what-it-said($g, $label, $v);
-    }
-
-    method !say-it-was-not-checked($g, Str $label, $v) {
-        my %r := %!receipt;
-        # The end-of-work check is one the runtime enforces.  When
-        # it cannot be performed the work is not passed off as
-        # completed: the run ends blocked, saying enforcement could
-        # not be performed, for a person to look at.
-        self!uncertain("$label: the finished work was not checked: {$v.reason}");
-        $g.gaps.push("the finished work was not checked: {$v.reason}");
-        $g.checks.push(%( point => POINT-VERIFY, result => RESULT-UNAVAILABLE, reason => $v.reason ));
-        return if %r<status> eq STATUS-BLOCKED;
-        %r<status> = STATUS-BLOCKED;
-        %r<blockedOn> = "$label enforcement could not be performed: the finished work was not checked ({$v.reason}). "
-                      ~ 'Nothing here says the work is wrong; a person should look before it is taken as done.';
-        self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work could not be checked; "
-            ~ "the run is blocked, not completed" ));
-    }
-
-    #| What the controller checked, part by part, and whether the work was verified and which promises it stood by.
-    method !record-what-was-checked($g, $v) {
-        if $v.parts { self!record-each-part-checked($g, $v) }
-        elsif $v.point eq POINT-CHANGE { $g.checked = True }
-        $g.checks.push($v.record);
-        $g.verified = $v.point eq POINT-VERIFY && $v.result eq RESULT-PASS;
-        if $v.point eq POINT-VERIFY { with promise-standings($v.evidence) -> @p { $g.promises = @p if @p } }
-    }
-
-    #| Each part of the work the controller checked; the work counts as
-    #| checked once its change was.
-    method !record-each-part-checked($g, $v) {
-        for @($v.parts) -> %p {
-            $g.checks.push(%( point => "{$v.point}/{%p<part>}", result => %p<result>, reason => %p<detail> ));
-            $g.checked = True if %p<part> eq 'change' && %p<result> ne 'not_checked';
-        }
-    }
-
-    method !block-on-what-it-said($g, Str $label, $v) {
-        my %r := %!receipt;
-        %r<status> = STATUS-BLOCKED;
-        if $v.result eq RESULT-NEEDS-HUMAN {
-            %r<blockedOn> = $v.proposal ne '' ?? $v.proposal !! "$label: {$v.reason}";
-            $g.human = 'required: a person must agree to this change, and none has; the runtime never agrees for them';
-            self.emit(EVENT-PROGRESS, %( text => "$label policy: this work changes what the project commits to; "
-                ~ "the run is blocked until a person decides" ));
-        }
-        else {
-            %r<blockedOn> = "$label: {$v.reason}";
-            self.emit(EVENT-PROGRESS, %( text => "$label policy: the finished work did not pass; "
-                ~ "the run is blocked, not completed" ));
-        }
-    }
-
-    #| The package's done conditions decide whether the work is done, not
-    #| the agent's word that it is.  A run that would end completed or
-    #| no_change with any condition unmet, or unanswered, ends blocked
-    #| instead, naming them, so it can be continued to finish them.  The
-    #| answers themselves are the agent's, and the receipt says which 321
-    #| did not check.  A condition the package bound a check to is decided
-    #| by that check, whatever the agent answered: it is met only when
-    #| every check on it passed.  A check bound to no condition that did
-    #| not pass blocks the run too.  The agent's answers are kept as given.
-    #| A check the package marked observe is recorded and decides nothing,
-    #| the condition it names included: the run ends as it would without it.
-    method check-conditions() {
-        my @want = @(%!wp<completion><conditions> // []);
-        my %r := %!receipt;
-        my @checks = @(%r<checks> // []).grep({ !.<observe> });
-        return unless @want || @checks;
-        my %on;     # condition index -> its checks' results
-        my sub decides-a-condition(%c) { 1 <= (%c<condition> // 0) <= @want }
-        for @checks -> %c { %on{%c<condition> - 1}.push(%c<result>) if decides-a-condition(%c) }
-        my sub ran(Int $i) { so (%on{$i} // []).grep(* ne CHECK-NOT-RUN) }
-        my sub met(Int $i) {
-            return so (%r<conditions>[$i] // {})<met> unless ran($i);
-            so (%on{$i}.grep(* ne CHECK-NOT-RUN).all eq CHECK-PASSED);
-        }
-        my @unchecked = @want.keys.grep({ !ran($_) });
-        if @unchecked == @want {
-            self!uncertain("the done conditions' met and proof answers are the agent's own; 321 did not check them")
-                if @want;
-        }
-        elsif @unchecked {
-            my $which = @unchecked.map({ "#{$_ + 1}" }).join(', ');
-            self!uncertain("the met and proof answers for conditions $which are the agent's own; "
-                ~ "321 did not check them");
-        }
-        self!uncertain("check '{.<name>}' was not run: {.<reason>}") for @checks.grep({ .<result> eq CHECK-NOT-RUN });
-        return unless is-in(%r<status>, [STATUS-COMPLETED, STATUS-NO-CHANGE]);
-        my sub short(Str $s) { my $l = $s.lines.head // ''; $l.chars > 80 ?? $l.substr(0, 80) ~ '…' !! $l }
-        my @unmet = @want.keys.grep({ !met($_) });
-        my @loose = @checks.grep({ !decides-a-condition($_) && .<result> eq CHECK-FAILED | CHECK-TAMPERED });
-        return unless @unmet || @loose;
-        my @named = @unmet.head(3).map({
-            "#{$_ + 1} {short(@want[$_].Str)}" ~ (ran($_) ?? ' (its check did not pass)' !! '')
-        });
-        @named.push('…') if @unmet > 3;
-        my @why;
-        @why.push("done conditions not met: {+@unmet} of {+@want} ({@named.join('; ')})") if @unmet;
-        @why.push("checks did not pass: {@loose.map({ "{.<name>} {.<result>}" }).join('; ')}") if @loose;
-        %r<status> = STATUS-BLOCKED;
-        %r<blockedOn> = @why.join('; ');
-        self.emit(EVENT-PROGRESS, %( text => "{@why.join('; ')}; the run is blocked, not completed" ));
     }
 
     #| One check, come to its one result: not run, tampered, passed or failed.
@@ -2040,57 +1338,6 @@ class Session is export {
         %r<checks> = @checks.map({ self!run-a-check($_, $ws, @grants) }).eager.Array;
     }
 
-    #| Whether a blocked run's blocker was seen by 321 or is only the
-    #| agent's word.  Blocked by 321 itself (unmet conditions, a
-    #| controller, a procedure's own step): observed.  Blocked on the
-    #| agent's say-so: observed only when the run recorded a failing tool,
-    #| a denial or an error; otherwise reported.  The status stands either
-    #| way: this records, it does not judge.
-    method blocked-evidence(Outcome $last) {
-        my %r := %!receipt;
-        return unless %r<status> eq STATUS-BLOCKED;
-        my %e = %r<evidence> // {};
-        my $seen = so (@(%e<toolFailures> // []) || @(%e<denials> // []) || @(%e<errors> // []));
-        my $agents-word = $last.status eq STATUS-BLOCKED && !$!procedure.defined;
-        %r<blockedEvidence> = !$agents-word || $seen ?? 'observed' !! 'reported';
-    }
-
-    method !controller-evidence(Governing $g --> Hash) {
-        my @levels;
-        @levels.push(PROTECT-AWARE) if $g.aware;
-        @levels.push(PROTECT-CHECKED) if $g.checked;
-        @levels.push(PROTECT-GUARDED) if $g.guards && self!counts-as-guarded($g);
-        @levels.push(PROTECT-VERIFIED) if $g.verified;
-        my @checks;
-        for @($g.checks) -> %c { @checks.push(doc('ControllerCheck', |%c)) }
-        doc('ControllerEvidence',
-            name          => $g.controller.name,
-            harness       => $!adapter.name,
-            subject       => ($g.found<subject> // '').Str,
-            digest        => ($g.found<digest> // '').Str,
-            levels        => [ |@levels ],
-            controls      => %( $g.controls ),
-            checks        => @checks,
-            hooksFired    => $g.fired,
-            humanDecision => ($g.human ne '' ?? $g.human !! 'none was needed'),
-            gaps          => [ |$g.gaps.unique ],
-            |($g.promises ?? (promises => [ $g.promises.map({ doc('PromiseStanding', |$_) }) ]) !! ())
-        );
-    }
-
-    #| Interception that was wired counts as guarded only where hooks
-    #| fired and every one got its answer; otherwise the gap is said.
-    method !counts-as-guarded(Governing $g --> Bool) {
-        return True if $g.fired > 0 && $g.unanswered == 0;
-        if $g.unanswered > 0 {
-            $g.gaps.push("interception was wired, but {$g.unanswered} hook call(s) could not ask {$g.controller.name}; "
-                ~ "those actions were stopped, and the run is not counted as guarded");
-            return False;
-        }
-        $g.gaps.push('interception was wired, but no hook reported back, so it is not counted as guarded');
-        False;
-    }
-
     #| Why the attempt that just ended calls for a stronger configuration,
     #| or '' when it does not.  Only what 321 saw counts: the harness
     #| failing or ending with no result, or the agent itself reporting a
@@ -2136,111 +1383,6 @@ class Session is export {
         self.emit(.[0], .[1]) for @say;
     }
 
-    #| The path of a file inside a skill's folder, or '' when $at is not
-    #| one: outside the folder, or a path that climbs.
-    my sub inside(Str $dir, $at --> Str) {
-        return '' unless $at ~~ Str && $at.starts-with("$dir/");
-        my $rel = $at.substr($dir.chars + 1);
-        return '' if $rel.split('/').first({ $_ eq '..' | '.' | '' }).defined;
-        $rel;
-    }
-
-    #| The event for one read of a skill's file, counted on the skill;
-    #| nothing when the call reads no file of the release.  Called under
-    #| the session's lock.
-    method !skill-read(Int $i, Str $tool, $at --> List) {
-        my %sk = @!skills[$i];
-        return () unless is-in($tool, @(%sk<reads> // []));
-        my $rel = inside(%sk<dir>.Str, $at);
-        my $digest = %sk<files>{$rel};
-        return () without $digest;
-        given $rel {
-            when 'SKILL.md' {
-                @!skills[$i]<activations> = (%sk<activations> // 0) + 1;
-                return ((EVENT-SKILL-ACTIVATED, %(
-                    skill        => %sk<id>,
-                    version      => %sk<version>,
-                    bundleDigest => %sk<bundleDigest>,
-                    seen         => "a $tool call"
-                )),);
-            }
-            default {
-                @!skills[$i]<read> = %( |(%sk<read> // %()), $rel => ((%sk<read> // %()){$rel} // 0) + 1 );
-                return ((EVENT-SKILL-RESOURCE-READ, %(
-                    skill   => %sk<id>,
-                    version => %sk<version>,
-                    path    => $rel,
-                    :$digest
-                )),);
-            }
-        }
-    }
-
-    #| The events for each script of a skill a command names, counted on
-    #| the skill.  Called under the session's lock.
-    method !skill-ran(Int $i, Str $tool, $cmd --> List) {
-        my %sk = @!skills[$i];
-        return () unless $cmd ~~ Str && is-in($tool, @(%sk<runs> // []));
-        my $dir = %sk<dir>.Str;
-        @(%sk<scripts> // []).grep({ $cmd.contains("$dir/$_") }).map(-> $rel {
-            @!skills[$i]<ran> = %( |(@!skills[$i]<ran> // %()), $rel => ((@!skills[$i]<ran> // %()){$rel} // 0) + 1 );
-            (EVENT-SKILL-SCRIPT-INVOKED, %(
-                skill   => %sk<id>,
-                version => %sk<version>,
-                path    => $rel,
-                digest  => %sk<files>{$rel},
-                seen    => "a $tool command naming it"
-            ));
-        }).List;
-    }
-
-    #| The receipt's account of each skill: what was put before the run,
-    #| how, and what was seen.  Nothing is inferred from the answer.
-    method skill-evidence(--> List) {
-        @!skills.map(-> %sk { self!account-of-a-skill(%sk) }).List;
-    }
-
-    #| One skill's account on the receipt.
-    method !account-of-a-skill(%sk) {
-        my $managed = (%sk<mode> // '') eq SKILL-MODE-MANAGED;
-        my $seen = how-a-skill-was-seen(%sk, $managed);
-        my sub seen-files(%h) {
-            [ %h.sort(*.key).map({
-                doc('SkillFileSeen', path => .key, digest => (%sk<files>{.key} // '').Str, times => .value)
-            }) ]
-        }
-        my @limits = |@(%sk<limits> // []);
-        @limits.push('a file read by a command, or by any means but the tool that reads files, is not seen: '
-            ~ 'not observed does not show the skill went unused') if $managed;
-        @limits.push('a script is listed when a command naming it was seen; how it ended is not known from that')
-            if $managed && @(%sk<scripts> // []);
-        doc('RunSkill',
-            id           => %sk<id>,
-            version      => %sk<version>,
-            bundleDigest => %sk<bundleDigest>,
-            |((%sk<publisher> // '') ne '' ?? (publisher => %sk<publisher>) !! ()),
-            |((%sk<why> // '') ne '' ?? (why => %sk<why>) !! ()),
-            adapter      => $!adapter.defined ?? $!adapter.name !! '',
-            mode         => (%sk<mode> // SKILL-MODE-EAGER),
-            available    => so(%sk<available>),
-            activation   => $seen,
-            |($managed ?? (activations => (%sk<activations> // 0).Int) !! ()),
-            |((%sk<read> // %()) ?? (resourcesRead => seen-files(%sk<read>)) !! ()),
-            |((%sk<ran> // %()) ?? (scriptsInvoked => seen-files(%sk<ran>)) !! ()),
-            |(%sk<briefChars>.defined ?? (briefChars => %sk<briefChars>.Int) !! ()),
-            |(@limits ?? (limits => [ |@limits ]) !! ())
-        );
-    }
-
-    #| Whether the skill's use could be seen, and was: a skill handed over
-    #| whole is given, one handed a part at a time is seen once it is read.
-    my sub how-a-skill-was-seen(%sk, Bool $managed --> Str) {
-        return SKILL-SEEN-NOT-OBSERVABLE unless %sk<available>;
-        return ((%sk<activations> // 0) > 0 ?? SKILL-SEEN-OBSERVED !! SKILL-SEEN-NOT-OBSERVED) if $managed;
-        return SKILL-SEEN-GIVEN-WHOLE if (%sk<mode> // '') eq SKILL-MODE-EAGER;
-        SKILL-SEEN-NOT-OBSERVABLE;
-    }
-
     method run-attempt(Cancel $ctx, Spec $spec --> List) {
         my %live = self.live-enforcement;
         my $self = self;
@@ -2277,7 +1419,7 @@ class Session is export {
             !! (try $!agent.output-schema($!procedure.defined ?? $!procedure<name> !! ''));
         my $overlay = try $!agent.overlay($!adapter.name);
         my $prompt = render-prompt(%!wp, $!agent, @!grants, @instructions,
-            :policy($!policy-text), :resources(@!resources), :harness($!adapter.name),
+            :policy(self.policy-text), :resources(@!resources), :harness($!adapter.name),
             :skills(@!skills), :told($!opts.told));
         Spec.new(:package(%!wp), :agent($!agent), :attempt($n), :workspace(%!wp<workspace><path>),
             :$prompt,
@@ -2294,126 +1436,12 @@ class Session is export {
             |self.hook-spec);
     }
 
-    #| What this attempt may still spend: the package limits less
-    #| everything earlier attempts consumed.  Budgets are cumulative.
-    method remaining(--> Hash) {
-        my %l = load('Limits', %!wp<capabilities><limits>);
-        if %l<maxUsd> > 0 { %l<maxUsd> = %l<maxUsd> - %!spent<usd>; %l<maxUsd> = 0.01 if %l<maxUsd> < 0.01 }
-        if %l<maxTurns> > 0 { %l<maxTurns> = %l<maxTurns> - %!spent<turns>; %l<maxTurns> = 1 if %l<maxTurns> < 1 }
-        %l;
-    }
-
-    #| Which budget is spent, as a stop says it: reason, limit, reached;
-    #| empty while both still hold.
-    method budget-stop(--> Hash) {
-        my %l = %!wp<capabilities><limits>;
-        if %l<maxUsd> > 0 && %!spent<usd> >= %l<maxUsd> {
-            return %( reason => FEAT-SPEND-LIMIT, limit => %l<maxUsd>, reached => %!spent<usd> );
-        }
-        if %l<maxTurns> > 0 && %!spent<turns> >= %l<maxTurns> {
-            return %( reason => FEAT-TURN-LIMIT, limit => %l<maxTurns>, reached => %!spent<turns> );
-        }
-        %();
-    }
-
-    method budget-exhausted(--> Str) {
-        my %l = %!wp<capabilities><limits>;
-        if %l<maxUsd> > 0 && %!spent<usd> >= %l<maxUsd> {
-            return sprintf('spend %.2f USD reached the limit of %.2f', %!spent<usd>, %l<maxUsd>);
-        }
-        if %l<maxTurns> > 0 && %!spent<turns> >= %l<maxTurns> {
-            return "{%!spent<turns>} turns reached the limit of {%l<maxTurns>}";
-        }
-        '';
-    }
-
-    #| The conditions, aligned to the contract by index and never reordered.
-    method !fill-the-conditions(Outcome $out) {
-        my %r := %!receipt;
-        my $n = @(%!wp<completion><conditions> // []).elems;
-        my @conds;
-        for ^$n -> $i {
-            my $c = $i < $out.conditions.elems ?? $out.conditions[$i] !! Any;
-            @conds.push($c.defined && ($c<met> || ($c<proof> // '') ne '')
-                ?? doc('ConditionProof', met => so $c<met>, proof => $c<proof>)
-                !! doc('ConditionProof', met => False, proof => 'no answer was reported for this condition'));
-        }
-        %r<conditions> = @conds;
-    }
-
-    #| What the last attempt left as evidence: denials, errors, tool calls,
-    #| a proposal, a plan to delegate, and what the agent said it needs.
-    method !fill-the-evidence(Outcome $out) {
-        my %r := %!receipt;
-        %r<evidence><denials> = [ |$out.denials ] if $out.denials;
-        %r<evidence><errors> = [ |@(%r<evidence><errors> // []), |$out.errors ]
-            if $out.errors || %r<evidence><errors>.defined;
-        %r<evidence><noChange> = $out.status eq STATUS-NO-CHANGE;
-        %r<evidence><externalAction> = $out.external-action if $out.external-action.defined;
-        %r<evidence><approvalCheck> = $out.approval-check if $out.approval-check.defined;
-        %r<evidence><toolCalls> = [ |@(%r<evidence><toolCalls> // []), |$out.tool-calls ] if $out.tool-calls;
-        with self.tool-failures { %r<evidence><toolFailures> = [ |$_ ] if .elems }
-        %r<evidence><proposal> = $out.proposal if $out.proposal.defined;
-        # A plan of work is kept only from a run that was given something
-        # to delegate: anything else's is words, and no plan.
-        %r<evidence><delegation> = %( units => [ |$out.delegation ] )
-            if $out.delegation && ((%!wp<capabilities> // {})<delegable>:exists);
-        # What the agent said it needs and was not given.  Nothing is
-        # granted here: the receipt says, for each, what a person may do.
-        %r<evidence><needs> = self.needs-paths($out.needs) if $out.needs;
-    }
-
     #| The files changed in a git workspace.
     method !fill-the-files-changed() {
         return unless %!wp<workspace><kind> eq 'git' && %!wp<workspace><path> ne '';
         my %r := %!receipt;
         my @files = ($!opts.list-changed-files // &git-changed-files)(%!wp<workspace><path>);
         %r<evidence><filesChanged> = [ |@files ] if @files;
-    }
-
-    #| what is known of each skill pinned for the run; and a folder
-    #| that changed while it ran is said, since what was read of it can
-    #| no longer be shown to be the release
-    method !fill-the-skills() {
-        return unless @!skills;
-        my %r := %!receipt;
-        %r<skills> = [ |self.skill-evidence ];
-        for @!skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %sk {
-            my @p = try installed-bundle-problems($!opts.skills-home, %sk<id>, %sk<version>);
-            next unless @p;
-            %r<evidence><errors> = [
-                |@(%r<evidence><errors> // []),
-                "the folder of the skill {%sk<id>} changed during the run: {@p.join('; ')}"
-            ];
-        }
-    }
-
-    #| where the work was done, for every run that was given more than
-    #| its own directory
-    method !fill-the-resources() {
-        return unless @!resources;
-        my %r := %!receipt;
-        my @ev = @!resources.map({ resource-evidence($_, (%!resources-before{.<name>} // {}).Hash) });
-        %r<evidence><resources> = [ |@ev ];
-        for @ev.grep({ .<changedThoughReadOnly> }) -> %e {
-            %r<evidence><errors> = [
-                |@(%r<evidence><errors> // []),
-                "the resource '{%e<name>}' was given to read and was changed during the run"
-            ];
-        }
-    }
-
-    #| A run that was stopped says who stopped it, and what cannot be undone.
-    method !fill-the-stop(Outcome $out) {
-        my %r := %!receipt;
-        return unless %r<status> eq STATUS-STOPPED;
-        %r<stop> = $!dir.stop-info(&!now());
-        %r<summary> = 'stopped: ' ~ %r<stop><reason> if %r<summary> eq '' || %r<summary> eq $out.summary;
-        return unless $out.external-action.defined;
-        %r<uncertain> = [
-            |@(%r<uncertain> // []),
-            'an external action was recorded before the stop; it is not undone'
-        ];
     }
 
     #| Copy the final attempt's outcome onto the receipt, aligning the
@@ -2460,16 +1488,6 @@ class Session is export {
             evidence => 'observed',
             detail   => @levels.join(', ') ~ $at ~ promises-words(@(%c<promises> // []))
         );
-    }
-
-    #| A limit that ended this run was seen to hold, here: its guarantee says so.
-    method !mark-the-limit-that-held() {
-        my %r := %!receipt;
-        my %s := (%r<stop> // return);
-        return unless (%s<reason> // '') eq any(FEAT-TURN-LIMIT, FEAT-SPEND-LIMIT, FEAT-TIMEOUT);
-        for @((%r<authority> // {})<guarantees> // []) -> %g {
-            %g<evidence> = 'observed' if %g<name> eq %s<reason> && %g<status> eq GUARANTEE-ENFORCED;
-        }
     }
 
     #| Seal the receipt: directive summary, history, cost, digest.
