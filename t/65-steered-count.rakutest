@@ -3,6 +3,9 @@ use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
 use Do321::Learn;
+use Do321::Learn::Proposals;
+use Do321::Learn::Measures;
+use Do321::Learn::Outcomes;
 
 # A work system that keeps a person's steers itself says how many there
 # were and gives none of the words: they are counted with the times a

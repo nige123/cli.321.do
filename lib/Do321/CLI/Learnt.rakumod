@@ -7,6 +7,7 @@ use Do321::Controller::Exercised;
 use Do321::CLI::Wire;
 use Do321::Screen::Look;
 use Do321::Learn;
+use Do321::Learn::Value;
 use Do321::CLI::Env;
 use Do321::CLI::Workspace;
 

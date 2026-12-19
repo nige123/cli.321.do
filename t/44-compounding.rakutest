@@ -3,6 +3,10 @@ use lib 't/lib';
 use Do321Test;
 use Do321::JSON;
 use Do321::Learn;
+use Do321::Learn::Value;
+use Do321::Learn::Proposals;
+use Do321::Learn::Measures;
+use Do321::Learn::Outcomes;
 
 # The improvement loop, in one place: what a person says of a run built
 # here becomes a lesson on trial in the repository the run worked in,

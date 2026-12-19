@@ -9,6 +9,7 @@ use Do321::Screen::Look;
 use Do321::Learn;
 use Do321::Registry;
 use Do321::Learn::Record;
+use Do321::Learn::Value;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
 

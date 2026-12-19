@@ -9,6 +9,8 @@ use Do321::Screen::Look;
 use Do321::Deck::Terminal;
 use Do321::Harness::Names;
 use Do321::Learn;
+use Do321::Learn::Value;
+use Do321::Learn::Measures;
 use Do321::Deck::Crew;
 use Do321::Deck::Marks;
 use Do321::Deck::Evidence;

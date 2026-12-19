@@ -7,6 +7,7 @@ unit module Do321::Deck::Model;
 
 use Do321::Run::Dir;
 use Do321::Learn;
+use Do321::Learn::Measures;
 use Do321::Deck::Welcome;
 use Do321::Deck::Crew;
 use Do321::Deck::Flow::Board;

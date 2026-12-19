@@ -4,6 +4,8 @@ use Data::Native;
 use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Learn;
+use Do321::Learn::Value;
+use Do321::Learn::Measures;
 use Do321::Registry;
 use Do321::Trust::Keys;
 

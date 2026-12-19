@@ -13,6 +13,8 @@ use Do321::Harness::Models;
 use Do321::Run::Plan;
 use Do321::Run::Curate;
 use Do321::Learn;
+use Do321::Learn::Measures;
+use Do321::Learn::Outcomes;
 use Do321::JSON;
 use Do321::Run::Dir;
 

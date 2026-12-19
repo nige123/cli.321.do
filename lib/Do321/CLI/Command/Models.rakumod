@@ -11,6 +11,7 @@ use Do321::CLI::Wire;
 use Do321::Harness::Enforcement;
 use Do321::Screen::Look;
 use Do321::Learn;
+use Do321::Learn::Measures;
 use Do321::Harness::Recommend;
 use Do321::Harness::Notes;
 use Do321::Harness::Models;

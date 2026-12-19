@@ -155,6 +155,10 @@ are to be split (`lib/Do321/Run.rakumod`, `lib/Do321/Harness/Adapter.rakumod`).
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |
 | `lib/Do321/Learn.rakumod` | lessons, and what 321 keeps so the value of work can be seen |
 | `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
+| `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
+| `lib/Do321/Learn/Proposals.rakumod` | a lesson proposed from an outcome or a steer, put on trial, judged and kept or reverted |
+| `lib/Do321/Learn/Measures.rakumod` | the work done, read from the runs' receipts and summed |
+| `lib/Do321/Learn/Outcomes.rakumod` | what came of a run: the outcome a person or a check gave it, kept beside the lessons |
 | `lib/Do321/Operations.rakumod` | operations, steps and reports as kept on disk, and their addresses |
 | `lib/Do321/Operations/Dossier.rakumod` | a step's dossier, worded, kept by digest and told beside the package |
 | `lib/Do321/Operations/Earlier.rakumod` | carrying over a store an earlier 321 kept as tracks |

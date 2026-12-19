@@ -14,6 +14,8 @@ use Do321::JSON :DEFAULT;
 use Do321::Run::Dir;
 use Do321::Trust::Keys;
 use Do321::Learn;
+use Do321::Learn::Value;
+use Do321::Learn::Outcomes;
 use Do321::Harness::Adapter;
 
 #| The evidence document's name: what `321 receipt show --json` prints.

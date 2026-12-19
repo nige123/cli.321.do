@@ -10,6 +10,7 @@ use Do321::CLI::Wire;
 use Do321::Learn;
 use Do321::Registry;
 use Do321::Learn::Record;
+use Do321::Learn::Measures;
 
 # An agent's record, and this person's part in it.  Sharing is off until
 # it is turned on; only a run given an outcome is reported; a report is

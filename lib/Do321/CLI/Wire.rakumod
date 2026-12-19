@@ -34,6 +34,7 @@ use Do321::Trust::Keys;
 use Do321::Run::Choose;
 use Do321::Run::Resources;
 use Do321::Learn;
+use Do321::Learn::Outcomes;
 use Do321::Operations::Dossier :hook;
 
 constant EXIT-COMPLETED is export = 0;

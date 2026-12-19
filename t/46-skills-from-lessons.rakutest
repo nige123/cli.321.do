@@ -10,6 +10,7 @@ use Do321::Trust;
 use Do321::CLI::Wire;
 use Do321::Registry;
 use Do321::Learn;
+use Do321::Learn::Outcomes;
 use Do321::Skill::Promote;
 use Do321::Skill::Format;
 
