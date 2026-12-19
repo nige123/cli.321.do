@@ -120,7 +120,10 @@ subtest 'a host killed outright: lost, then stopped by force' => {
     my $r = @runs[2];
     # wait until the host has noted what runs below it, however busy the
     # machine is: a fixed pause loses that race under load
-    wait-for({ @((read-json-file($r.dir.add('tree.json')) // {})<processes> // []).elems >= 2 }, 60e0);
+    # and keep that list as it stood before the kill: it is what the stop must clear
+    my sub noted-below-it { @((read-json-file($r.dir.add('tree.json')) // {})<processes> // []) }
+    wait-for({ noted-below-it().elems >= 2 }, 60e0);
+    my @tree = noted-below-it();
     my %h = $r.host;
     my $rt = %h<runtimePid>.Int;
     # a crash: host and runtime die at once, so nothing writes a receipt
@@ -138,7 +141,6 @@ subtest 'a host killed outright: lost, then stopped by force' => {
     my %e = $r.ended;
     is %e<outcome>, 'lost', 'ended.json says lost';
     ok @(%e<basis><signalled>).elems >= 1, 'with what was signalled as its basis';
-    my @tree = @((read-json-file($r.dir.add('tree.json')) // {})<processes> // []);
     ok @tree.elems >= 2, 'the host had noted what ran below it';
     ok wait-for({ so @tree.map({ !same-process(.<pid>.Int, .<start>.Int, '') }).all }, 3e0), 'and every one of them is gone, the escaped task included';
     is liveness($r)<outcome>, 'lost', 'its outcome is lost: it ended, and how is unknown';
