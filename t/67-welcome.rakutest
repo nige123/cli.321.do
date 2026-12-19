@@ -41,6 +41,11 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
     is row-of($two, 'Gemini'), row-of($before, 'Gemini'), 'while 1 waits';
     my $gone = welcome-frame(500 + RISE + 50, 40, 120);
     ok !row-of($gone, 'Claude').defined && row-of($gone, 'Gemini').defined, '3 flies clean off the top of the screen while 1 is still in the sky' or diag $gone.text;
+    #| The style of the count's first cell: where `3 · 2` begins on the screen.
+    my sub how-the-count-is-written(Canvas $cv --> Str) {
+        my $row = (^$cv.rows).first({ $cv.line($_).contains('3 · 2') });
+        $cv.grid[$row][$cv.line($row).index('3 · 2')][1];
+    }
     my $away = welcome-frame(AWAY, 40, 120);
     ok $away.text.contains('3 · 2 · 1 · do'), 'then 1, and do' or diag $away.text;
     ok !$away.text.contains('▲') && !$away.text.contains('❮▣❯'), 'and all three have gone, every rocket off the screen' or diag $away.text;
@@ -63,6 +68,7 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
         isnt @now, crew(welcome-frame(2300, 40, 120)), 'the agents pulse';
         ok @now.head(6).unique.elems > 1, 'each in its own colour and its own time';
         ok welcome-frame(1000, 40, 120).grid.map({ |$_ }).first({ .[1].contains('on#') }).defined, 'the rockets have bodies, not outlines';
+        is how-the-count-is-written(welcome-frame(AWAY, 40, 120)), 'bold+#5ab8ff', 'the count, 3 · 2 · 1 · do, is written in the brand\'s blue';
         nok welcome-frame(HERO - 20, 40, 120).text.contains('▲'), 'and the scene has gone when the brand comes';
     }
     {
@@ -77,6 +83,7 @@ subtest 'the launch: three rockets, a countdown, the same crew in each' => {
         'on a short screen a name that does not fit down its rocket is written under it' or diag $short.text;
     my $small = welcome-frame(2400, 10, 30);
     ok $small.text.contains('3 · 2 · 1') && !$small.text.contains('▲'), 'too small for the scene: the count alone' or diag $small.text;
+    is how-the-count-is-written($small), 'brand', 'and in the brand\'s blue there too';
     nok welcome-frame(2400, 40, 120, :ascii).text.comb.first(*.ord > 127), 'without UTF-8, plain characters only';
 }
 

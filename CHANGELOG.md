@@ -4,6 +4,14 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Changed
+
+- The welcome writes its count, `3 · 2 · 1 · do`, in the brand's blue,
+  as `321·do` is under the mark. It was amber beside the rockets, and
+  plain bold on a screen too small for them.
+
 ## 0.24.0, 2026-12-16
 
 ### Added

@@ -156,7 +156,7 @@ faster until it and its plume have left the top of the screen. When
 the sky has been empty a moment they come back in the same order, each
 on a short burn, slowing as it comes, until it stands on its pad again;
 each plume lights the water under it. At the left the count is said as it goes (`3 · 2 · 1 ·
-do`), then `Your agents. Your harness.`, and under that your agents by
+do`, in the brand's blue), then `Your agents. Your harness.`, and under that your agents by
 name where you have them (the names in your trust file, then the
 registry you synced; none is written into 321). On a screen too short
 to write a name down its rocket, the name is written on the water under

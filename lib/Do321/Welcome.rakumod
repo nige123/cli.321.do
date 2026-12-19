@@ -276,7 +276,7 @@ my sub the-count(Int $t --> Str) {
 
 my sub the-count-alone(Int $t, Int $rows, &centre) {
     my $count = the-count($t);
-    centre($rows div 2, $count, 'bold') if $count ne '';
+    centre($rows div 2, $count, 'brand') if $count ne '';
 }
 
 #| The launch at one moment, on one size of screen: the sea at night,
@@ -518,7 +518,8 @@ my class LaunchScene {
         my $x = ($!cols * 0.06).round.Int max 2;
         my $y = ($!horizon - 5) max 1;
         my $count = the-count($!t);
-        &!put($y, $x, $count, $!deep ?? 'bold+' ~ self!tone('#ffd27a') !! 'bold') if $count ne '';
+        # 321·do as it is counted: in the brand's blue, as its name is under the mark
+        &!put($y, $x, $count, $!deep ?? 'bold+' ~ self!tone('#' ~ colour-hex('blue')) !! 'brand') if $count ne '';
         return if $!t < @ROCKETS[1]<lights>;
         &!put($y + 2, $x, 'Your agents. Your harness.', $!deep ?? self!tone('#c9d3e0', 0.75e0) !! 'dim');
         my @named = @!agents.grep({ (.<name> // '') ne '' }).head(CREW);
