@@ -21,44 +21,19 @@ unit module Do321::Deck;
 #| model -> render(model, rows, cols) -> Canvas is pure, so the screens
 #| are tested at every size without a terminal.
 
-use Do321::JSON;
 use Do321::Screen::Look;
 use Do321::Sys;
 use Do321::Run::Dir;
-use Do321::Run::Fold;
-use Do321::Run::Host;
 use Do321::Deck::Terminal;
 use Do321::Harness::Names;
-use Do321::Run::Words;
 use Do321::Deck::Log;
-use Do321::Controller;
-use Do321::Learn;
-use Do321::Run::Evidence;
 use Do321::Deck::Welcome;
-use Do321::Screen::Palette;
-use Do321::CLI::Slash;
-use Do321::Deck::Terrain;
-use Do321::Deck::Crew;
 use Do321::Deck::Marks;
-use Do321::Deck::Flow::Board;
-use Do321::Deck::Flow;
 use Do321::Deck::Demo;
-use Do321::Deck::Evidence;
-use Do321::Deck::Comms;
-use Do321::Deck::Detail;
-use Do321::Deck::Tracklines;
-use Do321::Deck::Table;
-use Do321::Deck::Input;
 use Do321::Deck::Slash;
 use Do321::Deck::Prompt;
-use Do321::Deck::Help;
-use Do321::Deck::Actions;
-use Do321::Deck::Line;
-use Do321::Deck::Choices;
 use Do321::Deck::Keys;
 use Do321::Deck::Frame;
-
-# ------------------------------------------------------------ the lens's light
 
 # ------------------------------------------------------------ render
 
@@ -75,9 +50,7 @@ sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     $cv;
 }
 
-# ------------------------------------------------------------ the flow
-
-# ------------------------------------------------------------ actions
+# ------------------------------------------------------------ please-fix-this notes
 
 #| Where the notes are kept: beside the screen's own log.
 sub pft-path(--> IO::Path) is export { tui-log-path().parent.add('pft.log') }
