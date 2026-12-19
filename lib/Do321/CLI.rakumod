@@ -2820,12 +2820,21 @@ my class UpgradeBeingAnswered {
     #| Nothing to replace: where this 321 stands beside the latest, or the one asked for.
     method say-where-it-stands(Str $sub, Str $want, Bool $ahead, %inst --> Int) {
         my $w = $!env.stdout;
-        if $!json { $w.say(encode-json(%( schema => '321-upgrade/1', current => VERSION, latest => $want, available => $ahead, upgraded => False ))); return 0 }
+        if $!json {
+            $w.say(encode-json(%(
+                schema    => '321-upgrade/1',
+                current   => VERSION,
+                latest    => $want,
+                available => $ahead,
+                upgraded  => False,
+            )));
+            return 0;
+        }
         if $!g.brief { $w.say(brief-line($ahead ?? 'available' !! 'latest', VERSION, $want)); return 0 }
         my @l = header('upgrade' ~ ($sub eq 'check' ?? ' check' !! ''), $ahead ?? "$want is out" !! "nothing to do");
         @l.push: '';
         @l.append: row-lines('this is:', "321 {VERSION}, at {%inst<command>}");
-        @l.append: row-lines('latest:', $sub eq 'to' ?? "not looked up: you asked for {$want}, which this is" !! "321 $want" ~ ($ahead ?? '' !! newer(VERSION, $want) ?? ', which this is ahead of' !! ', which this is'));
+        @l.append: row-lines('latest:', self!what-the-latest-is($sub, $want, $ahead));
         @l.push: '';
         @l.push: $ahead ?? next-text('put it where this one is; this one is kept beside it', '321 upgrade')
                         !! "{glyph('yes')} 321 {VERSION} is the latest: nothing to do.";
@@ -2833,14 +2842,32 @@ my class UpgradeBeingAnswered {
         return 0;
     }
 
+    #| What the screen says of the latest: the one asked for, or the latest beside this one.
+    method !what-the-latest-is(Str $sub, Str $want, Bool $ahead --> Str) {
+        return "not looked up: you asked for {$want}, which this is" if $sub eq 'to';
+        return "321 $want" if $ahead;
+        return "321 $want, which this is ahead of" if newer(VERSION, $want);
+        "321 $want, which this is";
+    }
+
     #| Where a release cannot replace this 321, it says so and gives the exit code; nothing where it can.
     method cannot-replace-it(%inst --> Int) {
-        return self.failed("this 321 is built in its own repository ({%inst<file>}), so a release does not replace it", 'bring the repository up to date and build it there', 'git pull')
-            if %inst<kind> eq 'checkout';
-        return self.failed('this 321 runs from source, so there is no file for a release to replace', 'bring the source up to date', 'git pull')
-            if %inst<kind> eq 'source';
-        return self.failed('on Windows a running program cannot be replaced by itself: download the new file and put it in place of this one', 'the releases have it', RELEASES ~ '/latest')
-            if $*DISTRO.is-win;
+        return self.failed(
+            "this 321 is built in its own repository ({%inst<file>}), so a release does not replace it",
+            'bring the repository up to date and build it there',
+            'git pull',
+        ) if %inst<kind> eq 'checkout';
+        return self.failed(
+            'this 321 runs from source, so there is no file for a release to replace',
+            'bring the source up to date',
+            'git pull',
+        ) if %inst<kind> eq 'source';
+        return self.failed(
+            'on Windows a running program cannot be replaced by itself: '
+                ~ 'download the new file and put it in place of this one',
+            'the releases have it',
+            RELEASES ~ '/latest',
+        ) if $*DISTRO.is-win;
         Int;
     }
 
@@ -2857,12 +2884,26 @@ my class UpgradeBeingAnswered {
 
     method !say-it-was-replaced(Str $want, %u --> Int) {
         my $w = $!env.stdout;
-        if $!json { $w.say(encode-json(%( schema => '321-upgrade/1', current => VERSION, latest => $want, available => False, upgraded => True, path => %u<path>, file => %u<file>, kept => %u<kept>, sha256 => %u<sha256> ))); return 0 }
+        if $!json {
+            $w.say(encode-json(%(
+                schema    => '321-upgrade/1',
+                current   => VERSION,
+                latest    => $want,
+                available => False,
+                upgraded  => True,
+                path      => %u<path>,
+                file      => %u<file>,
+                kept      => %u<kept>,
+                sha256    => %u<sha256>,
+            )));
+            return 0;
+        }
         if $!g.brief { $w.say(brief-line('upgraded', VERSION, $want, %u<path>, %u<kept>)); return 0 }
         my @l = header('upgrade', "{VERSION} to $want"), '';
         @l.append: row-lines('now:', "321 $want, at {%u<path>}");
         @l.append: row-lines('kept:', "321 {VERSION}, at {%u<kept>}");
-        @l.append: row-lines('checked:', "the file is the one release $want published (sha256), and it answers as 321 $want");
+        @l.append: row-lines('checked:',
+            "the file is the one release $want published (sha256), and it answers as 321 $want");
         @l.append: row-lines('not checked:', 'who built it: the sha256 comes from the same place as the file');
         @l.append: row-lines('runs:', 'any in flight go on as they are; the next one starts on the new 321');
         @l.push: '';
@@ -2883,15 +2924,23 @@ sub cmd-upgrade(Env $env, Global $g, @args --> Int) {
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
     my $sub = @a ?? @a[0] !! 'now';
-    return usage-error($env, 'upgrade', "it is 321 upgrade, 321 upgrade check or 321 upgrade to VERSION, not '$sub'") unless $sub eq 'now' | 'check' | 'to';
-    return usage-error($env, 'upgrade', 'say which version: 321 upgrade to 0.9.0') if $sub eq 'to' && !(@a.elems == 2 && version-word(@a[1]));
+    return usage-error($env, 'upgrade',
+        "it is 321 upgrade, 321 upgrade check or 321 upgrade to VERSION, not '$sub'",
+    ) unless $sub eq 'now' | 'check' | 'to';
+    return usage-error($env, 'upgrade', 'say which version: 321 upgrade to 0.9.0')
+        if $sub eq 'to' && !(@a.elems == 2 && version-word(@a[1]));
     return usage-error($env, 'upgrade', "it takes no more words after '$sub'") if $sub ne 'to' && @a > 1;
     my $up = UpgradeBeingAnswered.new(:$env, :$g, :$json);
     my $want = $sub eq 'to' ?? @a[1].subst(/^ 'v'/, '') !! (try latest-version());
-    return $up.failed($!.message, 'this 321 goes on working; try again when the releases can be reached', '321 upgrade check') without $want;
+    return $up.failed(
+        $!.message,
+        'this 321 goes on working; try again when the releases can be reached',
+        '321 upgrade check',
+    ) without $want;
     my $ahead = newer($want, VERSION);
     my %inst = installed();
-    return $up.say-where-it-stands($sub, $want, $ahead, %inst) if $sub eq 'check' || ($sub eq 'now' && !$ahead) || ($sub eq 'to' && $want eq VERSION);
+    my $nothing-to-replace = $sub eq 'check' || ($sub eq 'now' && !$ahead) || ($sub eq 'to' && $want eq VERSION);
+    return $up.say-where-it-stands($sub, $want, $ahead, %inst) if $nothing-to-replace;
     with $up.cannot-replace-it(%inst) { return $_ }
     $up.replace-it($want, %inst);
 }
@@ -2980,7 +3029,8 @@ my sub digest-a-package(Env $env, Global $g, @args --> Int) {
     if $g.brief { $w.say(brief-line($d, @$entries.elems, @args[1])); return 0 }
     $w.say(header('packages digest', @args[1]));
     $w.say('');
-    $w.say($_) for flat row-lines('digest:', $d.Str), row-lines('files:', many-of(@$entries.elems, 'file') ~ ($write ?? '; written to DIGEST' !! ''));
+    my $files = many-of(@$entries.elems, 'file') ~ ($write ?? '; written to DIGEST' !! '');
+    $w.say($_) for flat row-lines('digest:', $d.Str), row-lines('files:', $files);
     $w.say('');
     $w.say($write
         ?? next-text('validate the package', "321 packages validate {@args[1]}")
@@ -2999,7 +3049,8 @@ my sub show-a-package(Env $env, Global $g, @args --> Int) {
     $env.stdout.say('');
     $env.stdout.say("digest:     {$l.digest}");
     $env.stdout.say("trust:      {$l.label}");
-    $env.stdout.say("publisher:  {%m<publisher><domain>}   owner: {%m<owner><legalName>}   licence: {(%m<licence><spdx> ~ ' ' ~ %m<licence><url>).trim}");
+    my $licence = (%m<licence><spdx> ~ ' ' ~ %m<licence><url>).trim;
+    $env.stdout.say("publisher:  {%m<publisher><domain>}   owner: {%m<owner><legalName>}   licence: $licence");
     $env.stdout.say("role:       {%m<identity><role>}");
     $env.stdout.say("requires:   {@(%m<capabilities><required> // []).join(', ')}");
     $env.stdout.say("optional:   {@(%m<capabilities><optional> // []).join(', ')}");
@@ -3014,7 +3065,8 @@ my sub show-a-package(Env $env, Global $g, @args --> Int) {
 }
 
 sub cmd-packages(Env $env, Global $g, @args --> Int) {
-    return usage-error($env, 'packages', @args ?? "'packages {@args.join(' ')}' needs more" !! 'say what to do') if @args < 2;
+    return usage-error($env, 'packages', @args ?? "'packages {@args.join(' ')}' needs more" !! 'say what to do')
+        if @args < 2;
     given @args[0] {
         when 'builtin'  { return package-from-a-builtin($env, $g, @args) }
         when 'validate' { return validate-a-package($env, $g, @args) }
@@ -3026,41 +3078,61 @@ sub cmd-packages(Env $env, Global $g, @args --> Int) {
 
 #| `321 trust show`: what the trust file pins.
 my sub trust-show(Env $env, Global $g, Config $cfg, @args --> Int) {
-    if $g.json-out {
-        # what the trust file pins, as data: publishers' public keys and pins, and local packages
-        $env.stdout.say(encode-json(%( schema => '321.trust-show.v1', path => $cfg.path.Str,
-            publishers => %( $cfg.publishers.map({ .key => %( keys => [ @(.value<keys> // []) ], packages => (.value<packages> // {}) ) }) ),
-            local => %( $cfg.local.map({ .key => %( path => (.value<path> // '') ) }) ) )));
-        return 0;
-    }
-    if $g.brief {
-        for $cfg.publishers.keys.sort -> $d {
-            my %p = $cfg.publishers{$d};
-            for (%p<packages> // {}).keys.sort -> $n {
-                my %pin = %p<packages>{$n};
-                $env.stdout.say(brief-line("$d/$n", %pin<version>, (%pin<trust> eq '' ?? LEVEL-VERIFIED !! %pin<trust>), %pin<path>));
-            }
-        }
-        $env.stdout.say(brief-line("local/$_", '', 'local', $cfg.local{$_}<path>)) for $cfg.local.keys.sort;
-        return 0;
-    }
+    return say-the-trust-file-as-data($env, $cfg) if $g.json-out;
+    return say-the-trust-file-briefly($env, $cfg) if $g.brief;
     $env.stdout.say(header('trust show', $cfg.path.Str));
     $env.stdout.say('');
-    for $cfg.publishers.keys.sort -> $d {
-        my %p = $cfg.publishers{$d};
-        $env.stdout.say("publisher $d: {@(%p<keys> // []).elems} key(s)");
-        $env.stdout.say("  key {$_<keyId>} {$_<note>}") for @(%p<keys> // []);
-        for (%p<packages> // {}).keys.sort -> $n {
-            my %pin = %p<packages>{$n};
-            my $level = %pin<trust> eq '' ?? LEVEL-VERIFIED !! %pin<trust>;
-            $env.stdout.say("  $d/$n {%pin<version>} $level {%pin<path>}");
-        }
-    }
+    say-a-publisher($env, $_, $cfg.publishers{$_}) for $cfg.publishers.keys.sort;
     $env.stdout.say("local/$_ {$cfg.local{$_}<path>}") for $cfg.local.keys.sort;
     $env.stdout.say("alias $_ -> {$cfg.aliases{$_}}") for $cfg.aliases.keys.sort;
     $env.stdout.say('');
     $env.stdout.say(next-text('check that every agent named here loads', '321 trust check'));
     return 0;
+}
+
+#| What the trust file pins, as data: publishers' public keys and pins, and local packages.
+my sub say-the-trust-file-as-data(Env $env, Config $cfg --> Int) {
+    my %publishers = $cfg.publishers.map({
+        .key => %(
+            keys     => [ @(.value<keys> // []) ],
+            packages => (.value<packages> // {}),
+        )
+    });
+    my %local = $cfg.local.map({ .key => %( path => (.value<path> // '') ) });
+    $env.stdout.say(encode-json(%(
+        schema     => '321.trust-show.v1',
+        path       => $cfg.path.Str,
+        publishers => %publishers,
+        local      => %local,
+    )));
+    return 0;
+}
+
+#| The trust file for a pipe: a line for each pin, the publishers' first and then the local ones.
+my sub say-the-trust-file-briefly(Env $env, Config $cfg --> Int) {
+    say-a-publishers-pins-briefly($env, $_, $cfg.publishers{$_}) for $cfg.publishers.keys.sort;
+    $env.stdout.say(brief-line("local/$_", '', 'local', $cfg.local{$_}<path>)) for $cfg.local.keys.sort;
+    return 0;
+}
+
+#| A line for each package one publisher pins; a pin that names no level is verified.
+my sub say-a-publishers-pins-briefly(Env $env, $d, %p) {
+    for (%p<packages> // {}).keys.sort -> $n {
+        my %pin = %p<packages>{$n};
+        my $level = %pin<trust> eq '' ?? LEVEL-VERIFIED !! %pin<trust>;
+        $env.stdout.say(brief-line("$d/$n", %pin<version>, $level, %pin<path>));
+    }
+}
+
+#| A publisher on the trust screen: its keys, then each package it pins and at what level.
+my sub say-a-publisher(Env $env, $d, %p) {
+    $env.stdout.say("publisher $d: {@(%p<keys> // []).elems} key(s)");
+    $env.stdout.say("  key {$_<keyId>} {$_<note>}") for @(%p<keys> // []);
+    for (%p<packages> // {}).keys.sort -> $n {
+        my %pin = %p<packages>{$n};
+        my $level = %pin<trust> eq '' ?? LEVEL-VERIFIED !! %pin<trust>;
+        $env.stdout.say("  $d/$n {%pin<version>} $level {%pin<path>}");
+    }
 }
 
 #| `321 trust project pin AGENT`: write the pin; the exit code, said, where it could not be.
@@ -3079,13 +3151,25 @@ my sub project-pin-rows(Config $cfg, Global $g, IO::Path $home, %p --> Array) {
     for (%p<agents> // {}).sort(*.key) -> $kv {
         my ($a, $e) = load-agent-named($cfg, $g, $kv.key);
         my $here = $a.defined ?? $a.digest !! '';
-        @rows.push(%( kind => 'agent', id => $kv.key, version => ($kv.value<version> // ''), digest => ($kv.value<digest> // ''),
-            here => ($a.defined ?? ($a.manifest<version> // '') !! ''), same => $here eq ($kv.value<digest> // '') ));
+        @rows.push(%(
+            kind    => 'agent',
+            id      => $kv.key,
+            version => ($kv.value<version> // ''),
+            digest  => ($kv.value<digest> // ''),
+            here    => ($a.defined ?? ($a.manifest<version> // '') !! ''),
+            same    => $here eq ($kv.value<digest> // ''),
+        ));
     }
     for (%p<skills> // {}).sort(*.key) -> $kv {
         my $d = (try installed-skill($home, $kv.key)) // Any;
-        @rows.push(%( kind => 'skill', id => $kv.key, version => ($kv.value<version> // ''), digest => ($kv.value<digest> // ''),
-            here => (($d // {})<version> // ''), same => (($d // {})<digest> // '') eq ($kv.value<digest> // '') ));
+        @rows.push(%(
+            kind    => 'skill',
+            id      => $kv.key,
+            version => ($kv.value<version> // ''),
+            digest  => ($kv.value<digest> // ''),
+            here    => (($d // {})<version> // ''),
+            same    => (($d // {})<digest> // '') eq ($kv.value<digest> // ''),
+        ));
     }
     @rows;
 }
@@ -3094,32 +3178,64 @@ my sub say-project-pins(Env $env, Str $root, @rows --> Int) {
     my @l = header('trust project', $root), '';
     @l.push: '  nothing is pinned for this project yet' unless @rows;
     for @rows -> %r {
-        @l.push: sprintf('  %s %-6s %-26s %-8s %s', (%r<same> ?? glyph('yes') !! glyph('no')), %r<kind>, %r<id>, %r<version>,
-            %r<same> ?? 'the same here' !! %r<here> eq '' ?? 'not here' !! "here it is {%r<here>}, with other content");
+        my $mark = %r<same> ?? glyph('yes') !! glyph('no');
+        @l.push: sprintf('  %s %-6s %-26s %-8s %s', $mark, %r<kind>, %r<id>, %r<version>, how-the-pin-stands-here(%r));
     }
     @l.push: '';
-    my $off = @rows.first({ !.<same> });
-    @l.push: !@rows ?? next-text('pin the agent this project is worked on with', '321 trust project pin <agent>')
-        !! $off.defined ?? next-text('get the pinned version here, or change the pin with the team: runs with it are refused until they agree', '321 trust show')
-        !! all-well('pinned', "{many-of(@rows.elems, 'pin')} in .321/pins.json match what is here; commit the file to share them.");
+    @l.push: after-the-project-pins(@rows);
     learn-say($env, @l);
     return 0;
+}
+
+#| What a pin's row says of the copy here: the same, missing, or other content.
+my sub how-the-pin-stands-here(%r --> Str) {
+    return 'the same here' if %r<same>;
+    return 'not here' if %r<here> eq '';
+    "here it is {%r<here>}, with other content";
+}
+
+#| The step after the pins: pin an agent, settle a pin that differs, or all is well.
+my sub after-the-project-pins(@rows) {
+    return next-text('pin the agent this project is worked on with', '321 trust project pin <agent>') unless @rows;
+    return next-text(
+        'get the pinned version here, or change the pin with the team: runs with it are refused until they agree',
+        '321 trust show',
+    ) if @rows.first({ !.<same> }).defined;
+    all-well('pinned',
+        "{many-of(@rows.elems, 'pin')} in .321/pins.json match what is here; commit the file to share them.");
 }
 
 #| `321 trust project [pin AGENT]`: what this project pins (.321/pins.json), beside what is here.
 my sub trust-project(Env $env, Global $g, Config $cfg, @args --> Int) {
     my ($root, $kind) = resolve-workspace($g.workspace);
-    if $root eq '' { $env.stderr.say('321: this is not inside a project: there is no directory to keep pins in'); return EXIT-USAGE }
+    if $root eq '' {
+        $env.stderr.say('321: this is not inside a project: there is no directory to keep pins in');
+        return EXIT-USAGE;
+    }
     my $home = home-of($env);
     my @rest = @args[1 .. *].grep({ $_ ne '--plain' && $_ ne '--json' && $_ ne '--brief' });
     if @rest && @rest[0] eq 'pin' {
         my $refused = pin-for-the-project($env, $g, $cfg, $root, $home, @rest);
         return $refused if $refused.defined;
     }
-    elsif @rest { return usage-error($env, 'trust', "it is project, or project pin AGENT, not 'project {@rest[0]}'") }
+    elsif @rest {
+        return usage-error($env, 'trust', "it is project, or project pin AGENT, not 'project {@rest[0]}'");
+    }
     my @rows = project-pin-rows($cfg, $g, $home, read-project-pins($root));
-    if $g.json-out || so @args.first('--json') { $env.stdout.say(encode-json-pretty(%( schema => 'project-pins-status.v1', project => $root, file => project-pins-file($root).Str, pins => [ |@rows ] ))); return 0 }
-    if $g.brief || so @args.first('--brief') { $env.stdout.say(brief-line('pin', .<kind>, .<id>, .<version>, (.<same> ?? 'same' !! 'differs'), .<here>)) for @rows; return 0 }
+    if $g.json-out || so @args.first('--json') {
+        $env.stdout.say(encode-json-pretty(%(
+            schema  => 'project-pins-status.v1',
+            project => $root,
+            file    => project-pins-file($root).Str,
+            pins    => [ |@rows ],
+        )));
+        return 0;
+    }
+    if $g.brief || so @args.first('--brief') {
+        $env.stdout.say(brief-line('pin', .<kind>, .<id>, .<version>, (.<same> ?? 'same' !! 'differs'), .<here>))
+            for @rows;
+        return 0;
+    }
     say-project-pins($env, $root, @rows);
 }
 
@@ -3138,11 +3254,15 @@ my sub trust-check(Env $env, Global $g, Config $cfg, @args --> Int) {
     # each row says in words what its mark means, so no legend is needed
     my $wide = @rows.map({ .[1].chars }).max // 10;
     for @rows -> @r {
-        $w.say(sprintf('%s %-*s  %-12s %s', (@r[0] eq 'loads' ?? glyph('yes') !! glyph('no')), $wide, @r[1], @r[2], @r[0] eq 'loads' ?? 'loads as pinned' !! "did not load: {@r[3]}"));
+        my $loads = @r[0] eq 'loads';
+        my $mark  = $loads ?? glyph('yes') !! glyph('no');
+        my $said  = $loads ?? 'loads as pinned' !! "did not load: {@r[3]}";
+        $w.say(sprintf('%s %-*s  %-12s %s', $mark, $wide, @r[1], @r[2], $said));
     }
     $w.say('');
     if @failed {
-        $w.print(say-next(@failed.map({ "fix the pin for $_ in {$cfg.path}; the digest or path is what usually moved" }), :then('321 trust check')));
+        my @fixes = @failed.map({ "fix the pin for $_ in {$cfg.path}; the digest or path is what usually moved" });
+        $w.print(say-next(@fixes, :then('321 trust check')));
         return EXIT-FAILED;
     }
     $w.say(next-text('see them as a list', '321 agents'));
@@ -3184,7 +3304,10 @@ my sub network-meaning(Str $n --> Str) {
     given $n eq '' ?? NETWORK-PROVIDER-ONLY !! $n {
         when NETWORK-OPEN { 'an agent may use the network as it works' }
         when NETWORK-NONE { 'an agent reaches nothing, its model provider included' }
-        default { 'an agent reaches only its model provider; a shell it is granted cannot be kept off the network, so a run with shell.run needs a harness that can, or --network open' }
+        default {
+            'an agent reaches only its model provider; a shell it is granted cannot be kept off the network, '
+                ~ 'so a run with shell.run needs a harness that can, or --network open'
+        }
     }
 }
 
@@ -3196,24 +3319,10 @@ my sub network-meaning(Str $n --> Str) {
 sub trust-network(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $w = $env.stdout;
     my $was = ((($cfg.policy // {})<limits> // {})<network> // '').Str;
-    if $want eq '' {
-        if $g.brief { $w.say(brief-line('network', $was eq '' ?? NETWORK-PROVIDER-ONLY !! $was, $was eq '' ?? 'default' !! 'set', $cfg.display-path)); return 0 }
-        $w.say(header('trust network', network-standing($was)));
-        $w.say('');
-        $w.say($_) for flat row-lines('standing:', network-standing($was)), row-lines('means:', network-meaning($was)), row-lines('file:', $cfg.display-path);
-        $w.say('');
-        $w.say(next-text('widen it for every run started here, or narrow it', '321 trust network open'));
-        return 0;
-    }
+    return say-the-network-standing($env, $g, $cfg, $was) if $want eq '';
     return usage-error($env, 'trust', "network is none, provider_only or open, not '$want'")
         unless is-in($want, [NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN]);
-    if $want eq $was {
-        if $g.brief { $w.say(brief-line('network', $want, 'unchanged', $cfg.display-path)); return 0 }
-        $w.say(header('trust network', "$want already"));
-        $w.say('');
-        $w.say($_) for flat row-lines('standing:', $want), row-lines('means:', network-meaning($want)), row-lines('file:', $cfg.display-path);
-        return 0;
-    }
+    return say-the-network-unchanged($env, $g, $cfg, $want) if $want eq $was;
     my %doc = $cfg.doc;
     %doc<schema> = SCHEMA-TRUST-CONFIG if (%doc<schema> // '') eq '';
     %doc<policy> = {} unless %doc<policy> ~~ Associative;
@@ -3225,18 +3334,51 @@ sub trust-network(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $agent = $cfg.aliases.keys.sort.head // '<agent>';
     $w.say(header('trust network', "$want, was {network-standing($was)}"));
     $w.say('');
-    $w.say($_) for flat row-lines('standing:', $want), row-lines('means:', network-meaning($want)), row-lines('file:', $path.Str);
+    $w.say($_) for flat row-lines('standing:', $want),
+                        row-lines('means:', network-meaning($want)),
+                        row-lines('file:', $path.Str);
     $w.say('');
-    $w.say('Every run started here takes it: at the shell, with 321 start, and from Mission Control. One run is still narrowed with --network before the agent\'s name. A package another system issues carries its own.');
+    $w.say('Every run started here takes it: at the shell, with 321 start, and from Mission Control. '
+        ~ 'One run is still narrowed with --network before the agent\'s name. '
+        ~ 'A package another system issues carries its own.');
     $w.say('');
     $w.say(next-text('ask an agent, and it has the network', "321 $agent <request...>"));
     0;
 }
 
+#| `321 trust network` with no word after it: the network runs started here get, and what it means.
+my sub say-the-network-standing(Env $env, Global $g, Config $cfg, Str $was --> Int) {
+    my $w = $env.stdout;
+    my ($network, $set) = $was eq '' ?? (NETWORK-PROVIDER-ONLY, 'default') !! ($was, 'set');
+    if $g.brief { $w.say(brief-line('network', $network, $set, $cfg.display-path)); return 0 }
+    $w.say(header('trust network', network-standing($was)));
+    $w.say('');
+    $w.say($_) for flat row-lines('standing:', network-standing($was)),
+                        row-lines('means:', network-meaning($was)),
+                        row-lines('file:', $cfg.display-path);
+    $w.say('');
+    $w.say(next-text('widen it for every run started here, or narrow it', '321 trust network open'));
+    return 0;
+}
+
+#| `321 trust network` set to what it already is: nothing is written.
+my sub say-the-network-unchanged(Env $env, Global $g, Config $cfg, Str $want --> Int) {
+    my $w = $env.stdout;
+    if $g.brief { $w.say(brief-line('network', $want, 'unchanged', $cfg.display-path)); return 0 }
+    $w.say(header('trust network', "$want already"));
+    $w.say('');
+    $w.say($_) for flat row-lines('standing:', $want),
+                        row-lines('means:', network-meaning($want)),
+                        row-lines('file:', $cfg.display-path);
+    return 0;
+}
+
 my sub now-standing(Int $n --> Str) { $n > 0 ?? "$n at once" !! 'no limit (the default)' }
 my sub now-meaning(Int $n --> Str) {
-    $n > 0 ?? "an agent works on $n thing{$n == 1 ?? '' !! 's'} at once here; a run started past that waits its turn, oldest first"
-           !! 'an agent starts every run it is given at once; only two runs writing in one workspace wait for each other'
+    return 'an agent starts every run it is given at once; only two runs writing in one workspace wait for each other'
+        unless $n > 0;
+    "an agent works on $n thing{$n == 1 ?? '' !! 's'} at once here; "
+        ~ 'a run started past that waits its turn, oldest first';
 }
 
 #| `321 trust now [N|none]`: how many runs of one agent work at once
@@ -3245,25 +3387,11 @@ my sub now-meaning(Int $n --> Str) {
 sub trust-now(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $w = $env.stdout;
     my $was = ((($cfg.policy // {})<now>) // 0).Int;
-    if $want eq '' {
-        if $g.brief { $w.say(brief-line('now', $was > 0 ?? $was.Str !! 'none', $was > 0 ?? 'set' !! 'default', $cfg.display-path)); return 0 }
-        $w.say(header('trust now', now-standing($was)));
-        $w.say('');
-        $w.say($_) for flat row-lines('standing:', now-standing($was)), row-lines('means:', now-meaning($was)), row-lines('file:', $cfg.display-path);
-        $w.say('');
-        $w.say(next-text('have each agent finish one thing before the next', '321 trust now 1'));
-        return 0;
-    }
+    return say-how-many-at-once($env, $g, $cfg, $was) if $want eq '';
     return usage-error($env, 'trust', "now is a number of runs, 1 or more, or none; not '$want'")
         unless $want eq 'none' || ($want ~~ /^ \d+ $/ && $want.Int >= 1);
     my $n = $want eq 'none' ?? 0 !! $want.Int;
-    if $n == $was {
-        if $g.brief { $w.say(brief-line('now', $n > 0 ?? $n.Str !! 'none', 'unchanged', $cfg.display-path)); return 0 }
-        $w.say(header('trust now', "{now-standing($n)} already"));
-        $w.say('');
-        $w.say($_) for flat row-lines('standing:', now-standing($n)), row-lines('means:', now-meaning($n)), row-lines('file:', $cfg.display-path);
-        return 0;
-    }
+    return say-how-many-at-once-unchanged($env, $g, $cfg, $n) if $n == $was;
     my %doc = $cfg.doc;
     %doc<schema> = SCHEMA-TRUST-CONFIG if (%doc<schema> // '') eq '';
     %doc<policy> = {} unless %doc<policy> ~~ Associative;
@@ -3274,12 +3402,42 @@ sub trust-now(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     if $g.brief { $w.say(brief-line('now', $n > 0 ?? $n.Str !! 'none', 'set', $path.Str)); return 0 }
     $w.say(header('trust now', "{now-standing($n)}, was {now-standing($was)}"));
     $w.say('');
-    $w.say($_) for flat row-lines('standing:', now-standing($n)), row-lines('means:', now-meaning($n)), row-lines('file:', $path.Str);
+    $w.say($_) for flat row-lines('standing:', now-standing($n)),
+                        row-lines('means:', now-meaning($n)),
+                        row-lines('file:', $path.Str);
     $w.say('');
-    $w.say('It holds for runs started here from now on: with 321 start and from Mission Control. A run already going is not touched, and a package another system issues is hosted as it stands.');
+    $w.say('It holds for runs started here from now on: with 321 start and from Mission Control. '
+        ~ 'A run already going is not touched, and a package another system issues is hosted as it stands.');
     $w.say('');
     $w.say(next-text('see who is working and who waits', '321 tui'));
     0;
+}
+
+#| `321 trust now` with no word after it: how many runs work at once here, and what that means.
+my sub say-how-many-at-once(Env $env, Global $g, Config $cfg, Int $was --> Int) {
+    my $w = $env.stdout;
+    my ($limit, $set) = $was > 0 ?? ($was.Str, 'set') !! ('none', 'default');
+    if $g.brief { $w.say(brief-line('now', $limit, $set, $cfg.display-path)); return 0 }
+    $w.say(header('trust now', now-standing($was)));
+    $w.say('');
+    $w.say($_) for flat row-lines('standing:', now-standing($was)),
+                        row-lines('means:', now-meaning($was)),
+                        row-lines('file:', $cfg.display-path);
+    $w.say('');
+    $w.say(next-text('have each agent finish one thing before the next', '321 trust now 1'));
+    return 0;
+}
+
+#| `321 trust now` set to what it already is: nothing is written.
+my sub say-how-many-at-once-unchanged(Env $env, Global $g, Config $cfg, Int $n --> Int) {
+    my $w = $env.stdout;
+    if $g.brief { $w.say(brief-line('now', $n > 0 ?? $n.Str !! 'none', 'unchanged', $cfg.display-path)); return 0 }
+    $w.say(header('trust now', "{now-standing($n)} already"));
+    $w.say('');
+    $w.say($_) for flat row-lines('standing:', now-standing($n)),
+                        row-lines('means:', now-meaning($n)),
+                        row-lines('file:', $cfg.display-path);
+    return 0;
 }
 
 #| The standing policy in words, never as a document: what stands
@@ -3296,7 +3454,8 @@ sub policy-text(%policy --> Str) {
     my @adapters = (%policy<adapters> // {}).keys.sort;
     @parts.push("adapter settings for {@adapters.join(', ')}") if @adapters;
     my ($stores, $bad) = knowledge-stores(%policy);
-    @parts.push("knowledge: " ~ @$stores.map({ "{.<name>} for {many-of(@(.<places>).elems, 'place')}" }).join(', ')) if @$stores;
+    my @knowledge = @$stores.map({ "{.<name>} for {many-of(@(.<places>).elems, 'place')}" });
+    @parts.push("knowledge: " ~ @knowledge.join(', ')) if @$stores;
     @parts.push("knowledge not read: {@$bad.join('; ')}") if @$bad;
     @parts.join('; ');
 }
@@ -3304,7 +3463,12 @@ sub policy-text(%policy --> Str) {
 #| `321 doctor --json`: the adapters, the tools and the trust file as a document.
 my sub doctor-as-a-document(Env $env --> Int) {
     my $cfg = try trust-of($env);
-    my %trust = $! ?? %( error => $!.message ) !! %( path => $cfg.path, exists => $cfg.path.IO.e, packages => $cfg.configured.elems, policy => $cfg.policy );
+    my %trust = $! ?? %( error => $!.message ) !! %(
+        path     => $cfg.path,
+        exists   => $cfg.path.IO.e,
+        packages => $cfg.configured.elems,
+        policy   => $cfg.policy,
+    );
     my @bindings;
     with $env.adapters.get('procedure') -> $p { @bindings = $p.bindings if $p ~~ ProcedureAdapter }
     my %d = doctor-document($env.adapters, @bindings, %trust);
@@ -3320,7 +3484,13 @@ my sub doctor-as-a-document(Env $env --> Int) {
     # Whether iz4 can really be driven is asked of iz4, not inferred from
     # a file being on PATH.
     my %probe = IZ4.new.probe;
-    %d<iz4> = %( binary => %probe<binary>, drivable => %probe<drivable>, applied => %probe<drivable>, reason => %probe<reason>, tool => %probe<tool> );
+    %d<iz4> = %(
+        binary   => %probe<binary>,
+        drivable => %probe<drivable>,
+        applied  => %probe<drivable>,
+        reason   => %probe<reason>,
+        tool     => %probe<tool>,
+    );
     $env.stdout.say(encode-json-pretty(%d));
     $! ?? EXIT-FAILED !! 0;
 }
@@ -3339,9 +3509,24 @@ my sub how-an-adapter-stands($a --> Hash) {
              ~ ($a.controls.elems > 0 ?? ", {@ce.elems} of {controls().elems} controls" !! '')
              ~ ($a.note ne '' ?? "; {$a.note}" !! '')
              ~ (features().map({ $a.lacks($_) }).grep(* ne '').unique.map({ "; $_" }).join);
-    %( name => $a.name, available => $det.available,
-        where => ($det.available ?? ($det.version eq 'built-in' ?? 'built in' !! $det.version) !! "not here: {$det.reason}"),
-        what => $what, yes => @yes, no => @no, ce => @ce, ca => @ca, cn => @cn, harness => ($a.controls.elems > 0) );
+    %(
+        name      => $a.name,
+        available => $det.available,
+        where     => where-an-adapter-is($det),
+        what      => $what,
+        yes       => @yes,
+        no        => @no,
+        ce        => @ce,
+        ca        => @ca,
+        cn        => @cn,
+        harness   => ($a.controls.elems > 0),
+    );
+}
+
+#| Where doctor says an adapter is: its version, built in, or why it is not here.
+my sub where-an-adapter-is($det) {
+    return "not here: {$det.reason}" unless $det.available;
+    $det.version eq 'built-in' ?? 'built in' !! $det.version;
 }
 
 #| A tool a procedure is bound to, as doctor shows it.
@@ -3353,7 +3538,12 @@ my sub how-a-tool-stands(Str $name, $t --> Hash) {
             !! $t.exec ~~ EngineExecutor ?? "execute enabled on {$t.exec.allowed-targets.join(', ')} (DP_EXECUTE)"
             !! 'execute not enabled here (DP_EXECUTE unset)';
     }
-    %( name => $name, where => $where, what => $what, ops => $t.ops.map({ "{.name} ({.capability})" }).List );
+    %(
+        name  => $name,
+        where => $where,
+        what  => $what,
+        ops   => $t.ops.map({ "{.name} ({.capability})" }).List,
+    );
 }
 
 my sub the-tools-bound-here(Env $env --> List) {
@@ -3365,12 +3555,22 @@ my sub the-tools-bound-here(Env $env --> List) {
 #| iz4 as doctor shows it: whether it can really be driven is asked of
 #| iz4, not inferred from a file being on PATH.
 my sub how-iz4-stands(%probe --> Hash) {
-    %( name => 'iz4',
+    %(
+        name  => 'iz4',
         where => (%probe<binary> ne '' ?? %probe<binary> !! 'not on PATH'),
-        what  => (%probe<drivable> ?? "{%probe<tool>.subst(/^ 'iz4/' /, '')}, drivable: applied to model-driven runs in a workspace that keeps an IZ4"
-               !! %probe<binary> ne '' ?? "cannot be driven: {%probe<reason>}; an IZ4 here is reported, not applied"
-               !! 'an IZ4 in a workspace is reported on the receipt, not applied'),
-        ops => () );
+        what  => what-iz4-does-here(%probe),
+        ops   => (),
+    );
+}
+
+#| What doctor says of iz4 here: applied where it can be driven, otherwise only reported.
+my sub what-iz4-does-here(%probe --> Str) {
+    if %probe<drivable> {
+        my $tool = %probe<tool>.subst(/^ 'iz4/' /, '');
+        return "$tool, drivable: applied to model-driven runs in a workspace that keeps an IZ4";
+    }
+    return "cannot be driven: {%probe<reason>}; an IZ4 here is reported, not applied" if %probe<binary> ne '';
+    'an IZ4 in a workspace is reported on the receipt, not applied';
 }
 
 #| What `321 doctor` found on this machine, looked at once: a row for
@@ -3406,9 +3606,12 @@ my class DoctorSaid {
     }
 
     method say-the-records(--> Int) {
-        $!w.say(brief-line('adapter', .<name>, (.<available> ?? 'available' !! 'unavailable'), .<where>, .<what>)) for @!adapters;
+        $!w.say(brief-line('adapter', .<name>, (.<available> ?? 'available' !! 'unavailable'), .<where>, .<what>))
+            for @!adapters;
         $!w.say(brief-line('tool', .<name>, .<where>, .<what>)) for @!tools;
-        $!w.say($!trust-err ne '' ?? brief-line('trust', '', $!trust-err) !! brief-line('trust', $!cfg.path.Str, $!cfg.configured.elems));
+        $!w.say($!trust-err ne ''
+            ?? brief-line('trust', '', $!trust-err)
+            !! brief-line('trust', $!cfg.path.Str, $!cfg.configured.elems));
         $!trust-err ne '' ?? EXIT-FAILED !! 0;
     }
 
@@ -3423,7 +3626,8 @@ my class DoctorSaid {
 
     method say-the-adapters {
         my $here = @!adapters.grep(*<available>).elems;
-        $!w.say($_) for flat row-lines('adapters:', "$here of {@!adapters.elems} here; a harness runs a model, the rest run without one");
+        my $how-many = "$here of {@!adapters.elems} here; a harness runs a model, the rest run without one";
+        $!w.say($_) for flat row-lines('adapters:', $how-many);
         # the version column is as wide as its longest entry, so a reason never runs into what follows
         my $where-wide = (@!adapters.map(*<where>.chars).max // 0) max 22;
         for @!adapters -> %a {
@@ -3447,7 +3651,8 @@ my class DoctorSaid {
         my $path-wide = @!tools.map(*<where>.chars).max // 10;
         for @!tools -> %t {
             $!w.say(sprintf('  %-*s  %-*s   %s', $!wide, %t<name>, $path-wide, %t<where>, %t<what>).trim-trailing);
-            $!w.say(sprintf('  %-*s    %-13s %s', $!wide, '', 'operations:', %t<ops>.join(', '))) if $!verbose && %t<ops>;
+            $!w.say(sprintf('  %-*s    %-13s %s', $!wide, '', 'operations:', %t<ops>.join(', ')))
+                if $!verbose && %t<ops>;
         }
         $!w.say('');
     }
@@ -3464,12 +3669,17 @@ my class DoctorSaid {
             !! "no file at {$!cfg.path}; only --package-dir packages can run");
         $!w.say($_) for flat row-lines('policy:', policy-text($!cfg.policy // {}));
         $!w.say('');
-        $!w.say($!cfg.configured.elems ?? next-text('see who you can ask', '321 agents') !! next-text('configure an agent', '321 help trust'));
-        $!w.say(next-text('what each adapter enforces, feature by feature', '321 doctor --verbose').subst(/^ 'next:'/, 'then:')) unless $!verbose;
+        $!w.say($!cfg.configured.elems
+            ?? next-text('see who you can ask', '321 agents')
+            !! next-text('configure an agent', '321 help trust'));
+        my $then-verbose = next-text('what each adapter enforces, feature by feature', '321 doctor --verbose');
+        $!w.say($then-verbose.subst(/^ 'next:'/, 'then:')) unless $!verbose;
         my @harness-here = @!adapters.grep({ .<harness> && .<available> });
         if @harness-here && %!probe<drivable> && $!cfg.configured.elems {
+            my $harnesses = @harness-here.map(*<name>).join(', ');
+            my $agents    = many-of($!cfg.configured.elems, 'agent');
             $!w.say('');
-            $!w.say(all-well('here', "{@harness-here.map(*<name>).join(', ')} to run a model, iz4 to hold it to an IZ4, and {many-of($!cfg.configured.elems, 'agent')} to ask."));
+            $!w.say(all-well('here', "$harnesses to run a model, iz4 to hold it to an IZ4, and $agents to ask."));
         }
         0;
     }
@@ -3478,7 +3688,9 @@ my class DoctorSaid {
 sub cmd-doctor(Env $env, Global $g, @args --> Int) {
     my $json = is-in('--json', @args);
     my $verbose = is-in('--verbose', @args);
-    for @args.grep({ $_ ne '--json' | '--verbose' }) -> $a { return usage-error($env, 'doctor', "it takes --verbose, --json and --brief, not '$a'") }
+    for @args.grep({ $_ ne '--json' | '--verbose' }) -> $a {
+        return usage-error($env, 'doctor', "it takes --verbose, --json and --brief, not '$a'");
+    }
     return doctor-as-a-document($env) if $json;
     DoctorSaid.new(:$env, :$g, :$verbose).answer;
 }
@@ -3495,9 +3707,11 @@ sub harness-adapters(Env $env --> List) {
 #| hook (Codex, and those driven through ACP).  Each with why.
 sub unwired-harnesses(Env $env --> List) {
     # a harness that is installed counts, logged in or not: the gap is there either way
+    my $why = 'runs under 321, but nothing checks the turn end: 321 cannot wire hooks into it yet';
     my @out = $env.adapters.all.grep({ .controls.elems == 0 })
-        .map({ $_ => .detect }).grep({ .value.version ne 'built-in' && !.value.reason.contains('not on PATH') })
-        .map({ %( harness => .key.name, why => 'runs under 321, but nothing checks the turn end: 321 cannot wire hooks into it yet' ) });
+        .map({ $_ => .detect })
+        .grep({ .value.version ne 'built-in' && !.value.reason.contains('not on PATH') })
+        .map({ %( harness => .key.name, why => $why ) });
     @out.List;
 }
 
@@ -3540,17 +3754,22 @@ my sub harness-as-detected($a, Str $workspace --> Hash) {
     my %c = $a.controls;
     my $path = $a.wiring-path;
     %(
-        harness => $a.name, detected => $det.available, version => $det.version, reason => $det.reason,
-        wiring => $path, configured => ($path ne '' && $workspace.IO.add($path).e),
-        controls => %( controls().map({ $_ => control-strength(%c, $_) }) ),
-        headless => %( controls().map({ $_ => control-strength($a.headless-controls, $_) }) ),
+        harness    => $a.name,
+        detected   => $det.available,
+        version    => $det.version,
+        reason     => $det.reason,
+        wiring     => $path,
+        configured => ($path ne '' && $workspace.IO.add($path).e),
+        controls   => %( controls().map({ $_ => control-strength(%c, $_) }) ),
+        headless   => %( controls().map({ $_ => control-strength($a.headless-controls, $_) }) ),
     );
 }
 
 #| One row for a harness; the controls it offers a controller are --verbose.
 my sub say-a-detected-harness($w, $wide, %r, $verbose) {
     my $wiring = %r<wiring> eq '' ?? '' !! %r<configured> ?? "wired at {%r<wiring>}" !! "{%r<wiring>} (none yet)";
-    $w.say(sprintf('  %-*s  %-22s %s', $wide, %r<harness>, (%r<detected> ?? "detected {%r<version>}" !! 'not detected'), $wiring).trim-trailing);
+    my $detected = %r<detected> ?? "detected {%r<version>}" !! 'not detected';
+    $w.say(sprintf('  %-*s  %-22s %s', $wide, %r<harness>, $detected, $wiring).trim-trailing);
     $w.say(sprintf('  %-*s  %s', $wide, '', %r<reason>)) if !%r<detected> && %r<reason> ne '';
     return unless $verbose;
     my @yes = controls().grep({ %r<controls>{$_} eq STRENGTH-ENFORCES });
@@ -3575,7 +3794,8 @@ my sub say-harness-detect(Env $env, Str $workspace, @records, $verbose --> Int) 
     $w.say(@here
         ?? next-text('see what the IZ4 here is held by, harness by harness', '321 iz4 status')
         !! next-text('install a harness 321 knows, then look again', '321 harness detect'));
-    $w.say(next-text('the controls each harness offers a controller', '321 harness detect --verbose').subst(/^ 'next:'/, 'then:')) unless $verbose;
+    my $then-verbose = next-text('the controls each harness offers a controller', '321 harness detect --verbose');
+    $w.say($then-verbose.subst(/^ 'next:'/, 'then:')) unless $verbose;
     0;
 }
 
@@ -3584,17 +3804,30 @@ sub cmd-harness(Env $env, Global $g, @args --> Int) {
     return cmd-harness-versions($env, $g, @args) if @args && @args[0] eq 'check' | 'pin' | 'rollback';
     return cmd-harness-recommend($env, $g, @args[1 .. *]) if @args && @args[0] eq 'recommend';
     return cmd-harness-notes($env, $g, @args[1 .. *]) if @args && @args[0] eq 'notes';
-    return usage-error($env, 'harness detect', @args ?? "there is no 'harness {@args[0]}'" !! 'say what to do: detect, can, notes, recommend, check, pin or rollback') if !@args || @args[0] ne 'detect';
+    return usage-error($env, 'harness detect', @args
+        ?? "there is no 'harness {@args[0]}'"
+        !! 'say what to do: detect, can, notes, recommend, check, pin or rollback'
+    ) if !@args || @args[0] ne 'detect';
     my ($workspace, $, $json, $, $verbose) = try parse-harness-options($env, $g, @args[1 .. *], 'harness detect');
     if $! { return usage-error($env, 'harness detect', $!.message) }
     my @records = harness-adapters($env).map({ harness-as-detected($_, $workspace) });
     if $json {
-        $env.stdout.say(encode-json-pretty(%( schema => 'harness-detect.v1', workspace => $workspace.IO.absolute, harnesses => @records )));
+        $env.stdout.say(encode-json-pretty(%(
+            schema    => 'harness-detect.v1',
+            workspace => $workspace.IO.absolute,
+            harnesses => @records,
+        )));
         return 0;
     }
     my $w = $env.stdout;
     if $g.brief {
-        $w.say(brief-line(.<harness>, (.<detected> ?? 'detected' !! 'not detected'), .<version>, .<wiring>, (.<configured> ?? 'wired' !! 'not wired'))) for @records;
+        $w.say(brief-line(
+            .<harness>,
+            (.<detected> ?? 'detected' !! 'not detected'),
+            .<version>,
+            .<wiring>,
+            (.<configured> ?? 'wired' !! 'not wired'),
+        )) for @records;
         return 0;
     }
     say-harness-detect($env, $workspace, @records, $verbose);
@@ -3608,21 +3841,49 @@ my sub models-a-harness-reaches($a, @models --> Hash) {
     my %m = $a.manifest;
     my $d = $a.detect;
     my @reach = models-for(@models, @(%m<providers> // [])).grep({ .access eq %m<access> });
-    %( harness => $a.name, available => $d.available, version => $d.version, reason => $d.reason,
-        access => %m<access>, efforts => [ |@(%m<efforts> // []) ], reportsUsd => so %m<reports><usd>, reportsTokens => so %m<reports><tokens>,
-        spendCap => so %m<spend-cap>,
-        models => [ @reach.map({ %( provider => .provider, id => .id, name => .label, tier => .tier, contextTokens => .context-tokens,
-            efforts => [ |.efforts ], priceIn => .price-in, priceOut => .price-out, priceAsOf => .price-as-of, source => .source ) }) ] );
+    %(
+        harness       => $a.name,
+        available     => $d.available,
+        version       => $d.version,
+        reason        => $d.reason,
+        access        => %m<access>,
+        efforts       => [ |@(%m<efforts> // []) ],
+        reportsUsd    => so %m<reports><usd>,
+        reportsTokens => so %m<reports><tokens>,
+        spendCap      => so %m<spend-cap>,
+        models        => [ @reach.map({ a-model-as-listed($_) }) ],
+    );
+}
+
+#| One model a harness reaches, as `321 models` lists it.
+my sub a-model-as-listed($m --> Hash) {
+    %(
+        provider      => $m.provider,
+        id            => $m.id,
+        name          => $m.label,
+        tier          => $m.tier,
+        contextTokens => $m.context-tokens,
+        efforts       => [ |$m.efforts ],
+        priceIn       => $m.price-in,
+        priceOut      => $m.price-out,
+        priceAsOf     => $m.price-as-of,
+        source        => $m.source,
+    );
 }
 
 my sub lines-on-a-harness-and-its-models(%r --> List) {
     my @l;
-    @l.push: "  {harness-label(%r<harness>)}" ~ (%r<version> ne '' ?? " {bare-version(%r<version>)}" !! '') ~ (%r<available> ?? '' !! "   not here: {%r<reason>}");
+    my $version  = %r<version> ne '' ?? " {bare-version(%r<version>)}" !! '';
+    my $not-here = %r<available> ?? '' !! "   not here: {%r<reason>}";
+    @l.push: "  {harness-label(%r<harness>)}" ~ $version ~ $not-here;
     for @(%r<models> // []) -> %m {
-        my $price = %m<priceIn>.defined ?? sprintf('$%.2f in, $%.2f out per million tokens', %m<priceIn>, %m<priceOut>) !! 'price not recorded';
+        my $price = %m<priceIn>.defined
+            ?? sprintf('$%.2f in, $%.2f out per million tokens', %m<priceIn>, %m<priceOut>)
+            !! 'price not recorded';
         @l.push: sprintf('    %-9s %-7s %s', %m<name>, %m<tier>, $price);
     }
-    @l.push: '    reports: ' ~ (%r<reportsUsd> ?? 'what a run cost' !! 'tokens, and no cost: a run there is priced as unknown');
+    @l.push: '    reports: '
+        ~ (%r<reportsUsd> ?? 'what a run cost' !! 'tokens, and no cost: a run there is priced as unknown');
     @l.push: '';
     @l.List;
 }
@@ -3631,7 +3892,8 @@ my sub say-models(Env $env, @rows, @skipped --> Int) {
     my @l = header('models', 'what a harness here can be asked for'), '';
     @l.append: lines-on-a-harness-and-its-models($_) for @rows;
     @l.push: '  no harness that runs a model is known to this 321', '' unless @rows;
-    @l.append: row-lines('prices:', 'list rates, for estimates only. What a run cost is on its receipt, as its harness reported it.');
+    @l.append: row-lines('prices:',
+        'list rates, for estimates only. What a run cost is on its receipt, as its harness reported it.');
     @l.append: row-lines('left out:', $_) for @skipped;
     @l.push: '';
     my $first = (try trust-of($env).aliases.keys.sort.head) // 'helper';
@@ -3651,30 +3913,52 @@ sub cmd-models(Env $env, Global $g, @args --> Int) {
     return usage-error($env, 'models', "there is no 'models {@a[0]}'") if @a;
     my $home = home-of($env);
     my ($models, $skipped) = catalogue($home);
-    my @rows = $env.adapters.all.grep({ @(.manifest<providers> // []) }).map({ models-a-harness-reaches($_, @$models) });
+    my @rows = $env.adapters.all
+        .grep({ @(.manifest<providers> // []) })
+        .map({ models-a-harness-reaches($_, @$models) });
     my $w = $env.stdout;
-    if $json { $w.say(encode-json-pretty(%( schema => 'models.v1', harnesses => [ |@rows ], skipped => [ |@$skipped ] ))); return 0 }
-    if $g.brief {
-        for @rows -> %r {
-            $w.say(brief-line('harness', %r<harness>, (%r<available> ?? 'ready' !! 'not here'), %r<version>, %r<reason>));
-            $w.say(brief-line('model', %r<harness>, .<name>, .<tier>, (.<priceIn> // '?'), (.<priceOut> // '?'), .<id>)) for @(%r<models> // []);
-        }
+    if $json {
+        $w.say(encode-json-pretty(%(
+            schema    => 'models.v1',
+            harnesses => [ |@rows ],
+            skipped   => [ |@$skipped ],
+        )));
         return 0;
     }
+    return say-the-models-briefly($w, @rows) if $g.brief;
     say-models($env, @rows, @$skipped);
+}
+
+#| The models for a pipe: a line for each harness, then one for each model it reaches.
+my sub say-the-models-briefly($w, @rows --> Int) {
+    for @rows -> %r {
+        $w.say(brief-line('harness', %r<harness>, (%r<available> ?? 'ready' !! 'not here'), %r<version>, %r<reason>));
+        $w.say(brief-line('model', %r<harness>, .<name>, .<tier>, (.<priceIn> // '?'), (.<priceOut> // '?'), .<id>))
+            for @(%r<models> // []);
+    }
+    return 0;
 }
 
 my sub say-the-notes-of-every-harness(Env $env, @l, @known, @notes --> Int) {
     for @known -> $h {
         my @n = @notes.grep({ .<harness> eq $h });
-        @l.append: row-lines(harness-label($h) ~ ':', @n ?? many-of(@n.elems, 'note') ~ ': ' ~ NOTE-KINDS.map(-> $k { my $c = @n.grep({ .<kind> eq $k }).elems; $c ?? "$c $k" !! Empty }).join(', ') !! 'none yet');
+        @l.append: row-lines(harness-label($h) ~ ':', notes-in-a-line(@n));
     }
     @l.push: '';
-    @l.append: row-lines('from:', 'harness documentation, the real harness asked made-up questions, and the benchmark. Never from a run of anyone\'s work.');
+    @l.append: row-lines('from:', 'harness documentation, the real harness asked made-up questions, and the benchmark. '
+        ~ 'Never from a run of anyone\'s work.');
     @l.push: '';
-    @l.push: next-text('read one harness\'s notes', "321 harness notes {@known.first({ my $h = $_; @notes.first({ .<harness> eq $h }) }) // 'claude_code'}");
+    my $first-noted = @known.first({ my $h = $_; @notes.first({ .<harness> eq $h }) }) // 'claude_code';
+    @l.push: next-text('read one harness\'s notes', "321 harness notes $first-noted");
     learn-say($env, @l);
     0;
+}
+
+#| One harness's notes in a line: how many, and how many of each kind.
+my sub notes-in-a-line(@n --> Str) {
+    return 'none yet' unless @n;
+    my @kinds = NOTE-KINDS.map(-> $k { my $c = @n.grep({ .<kind> eq $k }).elems; $c ?? "$c $k" !! Empty });
+    many-of(@n.elems, 'note') ~ ': ' ~ @kinds.join(', ');
 }
 
 my sub say-nothing-is-noted(Env $env, @l, Str $name --> Int) {
@@ -3705,14 +3989,25 @@ sub cmd-harness-notes(Env $env, Global $g, @args --> Int) {
     @a = @a.grep({ $_ ne '--json' });
     my $name = @a[0] // '';
     my @known = $env.adapters.all.grep({ !$env.adapters.hidden{.name} }).map(*.name);
-    return usage-error($env, 'harness notes', "there is no harness '$name' ({@known.join(', ')})") if $name ne '' && $name ∉ @known;
+    return usage-error($env, 'harness notes', "there is no harness '$name' ({@known.join(', ')})")
+        if $name ne '' && $name ∉ @known;
     my @notes = harness-notes($name);
-    if $json { $env.stdout.say(encode-json-pretty(%( schema => SCHEMA-HARNESS-NOTES, release => VERSION, notes => @notes ))); return 0 }
-    if $g.brief {
-        $env.stdout.say(brief-line(.<harness>, .<id>, .<kind>, .<source><kind>, (.<seen> // {})<version> // '', .<text>)) for @notes;
+    if $json {
+        $env.stdout.say(encode-json-pretty(%(
+            schema  => SCHEMA-HARNESS-NOTES,
+            release => VERSION,
+            notes   => @notes,
+        )));
         return 0;
     }
-    my @l = header('harness notes' ~ ($name ne '' ?? " $name" !! ''), many-of(@notes.elems, 'note') ~ " in 321 {VERSION}"), '';
+    if $g.brief {
+        $env.stdout.say(brief-line(
+            .<harness>, .<id>, .<kind>, .<source><kind>, (.<seen> // {})<version> // '', .<text>,
+        )) for @notes;
+        return 0;
+    }
+    my $title = 'harness notes' ~ ($name ne '' ?? " $name" !! '');
+    my @l = header($title, many-of(@notes.elems, 'note') ~ " in 321 {VERSION}"), '';
     return say-the-notes-of-every-harness($env, @l, @known, @notes) if $name eq '';
     return say-nothing-is-noted($env, @l, $name) unless @notes;
     say-the-notes-of-one-harness($env, @l, @notes);
@@ -3731,18 +4026,29 @@ my sub say-the-recommendation(Env $env, Str $name, %r, @refused --> Int) {
     @l.append: row-lines('why:', %r<why>);
     @l.push: '';
     for @(%r<harnesses> // []) -> %e {
-        my $said = %e<judged> == 0 ?? (%e<runs> == 0 ?? 'no runs of this agent' !! many-of(%e<runs>, 'run') ~ ', none judged')
-            !! "%e<accepted> of %e<judged> judged accepted" ~ (%e<corrected> ?? ", %e<corrected> corrected" !! '') ~ (%e<rejected> ?? ", %e<rejected> rejected" !! '')
-               ~ (%e<runs> > %e<judged> ?? "; {%e<runs> - %e<judged>} not judged" !! '');
-        my $cost = %e<pricedRuns> ?? 'about ' ~ usd-words(%e<medianUsd>) ~ ' a run' !! (%e<runs> ?? 'cost not reported' !! '');
+        my $said = how-its-runs-were-judged(%e);
+        my $cost = %e<pricedRuns> ?? 'about ' ~ usd-words(%e<medianUsd>) ~ ' a run'
+                !! %e<runs>       ?? 'cost not reported'
+                !!                   '';
         @l.append: row-lines(harness-label(%e<harness>) ~ ':', $said ~ ($cost ne '' ?? "; $cost" !! ''));
     }
     @l.append: row-lines('may not:', $_) for @refused;
     @l.push: '';
     @l.push: next-text('run it there', "321 --harness {%r<pick>} $name <request...>");
-    @l.push: 'then:  say what came of a run, so the next advice has more to go on: 321 outcome <run> accepted|rejected|corrected';
+    @l.push: 'then:  say what came of a run, so the next advice has more to go on: '
+        ~ '321 outcome <run> accepted|rejected|corrected';
     learn-say($env, @l);
     0;
+}
+
+#| What this agent's runs on one harness came to, in words: how many were judged, and how.
+my sub how-its-runs-were-judged(%e) {
+    return 'no runs of this agent' if %e<judged> == 0 && %e<runs> == 0;
+    return many-of(%e<runs>, 'run') ~ ', none judged' if %e<judged> == 0;
+    "%e<accepted> of %e<judged> judged accepted"
+        ~ (%e<corrected> ?? ", %e<corrected> corrected" !! '')
+        ~ (%e<rejected> ?? ", %e<rejected> rejected" !! '')
+        ~ (%e<runs> > %e<judged> ?? "; {%e<runs> - %e<judged>} not judged" !! '');
 }
 
 #| `321 harness recommend AGENT [request...]`: which harness this
@@ -3771,7 +4077,10 @@ sub cmd-harness-recommend(Env $env, Global $g, @args --> Int) {
     my @work = read-work($home, :days(90)).grep({ .agent eq $agent.id });
     my %r = recommend-harness(@may, @work);
     my @refused = @$rejections.map(*.Str);
-    if $json { $env.stdout.say(encode-json-pretty(%( |%r, agent => $agent.id, refused => @refused ))); return %r<pick> eq '' ?? EXIT-FAILED !! 0 }
+    if $json {
+        $env.stdout.say(encode-json-pretty(%( |%r, agent => $agent.id, refused => @refused )));
+        return %r<pick> eq '' ?? EXIT-FAILED !! 0;
+    }
     if $g.brief {
         $env.stdout.say(brief-line(%r<pick>, %r<basis>, %r<why>));
         return %r<pick> eq '' ?? EXIT-FAILED !! 0;
@@ -3781,7 +4090,15 @@ sub cmd-harness-recommend(Env $env, Global $g, @args --> Int) {
 
 my sub say-nothing-here-can-run-it(Env $env, Bool $json, Str $name, Str $request, $agent, $rejections --> Int) {
     my $w = $env.stdout;
-    if $json { $w.say(encode-json-pretty(%( schema => 'choice.v1', agent => $agent.id, plan => Any, rejected => [ @$rejections.map(*.Str) ] ))); return EXIT-FAILED }
+    if $json {
+        $w.say(encode-json-pretty(%(
+            schema   => 'choice.v1',
+            agent    => $agent.id,
+            plan     => Any,
+            rejected => [ @$rejections.map(*.Str) ],
+        )));
+        return EXIT-FAILED;
+    }
     my @l = header("choose $name", $request.subst(/\s+/, ' ', :g)), '';
     @l.push: "{glyph('no')} nothing here can run this as asked";
     @l.push: "  $_" for @$rejections.map(*.Str);
@@ -3796,21 +4113,22 @@ my sub row-on-earlier-runs($evidence --> List) {
     return () without $evidence;
     my %e = %$evidence;
     return () unless %e<usdRuns> > 0;
-    row-lines('earlier:', sprintf('about %s and %s a run, over %s that reported a cost', usd-words(%e<medianUsd>), duration-words(%e<medianSeconds>), many-of(%e<usdRuns>, 'comparable run'))).List;
+    my $earlier = sprintf('about %s and %s a run, over %s that reported a cost',
+        usd-words(%e<medianUsd>),
+        duration-words(%e<medianSeconds>),
+        many-of(%e<usdRuns>, 'comparable run'));
+    row-lines('earlier:', $earlier).List;
 }
 
 my sub say-the-choice(Env $env, Global $g, Str $name, Str $request, $agent, %p --> Int) {
     my @l = header("choose $name", $request.subst(/\s+/, ' ', :g)), subtitle('nothing was run', $agent.id), '';
     @l.append: row-lines('would run on:', plan-words(%p) ~ profile-note(%p));
-    @l.append: row-lines('harness:', harness-label(%p<harness>) ~ ((%p<harnessVersion> // '') ne '' ?? " {bare-version(%p<harnessVersion>)}" !! ''));
+    my $version = (%p<harnessVersion> // '') ne '' ?? " {bare-version(%p<harnessVersion>)}" !! '';
+    @l.append: row-lines('harness:', harness-label(%p<harness>) ~ $version);
     @l.append: row-lines('why:', $_) for @(%p<reasons> // []);
     @l.append: row-lines('set by you:', @(%p<overrides> // []).join(', ')) if @(%p<overrides> // []);
     @l.append: row-on-earlier-runs(%p<evidence>);
-    my @ladder = @(%p<ladder> // []);
-    my $max = %p<maxEscalations> // 0;
-    @l.append: row-lines('if harder:', @ladder && $max > 0
-        ?? "one step up to {@ladder[0]<profile>}, when " ~ (@(%p<escalateOn> // []).first('unmet_conditions') ?? 'the harness fails or a done condition is unmet' !! 'the harness fails') ~ '; ' ~ ($max == 1 ?? 'then it stops' !! "$max steps at most") ~ ', and never past the budget'
-        !! 'it does not climb: the choice was made by hand');
+    @l.append: row-lines('if harder:', how-the-plan-climbs(%p));
     @l.append: row-lines('not used:', "{harness-label(.<harness>)}: {.<why>}") for @(%p<considered> // []);
     @l.push: '';
     @l.push: next-text('run it', ('321', |$g.asked.argv, $name, $request).join(' '));
@@ -3819,13 +4137,26 @@ my sub say-the-choice(Env $env, Global $g, Str $name, Str $request, $agent, %p -
     0;
 }
 
+#| What a run on this plan does when the work proves harder: climbs a step, or stays where it was put.
+my sub how-the-plan-climbs(%p --> Str) {
+    my @ladder = @(%p<ladder> // []);
+    my $max = %p<maxEscalations> // 0;
+    return 'it does not climb: the choice was made by hand' unless @ladder && $max > 0;
+    my $when = @(%p<escalateOn> // []).first('unmet_conditions')
+        ?? 'the harness fails or a done condition is unmet'
+        !! 'the harness fails';
+    my $how-far = $max == 1 ?? 'then it stops' !! "$max steps at most";
+    "one step up to {@ladder[0]<profile>}, when $when; $how-far, and never past the budget";
+}
+
 #| `321 choose AGENT <request...>`: the plan a run would be pinned to,
 #| and why.  Nothing is run and nothing is recorded.
 sub cmd-choose(Env $env, Global $g, @args --> Int) {
     my @a = @args.grep({ $_ ne '--plain' });
     my $json = $g.json-out || so @a.first('--json');
     @a = @a.grep({ $_ ne '--json' });
-    return usage-error($env, 'choose', 'name an agent and say the request: 321 choose b1ll fix the failing test') if @a < 2;
+    return usage-error($env, 'choose', 'name an agent and say the request: 321 choose b1ll fix the failing test')
+        if @a < 2;
     my $name = @a[0];
     my $request = @a[1 .. *].join(' ').trim;
     my $cfg = try trust-of($env);
@@ -3840,16 +4171,26 @@ sub cmd-choose(Env $env, Global $g, @args --> Int) {
     my $want = try want-for($home, $agent, %wp, $g.asked);
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
     my @reqs = requirements($agent.manifest, %wp, @(%wp<capabilities><granted> // []));
-    my ($chosen, $plan, $rejections) = pin-plan($env.adapters, @reqs, package-policy($cfg.policy<adapters> // {}, %wp), $g.adapter, $want, models-here($home));
+    my $policy = package-policy($cfg.policy<adapters> // {}, %wp);
+    my ($chosen, $plan, $rejections) = pin-plan($env.adapters, @reqs, $policy, $g.adapter, $want, models-here($home));
     my $w = $env.stdout;
     return say-nothing-here-can-run-it($env, $json, $name, $request, $agent, $rejections) without $chosen;
-    if $json { $w.say(encode-json-pretty(%( schema => 'choice.v1', agent => $agent.id, plan => parse-json(to-wire('ExecutionPlan', load('ExecutionPlan', $plan))) ))); return 0 }
+    if $json {
+        $w.say(encode-json-pretty(%(
+            schema => 'choice.v1',
+            agent  => $agent.id,
+            plan   => parse-json(to-wire('ExecutionPlan', load('ExecutionPlan', $plan))),
+        )));
+        return 0;
+    }
     say-the-choice($env, $g, $name, $request, $agent, %$plan);
 }
 
 my sub duration-words($seconds --> Str) {
     my $s = ($seconds // 0).Int;
-    $s >= 3600 ?? sprintf('%dh %02dm', $s div 3600, ($s mod 3600) div 60) !! $s >= 60 ?? sprintf('%dm %02ds', $s div 60, $s mod 60) !! "{$s}s";
+    return sprintf('%dh %02dm', $s div 3600, ($s mod 3600) div 60) if $s >= 3600;
+    return sprintf('%dm %02ds', $s div 60, $s mod 60) if $s >= 60;
+    "{$s}s";
 }
 
 
@@ -3877,10 +4218,18 @@ my class HarnessVersions {
     method answer(--> Int) { $!sub eq 'check' ?? self.check !! self.promote-or-go-back }
 
     method check(--> Int) {
-        return usage-error($!env, 'harness check', "there is no harness '{@!a[0]}' here") if @!a && !self.named(@!a[0]).defined;
+        return usage-error($!env, 'harness check', "there is no harness '{@!a[0]}' here")
+            if @!a && !self.named(@!a[0]).defined;
         my @rows = (@!a ?? (self.named(@!a[0]),) !! @!adapters).map(-> $ad { self.how-it-fits($ad) });
-        if $!json { $!w.say(encode-json-pretty(%( schema => 'harness-check.v1', harnesses => [ |@rows ] ))); return 0 }
-        if $!g.brief { $!w.say(brief-line('harness', .<harness>, .<verdict>, .<installed>, .<promoted>, @(.<changed>).join(','))) for @rows; return 0 }
+        if $!json {
+            $!w.say(encode-json-pretty(%( schema => 'harness-check.v1', harnesses => [ |@rows ] )));
+            return 0;
+        }
+        if $!g.brief {
+            $!w.say(brief-line('harness', .<harness>, .<verdict>, .<installed>, .<promoted>, @(.<changed>).join(',')))
+                for @rows;
+            return 0;
+        }
         self.say-the-check(@rows);
     }
 
@@ -3895,23 +4244,21 @@ my class HarnessVersions {
         # only what its help has stopped naming since the promotion is news
         my %known = @(%k<undocumented> // []).map({ $_ => True });
         %c<changed> = [ @(%c<undocumented> // []).grep({ %c<promoted> eq '' || !%known{$_} }) ];
-        %c<verdict> = !%c<available> ?? 'not ready' !! @(%c<changed> // []) ?? 'look' !! %c<promoted> eq '' ?? 'fits, not promoted'
-            !! %c<promoted> eq %c<installed> ?? 'fits, promoted' !! 'fits, newer than promoted';
+        %c<verdict> = self!verdict-on(%c);
         %c;
+    }
+
+    #| The check's one word on a harness: not ready, look, or how it fits.
+    method !verdict-on(%c --> Str) {
+        return 'not ready' unless %c<available>;
+        return 'look' if @(%c<changed> // []);
+        return 'fits, not promoted' if %c<promoted> eq '';
+        %c<promoted> eq %c<installed> ?? 'fits, promoted' !! 'fits, newer than promoted';
     }
 
     method say-the-check(@rows --> Int) {
         my @l = header('harness check', 'the harnesses here against what 321 asks of them'), '';
-        for @rows -> %r {
-            my $mark = %r<verdict>.starts-with('fits') ?? glyph('yes') !! %r<verdict> eq 'look' ?? glyph('unknown') !! glyph('no');
-            @l.push: "  $mark {harness-label(%r<harness>)} {%r<installed>}".trim-trailing ~ (%r<available> ?? '' !! "   {%r<reason>}");
-            @l.push: '      ' ~ (@(%r<flags> // []) ?? "{@(%r<flags> // []).grep(*<documented>).elems} of {@(%r<flags> // []).elems} flags 321 passes are in its help" !! 'its help could not be read') if %r<available> || @(%r<flags> // []);
-            @l.push: "      not in its help: {@(%r<changed> // []).join(', ')} (a run may still take it; try one before promoting)" if @(%r<changed> // []);
-            @l.push: '      promoted: ' ~ (%r<promoted> eq '' ?? 'none yet' !! %r<promoted> ~ (%r<held> ?? ', and 321 runs that one' !! %r<promoted> eq %r<installed> ?? '' !! ', which is not what is installed now')
-                ~ (%r<previous> ne '' ?? "; before it {%r<previous>}" !! ''));
-            @l.push: "      kept on disk: {%r<beside>.keys.sort.join(', ')}" if %r<beside>.elems > 1;
-            @l.push: '';
-        }
+        @l.append: self!lines-on-one-harness($_) for @rows;
         my $new = @rows.first({ .<verdict> eq 'fits, not promoted' | 'fits, newer than promoted' | 'look' });
         @l.push: $new.defined
             ?? next-text('after a run on it that you accepted, promote it', "321 harness pin {$new<harness>}")
@@ -3920,8 +4267,41 @@ my class HarnessVersions {
         0;
     }
 
+    #| What the check says of one harness: its verdict, the flags its help
+    #| names, what it stopped naming, and what stands promoted.
+    method !lines-on-one-harness(%r --> List) {
+        my @flags   = @(%r<flags> // []);
+        my @changed = @(%r<changed> // []);
+        my $mark = %r<verdict>.starts-with('fits') ?? glyph('yes')
+                !! %r<verdict> eq 'look'           ?? glyph('unknown')
+                !!                                    glyph('no');
+        my $help = @flags
+            ?? "{@flags.grep(*<documented>).elems} of {@flags.elems} flags 321 passes are in its help"
+            !! 'its help could not be read';
+        my @l;
+        my $not-here = %r<available> ?? '' !! "   {%r<reason>}";
+        @l.push: "  $mark {harness-label(%r<harness>)} {%r<installed>}".trim-trailing ~ $not-here;
+        @l.push: '      ' ~ $help if %r<available> || @flags;
+        @l.push: "      not in its help: {@changed.join(', ')} (a run may still take it; try one before promoting)"
+            if @changed;
+        @l.push: '      promoted: ' ~ self!what-stands-promoted(%r);
+        @l.push: "      kept on disk: {%r<beside>.keys.sort.join(', ')}" if %r<beside>.elems > 1;
+        @l.push: '';
+        @l.List;
+    }
+
+    #| The version promoted for a harness, whether 321 holds it, and the one before.
+    method !what-stands-promoted(%r --> Str) {
+        return 'none yet' if %r<promoted> eq '';
+        my $which = %r<held> ?? ', and 321 runs that one'
+                 !! %r<promoted> eq %r<installed> ?? '' !! ', which is not what is installed now';
+        my $before = %r<previous> ne '' ?? "; before it {%r<previous>}" !! '';
+        %r<promoted> ~ $which ~ $before;
+    }
+
     method promote-or-go-back(--> Int) {
-        return usage-error($!env, "harness $!sub", 'name the harness: 321 harness ' ~ $!sub ~ ' claude_code') unless @!a;
+        return usage-error($!env, "harness $!sub", 'name the harness: 321 harness ' ~ $!sub ~ ' claude_code')
+            unless @!a;
         my $ad = self.named(@!a[0]);
         return usage-error($!env, "harness $!sub", "there is no harness '{@!a[0]}' here") without $ad;
         my $refused = $!sub eq 'pin' ?? self.promote-one($ad) !! self.go-back-one($ad);
@@ -3933,10 +4313,14 @@ my class HarnessVersions {
     method promote-one($ad) {
         my %c = contract-check($ad);
         my $version = (@!a[1] // %c<installed>).Str;
-        if $version eq '' { $!env.stderr.say("321: {$ad.name} is not here, so there is no version to promote"); return EXIT-FAILED }
+        if $version eq '' {
+            $!env.stderr.say("321: {$ad.name} is not here, so there is no version to promote");
+            return EXIT-FAILED;
+        }
         my $binary = (%c<beside>{$version} // '').Str;
         if @!a[1].defined && $version ne %c<installed> && $binary eq '' {
-            $!env.stderr.say("321: {$ad.name} $version is not on this machine; installed is {%c<installed>}" ~ (%c<beside> ?? ", kept: {%c<beside>.keys.sort.join(', ')}" !! ''));
+            my $kept = %c<beside> ?? ", kept: {%c<beside>.keys.sort.join(', ')}" !! '';
+            $!env.stderr.say("321: {$ad.name} $version is not on this machine; installed is {%c<installed>}" ~ $kept);
             return EXIT-FAILED;
         }
         %!now = promote($!home, $ad.name, $version, $binary, undocumented => @(%c<undocumented> // []));
@@ -3951,15 +4335,29 @@ my class HarnessVersions {
 
     method say-what-stands-promoted($ad --> Int) {
         my $held = (%!now<binary> // '') ne '' && %!now<binary>.IO.f;
-        if $!json { $!w.say(encode-json-pretty(%( schema => 'harness-pin.v1', harness => $ad.name, |%!now, held => $held ))); return 0 }
-        if $!g.brief { $!w.say(brief-line('promoted', $ad.name, %!now<version>, ($held ?? 'held' !! 'recorded'), ((%!now<previous> // {})<version> // ''))); return 0 }
+        my $before = ((%!now<previous> // {})<version> // '');
+        if $!json {
+            $!w.say(encode-json-pretty(%(
+                schema  => 'harness-pin.v1',
+                harness => $ad.name,
+                |%!now,
+                held    => $held,
+            )));
+            return 0;
+        }
+        if $!g.brief {
+            $!w.say(brief-line('promoted', $ad.name, %!now<version>, ($held ?? 'held' !! 'recorded'), $before));
+            return 0;
+        }
         my @l = header("harness $!sub", "{harness-label($ad.name)} {%!now<version>}"), '';
         @l.append: row-lines('promoted:', %!now<version> ~ ($!sub eq 'rollback' ?? ', the one promoted before' !! ''));
-        @l.append: row-lines('runs on:', $held ?? "that version, from {%!now<binary>}, whatever the command on PATH moves to"
-            !! "whatever version is installed: this harness keeps one version at a time, so 321 records {%!now<version>} and cannot hold it. To have it, install that version");
-        @l.append: row-lines('before it:', (%!now<previous> // {})<version>) if ((%!now<previous> // {})<version> // '') ne '';
+        @l.append: row-lines('runs on:', $held
+            ?? "that version, from {%!now<binary>}, whatever the command on PATH moves to"
+            !! "whatever version is installed: this harness keeps one version at a time, "
+                ~ "so 321 records {%!now<version>} and cannot hold it. To have it, install that version");
+        @l.append: row-lines('before it:', (%!now<previous> // {})<version>) if $before ne '';
         @l.push: '';
-        @l.push: ((%!now<previous> // {})<version> // '') ne '' && $!sub eq 'pin'
+        @l.push: $before ne '' && $!sub eq 'pin'
             ?? next-text('go back to the one before, if this one disappoints', "321 harness rollback {$ad.name}")
             !! next-text('see it against what 321 asks of it', '321 harness check');
         learn-say($!env, @l);
@@ -4032,13 +4430,20 @@ my class EnforcementSaid {
     }
 
     method say-the-document {
-        $!env.stdout.say(encode-json-pretty(%( schema => 'enforcement-report.v1', workspace => $!ws.absolute, controller => $!name, harnesses => [ |@!statuses ],
-                                              unwired => [ |(%!found ?? unwired-harnesses($!env) !! ()) ] )));
+        $!env.stdout.say(encode-json-pretty(%(
+            schema     => 'enforcement-report.v1',
+            workspace  => $!ws.absolute,
+            controller => $!name,
+            harnesses  => [ |@!statuses ],
+            unwired    => [ |(%!found ?? unwired-harnesses($!env) !! ()) ],
+        )));
     }
 
     method say-the-records {
-        $!env.stdout.say(brief-line(.<harness>, (.<action> // $!sub), (.<headline> // '').lc, verdict($_))) for @!statuses;
-        $!env.stdout.say(brief-line(.<harness>, 'unwired', '', .<why>)) for (%!found ?? unwired-harnesses($!env) !! ());
+        $!env.stdout.say(brief-line(.<harness>, (.<action> // $!sub), (.<headline> // '').lc, verdict($_)))
+            for @!statuses;
+        $!env.stdout.say(brief-line(.<harness>, 'unwired', '', .<why>))
+            for (%!found ?? unwired-harnesses($!env) !! ());
     }
 
     method say-the-screen {
@@ -4048,7 +4453,8 @@ my class EnforcementSaid {
         $!w.say('');
         self.say-a-harness($_) for @!statuses;
         # what is not wired is said, not left out
-        $!w.say(sprintf('  %-2s%-*s  %s', '', $!wide, .<harness>, .<why>)) for (%!found ?? unwired-harnesses($!env) !! ());
+        $!w.say(sprintf('  %-2s%-*s  %s', '', $!wide, .<harness>, .<why>))
+            for (%!found ?? unwired-harnesses($!env) !! ());
         $!w.say('');
         self.say-the-next-step;
     }
@@ -4058,24 +4464,45 @@ my class EnforcementSaid {
     method unreached(%s --> Bool) { ((%s<exercised> // %())<unansweredSince> // 0) > 0 }
 
     method say-a-harness(%s) {
-        my $did = $!sub eq 'status' || !%s<applies> ?? ''
-            !! %s<action> ~ (%s<action> eq 'unchanged' | 'removed' | 'failed' ?? '' !! (%s<wiring> ne '' ?? " ({%s<wiring>})" !! '')) ~ '; ';
-        $!w.say(sprintf('  %-2s%-*s  %s%s', (self.unreached(%s) ?? '?' !! ''), $!wide, %s<harness>, $did, verdict(%s)));
-        $!w.say(sprintf('  %-2s%-*s  adopted the wiring an earlier %s wrote (%s): its commands are replaced by 321\'s', '', $!wide, '', $!name, @(%s<adopted> // []).map({ control-label($_) }).join(', ')))
-            if (%s<action> // '') eq 'adopted';
+        my $mark = self.unreached(%s) ?? '?' !! '';
+        $!w.say(sprintf('  %-2s%-*s  %s%s', $mark, $!wide, %s<harness>, self!what-was-done(%s), verdict(%s)));
+        self!say-what-was-adopted(%s) if (%s<action> // '') eq 'adopted';
         $!w.say(sprintf('  %-2s%-*s  ! %s', '', $!wide, '', %s<error>)) if (%s<error> // '') ne '';
         if $!verbose { $!w.say(''); $!w.say($_) for status-lines(%s) }
+    }
+
+    #| What was done to a harness's wiring, and where, ahead of its verdict;
+    #| nothing where only its status was asked or the controller does not apply.
+    method !what-was-done(%s --> Str) {
+        return '' if $!sub eq 'status' || !%s<applies>;
+        return %s<action> ~ '; ' if %s<action> eq 'unchanged' | 'removed' | 'failed';
+        %s<action> ~ (%s<wiring> ne '' ?? " ({%s<wiring>})" !! '') ~ '; ';
+    }
+
+    method !say-what-was-adopted(%s) {
+        my $controls = @(%s<adopted> // []).map({ control-label($_) }).join(', ');
+        $!w.say(sprintf('  %-2s%-*s  adopted the wiring an earlier %s wrote (%s): its commands are replaced by 321\'s',
+            '', $!wide, '', $!name, $controls));
     }
 
     method say-the-next-step {
         my @live = @!statuses.grep({ .<applies> });
         my @weak = @live.grep({ !.<available> || .<headline> ne 'GUARDED' });
         my @legacy = @live.grep({ @(.<legacy> // []).elems });
-        return $!w.say(next-text('an IZ4 here would say what the software is for; iz4 init starts one', 'iz4 init')) if !@live;
-        return $!w.say(next-text("{$!name} cannot be driven here; make it so, then install again", "321 $!name install")) if @live.grep({ !.<available> });
-        return $!w.say(next-text("adopt the wiring an earlier {$!name} wrote, so 321 drives it", "321 $!name install")) if @legacy;
-        return $!w.say(next-text("some checks could not reach {$!name}; doctor says whether it can be driven here", '321 doctor')) if @live.grep({ self.unreached($_) });
-        return $!w.say(next-text('wire it as strongly as the harness allows', "321 $!name install")) if @weak && $!sub ne 'remove';
+        return $!w.say(next-text('an IZ4 here would say what the software is for; iz4 init starts one', 'iz4 init'))
+            if !@live;
+        return $!w.say(next-text(
+            "{$!name} cannot be driven here; make it so, then install again",
+            "321 $!name install",
+        )) if @live.grep({ !.<available> });
+        return $!w.say(next-text("adopt the wiring an earlier {$!name} wrote, so 321 drives it", "321 $!name install"))
+            if @legacy;
+        return $!w.say(next-text(
+            "some checks could not reach {$!name}; doctor says whether it can be driven here",
+            '321 doctor',
+        )) if @live.grep({ self.unreached($_) });
+        return $!w.say(next-text('wire it as strongly as the harness allows', "321 $!name install"))
+            if @weak && $!sub ne 'remove';
         return $!w.say(next-text('wire it again when wanted', "321 $!name install")) if $!sub eq 'remove';
         self.say-it-is-wired(@live);
     }
@@ -4093,20 +4520,29 @@ my class EnforcementSaid {
 #| install | status | remove for one controller, in one harness or every
 #| harness detected here.
 sub cmd-controller(Env $env, Global $g, Str $name, @args --> Int) {
-    return usage-error($env, $name, @args ?? "there is no '$name {@args[0]}'" !! 'say what to do') if !@args || !is-in(@args[0], <install status remove>);
+    return usage-error($env, $name, @args ?? "there is no '$name {@args[0]}'" !! 'say what to do')
+        if !@args || !is-in(@args[0], <install status remove>);
     my $sub = @args[0];
-    my ($workspace, $harness, $json, $advisory, $verbose) = try parse-harness-options($env, $g, @args[1 .. *], "$name $sub");
+    my ($workspace, $harness, $json, $advisory, $verbose)
+        = try parse-harness-options($env, $g, @args[1 .. *], "$name $sub");
     if $! { return usage-error($env, "$name $sub", $!.message) }
     my $controller = controller-named($name);
     without $controller { $env.stderr.say("321: no controller \"$name\""); return EXIT-USAGE }
     my @adapters = harnesses-to-act-on($env, $harness);
-    if $harness ne '' && !@adapters { $env.stderr.say("321 $name: no harness \"$harness\" (321 harness detect lists them)"); return EXIT-USAGE }
-    unless @adapters { $env.stderr.say("321 $name: this 321 knows no harness it can wire a controller into"); return EXIT-FAILED }
+    if $harness ne '' && !@adapters {
+        $env.stderr.say("321 $name: no harness \"$harness\" (321 harness detect lists them)");
+        return EXIT-USAGE;
+    }
+    unless @adapters {
+        $env.stderr.say("321 $name: this 321 knows no harness it can wire a controller into");
+        return EXIT-FAILED;
+    }
     my $ws = $workspace.IO;
     my %found = $controller.discover($workspace);
     my @statuses = wire-or-look($sub, @adapters, $controller, $ws, %found, $advisory);
     # what the hooks really did here, beside what is wired
-    with-exercised($_, exercised-summary(home-of($env), exercised-key(%found, $ws.absolute.Str), .<harness>)) for @statuses;
+    my $key = exercised-key(%found, $ws.absolute.Str);
+    with-exercised($_, exercised-summary(home-of($env), $key, .<harness>)) for @statuses;
     EnforcementSaid.new(:$env, :$g, :$name, :$sub, :$ws, :%found, :@statuses, :$verbose, :$json).answer;
 }
 
@@ -4164,7 +4600,11 @@ my class HookCall {
     }
 
     method tell-the-harness {
-        ($!code, $!out, $!err) = $!adapter.answer($!control, $!v, :headless($!headless), :strength($!strength), :controller($!name));
+        ($!code, $!out, $!err) = $!adapter.answer($!control, $!v,
+            :headless($!headless),
+            :strength($!strength),
+            :controller($!name),
+        );
     }
 
     #| The harness's own loop guard: this turn was already refused once,
@@ -4174,11 +4614,14 @@ my class HookCall {
     #| the baseline as any allowed turn end does.
     method at-a-turn-end-refused-once {
         my $session = $!adapter.session-key(%!native);
-        my $again = $!controller.verify($!workspace, %( summary => $!adapter.final-words(%!native), base => read-baseline($!env, $!harness, $session, $!workspace) ));
+        my $again = $!controller.verify($!workspace, %(
+            summary => $!adapter.final-words(%!native),
+            base    => read-baseline($!env, $!harness, $session, $!workspace),
+        ));
         store-baseline($!env, $!harness, $session, $!workspace, tree-of($again)) if $again.ran && !$again.stops;
         $!said = $again;
-        $!v = $again.ran && !$again.stops ?? $again
-          !! unavailable(POINT-VERIFY, 'let through: this turn end was already refused once (the harness\'s loop guard)');
+        my $why = 'let through: this turn end was already refused once (the harness\'s loop guard)';
+        $!v = $again.ran && !$again.stops ?? $again !! unavailable(POINT-VERIFY, $why);
     }
 
     method where-it-cannot-be-driven {
@@ -4192,13 +4635,21 @@ my class HookCall {
             # The context is told, never enforced: say, where the person will
             # see it, that it was not delivered.
             $!v = unavailable(POINT-CONTEXT, "the context could not be read: $why");
-            ($!code, $!out, $!err) = $!adapter.answer($!control, $!v, :headless($!headless), :strength(STRENGTH-ADVISES), :controller($!name));
+            ($!code, $!out, $!err) = $!adapter.answer($!control, $!v,
+                :headless($!headless),
+                :strength(STRENGTH-ADVISES),
+                :controller($!name),
+            );
         }
-        else { $!v = Verdict.new(:point(POINT-CONTEXT), :result(RESULT-PASS), :reason('the context was delivered')); $!out = $text }
+        else {
+            $!v = Verdict.new(:point(POINT-CONTEXT), :result(RESULT-PASS), :reason('the context was delivered'));
+            $!out = $text;
+        }
         # The session starts here: the tree as it stands is the baseline
         # the first turn is measured from.  Dirt already in the tree is
         # not that turn's doing.
-        store-baseline($!env, $!harness, $!adapter.session-key(%!native), $!workspace, $!controller.baseline($!workspace));
+        my $session = $!adapter.session-key(%!native);
+        store-baseline($!env, $!harness, $session, $!workspace, $!controller.baseline($!workspace));
     }
 
     method at-a-turn-end {
@@ -4206,7 +4657,12 @@ my class HookCall {
         if !$!adapter.turn-wrote(%!native) {
             # Nothing this turn could have changed a file: there is nothing
             # to verify and no report owed.  Said so in the log, not asked.
-            $!v = Verdict.new(:point(POINT-VERIFY), :result(RESULT-PASS), :!asked, :reason('not asked: this turn used no tool that can change files'));
+            $!v = Verdict.new(
+                :point(POINT-VERIFY),
+                :result(RESULT-PASS),
+                :!asked,
+                :reason('not asked: this turn used no tool that can change files'),
+            );
         }
         else {
             my $base = read-baseline($!env, $!harness, $session, $!workspace);
@@ -4232,8 +4688,8 @@ my class HookCall {
     method never-let-it-through-unchecked {
         my $asked = !($!control eq CTRL-POST-RUN && %!native<stop_hook_active>);
         return unless $asked && !$!v.ran;
-        my $stops = $!strength eq STRENGTH-ENFORCES
-            && is-in($!control, [CTRL-FILESYSTEM-GUARD, CTRL-SHELL-GUARD, CTRL-PRE-TOOL, CTRL-PRE-ACTION, CTRL-POST-RUN]);
+        my @can-stop = CTRL-FILESYSTEM-GUARD, CTRL-SHELL-GUARD, CTRL-PRE-TOOL, CTRL-PRE-ACTION, CTRL-POST-RUN;
+        my $stops = $!strength eq STRENGTH-ENFORCES && is-in($!control, @can-stop);
         if $stops && $!code == 0 {
             $!code = 2;
             $!out = '';
@@ -4248,8 +4704,14 @@ my class HookCall {
         hook-log($!name, $!harness, $!control, $!v, $!out ~ $!err);
         # What really happened here, for `321 iz4 status`: never in the way
         # of the answer, and nothing when the controller was asked nothing.
-        record-exercised(home-of($!env), exercised-key(%!found, $!workspace), $!harness, $!adapter.session-key(%!native), $!control,
-            exercised-outcome($!control, $!said // $!v));
+        record-exercised(
+            home-of($!env),
+            exercised-key(%!found, $!workspace),
+            $!harness,
+            $!adapter.session-key(%!native),
+            $!control,
+            exercised-outcome($!control, $!said // $!v),
+        );
     }
 
     method reply(--> Int) {
@@ -4264,7 +4726,8 @@ my class HookCall {
 #| in the harness's terms.  Each call is appended to DO_321_HOOK_LOG when
 #| that is set, which is how a run proves its hooks really fired.
 sub cmd-hook(Env $env, @args --> Int) {
-    return usage-error($env, 'hook', 'it takes a harness, a controller and a control, and is called by a harness') if @args != 3;
+    return usage-error($env, 'hook', 'it takes a harness, a controller and a control, and is called by a harness')
+        if @args != 3;
     my ($harness, $name, $control) = @args;
     return status-line($env) if $control eq STATUS-LINE && $name eq 'iz4';
     my $adapter = $env.adapters.get($harness);
@@ -4306,15 +4769,25 @@ sub store-baseline(Env $env, Str $harness, Str $session, Str $workspace, Str $tr
     try {
         mkdir-private(home-of($env));
         mkdir-p($f.parent);
-        $f.spurt(encode-json(%( workspace => $workspace.IO.absolute.Str, tree => $tree, at => now-stamp() )) ~ "\n");
+        $f.spurt(encode-json(%(
+            workspace => $workspace.IO.absolute.Str,
+            tree      => $tree,
+            at        => now-stamp(),
+        )) ~ "\n");
     }
 }
 
 sub hook-log(Str $controller, Str $harness, Str $control, Verdict $v, Str $reply = '') {
     my $path = %*ENV<DO_321_HOOK_LOG> // '';
     return if $path eq '';
-    my %line = controller => $controller, harness => $harness, control => $control, point => $v.point,
-        result => $v.result, reason => $v.reason, invariants => [ |$v.invariants.map(*.Str) ];
+    my %line =
+        controller => $controller,
+        harness    => $harness,
+        control    => $control,
+        point      => $v.point,
+        result     => $v.result,
+        reason     => $v.reason,
+        invariants => [ |$v.invariants.map(*.Str) ];
     # A turn that owed nothing was never put to the controller: the line
     # says so, and a receipt counts it as no hook answered.
     %line<asked> = False unless $v.asked;
@@ -4378,16 +4851,21 @@ my sub what-is-wired-left-as-it-is(IO::Path $workspace, Str $command --> List) {
     status-all($workspace, $command).map({
         %( |$_, action => 'refused',
            error => "321 no longer writes a controller's own command into a harness: hooks 321 installs call 321. "
-                  ~ "Nothing was written and nothing here was changed. Use: 321 <controller> install (for iz4: 321 iz4 install, with iz4 0.15.0 or later)" )
+                  ~ "Nothing was written and nothing here was changed. "
+                  ~ "Use: 321 <controller> install (for iz4: 321 iz4 install, with iz4 0.15.0 or later)" )
     }).List
 }
 
 my sub say-the-hooks-of-a-harness($w, %r) {
-    my $head = %r<harness> ~ (%r<available> ?? '' !! ' (not on PATH here)') ~ (%r<action>:exists ?? ": {%r<action>}" !! '');
+    my $head = %r<harness>
+        ~ (%r<available> ?? '' !! ' (not on PATH here)')
+        ~ (%r<action>:exists ?? ": {%r<action>}" !! '');
     $w.say($head);
     $w.say("  {%r<settings>}");
     for EVENTS -> $e { $w.say("  {$e}: {%r<events>{$e}}") }
-    $w.say("  enforced: {@(%r<enforced> // []).join(', ') || 'nothing'}; advisory: {@(%r<advisory> // []).join(', ') || 'nothing'}");
+    my $enforced = @(%r<enforced> // []).join(', ') || 'nothing';
+    my $advisory = @(%r<advisory> // []).join(', ') || 'nothing';
+    $w.say("  enforced: $enforced; advisory: $advisory");
     $w.say("  ! {%r<error>}") with %r<error>;
 }
 
@@ -4411,8 +4889,17 @@ sub cmd-hooks(Env $env, Global $g, @args --> Int) {
         when 'status'  { status-all($workspace.IO, $command) }
         when 'remove'  { remove-all($workspace.IO, $command) }
     };
-    if $json { $env.stdout.say(encode-json-pretty(%( schema => 'hooks.v1', workspace => $workspace.IO.absolute, command => $command, harnesses => [ |@records ] ))) }
-    else     { say-hooks($env, $sub, $workspace, @records) }
+    if $json {
+        $env.stdout.say(encode-json-pretty(%(
+            schema    => 'hooks.v1',
+            workspace => $workspace.IO.absolute,
+            command   => $command,
+            harnesses => [ |@records ],
+        )));
+    }
+    else {
+        say-hooks($env, $sub, $workspace, @records);
+    }
     @records.grep({ .<error>.defined }) ?? EXIT-FAILED !! 0;
 }
 
@@ -4450,15 +4937,29 @@ sub is-operator-deploy-go(Env $env, Global $g, Loaded $agent, Str $request --> S
 
 sub mint-operator-approval(%p, Str $by, Str :$kind = 'operator' --> Hash) {
     my %params = approval-params(%p);
-    doc('Approval', proposalRef => 'operator/' ~ %p<proposalId>, approvalRef => $kind ~ '/' ~ new-ulid(), approvedBy => $by,
-        action => 'deploy', target => %p<service> ~ '@' ~ %p<target>, params => %params, paramsHash => params-hash(%params), proposal => %p);
+    doc('Approval',
+        proposalRef => 'operator/' ~ %p<proposalId>,
+        approvalRef => $kind ~ '/' ~ new-ulid(),
+        approvedBy  => $by,
+        action      => 'deploy',
+        target      => %p<service> ~ '@' ~ %p<target>,
+        params      => %params,
+        paramsHash  => params-hash(%params),
+        proposal    => %p,
+    );
 }
 
 sub operator-plan(Env $env, Global $g, Config $cfg, Loaded $agent, Str $plan-request --> Hash) {
     my %plan-wp = (try build-package($cfg, $agent, $g, $plan-request, '', 'none', :!learn)) // %();
     return Hash if $!;
     my $raw = to-wire('WorkPackage', %plan-wp).encode('utf-8');
-    my %receipt = runner-of($env).run(Cancel.new, %plan-wp, $agent, Options.new(:sink(SinkFunc.new(:f(-> % {}))), :policy($cfg.policy), :adapter($g.adapter), :package-raw($raw)));
+    my $options = Options.new(
+        :sink(SinkFunc.new(:f(-> % {}))),
+        :policy($cfg.policy),
+        :adapter($g.adapter),
+        :package-raw($raw),
+    );
+    my %receipt = runner-of($env).run(Cancel.new, %plan-wp, $agent, $options);
     %receipt<evidence><proposal> // Hash;
 }
 
@@ -4495,7 +4996,8 @@ sub assume-operator-approval(Env $env, Global $g, Config $cfg, Loaded $agent, %w
         return Str;
     }
     my $sha = ($proposal<revision> // {})<sha>; $sha = '' unless $sha ~~ Str;
-    "$how: deploy {$proposal<service>} to {$proposal<target>} at {short-sha($sha)}; executes only where DP_EXECUTE enables it";
+    "$how: deploy {$proposal<service>} to {$proposal<target>} at {short-sha($sha)}; "
+        ~ 'executes only where DP_EXECUTE enables it';
 }
 
 #| The first standing approval in local policy that covers service@target
@@ -4504,12 +5006,15 @@ sub standing-approval-for(Config $cfg, Str $service, Str $target --> Hash) {
     return Hash if $service eq '' || $target eq '';
     for @(($cfg.policy // {})<standingApprovals> // []) -> %sa {
         next unless %sa<action> eq 'deploy';
-        for @(%sa<targets> // []) -> $t {
-            my ($s, $tg) = $t.split('@', 2);
-            return %sa if ($s eq '*' || $s eq $service) && ($tg eq '*' || $tg eq $target);
-        }
+        return %sa if @(%sa<targets> // []).first({ a-target-pattern-covers($_, $service, $target) }).defined;
     }
     Hash;
+}
+
+#| Whether one service@target pattern of a standing approval covers this deploy.
+my sub a-target-pattern-covers($pattern, Str $service, Str $target) {
+    my ($s, $tg) = $pattern.split('@', 2);
+    ($s eq '*' || $s eq $service) && ($tg eq '*' || $tg eq $target);
 }
 
 # -------------------------------------------------------------- standalone
@@ -4585,12 +5090,21 @@ my class PackageInTheMaking {
         %!wp;
     }
 
+    #| Refuse the run, with the reason, before anything starts.
+    method !refuse($why) { X::Do321::Usage.new(message => $why).throw }
+
+    #| The agent as a refusal names it.
+    method !its-name { %!m<displayName> // $!agent.id }
+
+    #| What the package holds so far and what else it may be given, as a refusal says it.
+    method !what-it-may-be-given(--> Str) { "required: {@!grants.join(', ')}; optional: {@!optional.join(', ')}" }
+
     method take-the-grants {
         %!m = $!agent.manifest;
         @!optional = @(%!m<capabilities><optional> // []);
         @!grants = @(%!m<capabilities><required> // []);
         for $!g.grant -> $c {
-            X::Do321::Usage.new(message => "--grant $c: the package does not list it as optional (required: {@!grants.join(', ')}; optional: {@!optional.join(', ')})").throw
+            self!refuse("--grant $c: the package does not list it as optional ({self!what-it-may-be-given})")
                 unless is-in($c, @!optional);
             @!grants.push($c);
         }
@@ -4598,7 +5112,7 @@ my class PackageInTheMaking {
         # package allows it, refused otherwise; the command adds nothing
         for $!g.wants -> $c {
             next if is-in($c, @!grants);
-            X::Do321::Usage.new(message => "the command requires $c, which {%!m<displayName> // $!agent.id} may not be given (required: {@!grants.join(', ')}; optional: {@!optional.join(', ')})").throw
+            self!refuse("the command requires $c, which {self!its-name} may not be given ({self!what-it-may-be-given})")
                 unless is-in($c, @!optional);
             @!grants.push($c);
         }
@@ -4607,7 +5121,8 @@ my class PackageInTheMaking {
     method hold-the-grants-to-the-ceiling {
         my $ceiling = $!cfg.policy<capabilityCeiling> // return;
         for @!grants -> $c {
-            X::Do321::Usage.new(message => "local policy does not allow $c (policy.capabilityCeiling in {$!cfg.path})").throw unless is-in($c, @$ceiling);
+            self!refuse("local policy does not allow $c (policy.capabilityCeiling in {$!cfg.path})")
+                unless is-in($c, @$ceiling);
         }
     }
 
@@ -4618,16 +5133,38 @@ my class PackageInTheMaking {
         # it.  The person states it with --network, or local policy does;
         # otherwise the default provider_only stands.
         if $!g.network ne '' {
-            X::Do321::Usage.new(message => '--network must be none, provider_only or open').throw
+            self!refuse('--network must be none, provider_only or open')
                 unless is-in($!g.network, [NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN]);
             %limits<network> = $!g.network;
         }
         my $user = %*ENV<USER> // '';
         my $host = (try qx{hostname}.trim) // '';
-        %!wp = doc('WorkPackage', schema => SCHEMA-WORK-PACKAGE, packageId => new-ulid(), issuer => { kind => 'local', id => "$user@$host" },
-            issuedAt => now-stamp(), agent => { id => $!agent.id, version => %!m<version>, digest => $!agent.digest }, placement => $placement,
-            workspace => { kind => $!kind, path => $!workspace, ownership => 'caller' }, objective => $!request,
-            completion => { conditions => [ |$!g.done ] }, capabilities => { granted => [ |@!grants ], limits => %limits });
+        %!wp = doc('WorkPackage',
+            schema       => SCHEMA-WORK-PACKAGE,
+            packageId    => new-ulid(),
+            issuer       => {
+                kind => 'local',
+                id   => "$user@$host",
+            },
+            issuedAt     => now-stamp(),
+            agent        => {
+                id      => $!agent.id,
+                version => %!m<version>,
+                digest  => $!agent.digest,
+            },
+            placement    => $placement,
+            workspace    => {
+                kind      => $!kind,
+                path      => $!workspace,
+                ownership => 'caller',
+            },
+            objective    => $!request,
+            completion   => { conditions => [ |$!g.done ] },
+            capabilities => {
+                granted => [ |@!grants ],
+                limits  => %limits,
+            },
+        );
     }
 
     method attach-the-files {
@@ -4635,8 +5172,12 @@ my class PackageInTheMaking {
         for $!g.attach -> $a {
             my $abs = $a.IO.absolute.IO;
             my $b = try $abs.slurp(:bin);
-            X::Do321::Usage.new(message => "--attach $a: {$!.message}").throw if $!;
-            @attachments.push(doc('Attachment', name => $abs.basename, sha256 => sha256-hex($b), uri => 'file://' ~ $abs.Str));
+            self!refuse("--attach $a: {$!.message}") if $!;
+            @attachments.push(doc('Attachment',
+                name   => $abs.basename,
+                sha256 => sha256-hex($b),
+                uri    => 'file://' ~ $abs.Str,
+            ));
         }
         %!wp<context><attachments> = @attachments if @attachments;
     }
@@ -4648,18 +5189,25 @@ my class PackageInTheMaking {
         return unless $!g.with;
         my @known = resources($!home);
         my @refs;
-        for $!g.with -> $w {
-            my ($name, $access) = $w.contains(':') ?? ($w.substr(0, $w.rindex(':')), $w.substr($w.rindex(':') + 1)) !! ($w, ACCESS-READ);
-            X::Do321::Usage.new(message => "--with {$w}: a resource is given to read or to write (--with $name or --with {$name}:write)").throw
-                unless $access eq ACCESS-READ | ACCESS-WRITE;
-            my $hit = @known.first({ .<name> eq $name });
-            X::Do321::Usage.new(message => "no resource here is called '$name'; say where it is: 321 resources add $name <path>").throw without $hit;
-            X::Do321::Usage.new(message => "--with {$name}:write: {%!m<displayName> // $!agent.id} is granted nothing that changes files, so it is given '$name' to read: --with $name").throw
-                if $access eq ACCESS-WRITE && !@!grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
-            X::Do321::Usage.new(message => "--with $name is said twice").throw if @refs.first({ .<name> eq $name });
-            @refs.push(doc('ResourceRef', :$name, :$access, |(($hit<url> // '') ne '' ?? (url => $hit<url>.Str) !! ())));
-        }
+        @refs.push(self!the-resource-given($_, @known, @refs)) for $!g.with;
         %!wp<resources> = @refs;
+    }
+
+    #| One --with NAME or NAME:write, as the package names it; refused
+    #| where it is not known here, or may not be given as asked.
+    method !the-resource-given($w, @known, @refs) {
+        my ($name, $access) = $w.contains(':')
+            ?? ($w.substr(0, $w.rindex(':')), $w.substr($w.rindex(':') + 1))
+            !! ($w, ACCESS-READ);
+        self!refuse("--with {$w}: a resource is given to read or to write (--with $name or --with {$name}:write)")
+            unless $access eq ACCESS-READ | ACCESS-WRITE;
+        my $hit = @known.first({ .<name> eq $name });
+        self!refuse("no resource here is called '$name'; say where it is: 321 resources add $name <path>") without $hit;
+        self!refuse("--with {$name}:write: {self!its-name} is granted nothing that changes files, "
+            ~ "so it is given '$name' to read: --with $name")
+            if $access eq ACCESS-WRITE && !@!grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
+        self!refuse("--with $name is said twice") if @refs.first({ .<name> eq $name });
+        doc('ResourceRef', :$name, :$access, |(($hit<url> // '') ne '' ?? (url => $hit<url>.Str) !! ()));
     }
 
     # The skills this run is given: those named for it, and those this
@@ -4678,8 +5226,8 @@ my class PackageInTheMaking {
         my @kept;
         for @!skills -> $id {
             my $why = skill-scope-refusal(installed-skill($!home, $id), $here, $!cfg.policy // {});
-            if $why eq '' { @kept.push($id); next }
-            X::Do321::Usage.new(message => "--skill $id: $why").throw if $id eq any($!g.skill);
+            @kept.push($id) if $why eq '';
+            self!refuse("--skill $id: $why") if $why ne '' && $id eq any($!g.skill);
         }
         @!skills = @kept;
     }
@@ -4691,9 +5239,14 @@ my class PackageInTheMaking {
     method keep-the-skills-it-holds-the-needs-of {
         my @kept;
         for @!skills -> $id {
-            my $why = skill-needs-refusal($id, skill-needs(installed-skill($!home, $id), skill-text($!home, $id)), @(%!wp<capabilities><granted> // []), capabilities());
-            if $why eq '' { @kept.push($id); next }
-            X::Do321::Usage.new(message => "--skill $id: $why" ~ ($why.contains('not granted') ?? ' (an agent that lists it as optional takes it with --grant)' !! '')).throw if $id eq any($!g.skill);
+            my $needs = skill-needs(installed-skill($!home, $id), skill-text($!home, $id));
+            my $why = skill-needs-refusal($id, $needs, @(%!wp<capabilities><granted> // []), capabilities());
+            @kept.push($id) if $why eq '';
+            next unless $why ne '' && $id eq any($!g.skill);
+            my $how = $why.contains('not granted')
+                ?? ' (an agent that lists it as optional takes it with --grant)'
+                !! '';
+            self!refuse("--skill $id: $why" ~ $how);
         }
         @!skills = @kept;
     }
@@ -4701,8 +5254,17 @@ my class PackageInTheMaking {
     # where a confidential skill's words may go, the package says
     method narrow-to-where-the-skills-may-go {
         for @!skills -> $id {
-            with skill-providers(installed-skill($!home, $id), $!cfg.policy // {}) -> $p { @!carried = $!narrowed ?? @!carried.grep({ $_ ∈ @$p }) !! @$p; $!narrowed = True }
+            my $p = skill-providers(installed-skill($!home, $id), $!cfg.policy // {});
+            next without $p;
+            self!narrow-the-carried-to(@$p);
         }
+    }
+
+    #| Where what the package carries may go: only to the providers every
+    #| narrowing so far allows.
+    method !narrow-the-carried-to(@providers) {
+        @!carried = $!narrowed ?? @!carried.grep({ $_ ∈ @providers }) !! @providers;
+        $!narrowed = True;
     }
 
     method pin-the-skills {
@@ -4712,9 +5274,14 @@ my class PackageInTheMaking {
         # whole where it cannot; the receipt says which.
         %!wp<skills> = @!skills.map(-> $id {
             my $why = skill-unusable($!home, $id);
-            X::Do321::Usage.new(message => $why).throw if $why;
+            self!refuse($why) if $why;
             my $m = installed-skill($!home, $id);
-            doc('PackageSkill', :$id, version => $m<version>.Str, bundleDigest => $m<bundleDigest>.Str, why => ($id eq any($!g.skill) ?? 'named' !! 'always'));
+            doc('PackageSkill',
+                :$id,
+                version      => $m<version>.Str,
+                bundleDigest => $m<bundleDigest>.Str,
+                why          => ($id eq any($!g.skill) ?? 'named' !! 'always'),
+            );
         }).eager.List;      # now: a skill that cannot be used is refused here, in words, not later in a crash
     }
 
@@ -4724,11 +5291,22 @@ my class PackageInTheMaking {
     method tell-what-is-known {
         $!place = place-of($!workspace);
         return unless $!learn;
-        my ($lines, $ids, $only) = known-lines($!place, agent => $!agent.id, policy => ($!cfg.policy // {}),
-            skills => (|@(%!m<skills> // []).grep(Str).map({ my @p = .split('/'); @p > 1 ?? @p[*-2] !! @p[0] }), |@!skills, |@!skills.map(*.split('/').tail)).List);
+        my ($lines, $ids, $only) = known-lines($!place,
+            agent  => $!agent.id,
+            policy => ($!cfg.policy // {}),
+            skills => self!the-skills-by-name,
+        );
         %!wp<context><lines> = [ |@$lines ] if @$lines;
         @!lesson-ids = @$ids;
-        with $only { @!carried = $!narrowed ?? @!carried.grep({ $_ ∈ @$only }) !! @$only; $!narrowed = True }
+        self!narrow-the-carried-to(@$only) with $only;
+    }
+
+    #| Every skill this run has, by the names a lesson may give it: the
+    #| agent's own by the name before their last part, and those given to
+    #| this run both whole and by their last part.
+    method !the-skills-by-name(--> List) {
+        my @its-own = @(%!m<skills> // []).grep(Str).map({ my @p = .split('/'); @p > 1 ?? @p[*-2] !! @p[0] });
+        (|@its-own, |@!skills, |@!skills.map(*.split('/').tail)).List;
     }
 
     method say-where-its-words-may-go {
@@ -4739,17 +5317,21 @@ my class PackageInTheMaking {
     # goes in as more of what is already known, and the run is asked to end
     # with a report.  It grants nothing and moves no limit.
     method tell-the-step {
-        X::Do321::Usage.new(message => '--recall names reports for a step: give --step too').throw if $!g.step eq '' && $!g.recall;
+        self!refuse('--recall names reports for a step: give --step too') if $!g.step eq '' && $!g.recall;
         return if $!g.step eq '';
         # an agent that touches no files acts on a step of the place it was asked in
         $!step-place = $!place || place-of(resolve-workspace($!g.workspace)[0]);
-        X::Do321::Usage.new(message => "--step {$!g.step}: an operation lives in a repository, and this run works in none").throw if $!step-place eq '';
+        self!refuse("--step {$!g.step}: an operation lives in a repository, and this run works in none")
+            if $!step-place eq '';
         %!dossier = compile-dossier($!step-place, $!g.step, named => $!g.recall.List);
-        X::Do321::Usage.new(message => "--step {$!g.step}: {%!dossier<error>}").throw if %!dossier<error>;
-        X::Do321::Usage.new(message => "--recall: {%!dossier<manifest><problems>.join('; ')}").throw
-            if %!dossier<manifest><problems>.first({ !.contains('has left no report yet') && !.contains('over the budget') });
+        self!refuse("--step {$!g.step}: {%!dossier<error>}") if %!dossier<error>;
+        self!refuse("--recall: {%!dossier<manifest><problems>.join('; ')}")
+            if %!dossier<manifest><problems>.first({
+                !.contains('has left no report yet') && !.contains('over the budget')
+            });
         %!wp<context><lines> = [ |@(%!wp<context><lines> // []), |%!dossier<lines> ];
-        %!wp<instructions> = ((%!wp<instructions> // '') ne '' ?? "{%!wp<instructions>}\n\n" !! '') ~ %!dossier<instruction>;
+        my $told-before = (%!wp<instructions> // '') ne '' ?? "{%!wp<instructions>}\n\n" !! '';
+        %!wp<instructions> = $told-before ~ %!dossier<instruction>;
     }
 
     # An output schema the package itself names for this kind of work: the
@@ -4757,8 +5339,8 @@ my class PackageInTheMaking {
     method name-the-output-schema {
         return if $!g.schema eq '';
         my %by = (%!m<outputSchemas> // {})<byProcedure> // {};
-        X::Do321::Usage.new(message => "{$!agent.id} names no output schema '{$!g.schema}'"
-            ~ (%by ?? "; it names {%by.keys.sort.join(', ')}" !! '')).throw unless %by{$!g.schema}:exists;
+        self!refuse("{$!agent.id} names no output schema '{$!g.schema}'"
+            ~ (%by ?? "; it names {%by.keys.sort.join(', ')}" !! '')) unless %by{$!g.schema}:exists;
         %!wp<outputSchema> = ~%by{$!g.schema};
     }
 
@@ -4774,7 +5356,7 @@ my class PackageInTheMaking {
 
     method check-it {
         my $ps = validate-work-package(%!wp);
-        X::Do321::Usage.new(message => $ps.Str).throw if $ps;
+        self!refuse($ps.Str) if $ps;
     }
 
     method write-down-what-it-was-told {
@@ -4784,8 +5366,18 @@ my class PackageInTheMaking {
         # checked against its skills), so that is written or the run does
         # not start.  Where it worked, alone, is a note: a home that
         # cannot take it leaves the place unknown and the run as it was.
-        if @!lesson-ids || @!skills { record-applied($!home, %!wp<packageId>, agent => $!agent.id, :place($!place), :harness($!harness), lessons => @!lesson-ids, skills => @!skills) }
-        else { try record-applied($!home, %!wp<packageId>, agent => $!agent.id, :place($!place), :harness($!harness)) }
+        if @!lesson-ids || @!skills {
+            record-applied($!home, %!wp<packageId>,
+                agent   => $!agent.id,
+                :place($!place),
+                :harness($!harness),
+                lessons => @!lesson-ids,
+                skills  => @!skills,
+            )
+        }
+        else {
+            try record-applied($!home, %!wp<packageId>, agent => $!agent.id, :place($!place), :harness($!harness))
+        }
     }
 }
 
@@ -4793,7 +5385,10 @@ my class PackageInTheMaking {
 #| explicitly requested optional ones, all inside the policy ceiling;
 #| anything outside is refused up front with the reason.
 sub build-package(Config $cfg, Loaded $agent, Global $g, Str $request, Str $workspace, Str $kind,
-                  IO::Path :$home = (%*ENV<DO_321_HOME> ?? %*ENV<DO_321_HOME>.IO !! $*HOME.add('.321')), Bool :$learn = True, Str :$harness = $g.adapter --> Hash) is export {
+                  IO::Path :$home = (%*ENV<DO_321_HOME> ?? %*ENV<DO_321_HOME>.IO !! $*HOME.add('.321')),
+                  Bool :$learn = True,
+                  Str :$harness = $g.adapter
+                  --> Hash) is export {
     PackageInTheMaking.new(:$cfg, :$agent, :$g, :$request, :$workspace, :$kind, :$home, :$learn, :$harness).build;
 }
 
@@ -4814,8 +5409,12 @@ sub team-of(Config $cfg, $self-id --> List) is export {
         next if %m<delegates> ~~ Associative;
         my @need = @((%m<capabilities> // {})<required> // []);
         next if $ceiling.defined && @need.first({ !is-in($_, @$ceiling) }).defined;
-        @team.push(%( agent => ($r.alias ne '' ?? $r.alias !! $r.id.Str), role => ((%m<identity> // {})<byline> // (%m<identity> // {})<role> // '').Str,
-                      needs => [ |@need ] ));
+        my $identity = %m<identity> // {};
+        @team.push(%(
+            agent => ($r.alias ne '' ?? $r.alias !! $r.id.Str),
+            role  => ($identity<byline> // $identity<role> // '').Str,
+            needs => [ |@need ],
+        ));
         @caps.append(@need);
     }
     (@team.List, @caps.unique.List);
@@ -4823,9 +5422,22 @@ sub team-of(Config $cfg, $self-id --> List) is export {
 
 sub local-directive(Str $package-id, Int $seq, Str $kind, Str $text, Str $reason, Str $issuer --> Hash) {
     my $user = %*ENV<USER> // '';
-    my %d = doc('WorkDirective', schema => SCHEMA-WORK-DIRECTIVE, directiveId => 'local-' ~ new-ulid(), packageId => $package-id,
-        seq => $seq, issuer => { kind => 'local', id => "$user/$issuer" }, issuedAt => now-stamp(), kind => $kind,
-        payload => { text => $text, reason => $reason });
+    my %d = doc('WorkDirective',
+        schema      => SCHEMA-WORK-DIRECTIVE,
+        directiveId => 'local-' ~ new-ulid(),
+        packageId   => $package-id,
+        seq         => $seq,
+        issuer      => {
+            kind => 'local',
+            id   => "$user/$issuer",
+        },
+        issuedAt    => now-stamp(),
+        kind        => $kind,
+        payload     => {
+            text   => $text,
+            reason => $reason,
+        },
+    );
     %d<digest> = directive-digest(%d);
     %d;
 }
@@ -4840,55 +5452,74 @@ sub read-steering(Cancel $ctx, LineSource $in, Mailbox $ch, Str $package-id) {
         my $line = $l.trim;
         next if $line eq '';
         $seq++;
-        my %d = do given $line {
-            when '/pause'  { local-directive($package-id, $seq, DIRECTIVE-PAUSE, '', '', 'terminal') }
-            when '/resume' { local-directive($package-id, $seq, DIRECTIVE-RESUME, '', '', 'terminal') }
-            when '/stop'   { local-directive($package-id, $seq, DIRECTIVE-STOP, '', 'stopped at the terminal', 'terminal') }
-            default        { local-directive($package-id, $seq, DIRECTIVE-STEER, $line, '', 'terminal') }
-        };
+        my %d = the-directive-typed($package-id, $seq, $line);
         $ch.send(%d, :cancel($ctx));
     }
+}
+
+#| What a line typed at the terminal asks for: a pause, a resume, a stop,
+#| or words to steer the run by.
+my sub the-directive-typed(Str $package-id, Int $seq, Str $line --> Hash) {
+    my %d = do given $line {
+        when '/pause'  { local-directive($package-id, $seq, DIRECTIVE-PAUSE, '', '', 'terminal') }
+        when '/resume' { local-directive($package-id, $seq, DIRECTIVE-RESUME, '', '', 'terminal') }
+        when '/stop'   { local-directive($package-id, $seq, DIRECTIVE-STOP, '', 'stopped at the terminal', 'terminal') }
+        default        { local-directive($package-id, $seq, DIRECTIVE-STEER, $line, '', 'terminal') }
+    };
+    %d;
 }
 
 #| The run as it happens: one dotted line per thing the runtime did, so
 #| a person can follow along without reading a log.  The verdict and its
 #| details come once, in the receipt block, not here.
 sub render-event($w, %e --> Bool) {
+    my $said = what-an-event-says(%e);
+    return False without $said;
+    $w.say($said);
+    True;
+}
+
+#| The one line an event is said in as the run goes, or nothing for an
+#| event the screen leaves out.
+my sub what-an-event-says(%e) {
     my %p = %e<payload> // {};
     my $d = glyph('dot');
-    my $wrote = True;
     given %e<kind> {
-        when EVENT-PROGRESS {
-            if %p<text> ~~ Str && %p<text> ne '' { $w.say(%p<text>) }
-            elsif %p<notice> ~~ Str && %p<notice> ne '' { $w.say("  $d {%p<notice>}") }
-            elsif %p<instruction> ~~ Str { $w.say("  {glyph('note')} instruction applied: " ~ %p<instruction>) }
-            else { $wrote = False }
-        }
-        when EVENT-TOOL-CALL {
-            if %p<op>:exists { $w.say("  $d tool {%p<tool>} {%p<op>} {encode-json(%p<params> // {})}") }
-            else { $w.say("  $d {%p<tool>} {%p<target>}") }
-        }
-        # a result is said with only what its event carries
-        when EVENT-TOOL-RESULT {
-            if %p<op>:exists { $w.say("  $d tool {%p<tool>} {%p<op>}: ok={(so %p<ok>).Str.lc}" ~ (%p<exitCode>.defined ?? " exit={%p<exitCode>}" !! '')) }
-            else { $wrote = False }
-        }
-        when EVENT-ADAPTER-SELECTED { $w.say("  $d running in {%p<adapter>}") }
-        when EVENT-PROCEDURE-SELECTED { $w.say("  $d procedure {%p<procedure>} (no model)") }
-        when EVENT-ATTEMPT-STARTED {
-            if (%p<attempt> // 0) > 1 { $w.say("  $d attempt {%p<attempt>}") }
-            else { $wrote = False }
-        }
-        when EVENT-DIRECTIVE-APPLIED { $w.say("  $d applied {%p<directiveId>}") }
-        when EVENT-DIRECTIVE-REJECTED { $w.say("  $d could not apply {%p<directiveId>}: {%p<reason>}") }
-        when EVENT-PAUSED { $w.say("  $d paused") }
-        when EVENT-RESUMED { $w.say("  $d resumed") }
-        when EVENT-STOPPING { $w.say("  $d stopping") }
+        when EVENT-PROGRESS           { return what-progress-says(%p, $d) }
+        when EVENT-TOOL-CALL          { return what-a-tool-call-says(%p, $d) }
+        when EVENT-TOOL-RESULT        { return what-a-tool-result-says(%p, $d) }
+        when EVENT-ADAPTER-SELECTED   { return "  $d running in {%p<adapter>}" }
+        when EVENT-PROCEDURE-SELECTED { return "  $d procedure {%p<procedure>} (no model)" }
+        when EVENT-ATTEMPT-STARTED    { return (%p<attempt> // 0) > 1 ?? "  $d attempt {%p<attempt>}" !! Str }
+        when EVENT-DIRECTIVE-APPLIED  { return "  $d applied {%p<directiveId>}" }
+        when EVENT-DIRECTIVE-REJECTED { return "  $d could not apply {%p<directiveId>}: {%p<reason>}" }
+        when EVENT-PAUSED             { return "  $d paused" }
+        when EVENT-RESUMED            { return "  $d resumed" }
+        when EVENT-STOPPING           { return "  $d stopping" }
         # a denial is the run's last word: it is said once, in the receipt block
-        when EVENT-DENIED { $wrote = False }
-        default { $wrote = False }
+        when EVENT-DENIED             { return Str }
     }
-    $wrote;
+    Str;
+}
+
+#| Progress in words: the agent's own text, a notice, or an instruction applied.
+my sub what-progress-says(%p, $d) {
+    return %p<text> if %p<text> ~~ Str && %p<text> ne '';
+    return "  $d {%p<notice>}" if %p<notice> ~~ Str && %p<notice> ne '';
+    return "  {glyph('note')} instruction applied: " ~ %p<instruction> if %p<instruction> ~~ Str;
+    Str;
+}
+
+my sub what-a-tool-call-says(%p, $d) {
+    return "  $d tool {%p<tool>} {%p<op>} {encode-json(%p<params> // {})}" if %p<op>:exists;
+    "  $d {%p<tool>} {%p<target>}";
+}
+
+#| A tool's result is said with only what its event carries.
+my sub what-a-tool-result-says(%p, $d) {
+    return Str unless %p<op>:exists;
+    my $exit = %p<exitCode>.defined ?? " exit={%p<exitCode>}" !! '';
+    "  $d tool {%p<tool>} {%p<op>}: ok={(so %p<ok>).Str.lc}" ~ $exit;
 }
 
 #| An event's words for a pipeline record: what render-event would say,
@@ -4969,7 +5600,8 @@ my class ReceiptSaid {
     method say-what-stands-in-its-way {
         self.row('blocked on:', %!r<blockedOn>) if %!r<blockedOn> ne '';
         # what it said it needs: never granted by asking; each says what a person may do
-        for (|@((%!r<evidence><needs> // {})<capabilities> // []), |@((%!r<evidence><needs> // {})<skills> // [])) -> %n {
+        my $needs = %!r<evidence><needs> // {};
+        for (|@($needs<capabilities> // []), |@($needs<skills> // [])) -> %n {
             self.row('needs:', "{%n<name>}: {%n<why>}");
         }
         for @(%!r<conditions> // []).kv -> $i, %c {
@@ -4983,7 +5615,9 @@ my class ReceiptSaid {
         # what it was given besides its own directory, and what it left there
         for @(%!r<evidence><resources> // []) -> %e {
             my @c = @(%e<filesChanged> // []);
-            my $where = (%e<worktreeOf> // '') ne '' ?? "a worktree of {%e<worktreeOf>} in {%e<path>}" !! (%e<path> // '').Str;
+            my $where = (%e<worktreeOf> // '') ne ''
+                ?? "a worktree of {%e<worktreeOf>} in {%e<path>}"
+                !! (%e<path> // '').Str;
             my $said = %e<changedThoughReadOnly> ?? "given to read, and changed: {@c.join(', ')}"
                     !! @c ?? "changed {@c.join(', ')}" !! (%e<access> eq 'write' ?? 'nothing changed' !! 'read');
             self.row("{%e<name>}:", "$said; $where");
@@ -5025,7 +5659,8 @@ my class ReceiptSaid {
     }
 
     method say-why-it-ran-on-that(%p) {
-        self.row('harness:', harness-label(%p<harness>) ~ ((%p<harnessVersion> // '') ne '' ?? " {bare-version(%p<harnessVersion>)}" !! ''));
+        my $version = (%p<harnessVersion> // '') ne '' ?? " {bare-version(%p<harnessVersion>)}" !! '';
+        self.row('harness:', harness-label(%p<harness>) ~ $version);
         self.row('why:', $_) for @(%p<reasons> // []);
         self.row('set by you:', @(%p<overrides> // []).join(', ')) if @(%p<overrides> // []);
         self.row('not used:', "{.<harness>}: {.<why>}") for @(%p<considered> // []);
@@ -5033,11 +5668,15 @@ my class ReceiptSaid {
 
     method say-the-cost {
         my $attempts = @(%!r<attempts> // []).elems;
-        my $spent = usd-words(%!r<cost><usd>) ~ ', ' ~ many-of(%!r<cost><turns>.Int, 'turn') ~ ', ' ~ many-of($attempts, 'attempt');
+        my $spent = usd-words(%!r<cost><usd>) ~ ', '
+                  ~ many-of(%!r<cost><turns>.Int, 'turn') ~ ', '
+                  ~ many-of($attempts, 'attempt');
         given %!r<cost><basis> {
             when COST-NONE { self.row('cost:', 'none (no model was used)') if $!verbose }
             when COST-HARNESS { self.row('cost:', "$spent, as the harness reported") }
-            when COST-UNREPORTED { self.row('cost:', "unknown (a harness ran and reported none), {many-of($attempts, 'attempt')}") }
+            when COST-UNREPORTED {
+                self.row('cost:', "unknown (a harness ran and reported none), {many-of($attempts, 'attempt')}")
+            }
             when '' { self.row('cost:', "$spent; no basis was recorded, so this is unknown, not free") }
             default { self.row('cost:', "$spent ({%!r<cost><basis>})") }
         }
@@ -5045,13 +5684,22 @@ my class ReceiptSaid {
 
     method say-what-next {
         return if $!invocation eq '';
-        $!w.say(next-after-run(%!r, :invocation($!invocation), :prefix($!prefix), :workspace($!workspace), :dp-bound((%*ENV<DP_BIN> // '') ne ''), :dp-execute((%*ENV<DP_EXECUTE> // '').Str)));
+        $!w.say(next-after-run(%!r,
+            :invocation($!invocation),
+            :prefix($!prefix),
+            :workspace($!workspace),
+            :dp-bound((%*ENV<DP_BIN> // '') ne ''),
+            :dp-execute((%*ENV<DP_EXECUTE> // '').Str),
+        ));
         # the whole transcript is one step away, and the screen says where
-        $!w.say("then:  {$!invocation.subst(/ ^ '321 ' /, '321 --verbose ')}   (every event and tool call)") unless $!verbose;
+        my $verbose-invocation = $!invocation.subst(/ ^ '321 ' /, '321 --verbose ');
+        $!w.say("then:  $verbose-invocation   (every event and tool call)") unless $!verbose;
     }
 }
 
-sub render-receipt($w, %r, IO::Path $run-dir, Str :$invocation = '', Str :$prefix = '', Str :$workspace = '', Bool :$lead = True, Bool :$verbose = False) {
+sub render-receipt($w, %r, IO::Path $run-dir,
+                   Str :$invocation = '', Str :$prefix = '', Str :$workspace = '',
+                   Bool :$lead = True, Bool :$verbose = False) {
     ReceiptSaid.new(:$w, :%r, :$run-dir, :$invocation, :$prefix, :$workspace, :$lead, :$verbose).say;
 }
 
@@ -5107,12 +5755,11 @@ my class RunAtTheTerminal {
         # a lone "-" takes the request from standard input, to the end, so a
         # caller can hand over a long prompt without argv or a shell; steering
         # is then off, since stdin has been consumed
-        if @!words == 1 && @!words[0] eq '-' {
-            my @lines;
-            loop { my $l = $!env.stdin.next; last without $l; @lines.push($l) }
-            $!request = @lines.join("\n").trim;
-            $!g.non-interactive = True;
-        }
+        return unless @!words == 1 && @!words[0] eq '-';
+        my @lines;
+        loop { my $l = $!env.stdin.next; last without $l; @lines.push($l) }
+        $!request = @lines.join("\n").trim;
+        $!g.non-interactive = True;
     }
 
     method load-the-agent(--> Int) {
@@ -5121,7 +5768,9 @@ my class RunAtTheTerminal {
         my ($loaded, $err) = load-agent-named($!cfg, $!g, $!name);
         with $err {
             $!env.stderr.say("321: $err");
-            $!env.stderr.say($!cfg.configured.elems ?? next-text('see who is configured here', '321 agents') !! next-text('configure an agent first', '321 help trust'));
+            $!env.stderr.say($!cfg.configured.elems
+                ?? next-text('see who is configured here', '321 agents')
+                !! next-text('configure an agent first', '321 help trust'));
             return EXIT-DENIED;
         }
         $!agent = $loaded;
@@ -5132,8 +5781,8 @@ my class RunAtTheTerminal {
     # an orchestration of its own checks and runs.
     # A run asked for another kind of answer (--schema) is one run, not a plan.
     method hand-it-on-if-it-delegates(--> Int) {
-        return cmd-mission($!env, $!g, ['orchestrate', $!name, |@!words]) if $!agent.manifest<delegates> ~~ Associative && $!request ne '' && $!g.schema eq '';
-        Int;
+        return Int unless $!agent.manifest<delegates> ~~ Associative && $!request ne '' && $!g.schema eq '';
+        cmd-mission($!env, $!g, ['orchestrate', $!name, |@!words]);
     }
 
     # Only a name that resolves is asked what it should do; an unknown
@@ -5153,7 +5802,8 @@ my class RunAtTheTerminal {
         # whatever repository the terminal happens to be in is not evidence
         # of anything the run did.
         ($!workspace, $!kind) = ('', 'none') unless touches-workspace($!agent.manifest);
-        %!wp = (try build-package($!cfg, $!agent, $!g, $!request, $!workspace, $!kind, home => home-of($!env))) // %();
+        %!wp = (try build-package($!cfg, $!agent, $!g, $!request, $!workspace, $!kind,
+                                  home => home-of($!env))) // %();
         if $! { $!env.stderr.say("321: {$!.message}"); return EXIT-USAGE }
 
         Int;
@@ -5213,8 +5863,10 @@ my class RunAtTheTerminal {
         # (identity-outlives-the-model.cli.321.do).  One word says whether the
         # package is signed; the rest of the trust story is --verbose.
         my $version = (%!wp<agent><version> // '').Str;
+        my $signed  = $!agent.verified ?? ', signed' !! ', unsigned';
+        my $who     = $!agent.id ~ ($version ne '' ?? " $version" !! '') ~ $signed;
         my @header = header($!name, $!request.subst(/\s+/, ' ', :g).trim),
-                     byline("{$!agent.manifest<displayName>}, {agent-byline($!agent.manifest)}", $!agent.id ~ ($version ne '' ?? " $version" !! '') ~ ($!agent.verified ?? ', signed' !! ', unsigned'));
+                     byline("{$!agent.manifest<displayName>}, {agent-byline($!agent.manifest)}", $who);
         my @rows;
         my sub row(Str $k, Str $v) { @rows.append(row-lines($k, $v)) }
         if $!g.verbose {
@@ -5245,7 +5897,9 @@ my class RunAtTheTerminal {
         if $!env.signals {
             my $pid = %!wp<packageId>;
             $signals = Mailbox.new(:capacity(8));
-            signal(SIGTERM, SIGINT).tap(-> $s { $signals.try-send(local-directive($pid, 1 +< 30, DIRECTIVE-STOP, '', "signal {$s.Str}", 'signal')) });
+            signal(SIGTERM, SIGINT).tap(-> $s {
+                $signals.try-send(local-directive($pid, 1 +< 30, DIRECTIVE-STOP, '', "signal {$s.Str}", 'signal'))
+            });
         }
         ($!ctx, $!directives, $!signals) = $ctx, $directives, $signals;
     }
@@ -5257,23 +5911,37 @@ my class RunAtTheTerminal {
         # the header, turning while a step runs, rewritten per event and wiped before the verdict; with
         # --verbose (or DO_321_PROGRESS=1 in a pipe) one line per event, kept;
         # into a pipe otherwise, nothing until the verdict.
-        $!sink = $!g.json-out
-            ?? SinkFunc.new(:f(-> %e { $!out.say(to-wire('RunEvent', %e)) }))
-            !! $!g.brief
-                ?? SinkFunc.new(:f(-> %e { $!out.say(brief-line(%e<kind>, brief-event-text(%e))) }))
-                !! $!g.verbose || progress-on()
-                    ?? SinkFunc.new(:f(-> %e { $!shown += render-event($!out, %e) ?? 1 !! 0 }))
-                    !! pretty-on()
-                        ?? SinkFunc.new(:f(-> %e { my $t = brief-event-text(%e); $!live.say($t) if $t ne '' }))
-                        !! SinkFunc.new(:f(-> % {}));
+        $!sink = self!the-sink-for-this-screen;
+    }
+
+    #| Where each event goes: a record, a line kept, the live line, or nowhere.
+    method !the-sink-for-this-screen {
+        return SinkFunc.new(:f(-> %e { $!out.say(to-wire('RunEvent', %e)) })) if $!g.json-out;
+        return SinkFunc.new(:f(-> %e { $!out.say(brief-line(%e<kind>, brief-event-text(%e))) })) if $!g.brief;
+        return SinkFunc.new(:f(-> %e { $!shown += render-event($!out, %e) ?? 1 !! 0 }))
+            if $!g.verbose || progress-on();
+        return SinkFunc.new(:f(-> %e { my $t = brief-event-text(%e); $!live.say($t) if $t ne '' }))
+            if pretty-on();
+        SinkFunc.new(:f(-> % {}));
     }
 
     method run-it {
         my ($found, $absent) = resolve-resources(home-of($!env), @(%!wp<resources> // []));
-        %!receipt = runner-of($!env).run($!ctx, %!wp, $!agent, Options.new(:directives($!directives), :signals($!signals), :sink($!sink), :history-dir($!run-dir.Str),
-            :resources(@$found), :resource-problems(@$absent), :skills-home(home-of($!env)),
-            :policy($!cfg.policy), :adapter($!g.adapter), :package-raw($!raw-package.encode('utf-8')),
-            :want($!want), :models(models-here(home-of($!env)))));
+        my $options = Options.new(
+            :directives($!directives),
+            :signals($!signals),
+            :sink($!sink),
+            :history-dir($!run-dir.Str),
+            :resources(@$found),
+            :resource-problems(@$absent),
+            :skills-home(home-of($!env)),
+            :policy($!cfg.policy),
+            :adapter($!g.adapter),
+            :package-raw($!raw-package.encode('utf-8')),
+            :want($!want),
+            :models(models-here(home-of($!env))),
+        );
+        %!receipt = runner-of($!env).run($!ctx, %!wp, $!agent, $options);
     }
 
     method keep-what-it-left {
@@ -5283,7 +5951,9 @@ my class RunAtTheTerminal {
         # the report before the receipt file, as a hosted run does
         $!report = (try leave-step-report(%!receipt, %!wp, home => home-of($!env))) // '';
         try $!run-dir.add('receipt.json').spurt(to-pretty('RunReceipt', %!receipt) ~ "\n");
-        with %!receipt<evidence><proposal> { try $!run-dir.add('proposal.json').spurt(to-pretty('DeploymentProposal', $_) ~ "\n") }
+        with %!receipt<evidence><proposal> {
+            try $!run-dir.add('proposal.json').spurt(to-pretty('DeploymentProposal', $_) ~ "\n")
+        }
     }
 
     method say-how-it-ended {
@@ -5291,14 +5961,28 @@ my class RunAtTheTerminal {
         # the receipt's record, last: the verdict word first, then what a caller
         # comes back for
         if $!g.brief {
-            $!out.say(brief-line(outcome-of(%!receipt<status>), %!wp<packageId>, %!receipt<summary> // '', $!run-dir.add('receipt.json').Str, %!receipt<blockedOn> // ''));
+            $!out.say(brief-line(
+                outcome-of(%!receipt<status>),
+                %!wp<packageId>,
+                %!receipt<summary> // '',
+                $!run-dir.add('receipt.json').Str,
+                %!receipt<blockedOn> // '',
+            ));
             return;
         }
         my $prefix = '321 ' ~ ($!g.package-dir ne '' ?? "--package-dir {$!g.package-dir} " !! '') ~ $!name;
         my $invocation = $prefix ~ ' ' ~ ($!request.contains("\n") ?? '-' !! $!request);
         # the block opens with air only when a run's lines came before it
-        render-receipt($!out, %!receipt, $!run-dir, :$invocation, :$prefix, :workspace($!workspace), :lead($!shown > 0), :verbose($!g.verbose));
-        $!out.say(row-lines('report:', "left on {$!report.subst('local/operation/', '')}: 321 reports show {$!report.subst('local/operation/', '')}").join("\n")) if $!report ne '';
+        render-receipt($!out, %!receipt, $!run-dir,
+            :$invocation,
+            :$prefix,
+            :workspace($!workspace),
+            :lead($!shown > 0),
+            :verbose($!g.verbose),
+        );
+        return if $!report eq '';
+        my $report = $!report.subst('local/operation/', '');
+        $!out.say(row-lines('report:', "left on {$report}: 321 reports show $report").join("\n"));
     }
 }
 
