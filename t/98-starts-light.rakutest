@@ -11,7 +11,7 @@ my $front-door = $root.add('lib/Do321/CLI.rakumod').slurp;
 my $entry      = $root.add('bin/321').slurp;
 my $mission    = $root.add('lib/Do321/CLI/Mission.rakumod').slurp;
 
-plan 4;
+plan 5;
 
 my @read-at-start = $front-door.lines.grep({ .starts-with('use Do321::CLI::Command::') })
                                      .grep({ $_ ne 'use Do321::CLI::Command::Mission;' });
@@ -27,3 +27,10 @@ nok $mission.lines.first({ .starts-with('use Do321::Deck;') }).defined,
 my @required = ($front-door, $entry, $mission).map({ |.comb(/ 'require ' <( 'Do321::' <[\w:]>+ )> /) }).unique;
 my @missing  = @required.grep({ !$root.add('lib/' ~ .subst('::', '/', :g) ~ '.rakumod').e });
 is-deeply @missing, [], "each of the {@required.elems} modules a require names is in lib";
+
+# The screen is required with the name it hands over.  Raku++ gives that
+# list to the module's EXPORT, and one that takes nothing warns on the
+# terminal just before Mission Control opens (ash/rakupp#361).
+my $loaded = run $*EXECUTABLE, '-I', $root.add('lib').Str, '-e', 'require Do321::Deck <&run-deck>; print "loaded"', :out, :err;
+my $heard  = $loaded.err.slurp(:close);
+is $loaded.out.slurp(:close) ~ $heard, 'loaded', 'the screen is read in without a word of warning';

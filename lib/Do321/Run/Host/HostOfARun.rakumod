@@ -15,7 +15,7 @@ use Do321::Run::Host::Stopping;
 use Do321::Settings;
 use Do321::Run::Host::Words;
 
-constant HOST-VERSION is export = '0.26.1';
+constant HOST-VERSION is export = '0.26.2';
 
 #| The runs this one waits behind, oldest first, from evidence alone:
 #| a run at work in the same workspace, a run at work for the same

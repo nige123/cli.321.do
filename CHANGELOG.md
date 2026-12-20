@@ -5,6 +5,22 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.26.2, 2026-12-20
+
+### Fixed
+
+- `321` and `321 tui` no longer print a warning before Mission Control
+  opens. Since 0.25.0 a line beginning `===WARNING=== Module Do321::Deck
+  EXPORT failed` was written to the terminal, and was still there when
+  you left the screen. Nothing else was affected.
+
+### Changed
+
+- The README has first steps for someone new: `321 tui demo`, a first
+  real run with the reader 321 carries, and where Mission Control runs.
+  It also says how long `rakupp install Do321` takes, and how to skip
+  its tests.
+
 ## 0.26.1, 2026-12-20
 
 ### Fixed

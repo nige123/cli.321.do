@@ -3,8 +3,10 @@ use Do321::Deck::Model;
 
 #| Whoever can draw the screen can make its model: `use Do321::Deck` hands
 #| the Model on.  It stands above `unit module` because that is where an
-#| EXPORT is read from.
-sub EXPORT { %( Model => Model ) }
+#| EXPORT is read from.  It takes whatever it is handed: Raku++ gives it
+#| the list of a `require Do321::Deck <&run-deck>`, and an EXPORT with
+#| no room for one warns on the terminal (ash/rakupp#361).
+sub EXPORT(|) { %( Model => Model ) }
 
 unit module Do321::Deck;
 

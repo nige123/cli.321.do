@@ -71,7 +71,36 @@ With Raku++ already installed, its installer fetches 321 by name from
 rakupp install Do321
 ```
 
+That runs 321's whole test suite before it installs, which takes about
+half an hour. `rakupp install --no-test Do321` skips the tests.
+
 321 needs Raku++. It does not run on Rakudo, so `zef install` refuses it.
+
+## First steps
+
+See Mission Control at work before you set anything up. No agent,
+harness or model runs:
+
+```
+321 tui demo
+```
+
+For a first real run, 321 carries one agent of its own: a reader that
+answers a question about the files in the directory you are in, and
+changes nothing. It needs a harness on your `PATH`, such as Claude Code;
+`321 doctor` says which are here:
+
+```
+321 --package-dir "$(321 packages builtin prompt)" prompt "what is in this directory?"
+```
+
+The run ends with a receipt: what ran, on which harness and model, and
+what it cost. An agent of your own is a package named in the trust
+file, and then it is `321 <agent> <request>`: see "Trust and aliases"
+and "Agent packages" in [docs/reference.md](docs/reference.md).
+
+Mission Control and its demo run on Linux for now. On macOS and Windows
+321 runs an agent in the terminal.
 
 ## More
 
