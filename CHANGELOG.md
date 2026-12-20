@@ -7,6 +7,15 @@ calling program will notice. Why a choice was made is in
 
 ## Unreleased
 
+### Added
+
+- `321 tui demo` has a story for the rest of the year. Launch day at a
+  shop plays from 7 January to 30 November: a crew getting release 2.4
+  out, one of them waiting on an answer, and `/start hal ship release
+  2.4`. Christmas Eve plays from 1 December to 6 January, as before.
+  `321 tui demo launch` and `321 tui demo christmas` play one whatever
+  the day. No agent, harness or model runs in either.
+
 ### Changed
 
 - Every file that can carry one starts with its copyright notice,

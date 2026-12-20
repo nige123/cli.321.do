@@ -35,7 +35,7 @@ Keyed by what someone wants to change. Open the first file named.
 | Mission Control: what is drawn, and what a key does | `lib/Do321/Deck/Frame.rakumod` (where each part goes), `lib/Do321/Deck/Keys.rakumod` (each key), `lib/Do321/Deck/Actions.rakumod`, `lib/Do321/Deck/Line.rakumod` (a typed line); `lib/Do321/Deck.rakumod` is the loop | `t/27-deck.rakutest`, `t/57-tui-help.rakutest` | `docs/mission-control.md` |
 | Mission Control's Terrain view | `lib/Do321/Deck/Terrain.rakumod` | `t/88-terrain.rakutest` | |
 | the welcome a person sees first | `lib/Do321/Deck/Welcome.rakumod` | `t/67-welcome.rakutest` | |
-| the Christmas demo, `321 tui demo` | `lib/Do321/Deck/Demo.rakumod` | `t/68-demo.rakutest` | seasonal: to take it out, remove the module, its test, the `launch` seam and `$.demo` in Deck, and `demo` in `cmd-tui` and the tui help |
+| the demo, `321 tui demo`, and its stories | `lib/Do321/Deck/Demo.rakumod` plays a story; each story is a module under `lib/Do321/Deck/Demo/` | `t/68-demo.rakutest` | a new story: a module that returns a `Story`, its word in `story-named`, in `not-a-story-of-the-demo` and in `docs/mission-control.md`; which story plays on which day is `story-for` |
 | a slash command, or a word that acts on a run | `lib/Do321/CLI/Slash.rakumod`, `lib/Do321/Run/Words.rakumod` | `t/75-slash.rakutest`, `t/30-run-words.rakutest` | |
 | how operations, steps and reports are kept | `lib/Do321/Operations.rakumod` | `t/81-operations.rakutest` | `docs/terrain.md` |
 | the `321 operations` and `321 reports` commands | `lib/Do321/CLI/Command/Operations.rakumod`, `lib/Do321/CLI/Command/Reports.rakumod` | `t/82-operations-cli.rakutest` | `lib/Do321/CLI/Help.rakumod` |
@@ -159,7 +159,10 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Deck/Choices.rakumod` | the 3 2 1: the choices offered for a run, and doing one |
 | `lib/Do321/Deck/Comms.rakumod` | a run's conversation, as lines and as drawn |
 | `lib/Do321/Deck/Crew.rakumod` | a run as Mission Control holds it: its state, what it needs, its zone |
-| `lib/Do321/Deck/Demo.rakumod` | `321 tui demo`: Christmas Eve at the North Pole, missions written from a story in a home of its own; seasonal, to come out after the advent |
+| `lib/Do321/Deck/Demo.rakumod` | `321 tui demo`: plays a story in a home of its own, writing each mission's events as 321 would; picks the story for the day, or the one named |
+| `lib/Do321/Deck/Demo/Story.rakumod` | what a demo story is: its crew, the missions under way, and what a mission the person starts does |
+| `lib/Do321/Deck/Demo/ChristmasEve.rakumod` | the story told from 1 December to 6 January: the reindeer delivering, Comet waiting, Hal lighting the way |
+| `lib/Do321/Deck/Demo/LaunchDay.rakumod` | the story told the rest of the year: a shop's release 2.4 going out, Cal waiting, Hal shipping it |
 | `lib/Do321/Deck/Detail.rakumod` | the few rows that say what the lens is on |
 | `lib/Do321/Deck/Evidence.rakumod` | a run's evidence and receipt as the screen shows them |
 | `lib/Do321/Deck/Flow.rakumod` | the flow view: how the lens walks it and how it is drawn |

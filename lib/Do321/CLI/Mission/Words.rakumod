@@ -75,6 +75,11 @@ sub not-a-form-of-tui($word --> Str) is export {
     "'321 tui {$word}' is not a form of it: 321 tui, 321 tui welcome or 321 tui demo";
 }
 
+#| '321 tui demo' was followed by a word that is not one of its stories.
+sub not-a-story-of-the-demo($word --> Str) is export {
+    "'321 tui demo {$word}' is not a story of it: 321 tui demo, 321 tui demo christmas or 321 tui demo launch";
+}
+
 #| The full screen was asked for where this build cannot draw it.
 constant THE-SCREEN-RUNS-ON-LINUX-FOR-NOW is export =
     'Mission Control runs on Linux for now; 321 tui --brief lists the runs';

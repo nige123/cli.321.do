@@ -126,12 +126,12 @@ sub edit-draft(Model $m, &open --> Str) is export {
 # ------------------------------------------------------------ the loop
 
 #| Open Mission Control.  Returns the exit code when the person leaves.
-sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False --> Int) is export {
+sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False, Str :$story = '' --> Int) is export {
     # the demo opens its own home first, so nothing after reads the person's
-    my $evening = $demo ?? Demo.open !! Nil;
-    LEAVE { .close with $evening }
+    my $told = $demo ?? Demo.open(story => story-named($story) // story-for(Date.today)) !! Nil;
+    LEAVE { .close with $told }
     my $m = the-model-it-opens-on($focus);
-    $m.demo = $evening;
+    $m.demo = $told;
     my $t = Terminal.new;
     my $log = TUILog.new.open;
     $m.log = $log;
@@ -154,7 +154,7 @@ sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False --> I
     $deck.found = start { harnesses-here() };
     $deck.until-the-person-leaves;
     $t.leave;
-    return christmas-eve-is-over($log) if $demo;
+    return the-demo-has-ended($log, $told.story.when-it-ends) if $demo;
     say-mission-control-is-left($m, $log);
 }
 
@@ -187,10 +187,12 @@ sub the-welcome-if-owed(Model $m, $log, Bool $welcome --> WelcomeShow) {
     $show;
 }
 
-sub christmas-eve-is-over($log --> Int) {
+#| The person has left the demo: its story's last words, in place of the
+#| count of runs still going, since none ever were.
+sub the-demo-has-ended($log, Str $when-it-ends --> Int) {
     $log.note(LOG-LEFT-THE-DEMO);
     $log.close;
-    say the-demo-is-over();
+    say the-demo-is-over($when-it-ends);
     0;
 }
 

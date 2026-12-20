@@ -178,6 +178,6 @@ sub slash-hint(Model $m --> Str) is export {
     "/{@w[0].name} $usage   {@w[0].what}" ~ '   ' ~ ($t.contains(' ') ?? ENTER-DOES-IT !! TAB-COMPLETES);
 }
 
-#| Start a run as the person asked: in the demo, one of Christmas Eve's
+#| Start a run as the person asked: in the demo, one of its story's
 #| missions, and nothing is run.
 sub launch(Model $m, |c --> List) is export { $m.demo ?? $m.demo.launch(|c) !! launch-run(|c) }

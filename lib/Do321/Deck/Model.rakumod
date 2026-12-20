@@ -69,7 +69,7 @@ class Model is export {
     has Str $.only is rw = '';            # in the flow: one agent's runs alone
     has Int $.board-w is rw = 70;         # how wide the flow was last drawn, for the arrows
     has %.was;                            # how each run stood at the last look, for notice
-    has $.demo is rw;                     # '321 tui demo': the evening that writes its missions (Do321::Deck::Demo)
+    has $.demo is rw;                     # '321 tui demo': the story that writes its missions (Do321::Deck::Demo)
     has @.pft;                            # please-fix-this notes said and not yet written down
 
     #| Where a draft waits while an editor has it: the person's alone.

@@ -120,9 +120,27 @@ sub take-the-pipe-forms-after-the-word(%o, @rest) {
 
 #| The screen itself, read now that a person has asked for it: every other
 #| word of Mission Control answers without it.
-sub open-the-screen(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False --> Int) {
+sub open-the-screen(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False, Str :$story = '' --> Int) {
     require Do321::Deck <&run-deck>;
-    run-deck(:$focus, :$welcome, :$demo);
+    run-deck(:$focus, :$welcome, :$demo, :$story);
+}
+
+#| Whether the demo has a story of that word.  The demo is read only
+#| when one is asked for by name.
+sub the-demo-tells(Str $story --> Bool) {
+    require Do321::Deck::Demo <&story-named>;
+    story-named($story).defined;
+}
+
+#| Whether the words after 'tui' are a whole form of it: none, 'welcome',
+#| or 'demo' with at most the word of a story after it.
+sub is-a-form-of-tui(@rest --> Bool) {
+    given @rest[1] // '' {
+        when ''        { True }
+        when 'welcome' { @rest == 2 }
+        when 'demo'    { @rest <= 3 }
+        default        { False }
+    }
 }
 
 #| No word: the screen on a terminal, the runs for a program that asks for records, else the help.
@@ -135,15 +153,17 @@ sub mc-with-no-word(%o, @argv --> Int) {
 }
 
 #| The screen, or in a pipe the screen's rows as records; '321 tui
-#| welcome' plays the welcome first, and '321 tui demo' plays Christmas Eve.
+#| welcome' plays the welcome first, and '321 tui demo' plays a made-up
+#| day's work: the story for today, or the one named after it.
 sub cmd-tui(%o, @rest, @argv --> Int) {
+    return usage(not-a-form-of-tui(@rest[1 .. *].join(' '))) unless is-a-form-of-tui(@rest);
     my $welcome = (@rest[1] // '') eq 'welcome';
     my $demo = (@rest[1] // '') eq 'demo';
-    return usage(not-a-form-of-tui(@rest[1]))
-        if @rest > 1 && !(($welcome || $demo) && @rest == 2);
+    my $story = $demo ?? (@rest[2] // '') !! '';
+    return usage(not-a-story-of-the-demo($story)) if $story && !the-demo-tells($story);
     return cmd-runs(%o) if %o<json> || %o<brief>;
     return usage(THE-SCREEN-RUNS-ON-LINUX-FOR-NOW) unless screen-supported();
-    return open-the-screen(:$welcome, :$demo) if screen-allowed(@argv);
+    return open-the-screen(:$welcome, :$demo, :$story) if screen-allowed(@argv);
     usage(THE-SCREEN-NEEDS-A-TERMINAL);
 }
 

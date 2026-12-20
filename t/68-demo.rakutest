@@ -4,12 +4,16 @@ use lib 't/lib';
 use Do321Test;
 use Do321::Deck;
 use Do321::Deck::Demo;
+use Do321::Deck::Demo::ChristmasEve;
+use Do321::Deck::Demo::LaunchDay;
 use Do321::Deck::Slash;
 
-# '321 tui demo': Christmas Eve at the North Pole, for the Raku advent
-# calendar.  The real Mission Control reads an evening of missions the
-# demo writes into a home of its own; no agent runs.  Each moment is
-# asked for by its time, so the evening is read without waiting for it.
+# '321 tui demo': the real Mission Control reads a made-up day of
+# missions the demo writes into a home of its own; no agent runs.  It
+# tells one of two stories: Christmas Eve at the North Pole in its
+# season (written for the Raku advent calendar), and launch day at a
+# shop for the rest of the year.  Each moment is asked for by its time,
+# so a story is read without waiting for it.
 
 if $*KERNEL.name eq 'darwin' {
     plan :skip-all('Mission Control, and so its demo, runs on Linux for now');
@@ -18,8 +22,21 @@ if $*KERNEL.name eq 'darwin' {
 
 %*ENV<LANG> = 'en_GB.UTF-8';
 my $person = %*ENV<DO_321_HOME> // '';
+
+subtest 'the story is the one for the day, or the one asked for' => {
+    is story-for(Date.new(2026, 12, 1)).name, 'christmas', 'Christmas Eve from the first of December';
+    is story-for(Date.new(2026, 12, 24)).name, 'christmas', 'on the night itself';
+    is story-for(Date.new(2027, 1, 6)).name, 'christmas', 'and until Twelfth Night';
+    is story-for(Date.new(2027, 1, 7)).name, 'launch', 'launch day from the day after';
+    is story-for(Date.new(2027, 6, 21)).name, 'launch', 'through the year';
+    is story-for(Date.new(2027, 11, 30)).name, 'launch', 'to the last of November';
+    is story-named('christmas').name, 'christmas', 'Christmas Eve by its word, whatever the day';
+    is story-named('launch').name, 'launch', 'and launch day by its';
+    nok story-named('easter').defined, 'a word that is no story of it is none';
+};
+
 my $start = now.Num;
-my $demo = Demo.open(:now($start));
+my $demo = Demo.open(:now($start), story => christmas-eve());
 my $shows = $demo.shows;
 
 sub crew() { my $m = Model.new; $m.filter = 'all'; $m.scan; $m.crew }
@@ -69,6 +86,45 @@ subtest 'leaving' => {
     my $home = %*ENV<DO_321_HOME>.IO;
     $demo.close;
     nok $home.e, 'the evening\'s home is gone';
+    is %*ENV<DO_321_HOME> // '', $person, 'and the person\'s own settings are back';
+    ok $demo.story.when-it-ends.contains('no agent ran'), 'its last words say no agent ran';
+};
+
+# ---- launch day, the story for the rest of the year
+
+$demo = Demo.open(:now(now.Num), story => launch-day());
+$shows = $demo.shows;
+
+subtest 'launch day so far, as Mission Control reads it' => {
+    ok %*ENV<DO_321_HOME>.IO.d && %*ENV<DO_321_HOME> ne $person, 'a home of its own again';
+    my @c = crew();
+    is @c.elems, 6, 'six missions';
+    is @c.grep(*.active).map(*.run<agent><name>).sort.List, <ada bea fin>, 'Ada, Bea and Fin at work';
+    is mission('cal', 'DB1').outcome, 'blocked', 'Cal waits on an answer';
+    is mission('eve', 'TST').outcome, 'done', 'and the checkout tests have passed twice';
+    is mission('ada').run<workspace>, '/work/shop', 'in the shop\'s workspace';
+    nok @c.first({ .run<request>.lc.contains('present' | 'sleigh' | 'chimney') }), 'with nothing of Christmas in it';
+};
+
+subtest 'launch day goes on, and the person ships it' => {
+    my @said;
+    $demo.play(:now($shows + 1), tell => -> $w { @said.push($w) });
+    ok @said.head.contains('/start hal ship release 2.4'), 'saying first that it is a demo, and what to try';
+    $demo.play(:now($shows + 30));
+    is crew().grep(*.active).elems, 0, 'by half a minute the crew has finished';
+    my ($rd, $err) = $demo.launch('hal', 'ship release 2.4');
+    nok $err.defined, 'Hal starts, as a run would';
+    ok $rd.id.ends-with('SHP'), 'his mission ending SHP';
+    my $cal = mission('cal', 'DB1');
+    $demo.launch('cal', 'at 02:00', :follows($cal.rd));
+    is mission('cal', 'DB2').run<follows><runId>, $cal.id, 'the answer carries Cal on from where he waited';
+    is mission('cal', 'DB2').state.harness, 'gemini', 'on the harness he was on';
+    $demo.play(:now(now.Num + 20));
+    is mission('hal').outcome, 'done', 'release 2.4 ships';
+    is mission('cal', 'DB2').outcome, 'done', 'and the orders are moved';
+    my $home = %*ENV<DO_321_HOME>.IO;
+    $demo.close;
+    nok $home.e, 'its home is gone when the person leaves';
     is %*ENV<DO_321_HOME> // '', $person, 'and the person\'s own settings are back';
 };
 

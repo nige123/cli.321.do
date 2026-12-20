@@ -1,170 +1,64 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Demo;
 
-#| Christmas Eve at the North Pole: Mission Control as a demo, for the
-#| Raku advent calendar.  '321 tui demo' opens the real screen on a home
-#| of its own, made up for the evening, where the reindeer are out
-#| delivering and Comet waits on an answer.  Missions move on by
-#| themselves; '/start hal ...' sends Hal to light the way, and words
-#| to a mission that has ended carry it on.  Nothing here runs an agent,
-#| a harness or a model: every event is written from the story below, a
-#| small 'sleep' stands in for each mission's host, and the home is
-#| removed when the person leaves.  A seasonal thing, meant to be taken
-#| out after the advent.
+#| Mission Control as a demo.  '321 tui demo' opens the real screen on a
+#| home of its own, made up for the occasion, where a crew is at work
+#| and one of them waits on an answer.  Missions move on by themselves;
+#| '/start hal ...' sends Hal out, and words to a mission that has ended
+#| carry it on.  Nothing here runs an agent, a harness or a model: every
+#| event is written from a story (Do321::Deck::Demo::Story), a small
+#| 'sleep' stands in for each mission's host, and the home is removed
+#| when the person leaves.
+#|
+#| There are two stories.  Christmas Eve at the North Pole plays in its
+#| season, and launch day at a shop for the rest of the year; either
+#| can be asked for by its word.
 
 use Do321::JSON;
 use Do321::Sys;
 use Do321::Run::Dir;
+use Do321::Deck::Demo::Story;
+use Do321::Deck::Demo::ChristmasEve;
+use Do321::Deck::Demo::LaunchDay;
 
-#| The reindeer, their colours and the words each is known by.  Hal
-#| leads, and lights the way.
-my constant %REINDEER =
-    hal    => %(
-        color  => '#ff4d4d',
-        byline => 'reads the route, lights the way',
-    ),
-    dasher => %(
-        color  => '#e8b04b',
-        byline => 'the dashing deliverer',
-    ),
-    dancer => %(
-        color  => '#c678dd',
-        byline => 'double-checks the list',
-    ),
-    vixen  => %(
-        color  => '#56b6c2',
-        byline => 'wraps with vim',
-    ),
-    comet  => %(
-        color  => '#98c379',
-        byline => 'covers the far side of the world',
-    ),
-    cupid  => %(
-        color  => '#ff7eb6',
-        byline => 'cares for every chimney',
-    ),
-    donner => %(
-        color  => '#d19a66',
-        byline => 'does the north',
-    );
+#| The story for a day: Christmas Eve from the first of December to
+#| Twelfth Night, the sixth of January, and launch day otherwise.
+sub story-for(Date $day --> Story) is export {
+    my $in-season = $day.month == 12 || ($day.month == 1 && $day.day <= 6);
+    $in-season ?? christmas-eve() !! launch-day();
+}
 
-#| The six the welcome names at the rockets' windows.
-my constant @CREW = <comet cupid dancer dasher hal vixen>;
+#| The story of that word, or Nil where the demo has none.
+sub story-named(Str $word) is export {
+    given $word {
+        when 'christmas' { christmas-eve() }
+        when 'launch'    { launch-day() }
+        default          { Nil }
+    }
+}
 
-#| The evening: each mission, when it began (seconds from the moment
-#| Mission Control shows; before that is the evening so far) and what it
-#| does after, as [seconds from its start, what, words].
-my constant @EVENING =
-    %(
-        agent   => 'dancer',
-        end     => 'NCE',
-        harness => 'claude_code',
-        begins  => -2400,
-        request => 'check the naughty and nice list twice',
-        steps   => (
-            (100, 'read',      'nice-list.csv'),
-            (400, 'say',       'checked once; checking it twice'),
-            (550, 'completed', 'checked twice: 1.9 billion nice, 3 naughty (all on appeal)'),
-        ),
-    ),
-    %(
-        agent   => 'cupid',
-        end     => 'TKY',
-        harness => 'codex',
-        begins  => -2000,
-        request => 'deliver presents to Tokyo',
-        steps   => (
-            (500, 'say',       'over Shibuya, rooftops all lit'),
-            (750, 'completed', 'delivered: 2.1 million presents under 2.1 million trees'),
-        ),
-    ),
-    %(
-        agent   => 'comet',
-        end     => 'SYD',
-        harness => 'gemini',
-        begins  => -1100,
-        request => 'deliver presents to Sydney',
-        steps   => (
-            (300, 'say',     'over the Harbour Bridge'),
-            (450, 'blocked', 'no chimney at 42 Wallaby Way: which way in?'),
-        ),
-    ),
-    %(
-        agent   => 'dasher',
-        end     => 'WC2',
-        harness => 'claude_code',
-        begins  => -900,
-        request => 'deliver presents to London',
-        steps   => (
-            ( 50, 'read',      'chimneys/london.json'),
-            (780, 'say',       'over Hampstead: 1,206 chimneys to go'),
-            (906, 'say',       'over Camden: 412 chimneys to go'),
-            (914, 'completed', 'delivered: 8.9 million stockings filled in London'),
-        ),
-    ),
-    %(
-        agent   => 'vixen',
-        end     => 'WRP',
-        harness => 'codex',
-        begins  => -700,
-        request => 'wrap the last 4,000 presents',
-        steps   => (
-            (400, 'edit',      'presents.csv'),
-            (610, 'say',       'wrapped 3,412 of 4,000'),
-            (708, 'say',       'wrapped 3,780 of 4,000'),
-            (718, 'say',       'wrapped 4,000 of 4,000: bows on'),
-            (721, 'completed', 'all 4,000 wrapped, bows on'),
-        ),
-    ),
-    %(
-        agent   => 'donner',
-        end     => 'KEF',
-        harness => 'gemini',
-        begins  => -400,
-        request => 'deliver presents to Reykjavik',
-        steps   => (
-            (340, 'say',       'loading the sleigh'),
-            (418, 'say',       'over Hallgrímskirkja: 96,000 stockings to go'),
-            (430, 'completed', 'delivered: every stocking in Reykjavik'),
-        ),
-    );
-
-#| What a mission the person starts does: Hal's, Comet's answer, and any other.
-my constant @HAL =
-    (2,  'say',       'nose on full beam'),
-    (4,  'read',      'fog-map.json'),
-    (7,  'say',       'the fog is lifting over Rovaniemi'),
-    (10, 'say',       'every sleigh is through the fog'),
-    (12, 'completed', 'lit the way: every sleigh home before dawn');
-my constant @COMET-ANSWERED =
-    (2,  'say',       'in by the front door'),
-    (5,  'say',       'carrots on the step, presents under the tree'),
-    (7,  'completed', 'delivered to Sydney: front door, carrots on the step');
-my constant @ANY-OTHER =
-    (2,  'say',       'loading the sleigh'),
-    (5,  'say',       'over the rooftops'),
-    (8,  'completed', 'done, with a jingle');
-
-#| The welcome plays first: the evening goes on once Mission Control shows.
+#| The welcome plays first: the story goes on once Mission Control shows.
 constant WELCOME-SECONDS = 13.1e0;
 
 my constant CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 class Demo is export {
     has IO::Path $.home;
-    has Num $.shows;                 # when Mission Control shows, and the evening goes on
+    has Story $.story;               # what is told
+    has Num $.shows;                 # when Mission Control shows, and the story goes on
     has @!due;                       # what is still to happen: %( at, mission, what, words )
     has %!mission;                   # id -> %( dir, seq, host )
     has Bool $!told = False;
-    has %!was;                       # the settings the evening took over, given back when it closes
+    has %!was;                       # the settings the demo took over, given back when it closes
 
-    #| A new evening in a home of its own, which this process then uses
+    #| A story begun in a home of its own, which this process then uses
     #| for everything: the person's own ~/.321 is not read or written.
-    method open(Num() :$now = now.Num --> Demo) {
+    #| With no story named, it is the one for today.
+    method open(Num() :$now = now.Num, Story :$story = story-for(Date.today) --> Demo) {
         my $home = $*TMPDIR.add("321-demo-{my-pid()}");
-        my $d = self.bless(:$home, shows => $now + WELCOME-SECONDS);
+        my $d = self.bless(:$home, :$story, shows => $now + WELCOME-SECONDS);
         $d!make-the-home;
-        $d!begin(%$_) for @EVENING;
+        $d!begin(%$_) for $story.under-way;
         $d.play(:now($now));
         $d;
     }
@@ -175,10 +69,11 @@ class Demo is export {
         %*ENV<DO_321_HOME> = $!home.Str;
         %*ENV<DO_321_TRUST> = $!home.add('trust.json').Str;
         %*ENV<DO_321_TUI_LOG> = $!home.add('logs').add('tui.log').Str;
-        write-atomic($!home.add('trust.json'), encode-json(%( aliases => %( @CREW.map({ $_ => "north.pole/$_" }) ) )));
-        my @agents = %REINDEER.sort(*.key).map({
+        my $of = $!story.publisher;
+        write-atomic($!home.add('trust.json'), encode-json(%( aliases => %( $!story.at-the-windows.map({ $_ => "$of/$_" }) ) )));
+        my @agents = $!story.crew.sort(*.key).map({
             %(
-                id    => "north.pole/{.key}",
+                id    => "$of/{.key}",
                 name  => .key,
                 color => .value<color>,
             )
@@ -187,7 +82,7 @@ class Demo is export {
     }
 
     #| Write everything whose time has come.  True when anything was, so
-    #| the screen is drawn again; the evening's first line is said once
+    #| the screen is drawn again; the story's first line is said once
     #| Mission Control shows.
     method play(Num() :$now = now.Num, :&tell --> Bool) {
         my @now = @!due.grep({ .<at> <= $now });
@@ -195,7 +90,7 @@ class Demo is export {
         self!happen(%$_) for @now.sort(*.<at>);
         if &tell && !$!told && $now >= $!shows {
             $!told = True;
-            tell('Christmas Eve, a demo: no agent runs here. Try /start hal light the way through the fog');
+            tell($!story.first-line);
         }
         so @now;
     }
@@ -205,14 +100,14 @@ class Demo is export {
     #| from now.  Returns what launch-run does: the run, and no error.
     method launch(Str $agent, Str $request, RunDir :$follows, *% --> List) {
         my $name = $agent.lc;
-        my $answers = so $follows;
+        my %part = $!story.part-for($name, so $follows);
         my $id = self!begin(%(
             agent   => $name,
-            end     => ends-in($name, $answers),
-            harness => ($name eq 'comet' ?? 'gemini' !! 'claude_code'),
+            end     => %part<end>,
+            harness => $!story.harness-of($name),
             begins  => now.Num - $!shows,
             :$request,
-            steps   => what-it-does($name, $answers),
+            steps   => %part<steps>,
             follows => ($follows ?? $follows.id !! ''),
         ));
         self.play;
@@ -220,7 +115,7 @@ class Demo is export {
     }
 
     #| The person has left: every stand-in host is stopped, the
-    #| evening's home removed, and the settings it took over given back,
+    #| demo's home removed, and the settings it took over given back,
     #| so what 321 writes after (its command log) goes where it always does.
     method close {
         for %!mission.values -> %m { send-signal(%m<host>, 15) if %m<host> }
@@ -242,15 +137,15 @@ class Demo is export {
         my %agent =
             name        => %m<agent>,
             displayName => %m<agent>.tc,
-            byline      => (%REINDEER{%m<agent>}<byline> // ''),
-            color       => (%REINDEER{%m<agent>}<color> // '');
+            byline      => ($!story.crew{%m<agent>}<byline> // ''),
+            color       => ($!story.crew{%m<agent>}<color> // '');
         my %run =
             schema     => '321-run/1',
             runId      => $id,
             agent      => %agent,
             request    => %m<request>,
             launchedAt => iso($at),
-            workspace  => '/north-pole/sleigh';
+            workspace  => $!story.workspace;
         %run<follows> = %( runId => %m<follows> ) if %m<follows>;
         write-atomic($dir.add('run.json'), encode-json(%run));
         write-atomic($dir.add('host.json'), encode-json(self!host-of($id)));
@@ -258,7 +153,7 @@ class Demo is export {
         $id;
     }
 
-    #| What the mission will do, each at its time in the evening: it
+    #| What the mission will do, each at its time in the story: it
     #| begins, then each of its steps.
     method !plan-the-mission(Str $id, $at, %m) {
         @!due.push: %(
@@ -318,23 +213,8 @@ class Demo is export {
     }
 }
 
-#| What a mission the person starts does: Hal lights the way, Comet
-#| answered delivers to Sydney, and any other goes out and comes home.
-my sub what-it-does(Str $name, Bool $answers --> List) {
-    return @HAL if $name eq 'hal';
-    return @COMET-ANSWERED if $name eq 'comet' && $answers;
-    @ANY-OTHER;
-}
-
-#| The word its short id ends in, where the story gives one.
-my sub ends-in(Str $name, Bool $answers --> Str) {
-    return 'RED' if $name eq 'hal';
-    return 'SYE' if $name eq 'comet' && $answers;
-    '';
-}
-
 #| A run id as 321 makes one, of the moment it began, ending in a word
-#| of the evening's where it has one (SYD, WC2) so the short id says where.
+#| of the story's where it has one (SYD, KEY) so the short id says what.
 my sub run-id(Num() $at, Str $end --> Str) {
     my $ms = ($at * 1000).Int;
     my $time = (^10).reverse.map({ CROCKFORD.substr(($ms +> (5 * $_)) +& 31, 1) }).join;

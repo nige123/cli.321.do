@@ -600,9 +600,9 @@ sub left-mission-control($still-going --> Str) is export {
 #| The next step, when runs are still going.
 constant COME-BACK-TO-THEM is export = 'come back to them';
 
-#| The Christmas demo, as it ends.  Seasonal: it goes when the demo does.
-sub the-demo-is-over(--> Str) is export {
-    "{icon()} 321 tui demo: Christmas Eve is over; no agent ran, and its home is gone";
+#| The demo, as it ends: the last words are its story's own.
+sub the-demo-is-over(Str $when-it-ends --> Str) is export {
+    "{icon()} 321 tui demo: $when-it-ends";
 }
 
 # ------------------------------------------------------------ the screen's own log (Deck and its modules)
