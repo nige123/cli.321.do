@@ -16,7 +16,9 @@ Keyed by what someone wants to change. Open the first file named.
 |---|---|---|---|
 | a command's name, its sub-words or its flags | `lib/Do321/CLI/Commands.rakumod`, then its own module under `lib/Do321/CLI/Command/` (the dispatch is `lib/Do321/CLI.rakumod`; the global options are `lib/Do321/CLI/Env.rakumod`) | `t/10-cli.rakutest`, `t/22-completion.rakutest` | `lib/Do321/CLI/Help.rakumod`, `docs/commands.md` |
 | a help screen | `lib/Do321/CLI/Help.rakumod` | `t/18-help.rakutest` | |
-| a sentence 321 says: a refusal, a next step, a row's words | the `Words.rakumod` beside the module that says it (`lib/Do321/Trust/Words.rakumod` for `lib/Do321/Trust.rakumod`; Mission Control's are all in `lib/Do321/Deck/Words.rakumod`) | the tests of the module that says it | a constant's name is the sentence's own: `t/99-one-name-one-constant.rakutest` fails if two modules export one name |
+| a sentence `321 packages` says (the first part moved to the dictionary) | its catalogue, `lib/Do321/Words/EN/Packages.rakumod`: a dotted key to a template with named slots; the code asks with `phrase('packages.no-such-word', word => ...)` | `t/70-words.rakutest`, and the tests of the command that says it | a key the code asks for and no catalogue has fails that test, and so does a slot the code never fills |
+| a part of 321 in another language, or English as one place says it | a new catalogue beside `lib/Do321/Words/EN/Packages.rakumod`, in a folder named for the language (`FR`, `EN-GB`) and holding only what differs, and its line in `lib/Do321/Words/Catalogues.rakumod` | `t/70-words.rakutest` | a key English does not have, or a slot English does not fill, fails that test; the person's language is `DO_321_LANG`, else the terminal's |
+| any other sentence 321 says: a refusal, a next step, a row's words | the `Words.rakumod` beside the module that says it (`lib/Do321/Trust/Words.rakumod` for `lib/Do321/Trust.rakumod`; Mission Control's are all in `lib/Do321/Deck/Words.rakumod`) | the tests of the module that says it | a constant's name is the sentence's own: `t/99-one-name-one-constant.rakutest` fails if two modules export one name |
 | a new command | a module under `lib/Do321/CLI/Command/`, one arm in `routine-for` in `lib/Do321/CLI.rakumod`, its line in `lib/Do321/CLI/Commands.rakumod` | `t/22-completion.rakutest`, `t/98-starts-light.rakutest` | `lib/Do321/CLI/Help.rakumod`, `lib/Do321/CLI/Complete.rakumod` |
 | how 321 paces itself or how much it holds: a timeout, a limit, a size, the welcome's timing | `lib/Do321/Settings.rakumod` | the tests of the module that uses the number | |
 | how every screen looks: title, rows, next step, marks | `lib/Do321/Screen/Look.rakumod`, `lib/Do321/Screen.rakumod` | `t/21-screen.rakutest` | `tools/snapshot-screens` |
@@ -105,7 +107,6 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/CLI/Command/Operations/Wake/Words.rakumod` | what `321 operations due`, `hold`, `release` and `wake` say, and the report a sweep leaves on its step |
 | `lib/Do321/CLI/Command/Operations/Words.rakumod` | what `321 operations` says: the list, new, use and show, and their refusals |
 | `lib/Do321/CLI/Command/Packages.rakumod` | 321 packages |
-| `lib/Do321/CLI/Command/Packages/Words.rakumod` | what `321 packages` says: verdicts, the files digested, next steps |
 | `lib/Do321/CLI/Command/Receipt.rakumod` | 321 receipt |
 | `lib/Do321/CLI/Command/Receipt/Words.rakumod` | what `321 receipt` says: a run to show, a file verified or not |
 | `lib/Do321/CLI/Command/Registry.rakumod` | 321 registry and 321 record |
@@ -292,6 +293,12 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Trust/Issuers/Words.rakumod` | what is said about issuers: why an issuer, a key or a key document is not taken, who revoked a key, why a signed package is told nothing or refused |
 | `lib/Do321/Trust/Keys.rakumod` | the runtime's own signing key |
 | `lib/Do321/Trust/Words.rakumod` | what trust says: why a trust file, a name, a package or a key is refused, what a loaded package is labelled; shared by Trust, Trust::Keys and Trust::Ed25519 |
+| `lib/Do321/Words.rakumod` | `phrase` and `phrases`: what 321 says to a person, asked for by dotted key and said in their language |
+| `lib/Do321/Words/Catalogues.rakumod` | which module holds each part's words in each language; read when the part first speaks |
+| `lib/Do321/Words/Dictionary.rakumod` | the dictionary: a key looked up in the place's variant, then the language, then English; counted sentences and lines |
+| `lib/Do321/Words/EN/Packages.rakumod` | what `321 packages` says, in English: verdicts, the files digested, next steps |
+| `lib/Do321/Words/Locale.rakumod` | the person's locale from their environment, where its words are looked for, and how it counts |
+| `lib/Do321/Words/Template.rakumod` | a sentence with named slots, and filling them |
 | `tools/bench` | the benchmark runner's command |
 | `tools/bench.raku` | the benchmark runner, and its spending ledger |
 | `tools/harness-matrix` | prints the harness table `docs/harnesses.md` carries |

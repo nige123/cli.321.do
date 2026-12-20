@@ -195,7 +195,6 @@
     "Do321::CLI::Command::Models::Words": "lib/Do321/CLI/Command/Models/Words.rakumod",
     "Do321::CLI::Command::Registry::Words": "lib/Do321/CLI/Command/Registry/Words.rakumod",
     "Do321::CLI::Command::Agents::Words": "lib/Do321/CLI/Command/Agents/Words.rakumod",
-    "Do321::CLI::Command::Packages::Words": "lib/Do321/CLI/Command/Packages/Words.rakumod",
     "Do321::CLI::Package::Words": "lib/Do321/CLI/Package/Words.rakumod",
     "Do321::CLI::Command::Reports::Words": "lib/Do321/CLI/Command/Reports/Words.rakumod",
     "Do321::CLI::Command::Issuers::Words": "lib/Do321/CLI/Command/Issuers/Words.rakumod",
@@ -255,6 +254,12 @@
     "Do321::Run::Host::Words": "lib/Do321/Run/Host/Words.rakumod",
     "Do321::Run::Resources::Words": "lib/Do321/Run/Resources/Words.rakumod",
     "Do321::Run::Session::Words": "lib/Do321/Run/Session/Words.rakumod",
-    "Do321::CLI::Wire": "lib/Do321/CLI/Wire.rakumod"
+    "Do321::CLI::Wire": "lib/Do321/CLI/Wire.rakumod",
+    "Do321::Words": "lib/Do321/Words.rakumod",
+    "Do321::Words::Catalogues": "lib/Do321/Words/Catalogues.rakumod",
+    "Do321::Words::Dictionary": "lib/Do321/Words/Dictionary.rakumod",
+    "Do321::Words::EN::Packages": "lib/Do321/Words/EN/Packages.rakumod",
+    "Do321::Words::Locale": "lib/Do321/Words/Locale.rakumod",
+    "Do321::Words::Template": "lib/Do321/Words/Template.rakumod"
   }
 }

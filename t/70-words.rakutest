@@ -1,0 +1,186 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# The dictionary: what 321 says to a person is asked for by a dotted key
+# and said in their language.  A catalogue holds a template for each key,
+# with named slots the code fills.  These tests read it three ways: the
+# parts on their own, a dictionary given a few sentences of the test's
+# own, and the catalogues 321 carries held against the code that asks.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::Words;
+use Do321::Words::Template;
+use Do321::Words::Locale;
+use Do321::Words::Dictionary;
+use Do321::Words::Catalogues;
+
+subtest 'a template: a sentence with named slots' => {
+    is fill('there is no {word} here', %( word => 'frob' )), 'there is no frob here', 'a slot is filled by its name';
+    is fill('{b} then {a}', %( a => 1, b => 2 )), '2 then 1', 'in whatever order the sentence says them';
+    is fill('{id}', %( id => 'x', spare => 'y' )), 'x', 'a value the sentence has no slot for is left out';
+    is fill('{said}', %( said => '{id} and {said}', id => 'secret' )), '{id} and {said}',
+        'a value is put in as it is: what a person typed is never read for slots';
+    is-deeply slots-of('{run-id}: {why}, {why}'), ('run-id', 'why'), 'the slots of a sentence, each once';
+    throws-like { fill('{word}', %(), key => 'a.b') }, X::Do321::Words::Unfilled,
+        message => /'a.b' .* '{word}'/, 'a slot given no value is said plainly, with the key it is under';
+};
+
+subtest 'a locale: the language a person is spoken to in' => {
+    is locale-of(%( LANG => 'en_GB.UTF-8' )), 'en-gb', 'what the terminal says, as 321 names it';
+    is locale-of(%( LANG => 'en_GB.UTF-8', LC_ALL => 'fr_CA.UTF-8' )), 'fr-ca', 'LC_ALL before LANG';
+    is locale-of(%( LANG => 'en_GB.UTF-8', DO_321_LANG => 'de' )), 'de', 'and what the person set for 321 before either';
+    is locale-of(%( LANG => 'C.UTF-8' )), 'en', 'a terminal that names no language is spoken to in English';
+    is locale-of(%()), 'en', 'and so is one that says nothing';
+    is-deeply looked-up-in('fr-ca'), ('fr-ca', 'fr', 'en'), 'words are looked for in the place, the language, then English';
+    is-deeply looked-up-in('en'), ('en',), 'English is looked up once';
+    is counted-as('en', 0), 'other', 'English says no files, one file, two files';
+    is counted-as('en', 1), 'one', 'one being the only one';
+    is counted-as('fr-ca', 0), 'one', 'French says zero as it says one';
+};
+
+# A few sentences of the test's own, in three locales.
+my %shelf =
+    'en/greeting'    => %(
+        'greeting.hello'  => 'Hello, {name}.',
+        'greeting.colour' => 'the color {shade}',
+        'greeting.runs'   => %( one => '{n} run going', other => '{n} runs going' ),
+        'greeting.lines'  => ('321 {word}', '', 'and no more'),
+    ),
+    'en-gb/greeting' => %( 'greeting.colour' => 'the colour {shade}' ),
+    'fr/greeting'    => %(
+        'greeting.hello'  => 'Bonjour, {name}.',
+        'greeting.runs'   => %( one => '{n} exécution en cours', other => '{n} exécutions en cours' ),
+    );
+my @read;
+sub speaking(Str $locale) {
+    Do321::Words::Dictionary::Dictionary.new(:$locale, catalogue => -> $language, $part {
+        @read.push("$language/$part");
+        %shelf{"$language/$part"} // %();
+    });
+}
+
+subtest 'a dictionary: a key, said in the language asked for' => {
+    is speaking('en').phrase('greeting.hello', %( name => 'Ada' )), 'Hello, Ada.', 'a sentence by its key';
+    is speaking('fr').phrase('greeting.hello', %( name => 'Ada' )), 'Bonjour, Ada.', 'the same key in another language';
+    is speaking('en-gb').phrase('greeting.colour', %( shade => 'red' )), 'the colour red', 'a place says a sentence its own way';
+    is speaking('en-gb').phrase('greeting.hello', %( name => 'Ada' )), 'Hello, Ada.', 'and the rest as its language does';
+    is speaking('fr').phrase('greeting.colour', %( shade => 'red' )), 'the color red', 'a sentence nobody has translated is said in English';
+    is speaking('en').phrase('greeting.runs', %( n => 1 )), '1 run going', 'a counted sentence: one';
+    is speaking('en').phrase('greeting.runs', %( n => 0 )), '0 runs going', 'none, as English counts';
+    is speaking('fr').phrase('greeting.runs', %( n => 0 )), '0 exécution en cours', 'and as French does';
+    is-deeply speaking('en').phrases('greeting.lines', %( word => 'tui' )), ('321 tui', '', 'and no more'), 'lines said together';
+    is-deeply speaking('en').slots-at('greeting.runs'), ('n',), 'the slots a key takes';
+    ok speaking('fr').knows('greeting.colour'), 'a key is known where a fallback has it';
+    nok speaking('fr').knows('greeting.goodbye'), 'and not where none does';
+    throws-like { speaking('en').phrase('greeting.goodbye') }, X::Do321::Words::Missing,
+        message => /'greeting.goodbye'/, 'a key with no words in any language is said plainly';
+    throws-like { speaking('en').phrase('greeting.runs') }, X::Do321::Words::Unfilled,
+        'a counted sentence asked without its number, too';
+    @read = ();
+    my $one = speaking('fr');
+    $one.phrase('greeting.hello', %( name => $_ )) for <Ada Bea Cal>;
+    is-deeply @read, ['fr/greeting'], 'a catalogue is read once, and a fallback only when it is needed';
+};
+
+subtest 'phrase and phrases: what the code calls' => {
+    speak-from(speaking('fr'));
+    is phrase('greeting.hello', name => 'Ada'), 'Bonjour, Ada.', 'the sentence, its slots named at the call';
+    is-deeply phrases('greeting.lines', word => 'tui'), ('321 tui', '', 'and no more'), 'and lines';
+    speak-from(Nil);
+    is the-dictionary().locale, locale-of(%*ENV), 'left alone, 321 speaks in the language of the person at the terminal';
+    is phrase('packages.digest.files', n => 2), '2 files', 'from the catalogues it carries';
+};
+
+# ------------------------------------------------- the catalogues 321 carries
+
+my $root = repo-root();
+my $english = Do321::Words::Dictionary::Dictionary.new(locale => 'en', catalogue => &catalogue-for);
+
+#| The text of a call from just after its opening bracket to the bracket
+#| that closes it; quoted text is stepped over.
+sub the-call-from(Str $source, Int $from --> Str) {
+    my $depth = 1;
+    my $quote = '';
+    my $at    = $from;
+    while $at < $source.chars && $depth > 0 {
+        my $c = $source.substr($at, 1);
+        if $quote ne ''            { $quote = '' if $c eq $quote }
+        elsif $c eq "'" | '"'      { $quote = $c }
+        elsif $c eq '('            { $depth++ }
+        elsif $c eq ')'            { $depth-- }
+        $at++;
+    }
+    $source.substr($from, $at - $from - 1);
+}
+
+#| Each place the code asks the dictionary for words: the file, the
+#| keys it may ask for, and the names of the values it gives.
+sub what-the-code-asks(--> List) {
+    my @asked;
+    for library-modules().grep({ !in-the-repo($_).starts-with('lib/Do321/Words') }) -> $file {
+        my $source = $file.slurp;
+        for $source.match(/ <!after <[\w-]>> 'phrase' 's'? '(' /, :g) -> $call {
+            my $text = the-call-from($source, $call.to);
+            my @keys  = $text.match(/ "'" ( <[a..z]> <[a..z 0..9 -]>* [ '.' <[a..z 0..9 -]>+ ]+ ) "'" /, :g).map({ ~.[0] });
+            my @given = $text.match(/ [ ':' '$'? ( <[a..z]> <[a..z 0..9 -]>* ) ] | [ ( <[a..z]> <[a..z 0..9 -]>* ) \s* '=>' ] /, :g).map({ ~(.[0] // .[1]) });
+            @asked.push(%( file => in-the-repo($file), :@keys, :@given ));
+        }
+    }
+    @asked.List;
+}
+
+#| Each catalogue module under lib/Do321/Words: its language and part,
+#| as its place in the tree names them.
+sub the-catalogues(--> List) {
+    $root.add('lib/Do321/Words').dir.grep(*.d).sort.map(-> $language {
+        |$language.dir.grep(*.basename.ends-with('.rakumod')).sort.map({
+            %( language => $language.basename.lc, part => .basename.subst('.rakumod', '').lc, file => in-the-repo($_) )
+        })
+    }).List;
+}
+
+subtest 'the code asks only for words a catalogue has, and fills every slot' => {
+    my @asked = what-the-code-asks();
+    ok @asked.elems, "the code asks the dictionary for words ({@asked.elems} places)";
+    my @unknown  = @asked.map(-> %a { |%a<keys>.grep({ !$english.knows($_) }).map({ "$_ in %a<file>" }) });
+    is-deeply @unknown, [], 'every key the code asks for is in the English catalogue';
+    my @unfilled = @asked.map(-> %a {
+        |%a<keys>.grep({ $english.knows($_) }).map(-> $key {
+            |$english.slots-at($key).grep({ $_ ne any(%a<given>) }).map({ "\{$_\} of $key in %a<file>" })
+        })
+    });
+    is-deeply @unfilled, [], 'and every slot of its sentence is given a value where it is asked';
+};
+
+subtest 'each catalogue is one 321 reads, of words the code asks for' => {
+    my @catalogues = the-catalogues();
+    ok @catalogues.elems, "321 carries catalogues ({@catalogues.elems})";
+    my %asked = what-the-code-asks().map({ |.<keys> }).map({ $_ => True });
+    for @catalogues -> %c {
+        my %words = catalogue-for(%c<language>, %c<part>);
+        ok %words.elems, "%c<file> is read for %c<language>/%c<part>: it has its line in Catalogues";
+        is-deeply %words.keys.grep({ !.starts-with(%c<part> ~ '.') }).sort.List, (), "its keys begin with its part, '%c<part>.'";
+        is-deeply %words.keys.grep({ !%asked{$_} }).sort.List, (), 'and each is one the code asks for: no words lie unused';
+        next if %c<language> eq THE-LANGUAGE-OF-EVERY-SENTENCE;
+        my $theirs = Do321::Words::Dictionary::Dictionary.new(locale => %c<language>, catalogue => &catalogue-for);
+        is-deeply %words.keys.grep({ !$english.knows($_) }).sort.List, (), 'a translation has no key English lacks';
+        my @extra = %words.keys.grep({ $english.knows($_) }).map(-> $key {
+            |$theirs.slots-at($key).grep({ $_ ne any($english.slots-at($key)) }).map({ "\{$_\} of $key" })
+        });
+        is-deeply @extra, [], 'and asks for no value English is not given';
+    }
+};
+
+subtest 'at the shell: the words are the ones 321 said before' => {
+    my $home = temp-dir();
+    my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $home.add('trust.json').Str;
+    my ($rc, $out, $err) = x321('packages', 'frob', 'it', :%env);
+    ok $rc != 0 && $err.contains("there is no 'packages frob'"), 'a word packages does not know' or diag $err;
+    ($rc, $out, $err) = x321('packages', 'show', :%env);
+    ok $err.contains("'packages show' needs more"), 'one that needs more' or diag $err;
+    ($rc, $out, $err) = x321('packages', 'digest', fixture('example.test/helper').Str, :%env);
+    ok $out.contains('5 files'), 'the files a digest covers, counted' or diag $out ~ $err;
+    ($rc, $out, $err) = x321('packages', 'frob', 'it', env => %( |%env, DO_321_LANG => 'fr_FR.UTF-8' ));
+    ok $err.contains("there is no 'packages frob'"), 'and in a language nobody has written yet, English' or diag $err;
+};
+
+done-testing;
