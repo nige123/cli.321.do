@@ -5,6 +5,15 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Fixed
+
+- The README's build command works in a fresh clone. It writes to
+  `dist/321`, the clone had no `dist/` and Raku++ does not make one, so
+  the build stopped with "Cannot write dist/321.rakupp.ast.cpp". The
+  folder is now kept in the repository.
+
 ## 0.26.3, 2026-12-20
 
 ### Added

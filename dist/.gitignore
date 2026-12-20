@@ -1,0 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# This file keeps dist/ in a fresh clone, so the build in the README has
+# somewhere to write. What is built here is ignored by the .gitignore at
+# the top of the repository.

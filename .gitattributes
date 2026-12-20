@@ -16,3 +16,4 @@ AGENTS.md        export-ignore
 .goreleaser.yaml export-ignore
 .gitignore       export-ignore
 .gitattributes   export-ignore
+dist             export-ignore

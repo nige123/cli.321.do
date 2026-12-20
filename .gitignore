@@ -1,5 +1,9 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
-/dist/
+# Built files land in dist/. The folder itself is kept (by the .gitignore
+# inside it) so a fresh clone can run the README's build command, which
+# writes to dist/321: Raku++ does not make the folder.
+/dist/*
+!/dist/.gitignore
 /.claude/settings.local.json
 
 # Build artefacts from running the suite in a worktree

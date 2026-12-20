@@ -35,4 +35,14 @@ ok %meta<description>.contains('Raku++'), 'the description says which Raku it ne
 ok $root.add('bin').add('321').f, 'the command it installs is there';
 ok $root.add('LICENSE').f && %meta<license> eq 'Apache-2.0', 'the licence named is the licence shipped';
 
+# The README builds with '-o dist/321', and Raku++ does not make the
+# folder. A clone keeps dist/ by a .gitignore of its own; the package
+# raku.land carries is installed, not built, and leaves the folder out.
+sub the-build-folder-is-in-a-clone() {
+    unless $root.add('.git').e { skip 'the package is installed, not built', 2; return }
+    ok $root.add('README.md').slurp.contains('--standalone bin/321 -o dist/321'), 'the README builds 321 into dist/';
+    ok $root.add('dist/.gitignore').f, 'and a fresh clone has that folder';
+}
+the-build-folder-is-in-a-clone();
+
 done-testing;
