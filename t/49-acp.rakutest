@@ -77,6 +77,9 @@ subtest 'the result document is checked by 321' => {
     ok result-problem('{"status":"changed"}', $schema).contains("no 'summary'"), 'nor a document missing a required field';
     ok result-problem('{"status":"changed","summary":7}', $schema).contains("'summary' is not a string"), 'nor one with a field of the wrong type';
     ok result-problem('{"status":"splendid","summary":"x"}', $schema).contains('none of the values'), 'nor a value the schema does not allow';
+    my $choices = '{"properties":{"n":{"type":"integer","enum":[0,1]},"ok":{"type":"boolean","enum":[true,false]},"s":{"type":"string","enum":["","x"]}}}';
+    is result-problem('{"n":0,"ok":false,"s":""}', $choices), '', 'a 0, a false and an empty string the schema allows are allowed';
+    ok result-problem('{"n":2}', $choices).contains("'n' is none of the values"), 'and a number it does not allow is still refused';
 }
 
 subtest 'a conversation, start to finish' => {

@@ -457,9 +457,15 @@ sub result-problem(Str $text, Str $schema --> Str) is export {
         my $ok = is-of-schema-type($v, $def<type>);
         return "'$k' is not {$def<type> eq 'array' | 'object' | 'integer' ?? 'an' !! 'a'} {$def<type>}" unless $ok;
         return "'$k' is none of the values the schema allows"
-            if $def<enum> ~~ Positional && !$def<enum>.first({ $_ eqv $v });
+            if $def<enum> ~~ Positional && !is-among($v, $def<enum>);
     }
     '';
+}
+
+#| Whether a value is one of those allowed.  Asked by where it is found,
+#| not by the value found: 0, false and '' are choices like any other.
+my sub is-among($v, @allowed --> Bool) {
+    @allowed.first({ $_ eqv $v }, :k).defined;
 }
 
 #| Whether a value is of the type a schema names it; a type this does

@@ -17,6 +17,15 @@ calling program will notice. Why a choice was made is in
   program that loads one of those from the library names its module;
   the `321` command is untouched.
 
+### Fixed
+
+- A harness's result is no longer refused for a value its schema
+  allows when that value is 0, false or an empty string. Where a
+  schema listed the values a field may take, such a value was said to
+  be "none of the values the schema allows", and the run was asked to
+  answer again or failed. It affected the ACP and command harnesses,
+  which check a result against the schema themselves.
+
 ## 0.25.0, 2026-12-19
 
 Nothing a person types or a program reads has changed in this release
