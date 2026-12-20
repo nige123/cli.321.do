@@ -5,7 +5,7 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
-## Unreleased
+## 0.26.0, 2026-12-20
 
 ### Added
 
@@ -31,6 +31,10 @@ calling program will notice. Why a choice was made is in
   Before, one beat that threw would have ended the heartbeat for the
   rest of the run, and with it the noting of the processes a force
   stop has to find.
+- A program that loads 321's library with its modules in another order
+  than `321` does can draw a run's row. The harness names asked for a
+  `Registry`, a name two classes answer to under Raku++, and got
+  whichever was loaded last. The `321` command was not affected.
 
 ## 0.25.1, 2026-12-20
 
