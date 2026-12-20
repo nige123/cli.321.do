@@ -31,7 +31,9 @@ slower - as long as compiled is fast - nice code more important".
    run's session is a class with a role for each thing it does
    (`Run/Session/`); the host, learning, the operations' commands and the
    run's directives have a module for each part. `Do321::CLI` is the
-   dispatch and `Do321::Deck` the loop.
+   dispatch and `Do321::Deck` the loop. `Do321::Harness::Adapter` is the
+   contract every adapter keeps; Claude Code, the procedure adapter and
+   the registry of harnesses are a module each (0.25.1).
 3. **No routine nests deeper than one level**, an `else` starts its own
    line, and a line fits 120 columns unless it is a row of data.
 4. **Settings in one place.** Every number that paces the program or
