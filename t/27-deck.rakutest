@@ -44,6 +44,14 @@ my %me = proc-stat(my-pid());
 
 #| A run directory written as a host would write it.  A living host is
 #| this test process itself, so liveness reads it as running.
+#| A run's own row in the table: its short id leads the row.  It is looked
+#| for there and not anywhere in a line, since the three letters of an id
+#| can spell part of another word on the screen (RUN, MET, BEA), and the
+#| row found was then the header or another run's.
+sub row-of(Str $screen, RunDir $r --> Str) {
+    $screen.lines.first({ .starts-with("  {$r.short} ") && !.contains(' CREW ') }) // '';
+}
+
 sub make-run(Str $agent, Str $request, @events, Bool :$alive = True, Str :$receipt, Str :$workspace = '/work/shop', Str :$color = '' --> RunDir) {
     my $r = run-dir(new-ulid(), $home);
     private-dir($r.dir);
@@ -91,8 +99,8 @@ subtest 'the deck at 120x36' => {
     nok render($m, 36, 120).grid.first({ .first({ .[1].contains('sel') }) }), 'and nothing is painted behind it';
     ok $t.contains('add passkey sign-in to the shop'), 'the mission is the request';
     ok $t.contains('running a tool') || $t.contains('writing'), 'a running run says what it is doing';
-    ok $t.lines.first(*.contains($c.short)).contains('lost'), 'a run whose host is not that process is lost, never running';
-    ok $t.lines.first(*.contains($d.short)).contains('done'), 'a run with a receipt says how it ended';
+    ok row-of($t, $c).contains('lost'), 'a run whose host is not that process is lost, never running';
+    ok row-of($t, $d).contains('done'), 'a run with a receipt says how it ended';
     ok $t.contains('Bea, builds, and brings the proof'), 'the byline names who is answering';
     ok $t.contains('use base64url, not base64') && $t.contains('✓ taken'), 'the steer is shown taken';
     ok $t.lines.first({ .starts-with("┃  ❮DO❯ what Bea {$a.short} should do") }), 'the field is DO in the lens, in the column of the 3 2 1, and says who it goes to' or diag $t;
@@ -273,7 +281,7 @@ subtest 'filters and what is new' => {
     $log.append('run', 'progress', { text => 'Found it: the clock.' });
     $log.close;
     .refresh for $mm.crew;
-    ok render($mm, 36, 120).text.lines.first(*.contains($b.short)).contains('1 new'), 'a run that said something since is marked new';
+    ok row-of(render($mm, 36, 120).text, $b).contains('1 new'), 'a run that said something since is marked new';
     $mm.sel = $mm.crew.first({ .id eq $b.id }, :k);
     render($mm, 36, 120);
     is $mm.selected.unread, 0, 'and is not, once looked at';
@@ -338,8 +346,8 @@ subtest 'the agent first, the harness beside it' => {
     $mm.scan;
     $mm.sel = $mm.crew.first({ .id eq $h1.id }, :k);
     my $t = render($mm, 36, 120).text;
-    my $r1 = $t.lines.first(*.contains($h1.short));
-    my $r2 = $t.lines.first(*.contains($h2.short));
+    my $r1 = row-of($t, $h1);
+    my $r2 = row-of($t, $h2);
     ok $r1.contains('BEA') && $r1.contains('Claude Code'), 'one row: Bea, on Claude Code' or diag $r1;
     ok $r2.contains('BEA') && $r2.contains('Codex'), 'the other: Bea, on Codex' or diag $r2;
     ok $r1.index('BEA') < $r1.index('Claude Code'), 'the agent leads, the harness follows';
