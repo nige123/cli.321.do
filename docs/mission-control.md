@@ -195,6 +195,15 @@ It tells one of two stories, by the date:
 `321 tui demo launch` and `321 tui demo christmas` play one whatever
 the day.
 
+Hal is the demo's agent, so asking for Hal where nobody has set up an
+agent of that name opens the demo: at a terminal, `321 hal prepare the
+sleigh` plays the welcome, says first that this is the demo and that no
+agent runs, and sends Hal out on those words. It is `321 tui demo hal
+<request...>` under another name. An agent of your own called `hal` is
+always the one that answers; and in a pipe, or for a program asking for
+records, Hal is refused as any name nobody set up is, with the demo as
+the next step.
+
 An agent is named on the input line by its short name, with or without
 an `@`: `/start b1ll tidy the README` and `/start @b1ll tidy the README`
 are the same, and a line that begins `@b1ll` is work for b1ll, a new run

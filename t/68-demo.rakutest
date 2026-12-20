@@ -134,4 +134,59 @@ subtest 'launch day goes on, and the person ships it' => {
     is %*ENV<DO_321_HOME> // '', $person, 'and the person\'s own settings are back';
 };
 
+# '321 hal <request...>' where nobody has set up an agent called hal: a
+# person at a terminal is shown the demo, which says so first, and Hal
+# leaves on their words as Mission Control shows.
+my $asked = now.Num;
+$demo = Demo.open(:now($asked), story => christmas-eve(), opening => 'this is the demo, and why');
+$shows = $demo.shows;
+
+subtest 'asked for by name: Hal leaves on the person\'s words as the screen shows' => {
+    my $id = $demo.send-as-it-shows('hal', 'Prepare the sleigh for Christmas Eve');
+    ok $id.ends-with('RED'), 'his mission is the story\'s own, ending RED';
+    my @said;
+    $demo.play(:now($shows + 0.5), tell => -> $w { @said.push($w) });
+    is @said.head, 'this is the demo, and why', 'the screen is told first what the demo was opened to say, not the story\'s line';
+    nok mission('hal').rd.dir.add('events.jsonl').e, 'Hal has not left before the person can see him go';
+    $demo.play(:now($shows + 3));
+    is mission('hal').run<request>, 'Prepare the sleigh for Christmas Eve', 'he goes out on the words the person typed';
+    ok mission('hal').active, 'and is out';
+    $demo.play(:now($shows + 30));
+    is mission('hal').outcome, 'done', 'and comes home';
+    $demo.close;
+};
+
+subtest 'a welcome ended with a key brings the story forward' => {
+    my $opened = now.Num;
+    $demo = Demo.open(:now($opened), story => christmas-eve());
+    $demo.send-as-it-shows('hal', 'go');
+    $demo.bring-forward(:now($opened + 2));
+    is $demo.shows, $opened + 2, 'the story goes on from when the welcome ended';
+    $demo.bring-forward(:now($opened + 9));
+    is $demo.shows, $opened + 2, 'and is never put back';
+    my @said;
+    $demo.play(:now($opened + 2.1), tell => -> $w { @said.push($w) });
+    ok @said.head.contains('a demo'), 'its first line is said at once';
+    $demo.play(:now($opened + 5));
+    ok mission('hal').active, 'and Hal is out seconds after the key, not after the welcome\'s full length';
+    $demo.close;
+};
+
+subtest 'the words: Hal by name, and the form of the demo that sends him' => sub {
+    unless $*KERNEL.name eq 'linux' { skip 'Mission Control, and so its demo, runs on Linux for now'; return }
+    my $home = temp-dir();
+    my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $home.add('trust.json').Str;
+    my ($rc, $out, $err) = x321('hal', 'Prepare', 'the', 'sleigh', :%env);
+    is $rc, 5, 'in a pipe no screen can open, so Hal is refused as any name nobody set up is';
+    ok $err.contains('no agent "hal" is configured') && $err.contains('321 tui demo'), 'and the next step is the demo' or diag $err;
+    ($rc, $out, $err) = x321('--brief', 'hal', 'x', :%env);
+    ok $rc == 5 && !$err.contains('tui demo'), 'a program asking for records is told what it always was' or diag $err;
+    ($rc, $out, $err) = x321('helper', 'x', :%env);
+    ok $rc == 5 && !$err.contains('tui demo'), 'and so is a person asking for any other name' or diag $err;
+    ($rc, $out, $err) = x321('tui', 'demo', 'hal', 'fix', 'it', :%env);
+    ok $rc == 64 && $err.contains('needs a terminal'), "'tui demo hal <request...>' is a form of the demo, which needs a terminal" or diag $err;
+    ($rc, $out, $err) = x321('tui', 'demo', 'easter', :%env);
+    ok $rc == 64 && $err.contains('is not a story of it'), 'a word that is no story of it is still refused' or diag $err;
+};
+
 done-testing;

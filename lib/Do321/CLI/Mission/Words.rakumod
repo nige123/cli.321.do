@@ -77,7 +77,8 @@ sub not-a-form-of-tui($word --> Str) is export {
 
 #| '321 tui demo' was followed by a word that is not one of its stories.
 sub not-a-story-of-the-demo($word --> Str) is export {
-    "'321 tui demo {$word}' is not a story of it: 321 tui demo, 321 tui demo christmas or 321 tui demo launch";
+    "'321 tui demo {$word}' is not a story of it: 321 tui demo, 321 tui demo christmas, "
+        ~ "321 tui demo launch or 321 tui demo hal <request...>";
 }
 
 #| The full screen was asked for where this build cannot draw it.

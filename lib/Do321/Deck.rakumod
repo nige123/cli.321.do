@@ -128,9 +128,9 @@ sub edit-draft(Model $m, &open --> Str) is export {
 # ------------------------------------------------------------ the loop
 
 #| Open Mission Control.  Returns the exit code when the person leaves.
-sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False, Str :$story = '' --> Int) is export {
+sub run-deck(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False, Str :$story = '', Str :$hal = '' --> Int) is export {
     # the demo opens its own home first, so nothing after reads the person's
-    my $told = $demo ?? Demo.open(story => story-named($story) // story-for(Date.today)) !! Nil;
+    my $told = $demo ?? the-demo-it-opens-on($story, $hal) !! Nil;
     LEAVE { .close with $told }
     my $m = the-model-it-opens-on($focus);
     $m.demo = $told;
@@ -187,6 +187,17 @@ sub the-welcome-if-owed(Model $m, $log, Bool $welcome --> WelcomeShow) {
     welcome-given();
     $log.note(log-welcome($show.still));
     $show;
+}
+
+#| The demo for today, or the story named.  With words for Hal ('321 hal
+#| ...' where no agent of that name is set up), it says first that this is
+#| the demo and why, and Hal leaves on those words as the screen shows.
+sub the-demo-it-opens-on(Str $story, Str $hal --> Demo) {
+    my $tells = story-named($story) // story-for(Date.today);
+    return Demo.open(story => $tells) unless $hal;
+    my $told = Demo.open(story => $tells, opening => THE-DEMO-STANDS-IN-FOR-HAL);
+    $told.send-as-it-shows('hal', $hal);
+    $told;
 }
 
 #| The person has left the demo: its story's last words, in place of the
@@ -277,6 +288,7 @@ my class MissionControlAtWork {
         $!show.key;
         $!log.note(log-welcome-ended-by-a-key($!show.ms));
         $!show = WelcomeShow;
+        .bring-forward with $!m.demo;          # the demo's story does not wait out a welcome nobody is watching
         $!t.invalidate;
         $!dirty = True;
     }

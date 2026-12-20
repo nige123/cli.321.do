@@ -7,6 +7,7 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Trust::Keys;
+use Do321::Trust::Words;
 use Do321::Run;
 use Do321::CLI::Wire;
 use Do321::Screen::Look;
@@ -71,6 +72,29 @@ my class RunAtTheTerminal {
         exit-for(%!receipt<status>);
     }
 
+    #| Hal is the demo's agent.  Asked for where nobody has set up an agent
+    #| of that name, Hal is not refused out of hand: the demo has one.
+    method hal-is-only-in-the-demo(Str $err --> Bool) {
+        $!name eq 'hal' && $!g.package-dir eq ''
+            && $err eq no-agent-of-that-name-is-configured('hal', $!cfg.display-path);
+    }
+
+    #| A person at a terminal asked for Hal: the demo opens and Hal goes
+    #| out on their words.  It says first that it is the demo, and why.
+    method send-hal-out-in-the-demo(--> Int) {
+        return cmd-mission($!env, $!g, ['tui', 'demo']) if $!request eq '';
+        cmd-mission($!env, $!g, ['tui', 'demo', 'hal', $!request]);
+    }
+
+    #| The one next step for a name nothing here answers to.
+    method what-to-do-about-no-such-agent(Str $err --> Str) {
+        return next-text('see Hal in the demo, where no agent runs', '321 tui demo')
+            if self.hal-is-only-in-the-demo($err) && $*KERNEL.name eq 'linux' && !$!g.brief && !$!g.json-out;
+        $!cfg.configured.elems
+            ?? next-text('see who is configured here', '321 agents')
+            !! next-text('configure an agent first', '321 help trust');
+    }
+
     method take-the-request {
         $!request = @!words.join(' ').trim;
         # a lone "-" takes the request from standard input, to the end, so a
@@ -88,10 +112,9 @@ my class RunAtTheTerminal {
         if $! { $!env.stderr.say("321: {$!.message}"); return EXIT-INTERNAL }
         my ($loaded, $err) = load-agent-named($!cfg, $!g, $!name);
         with $err {
+            return self.send-hal-out-in-the-demo if self.hal-is-only-in-the-demo($err) && screen-wanted($!env, $!g);
             $!env.stderr.say("321: $err");
-            $!env.stderr.say($!cfg.configured.elems
-                ?? next-text('see who is configured here', '321 agents')
-                !! next-text('configure an agent first', '321 help trust'));
+            $!env.stderr.say(self.what-to-do-about-no-such-agent($err));
             return EXIT-DENIED;
         }
         $!agent = $loaded;

@@ -5,6 +5,24 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.26.3, 2026-12-20
+
+### Added
+
+- `321 hal <request>` opens the demo where nobody has set up an agent
+  called hal. At a terminal it plays the welcome, says first that this
+  is the demo and that no agent runs, and sends Hal out on the words
+  you typed; `321 tui demo hal <request...>` is the same thing by its
+  own name. An agent of your own called `hal` always answers instead.
+  In a pipe, or with `--brief` or `--json`, Hal is refused as before,
+  and on Linux the next step names the demo.
+
+### Changed
+
+- A key that ends the welcome brings the demo's story forward, so its
+  first line and its missions follow at once, not after the welcome's
+  full length.
+
 ## 0.26.2, 2026-12-20
 
 ### Fixed

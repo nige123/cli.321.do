@@ -85,6 +85,10 @@ harness or model runs:
 321 tui demo
 ```
 
+Hal is the demo's agent. Until you set up an agent of that name,
+`321 hal <request>` at a terminal opens the demo and sends Hal out on
+your words.
+
 For a first real run, 321 carries one agent of its own: a reader that
 answers a question about the files in the directory you are in, and
 changes nothing. It needs a harness on your `PATH`, such as Claude Code;

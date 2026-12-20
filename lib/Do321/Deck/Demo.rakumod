@@ -40,12 +40,17 @@ sub story-named(Str $word) is export {
 #| The welcome plays first: the story goes on once Mission Control shows.
 constant WELCOME-SECONDS = 13.1e0;
 
+#| A mission asked for before the screen opened leaves this long after
+#| it shows, so the person sees it go.
+my constant SOON-AFTER-IT-SHOWS = 1.5e0;
+
 my constant CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 class Demo is export {
     has IO::Path $.home;
     has Story $.story;               # what is told
     has Num $.shows;                 # when Mission Control shows, and the story goes on
+    has Str $.opening = '';          # said in place of the story's first line, where the demo stands in for a run
     has @!due;                       # what is still to happen: %( at, mission, what, words )
     has %!mission;                   # id -> %( dir, seq, host )
     has Bool $!told = False;
@@ -54,9 +59,9 @@ class Demo is export {
     #| A story begun in a home of its own, which this process then uses
     #| for everything: the person's own ~/.321 is not read or written.
     #| With no story named, it is the one for today.
-    method open(Num() :$now = now.Num, Story :$story = story-for(Date.today) --> Demo) {
+    method open(Num() :$now = now.Num, Story :$story = story-for(Date.today), Str :$opening = '' --> Demo) {
         my $home = $*TMPDIR.add("321-demo-{my-pid()}");
-        my $d = self.bless(:$home, :$story, shows => $now + WELCOME-SECONDS);
+        my $d = self.bless(:$home, :$story, :$opening, shows => $now + WELCOME-SECONDS);
         $d!make-the-home;
         $d!begin(%$_) for $story.under-way;
         $d.play(:now($now));
@@ -90,7 +95,7 @@ class Demo is export {
         self!happen(%$_) for @now.sort(*.<at>);
         if &tell && !$!told && $now >= $!shows {
             $!told = True;
-            tell($!story.first-line);
+            tell($!opening || $!story.first-line);
         }
         so @now;
     }
@@ -112,6 +117,32 @@ class Demo is export {
         ));
         self.play;
         (RunDir.new(dir => %!mission{$id}<dir>), Nil);
+    }
+
+    #| A mission asked for before the screen opened: '321 hal ...' where
+    #| nobody has set up an agent of that name.  It is written as one the
+    #| person starts, and leaves a moment after Mission Control shows.
+    method send-as-it-shows(Str $agent, Str $request --> Str) {
+        my $name = $agent.lc;
+        my %part = $!story.part-for($name, False);
+        self!begin(%(
+            agent   => $name,
+            end     => %part<end>,
+            harness => $!story.harness-of($name),
+            begins  => SOON-AFTER-IT-SHOWS,
+            :$request,
+            steps   => %part<steps>,
+            follows => '',
+        ));
+    }
+
+    #| The welcome ended before its time, as any key ends it: the story
+    #| is brought forward to now, so nobody waits out the rest of it.
+    method bring-forward(Num() :$now = now.Num) {
+        my $early = $!shows - $now;
+        return unless $early > 0;
+        $!shows = $now;
+        $_<at> -= $early for @!due;
     }
 
     #| The person has left: every stand-in host is stopped, the

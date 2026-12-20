@@ -120,9 +120,9 @@ sub take-the-pipe-forms-after-the-word(%o, @rest) {
 
 #| The screen itself, read now that a person has asked for it: every other
 #| word of Mission Control answers without it.
-sub open-the-screen(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False, Str :$story = '' --> Int) {
+sub open-the-screen(Str :$focus = '', Bool :$welcome = False, Bool :$demo = False, Str :$story = '', Str :$hal = '' --> Int) {
     require Do321::Deck <&run-deck>;
-    run-deck(:$focus, :$welcome, :$demo, :$story);
+    run-deck(:$focus, :$welcome, :$demo, :$story, :$hal);
 }
 
 #| Whether the demo has a story of that word.  The demo is read only
@@ -133,14 +133,21 @@ sub the-demo-tells(Str $story --> Bool) {
 }
 
 #| Whether the words after 'tui' are a whole form of it: none, 'welcome',
-#| or 'demo' with at most the word of a story after it.
+#| or 'demo' with at most the word of a story after it, or 'demo hal'
+#| and the words Hal goes out on.
 sub is-a-form-of-tui(@rest --> Bool) {
     given @rest[1] // '' {
         when ''        { True }
         when 'welcome' { @rest == 2 }
-        when 'demo'    { @rest <= 3 }
+        when 'demo'    { @rest <= 3 || @rest[2] eq 'hal' }
         default        { False }
     }
+}
+
+#| The words Hal goes out on in 'tui demo hal <request...>', or none.
+sub words-for-hal(@rest --> Str) {
+    return '' unless @rest > 3 && @rest[1] eq 'demo' && @rest[2] eq 'hal';
+    @rest[3 .. *].join(' ');
 }
 
 #| No word: the screen on a terminal, the runs for a program that asks for records, else the help.
@@ -154,16 +161,18 @@ sub mc-with-no-word(%o, @argv --> Int) {
 
 #| The screen, or in a pipe the screen's rows as records; '321 tui
 #| welcome' plays the welcome first, and '321 tui demo' plays a made-up
-#| day's work: the story for today, or the one named after it.
+#| day's work: the story for today, or the one named after it.  '321 tui
+#| demo hal <request...>' sends Hal out on those words as it opens.
 sub cmd-tui(%o, @rest, @argv --> Int) {
     return usage(not-a-form-of-tui(@rest[1 .. *].join(' '))) unless is-a-form-of-tui(@rest);
     my $welcome = (@rest[1] // '') eq 'welcome';
     my $demo = (@rest[1] // '') eq 'demo';
-    my $story = $demo ?? (@rest[2] // '') !! '';
+    my $hal = words-for-hal(@rest);
+    my $story = $demo && !$hal ?? (@rest[2] // '') !! '';
     return usage(not-a-story-of-the-demo($story)) if $story && !the-demo-tells($story);
     return cmd-runs(%o) if %o<json> || %o<brief>;
     return usage(THE-SCREEN-RUNS-ON-LINUX-FOR-NOW) unless screen-supported();
-    return open-the-screen(:$welcome, :$demo, :$story) if screen-allowed(@argv);
+    return open-the-screen(:$welcome, :$demo, :$story, :$hal) if screen-allowed(@argv);
     usage(THE-SCREEN-NEEDS-A-TERMINAL);
 }
 
