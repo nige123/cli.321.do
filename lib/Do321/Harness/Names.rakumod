@@ -21,14 +21,17 @@ constant SCHEMA-HARNESS-CAPABILITIES is export = '321.harness-capabilities.v1';
 #| Display names: each adapter's own label, said when it is registered.
 sub harness-name(Str $adapter --> Str) is export { known-registry(); harness-display($adapter) }
 
-#| The adapters `321 run` will drive: the runtime's own set.
-sub runtime-registry(--> Registry) is export { default-registry($*ERR) }
+#| The adapters `321 run` will drive: the runtime's own set.  The
+#| registry is named in full here: the agent registry exports a class
+#| that also answers to the bare name, and whichever was loaded last
+#| would be the one meant.
+sub runtime-registry(--> Do321::Harness::Registry::Registry) is export { default-registry($*ERR) }
 
 #| Every adapter this build knows: today, the runtime's own set.  An
 #| adapter known here but not in the runtime's set would be shown as
 #| installed and not driven.
 my $known;
-sub known-registry(--> Registry) is export {
+sub known-registry(--> Do321::Harness::Registry::Registry) is export {
     return $known with $known;
     $known = runtime-registry();
 }

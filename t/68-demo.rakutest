@@ -104,6 +104,12 @@ subtest 'launch day so far, as Mission Control reads it' => {
     is mission('eve', 'TST').outcome, 'done', 'and the checkout tests have passed twice';
     is mission('ada').run<workspace>, '/work/shop', 'in the shop\'s workspace';
     nok @c.first({ .run<request>.lc.contains('present' | 'sleigh' | 'chimney') }), 'with nothing of Christmas in it';
+    my $m = Model.new;
+    $m.filter = 'all';
+    $m.scan;
+    my $screen = render($m, 30, 124).text;
+    ok $screen.contains('ADA') && $screen.contains('Claude Code') && $screen.contains('Gemini'),
+        'and the screen draws it: each of the crew beside the harness it is on' or diag $screen;
 };
 
 subtest 'launch day goes on, and the person ships it' => {
