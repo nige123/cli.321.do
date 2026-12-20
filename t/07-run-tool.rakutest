@@ -24,6 +24,8 @@ use Do321::Protocol;
 use Do321::Async;
 use Do321::Run::Tool;
 use Do321::Harness::Adapter;
+use Do321::Harness::Procedure;
+use Do321::Harness::Registry;
 use Do321::Run;
 
 my $bg = Cancel.new;

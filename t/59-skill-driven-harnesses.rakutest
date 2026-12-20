@@ -11,6 +11,8 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
+use Do321::Harness::ClaudeCode;
+use Do321::Harness::Registry;
 use Do321::Harness::Codex;
 use Do321::Harness::Pi;
 use Do321::Harness::ACP;

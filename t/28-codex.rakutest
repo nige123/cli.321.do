@@ -9,6 +9,7 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
+use Do321::Harness::Registry;
 use Do321::Harness::Codex;
 use Do321::Harness::Names;
 use Do321::Run;
@@ -39,7 +40,7 @@ subtest 'what it claims, and only that' => {
     ok codex-cannot-hold([CAP-SHELL-RUN, CAP-DEPLOY-INVOKE]).contains(CAP-DEPLOY-INVOKE), 'nor a grant it has no means for, which it names';
     ok codex-cannot-hold([CAP-REPO-READ]).contains('only through its shell'), 'nor files without a shell, which is the only way it reads them';
     {
-        my $r = Do321::Harness::Adapter::Registry.new.register(Codex.new(:binary($fake), :env(%*ENV)));
+        my $r = Do321::Harness::Registry::Registry.new.register(Codex.new(:binary($fake), :env(%*ENV)));
         my @held = requirements(%( harness => %( requires => [] ) ), %( capabilities => %( limits => %() ) ), [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN]);
         ok $r.select(@held, %())[0].defined, 'work it can hold is placed on it';
         my @not = requirements(%( harness => %( requires => [] ) ), %( capabilities => %( limits => %(), network => 'open' ) ), [CAP-REPO-READ, CAP-SHELL-RUN, CAP-NET-FETCH]);

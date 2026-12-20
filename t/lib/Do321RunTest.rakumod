@@ -11,6 +11,8 @@ use Do321::Async;
 use Do321::Trust::Digest;
 use Do321::Trust;
 use Do321::Harness::Adapter;
+use Do321::Harness::Procedure;
+use Do321::Harness::Registry;
 use Do321::Run;
 
 use Test;

@@ -4,6 +4,19 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Changed
+
+- `Do321::Harness::Adapter` is the contract every adapter keeps, and
+  nothing else. What it also held has modules of its own: the Claude
+  Code adapter is `Do321::Harness::ClaudeCode` (reading its stream,
+  `Do321::Harness::ClaudeCode::Stream`), the procedure adapter that
+  runs work with no model is `Do321::Harness::Procedure`, and the
+  registry of installed harnesses is `Do321::Harness::Registry`. A
+  program that loads one of those from the library names its module;
+  the `321` command is untouched.
+
 ## 0.25.0, 2026-12-19
 
 Nothing a person types or a program reads has changed in this release

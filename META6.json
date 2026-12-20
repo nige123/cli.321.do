@@ -29,6 +29,10 @@
   "provides": {
     "Do321::Harness::ACP": "lib/Do321/Harness/ACP.rakumod",
     "Do321::Harness::Adapter": "lib/Do321/Harness/Adapter.rakumod",
+    "Do321::Harness::Procedure": "lib/Do321/Harness/Procedure.rakumod",
+    "Do321::Harness::ClaudeCode::Stream": "lib/Do321/Harness/ClaudeCode/Stream.rakumod",
+    "Do321::Harness::ClaudeCode": "lib/Do321/Harness/ClaudeCode.rakumod",
+    "Do321::Harness::Registry": "lib/Do321/Harness/Registry.rakumod",
     "Do321::Async": "lib/Do321/Async.rakumod",
     "Do321::Bench": "lib/Do321/Bench.rakumod",
     "Do321::CLI": "lib/Do321/CLI.rakumod",

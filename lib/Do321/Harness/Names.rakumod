@@ -9,6 +9,7 @@ unit module Do321::Harness::Names;
 
 use Do321::Protocol;
 use Do321::Harness::Adapter;
+use Do321::Harness::Registry;
 use Do321::CLI::Env;
 use Do321::Harness::Versions;
 use Do321::Harness::Names::Words;

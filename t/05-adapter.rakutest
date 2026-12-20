@@ -8,6 +8,9 @@ use Do321::Protocol;
 use Do321::Async;
 use Do321::Run::Tool;
 use Do321::Harness::Adapter;
+use Do321::Harness::ClaudeCode::Stream;
+use Do321::Harness::ClaudeCode;
+use Do321::Harness::Registry;
 
 class Stub does Adapter {
     has Str $.name;

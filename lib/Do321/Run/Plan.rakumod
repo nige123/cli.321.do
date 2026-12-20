@@ -19,6 +19,7 @@ unit module Do321::Run::Plan;
 use Do321::JSON;
 use Do321::Protocol::Shape;
 use Do321::Harness::Adapter;
+use Do321::Harness::Registry;
 use Do321::Harness::Models;
 use Do321::Run::Plan::Words;
 

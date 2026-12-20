@@ -10,6 +10,7 @@ use Do321::JSON;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
+use Do321::Harness::Registry;
 use Do321::Harness::ACP;
 
 my $rakupp = on-path('rakupp');

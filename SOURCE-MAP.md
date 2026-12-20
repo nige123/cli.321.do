@@ -26,7 +26,7 @@ Keyed by what someone wants to change. Open the first file named.
 | what a work package may say | `lib/Do321/Protocol.rakumod`, `lib/Do321/Protocol/Shape.rakumod` | `t/01-protocol.rakutest`, `t/00-canonical.rakutest` | `schemas/work-package.v1.json` |
 | what a run may do: grants, approvals, what is enforced | `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod`, `lib/Do321/Run/Session/ChecksBeforeItStarts.rakumod`, `lib/Do321/Run.rakumod`, `lib/Do321/Harness/Enforcement.rakumod`, `lib/Do321/Controller.rakumod` | `t/13-controls.rakutest`, `t/14-controller.rakutest`, `t/16-enforce-cli.rakutest` | `docs/reference.md` |
 | a completion check | `lib/Do321/Run.rakumod` (running one), `lib/Do321/Run/Session/HoldsTheWorkToItsConditions.rakumod` (what the conditions decide) | `t/73-completion-checks.rakutest` | |
-| how a harness is driven | `lib/Do321/Harness/Adapter.rakumod` (the contract, and Claude Code), `lib/Do321/Harness/Codex.rakumod`, `lib/Do321/Harness/ACP.rakumod`, `lib/Do321/Harness/Pi.rakumod`, `lib/Do321/Harness/Command.rakumod` | `t/05-adapter.rakutest`, `t/08-claudecode.rakutest`, `t/28-codex.rakutest`, `t/49-acp.rakutest`, `t/55-pi.rakutest`, `t/43-command-harness.rakutest` | `docs/harnesses.md` (`tools/harness-matrix` writes its table) |
+| how a harness is driven | `lib/Do321/Harness/Adapter.rakumod` (the contract every adapter keeps), `lib/Do321/Harness/ClaudeCode.rakumod`, `lib/Do321/Harness/ClaudeCode/Stream.rakumod`, `lib/Do321/Harness/Procedure.rakumod` (steps 321 runs itself), `lib/Do321/Harness/Registry.rakumod` (which adapter a run goes to), `lib/Do321/Harness/Codex.rakumod`, `lib/Do321/Harness/ACP.rakumod`, `lib/Do321/Harness/Pi.rakumod`, `lib/Do321/Harness/Command.rakumod` | `t/05-adapter.rakutest`, `t/08-claudecode.rakutest`, `t/28-codex.rakutest`, `t/49-acp.rakutest`, `t/55-pi.rakutest`, `t/43-command-harness.rakutest` | `docs/harnesses.md` (`tools/harness-matrix` writes its table) |
 | adding a harness | `tools/new-harness`, `docs/harness-authors.md` | `t/15-harness.rakutest` | `lib/Do321/Harness/Names.rakumod` |
 | which harness and model a run goes to | `lib/Do321/Run/Choose.rakumod`, `lib/Do321/Run/Curate.rakumod`, `lib/Do321/Run/Plan.rakumod`, `lib/Do321/Harness/Recommend.rakumod` | `t/41-choose.rakutest`, `t/40-plan.rakutest`, `t/54-recommend.rakutest` | |
 | a procedure that runs with no model | `lib/Do321/Run/Tool.rakumod` | `t/04-tool.rakutest`, `t/07-run-tool.rakutest` | `docs/decisions/0004-work-with-no-harness.md` |
@@ -56,8 +56,8 @@ Keyed by what someone wants to change. Open the first file named.
 
 ## Every module
 
-One line each: the one idea it holds. Two still hold more than one, and
-are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do321/Run.rakumod`).
+One line each: the one idea it holds. One still holds more than one: the
+runner and the session share `lib/Do321/Run.rakumod`.
 
 | Module | Holds |
 |---|---|
@@ -181,7 +181,9 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Deck/Words.rakumod` | what Mission Control says: the header, the lens, a run's evidence, the terrain, the 3 2 1, the palette, what is said back, and its own log |
 | `lib/Do321/Figures.rakumod` | the sums 321 does on a list of figures: the median |
 | `lib/Do321/Harness/ACP.rakumod` | driving any agent that speaks the Agent Client Protocol |
-| `lib/Do321/Harness/Adapter.rakumod` | what a harness adapter is and may claim to enforce; the Claude Code adapter |
+| `lib/Do321/Harness/Adapter.rakumod` | the contract: what a harness adapter is, what it is handed and hands back, and what it may claim to enforce |
+| `lib/Do321/Harness/ClaudeCode.rakumod` | driving Claude Code: its command line, its permissions, and what it reports |
+| `lib/Do321/Harness/ClaudeCode/Stream.rakumod` | reading Claude Code's stream: each line into an event, the last into a summary |
 | `lib/Do321/Harness/Codex.rakumod` | driving OpenAI's codex CLI |
 | `lib/Do321/Harness/Command.rakumod` | a harness taught by describing its command line |
 | `lib/Do321/Harness/Enforcement.rakumod` | what actually protects a piece of work on one harness |
@@ -192,9 +194,11 @@ are to be split (`lib/Do321/Harness/Adapter.rakumod`, and the runner in `lib/Do3
 | `lib/Do321/Harness/Names/Words.rakumod` | what is said of a harness where it is named and shown: a steer, what it was held to, its native capabilities, why it cannot be asked for, the matrix cells |
 | `lib/Do321/Harness/Notes.rakumod` | what 321 has learnt about driving each harness |
 | `lib/Do321/Harness/Pi.rakumod` | driving the Pi coding agent |
+| `lib/Do321/Harness/Procedure.rakumod` | a deterministic procedure: steps 321 runs itself, with no model |
 | `lib/Do321/Harness/Reading.rakumod` | reading what a harness says: a field that may not be text, a first line cut to length |
 | `lib/Do321/Harness/Recommend.rakumod` | which harness to run an agent on, as advice |
 | `lib/Do321/Harness/Recommend/Words.rakumod` | why a harness is the advice: the why of a harness recommendation |
+| `lib/Do321/Harness/Registry.rakumod` | the harness registry: which adapters are installed, and which one a run goes to |
 | `lib/Do321/Harness/Versions.rakumod` | which version of a harness is trusted here |
 | `lib/Do321/Harness/Words.rakumod` | what the harness adapters say (ACP, Command, Codex, Pi): what a harness is, why it cannot hold a set of grants, a refusal in the protocol, the result asked for again, how an attempt ended |
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |

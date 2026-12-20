@@ -6,6 +6,7 @@ use Do321::JSON;
 use Do321::Protocol;
 use Do321::Run::Tool;
 use Do321::Harness::Adapter;
+use Do321::Harness::Procedure;
 use Do321::CLI::Wire;
 use Do321::Controller::Hooks;
 use Do321::Controller;

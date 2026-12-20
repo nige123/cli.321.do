@@ -17,6 +17,9 @@ use Do321::Registry;
 use Do321::Protocol;
 use Do321::Protocol::Shape;
 use Do321::Harness::Adapter;
+use Do321::Harness::Registry;
+use Do321::Harness::Procedure;
+use Do321::Harness::ClaudeCode;
 use Do321::Harness::Codex;
 use Do321::Trust;
 use Do321::Sys;
@@ -93,7 +96,7 @@ subtest 'a store that names providers: the run that is told its lessons is place
         'a package naming a provider policy does not allow does not let it in';
     is provider-refusal($claude, package-policy(%( providers => ['anthropic'] ), %( context => %( providers => ['openai', 'anthropic'] ) ))), '', 'what both allow is allowed';
     ok provider-refusal($codex, package-policy(%( deniedProviders => ['openai'] ), %( context => %( providers => ['openai'] ) ))).contains('never allows'), 'and a provider policy never allows stays never allowed';
-    my $r = Do321::Harness::Adapter::Registry.new.register($claude).register($codex);
+    my $r = Do321::Harness::Registry::Registry.new.register($claude).register($codex);
     my ($chosen, @why) = $r.select((), package-policy(%(), %carries), 'codex');
     nok $chosen.defined, 'asking for the other harness by name does not place the work there';
     ok @why[0].Str.contains('denied by policy') && @why[0].Str.contains('what this work carries'), 'and says why' or diag @why[0].Str;

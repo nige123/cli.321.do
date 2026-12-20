@@ -16,6 +16,7 @@ unit module Do321::Controller::Hooks;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Harness::Adapter;
+use Do321::Harness::Registry;
 use Do321::Controller::Words;
 use Do321::Controller::ClaudeHooks :settings;   # where Claude Code keeps its settings: one name, kept there
 

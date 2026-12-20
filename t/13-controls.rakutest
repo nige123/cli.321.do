@@ -5,6 +5,9 @@ use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321::Protocol;
 use Do321::Harness::Adapter;
+use Do321::Harness::Procedure;
+use Do321::Harness::ClaudeCode;
+use Do321::Harness::Registry;
 
 # ---- the vocabulary ---------------------------------------------------------
 is controls().elems, 12, 'twelve controls are named';

@@ -16,6 +16,8 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Async;
 use Do321::Harness::Adapter;
+use Do321::Harness::Registry;
+use Do321::Harness::Procedure;
 use Do321::Run;
 use Do321::Registry;
 use Do321::Skill::Promote;
@@ -225,7 +227,7 @@ class Reader is StubAdapter {
     }
 }
 my %enf = new-stub(False).enf;
-my sub reg-of($a) { my $r = Do321::Harness::Adapter::Registry.new.register-hidden(new-procedure()); $r.register($a); $r }
+my sub reg-of($a) { my $r = Do321::Harness::Registry::Registry.new.register-hidden(new-procedure()); $r.register($a); $r }
 my sub pinned(IO::Path $h, Str $id = 'mine/check-the-page', Str :$why = 'named', *@grants) {
     my %wp = pkg-for($agent, 'check the page');
     %wp<capabilities><granted> = [ |@grants ] if @grants;
