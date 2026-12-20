@@ -5,6 +5,24 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## Unreleased
+
+### Changed
+
+- Every file that can carry one starts with its copyright notice,
+  `Copyright Nige Ltd. Author: Nigel Hamilton.`: each module, test,
+  script, workflow and page of the docs. A test fails for a new file
+  that comes without it, and `tools/new-harness` writes it into the
+  files it makes. Data with no comment form, the licence, the IZ4 and
+  the agent packages are as they were.
+
+### Fixed
+
+- A host's heartbeat that fails is missed, and the next one is tried.
+  Before, one beat that threw would have ended the heartbeat for the
+  rest of the run, and with it the noting of the processes a force
+  stop has to find.
+
 ## 0.25.1, 2026-12-20
 
 ### Changed
