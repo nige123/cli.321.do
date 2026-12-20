@@ -60,29 +60,45 @@ sub bench-tasks(IO::Path $dir --> List) is export {
     for $dir.dir.grep(*.d).sort(*.basename) -> $d {
         my $doc = try parse-json($d.add('task.json').slurp);
         next unless $doc ~~ Associative;
-        fail-with(its-task-json-names-it($d.basename, $doc<id> // '')) unless ($doc<id> // '') eq $d.basename;
-        for <repo solution> { fail-with(the-task-has-no-directory($d.basename, $_)) unless $d.add($_).d }
-        fail-with(the-task-has-no-check($d.basename)) unless $d.add('accept.py').f;
-        my $second = so $doc<second>;
-        if $second {
-            for <second second-solution> { fail-with(the-task-has-no-directory($d.basename, $_)) unless $d.add($_).d }
-        }
-        my @remove = @($doc<remove> // []).map(*.Str);
-        fail-with(a-path-to-remove-must-stay-inside($d.basename))
-            if @remove.first({ .starts-with('/') || .contains('..') });
-        @t.push(%(
-            id      => $doc<id>.Str,
-            kind    => ($doc<kind> // '').Str,
-            request => ($doc<request> // '').Str,
-            dir     => $d.Str,
-            :$second,
-            :@remove,
-            lesson  => ($doc<lesson> // '').Str,
-            iz4     => $d.add('repo').add('IZ4').f,
-            history => ($d.add('history.json').f ?? $d.add('history.json').Str !! ''),
-        ));
+        @t.push(the-task-in($d, $doc));
     }
     @t.List;
+}
+
+#| One task as the bench uses it, once its directory is seen to be well
+#| made; a task that is not stops the bench with what is wrong.
+my sub the-task-in(IO::Path $d, %doc --> Hash) {
+    my $second = so %doc<second>;
+    my @remove = @(%doc<remove> // []).map(*.Str);
+    be-sure-the-task-is-well-made($d, %doc, :$second, :@remove);
+    %(
+        id      => %doc<id>.Str,
+        kind    => (%doc<kind> // '').Str,
+        request => (%doc<request> // '').Str,
+        dir     => $d.Str,
+        :$second,
+        :@remove,
+        lesson  => (%doc<lesson> // '').Str,
+        iz4     => $d.add('repo').add('IZ4').f,
+        history => ($d.add('history.json').f ?? $d.add('history.json').Str !! ''),
+    );
+}
+
+#| A task names itself as its directory does, has a repository, a
+#| solution and a check, the same again for a second step if it has
+#| one, and removes nothing outside the work.
+my sub be-sure-the-task-is-well-made(IO::Path $d, %doc, Bool :$second, :@remove) {
+    my $name = $d.basename;
+    fail-with(its-task-json-names-it($name, %doc<id> // '')) unless (%doc<id> // '') eq $name;
+    be-sure-it-has-each($d, <repo solution>);
+    fail-with(the-task-has-no-check($name)) unless $d.add('accept.py').f;
+    be-sure-it-has-each($d, <second second-solution>) if $second;
+    fail-with(a-path-to-remove-must-stay-inside($name))
+        if @remove.first({ .starts-with('/') || .contains('..') });
+}
+
+my sub be-sure-it-has-each(IO::Path $d, @directories) {
+    for @directories { fail-with(the-task-has-no-directory($d.basename, $_)) unless $d.add($_).d }
 }
 
 my sub copy-into(IO::Path $from, IO::Path $to) {
