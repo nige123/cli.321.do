@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # 321.yml - manifest for the 321 agent runtime binary.
 #
 # Not a daemon: no targets. Releases are built by .github/workflows/binaries.yml

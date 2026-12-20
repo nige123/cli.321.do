@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Reading;
 
 #| Reading what a harness says.  Every adapter reads lines it did not

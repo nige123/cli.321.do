@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Confidential learning: what a run learns stays inside the boundary it
 # was learnt in.  Each test plants a canary, a made-up string that exists
 # nowhere else, where confidential work would be, and then looks for it

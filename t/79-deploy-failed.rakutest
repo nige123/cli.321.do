@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A deployment that was approved, ran, and failed is said as exactly that:
 # executed and failed (rolled back, when the engine says so), the approval
 # matched, nothing denied.  Never "not executed", which is for an action

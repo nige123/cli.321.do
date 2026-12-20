@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # These tests drive the REAL claude_code adapter - its argument surface,
 # its stream reader, its SIGTERM handling and its --resume continuation -
 # against a controllable stand-in for the `claude` executable

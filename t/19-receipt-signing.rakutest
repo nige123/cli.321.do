@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A receipt can be shown to come from this 321: a key under the home signs
 # every receipt over its digest, and anyone holding the public half can
 # check it.  No key, no signature, nothing else changes.

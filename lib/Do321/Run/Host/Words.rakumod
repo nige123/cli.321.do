@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What hosting a run says, in its own words: why a run a person typed
 # cannot be launched, why a package cannot be hosted, what the host says
 # of itself and of the run it waits behind, why a request to a run was

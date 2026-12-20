@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Trust: configuration, alias resolution and package loading under the
 # three trust levels.
 #

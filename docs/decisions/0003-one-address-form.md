@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0003: One address form, place/kind/name
 
 Status: agreed in design, 2026-12-08. **Not built.** 321 still reads

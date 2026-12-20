@@ -1,4 +1,5 @@
 #!/bin/sh
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # tools/new-harness: the files a new harness adapter starts from.
 #
 #   tools/new-harness NAME "Display Name" [COMMAND]
@@ -25,6 +26,7 @@ for f in "$module" "$test" "$fake"; do [ ! -e "$f" ] || stop "$f is already ther
 mkdir -p "$(dirname "$module")" "$(dirname "$test")" "$(dirname "$fake")"
 
 cat > "$module" <<MODULE
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::$class;
 
 #| Drives \`$command\` non-interactively.
@@ -64,6 +66,7 @@ class $class is CommandHarness is export {
 MODULE
 
 cat > "$test" <<TEST
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # $label under 321.  No model is called: testdata/fakeharness/$command
 # stands in for the real command.
 use lib \$?FILE.IO.parent.add('lib').Str;
@@ -115,6 +118,7 @@ TEST
 
 cat > "$fake" <<'FAKE'
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A stand-in for the real command: it reads a prompt on standard input
 # and prints an answer.  No model.  Make it speak as the real one does.
 #   FAKE_HARNESS_MODE    answer (default) | fail | hang

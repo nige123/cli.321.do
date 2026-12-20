@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Every command a program may call answers --json with one JSON document
 # and nothing a terminal adds, whether --json comes before the command or
 # after it.  The human screens are free to change; this is the contract.

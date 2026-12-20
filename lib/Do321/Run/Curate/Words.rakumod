@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What curation says, in its own words: what is wrong with an agent's
 # curation document, why a kind of work or a profile a person named is not
 # one the agent has, and each reason for the profile it chose.  The

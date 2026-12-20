@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Mission Control's operations view: the operations in sight, their steps and
 # where each stands, and the dossier of the step under the lens,
 # IZ4 at its centre.  Drawn without a terminal, from files the runtime

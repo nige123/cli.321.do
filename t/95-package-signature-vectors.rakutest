@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The package signature as 123.do makes it and 321 checks it, against the
 # vectors both sides pin (testdata/package-signature/v1.json, a copy of
 # api.123.do's t/fixtures/package-signature/v1.json, over the shared

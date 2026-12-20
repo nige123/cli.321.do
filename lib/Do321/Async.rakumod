@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Async;
 
 #| The two concurrency primitives the runtime is built on, standing in for

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a schedule says, in its own words: why a time or a zone was not
 # taken, where a step set to run stands and why, and what the crontab
 # said.  The sentences live here, apart from the logic that chooses them,

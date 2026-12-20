@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Canonical JSON fixtures
 
 Each `NN-name.json` is an input document. The matching `NN-name.canonical`

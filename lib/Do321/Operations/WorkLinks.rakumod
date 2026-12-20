@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 #| Links between a work system's references and this place's operations.
 #|
 #| An issued work package is run as issued.  It takes part in what this

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Agents;
 
 #| `321 whois`, `321 agents` and an agent's profile; the packages built in.

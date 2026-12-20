@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0001: Agents adapt how they work; they do not change what holds them
 
 Status: accepted for the boundaries; the policy interface is designed,

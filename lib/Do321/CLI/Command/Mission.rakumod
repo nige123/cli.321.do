@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Mission;
 
 #| Whether a person wants the full screen, and opening Mission Control,

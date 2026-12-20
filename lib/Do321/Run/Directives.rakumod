@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Directives;
 
 #| What a run is told while it is under way: steers, pauses, stops and

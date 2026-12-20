@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Learn::Value;
 
 #| What the work was worth: one period compared with another, the baseline

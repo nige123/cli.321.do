@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Skills, capabilities and the harness that facilitates them
 
 An agent is who. A skill is what the agent knows how to do. A tool lets

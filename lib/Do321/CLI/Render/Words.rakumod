@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a run says on a person's screen: a line for each thing the runtime
 # did as it goes, and the receipt's rows when it ends.  The sentences live
 # here, apart from the logic that chooses them, so they can be read and

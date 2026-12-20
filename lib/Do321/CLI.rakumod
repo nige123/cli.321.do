@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI;
 
 #| The front door: `321 <agent> <request>` for people and `321 run` for

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Words;
 
 #| The words that act on runs, said the same way in two places: at the

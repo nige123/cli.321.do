@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the harness adapters say, in their own words: what a harness is,
 # why it cannot be given a piece of work, what went wrong in an attempt and
 # how the attempt ended.  The sentences live here, apart from the logic

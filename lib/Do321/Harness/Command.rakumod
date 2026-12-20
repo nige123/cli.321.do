@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Command;
 
 #| The quick way to teach 321 a new harness: a command-line agent that

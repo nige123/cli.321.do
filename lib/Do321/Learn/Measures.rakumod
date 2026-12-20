@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Learn::Measures;
 
 #| The work done here, read from the runs' receipts and summed: what it

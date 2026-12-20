@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Teach 321 a new harness
 
 A harness is the program an agent runs in: Claude Code, Codex, or the

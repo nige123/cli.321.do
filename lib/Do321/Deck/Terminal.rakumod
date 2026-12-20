@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Terminal;
 
 #| The terminal, owned for the length of a full-screen session and given

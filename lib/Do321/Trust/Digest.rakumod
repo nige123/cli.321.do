@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Trust::Digest;
 
 #| The canonical content digest of a package directory, and ed25519

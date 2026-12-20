@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the digest and signature checks say, in their own words: why a
 # package's folder cannot be digested, why its DIGEST or its SIGNATURE does
 # not hold, why a key cannot be read.  The sentences live here, apart from

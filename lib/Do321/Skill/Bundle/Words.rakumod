@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is said about a skill as a whole folder, in 321's own words: why a
 # path, a set of files, a manifest, a kept copy or an archive is not a
 # bundle, and why one is not installed or written out.  The sentences live

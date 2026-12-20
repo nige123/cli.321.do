@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 #| An orchestration: one objective, handed to an agent that delegates, and
 #| the work it proposes done by other agents, each in a run of its own.
 #|

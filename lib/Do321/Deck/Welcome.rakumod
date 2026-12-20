@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Welcome;
 
 #| The welcome: shown the first time Mission Control opens on a machine,

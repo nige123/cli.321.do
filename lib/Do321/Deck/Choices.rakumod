@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Choices;
 
 #| The 3 2 1: what can be done about the run under the lens, counted

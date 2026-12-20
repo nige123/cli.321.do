@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Why a run is refused before it starts, in 321's own words: what was typed
 # after `321 AGENT` asks for something the package, the person or local
 # policy does not allow.  The sentences live here, apart from the logic that

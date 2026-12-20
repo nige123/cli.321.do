@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Architecture: what 321 keeps apart
 
 An agent is who. A harness is how. 321 matches what an agent's work

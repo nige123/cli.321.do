@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # One piece of work, end to end, as a person and agents do it: duplicate
 # invoices.  A person starts an operation; an agent on one harness finds the
 # cause and leaves a report; another harness does the next step told what

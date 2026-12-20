@@ -1,4 +1,5 @@
 #!/bin/sh
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # tools/raku-land: the package raku.land carries, made the same way each time.
 #
 #   tools/raku-land build     make the package from the release tag

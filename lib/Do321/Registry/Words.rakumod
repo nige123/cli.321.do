@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What 321 says of the agent registry and of the skills kept on this
 # machine, in its own words: why the registry could not be read, why a
 # skill is not installed, put back or given to a run, and what a run is

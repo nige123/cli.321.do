@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Prompt;
 
 #| The prompt: the ❮DO❯ field, what stands before the cursor in each

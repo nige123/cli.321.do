@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Operations::Dossier;
 
 #| `321 operations dossier`: what a step is told before it starts.

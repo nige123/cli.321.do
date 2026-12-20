@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What `321 value` and `321 outcome` say, in their own words.  The sentences
 # live here, apart from the logic that chooses them, so they can be read and
 # rewritten as writing: lib/Do321/CLI/Command/Value.rakumod adds the runs up,

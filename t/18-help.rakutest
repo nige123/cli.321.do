@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Help is read by a person in the middle of something else.  Each screen
 # has to fit in their head: these tests hold the sizes down.  And the look:
 # on a terminal the words are dressed and given air; into a pipe they are

@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Does the dossier help? Measuring what an agent is told
 
 The claim to test: an agent told its step's dossier (and, after

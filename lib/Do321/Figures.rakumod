@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Figures;
 
 #| The sums 321 does on a list of figures.  There is one: the middle

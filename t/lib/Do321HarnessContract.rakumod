@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321HarnessContract;
 
 #| The checks every harness adapter must pass, for an author to run

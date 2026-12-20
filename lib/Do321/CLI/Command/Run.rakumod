@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Run;
 
 #| `321 run --package`: the door a work system uses.

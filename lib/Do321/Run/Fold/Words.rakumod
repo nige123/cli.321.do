@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a run's conversation says of the run itself, in its own words: the
 # notes between what you said and what the agent said, the mark beside a
 # thing you sent, and the few words for its tokens, its model and its cost.

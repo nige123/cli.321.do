@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # `321 operations` and `321 reports` through the real entry point: the words a
 # person types, the records a program reads, and a report left by a run
 # that ended.  The --brief records are a contract: pinned here.

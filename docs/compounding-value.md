@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Agents, skills and lessons: who owns what
 
 How agent work gets better over time without anything confidential

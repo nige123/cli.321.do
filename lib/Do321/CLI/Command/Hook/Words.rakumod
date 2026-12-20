@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What `321 hook` says, in its own words.  `321 hook` is a seam: a harness
 # calls it and reads its answer, so nearly everything it prints is the
 # adapter's or the controller's, in the harness's own terms, and none of

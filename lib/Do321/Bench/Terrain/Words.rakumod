@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the offline measurement of Terrain says, in its own words: the
 # title of its table and the words to read it by.  The sentences live here,
 # apart from the logic that chooses them, so they can be read and rewritten

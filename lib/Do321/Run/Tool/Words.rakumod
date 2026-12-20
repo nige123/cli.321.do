@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a bound tool says, in its own words: why an approval does not
 # authorise a deployment, why a call to dp is refused, what a status or a
 # plan comes to in a line, and what the engine did when it was asked to

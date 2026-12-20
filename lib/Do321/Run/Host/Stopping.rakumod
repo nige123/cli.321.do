@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Host::Stopping;
 
 #| Stopping a run's host: asking it to stop, making it stop, and sweeping

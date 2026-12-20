@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The benchmark runner.  See bench/README.md.
 #   tools/bench check                          the fixtures prove themselves; no model, no cost
 #   tools/bench run --max-runs N --arm ARM...  live: spends real runs, at most N

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Versions;
 
 #| Which version of a harness is trusted here.  A harness updates itself

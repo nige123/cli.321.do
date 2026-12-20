@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0005: Mission Control for agents that learn
 
 Status: built in 0.17.0 to 0.21.0, 2026-12-10, except where an item

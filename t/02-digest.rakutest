@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Package digests and ed25519 signatures.
 #
 # Holds loading-executes-nothing.cli.321.do: a package holding a symlink

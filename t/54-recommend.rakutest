@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Which harness to run an agent on, as advice: only among harnesses that
 # may have the work, only from judged runs, and never a choice made for
 # anyone.  No model is called.

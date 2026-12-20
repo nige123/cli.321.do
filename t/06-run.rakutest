@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The runner: procedures, denials, approvals, ordered directives with a
 # live adapter, boundaries with a print-mode adapter, budgets, timeouts,
 # continuation and receipt digests.

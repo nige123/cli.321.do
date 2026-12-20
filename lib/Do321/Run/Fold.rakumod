@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Fold;
 
 #| A run's state, folded from its events.  The same fold serves the host's

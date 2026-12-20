@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the benchmark says, in its own words: why a task or an arm is not
 # well made, what an arm is told of a task's history, and the reports a
 # person reads of the results.  The sentences live here, apart from the

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The offline measurement of what an agent is told of earlier work
 # (Do321::Bench::Terrain): it scores what it says it scores, gives the same
 # answer twice, and keeps every arm to the same budget.  The last

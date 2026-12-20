@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Hooks;
 
 #| `321 hooks`.

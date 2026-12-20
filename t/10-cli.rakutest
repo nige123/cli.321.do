@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The front door, through the real entry point: usage, standalone
 # requests, aliases, grants and policy, inspection, and the operator
 # fixture with the fake engine.

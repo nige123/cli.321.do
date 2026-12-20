@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Pi, driven in its JSON mode.  The stand-in prints the events Pi's own
 # documentation describes; no model is called.  That the real Pi holds
 # what is claimed here is for a run on the real one to show.

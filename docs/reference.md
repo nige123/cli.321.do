@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 321 reference
 
 How the runtime works, in detail: building, identity, trust, packages,

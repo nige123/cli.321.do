@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The real Codex, held by the permission profile the adapter writes.
 # Run only when DO_321_LIVE_CODEX=1: it needs an installed codex.  No
 # model is called and nothing is spent: commands are run in Codex's own

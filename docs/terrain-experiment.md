@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Does Terrain help agents do the work? The method
 
 Written before any paid run, on 2026-12-13. The results go in

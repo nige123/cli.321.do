@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Names;
 
 #| Harnesses as Mission Control shows them: a name a person reads beside

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Actions;
 
 #| What a person can do to the run under the lens, and to the view: the

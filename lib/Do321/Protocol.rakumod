@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Protocol;
 
 #| The public 321 protocols: schema names, vocabularies, identity

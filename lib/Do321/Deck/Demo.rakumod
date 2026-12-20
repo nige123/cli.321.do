@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Demo;
 
 #| Christmas Eve at the North Pole: Mission Control as a demo, for the

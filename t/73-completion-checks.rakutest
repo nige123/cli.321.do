@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Completion checks: what the issuer binds to the work before it starts,
 # run by 321 after the agent has stopped.  Every agent here is a scripted
 # stand-in that lies: it says the work is done when it is not, rewrites

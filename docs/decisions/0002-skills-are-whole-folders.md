@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0002: A skill is a whole folder, and that is its only form
 
 Status: accepted, 2026-12-04. Built for one harness (Claude Code); see

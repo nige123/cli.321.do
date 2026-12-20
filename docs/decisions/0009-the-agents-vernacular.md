@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0009: 321 speaks the agents' vernacular
 
 2026-12-14. Decided by the owner.

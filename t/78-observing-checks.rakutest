@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Checks a package marks observe: run by 321 after the agent has stopped
 # and recorded on the receipt as the runtime's, and deciding nothing.  A
 # verifier that wants the record of a test the case expects to fail asks

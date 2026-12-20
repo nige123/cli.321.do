@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the store of operations says, in its own words: why an operation, a
 # step or a report is refused, why an address names nothing, what a look
 # over the store found, and why a work reference joins no operation.  The

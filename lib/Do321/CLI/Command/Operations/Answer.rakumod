@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Operations::Answer;
 
 #| How a Terrain command takes its options and says its answer: the one

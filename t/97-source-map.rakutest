@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # SOURCE-MAP.md says where to go to change a thing.  This keeps it true:
 # every path it names is in the repo, and every source file in the repo
 # is named in it.  What it cannot check is that a line says the right

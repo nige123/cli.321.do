@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Work a system issues joins this machine's Terrain without a person
 # linking every piece of it: a person trusts the issuer once, by its key,
 # for one kind of its references and the places it may join.  A package

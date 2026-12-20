@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a run's directory says, in its own words: why a directory or a file
 # cannot be used, why a run cannot be found by the name a person gave, why
 # a request to a run cannot be sent or is not believed, and where a run

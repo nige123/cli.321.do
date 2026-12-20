@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # An orchestration on a step: the plan is made knowing the step's dossier,
 # each unit is a step of its own on the same operation, waiting on the step and
 # on the units it follows, each leaves its report, and the orchestration's

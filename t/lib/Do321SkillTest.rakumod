@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 use Do321::JSON;
 use Do321::Trust::Digest;
 use Do321::Registry;

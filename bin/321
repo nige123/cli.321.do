@@ -1,4 +1,5 @@
 #!/usr/bin/env raku
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # 321 - the harness-agnostic agent runtime.  Arguments are passed through
 # untouched: the CLI parses them itself, so MAIN is not used.
 use Do321::CLI::Wire;

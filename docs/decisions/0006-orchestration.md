@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0006: An agent that delegates proposes; 321 checks and runs
 
 ## What was decided

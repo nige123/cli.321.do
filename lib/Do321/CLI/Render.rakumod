@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Render;
 
 #| A run on a person's screen: each event as a line, and the receipt at the end.

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::ACP;
 
 #| Drives any agent that speaks the Agent Client Protocol (ACP): JSON-RPC

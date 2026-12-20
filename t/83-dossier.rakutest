@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Need to know and the Action Compiler: what an action on a step is
 # told of earlier work, chosen when it is about to run, and the report it
 # leaves when it ends.  The harness is the fake; no model is called.

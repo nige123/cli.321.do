@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Host::HostOfARun;
 
 #| The host of one run, the process that outlives the terminal: it waits

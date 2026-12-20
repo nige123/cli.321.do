@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Table;
 
 #| The crew as a table: a row a run over the conversation, or, on a wide

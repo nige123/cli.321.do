@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is said of a resource, in its own words: why an address cannot be
 # kept, why a resource cannot be added or found on this machine, and why a
 # worktree could not be made of one.  The sentences live here, apart from

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321RunTest;
 
 #| Helpers the runner suites share: the development-pinned helper agent,

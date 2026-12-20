@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Operations and reports: agent work in one place, step by step, and
 # what each action left behind.  Kept in the repository, written once,
 # addressable as local/operation/NAME/STEP/REPORT.  No model is called.

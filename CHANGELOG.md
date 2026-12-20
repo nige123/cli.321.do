@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Changelog
 
 What changed in 321, newest first. Each entry says what a person or a

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What `321 models`, `321 choose` and the `321 harness` notes, advice and
 # versions say, in their own words.  The sentences live here, apart from the
 # logic that chooses them, so they can be read and rewritten as writing:

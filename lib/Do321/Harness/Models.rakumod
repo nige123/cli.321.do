@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Models;
 
 #| Model connectors: what the runtime knows about the models a harness

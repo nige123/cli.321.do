@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Screen::Palette;
 
 #| The family palette: the colours 123 and 321 share, so two products of

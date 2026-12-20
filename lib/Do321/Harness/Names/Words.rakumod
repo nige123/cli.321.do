@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is said of a harness where one is named and shown: what policy held
 # it to, what a steer does on it, what it has of its own, why it cannot be
 # asked for, and the cells of the compatibility matrix.  The sentences live

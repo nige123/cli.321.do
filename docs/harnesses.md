@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Harnesses: what 321 drives, and what each is held to
 
 An agent is who; a harness is how. 321 runs a named agent on any harness

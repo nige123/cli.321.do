@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # How long recall takes over a place's reports, as a scan of the files.
 # Usage: rakupp -Ilib bench/operations.raku [REPORTS]   (default 2000)
 # Prints one line per measure; nothing is kept after.

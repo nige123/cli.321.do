@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 use Test;
 
 # 321 reads the one command it was asked for, not all of them.  A command's

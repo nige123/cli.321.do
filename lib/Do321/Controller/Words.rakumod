@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What 321 says of a controller (iz4, say) and for one, in its own words:
 # why a question could not be put to it, what a person is asked to agree
 # to, what a hook tells the agent and the person at the session, and what

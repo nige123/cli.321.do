@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The ACP adapter against a stand-in agent (testdata/fakeacp/agent.raku)
 # that speaks the protocol over its standard input and output: what the
 # adapter claims, the conversation it holds, what it refuses, and how it

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Procedure;
 
 #| The procedure adapter: a package's deterministic steps, run by 321

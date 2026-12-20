@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Wire;
 
 #| The machine-facing invocation of the runtime: NDJSON in, NDJSON out.

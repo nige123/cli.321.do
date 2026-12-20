@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Learn::Outcomes;
 
 #| What came of a run: the outcome a person, a check or the run itself

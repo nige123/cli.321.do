@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Help;
 
 #| The screen's own help: its words and keys, laid over the work until a

@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Mission Control
 
 Mission Control runs on Linux for now. On macOS and Windows the rest of 321 works, and `321` on a terminal shows the help.

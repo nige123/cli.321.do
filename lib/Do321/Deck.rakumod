@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 use Do321::Deck::Model;
 
 #| Whoever can draw the screen can make its model: `use Do321::Deck` hands

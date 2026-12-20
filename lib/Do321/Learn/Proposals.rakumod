@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Learn::Proposals;
 
 #| A lesson on trial: proposed from an outcome or from what a person said

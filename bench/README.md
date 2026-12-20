@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # The benchmark
 
 The same small pieces of work, from the same starting state, given to

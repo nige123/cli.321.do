@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What `321 trust` says, in its own words: the trust file, a project's pins,
 # the check that every agent loads, the network and how many runs work at
 # once, and the standing policy.  The sentences live here, apart from the

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Agent;
 
 #| `321 AGENT REQUEST`: a person's own run, from typed words to its receipt.

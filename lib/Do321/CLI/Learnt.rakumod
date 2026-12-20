@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Learnt;
 
 #| The words the learning commands share: who is speaking, the place they

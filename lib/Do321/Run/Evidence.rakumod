@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Evidence;
 #| What a run's receipt shows, in the order a person asks it: what was
 #| asked, what happened, what ran it, what changed, what was checked and

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::HarnessOptions;
 
 #| The harnesses this 321 can wire, and the options of the commands that wire them.

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Plan;
 
 #| The execution plan a run is pinned to before it begins, and the part

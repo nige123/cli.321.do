@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Skills as whole folders
 
 A skill is a folder in the open Agent Skills format

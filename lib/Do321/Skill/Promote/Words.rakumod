@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is said about a person's own skills, in 321's own words: what a
 # check of one warns of, the text a skill made of lessons is given, and why
 # one is not made, not given to work somewhere, or not published.  The

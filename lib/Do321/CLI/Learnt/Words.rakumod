@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the learning commands say alike, in their own words: that there is no
 # repository here, how far back they looked, and what a set of runs came
 # to.  The sentences live here, apart from the logic that chooses them, so

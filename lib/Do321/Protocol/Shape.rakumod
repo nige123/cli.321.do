@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Protocol::Shape;
 
 #| The protocol documents as field tables, in the order and with the

@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Terrain, and the words 321 uses
 
 **The Terrain persists. Each mission gets what it needs to know.**

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Slash;
 
 #| Slash commands on the screen: the palette that opens when a line

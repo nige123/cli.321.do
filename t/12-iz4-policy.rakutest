@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What governs a run: when the workspace keeps an IZ4, its context goes
 # into the prompt, the harness's interception points are used where it has
 # them, the finished work is put to iz4, and the receipt records what

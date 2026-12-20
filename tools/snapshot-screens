@@ -1,4 +1,5 @@
 #!/usr/bin/env raku
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 use v6.d;
 use lib $*PROGRAM.parent.parent.add('lib').Str, $*PROGRAM.parent.parent.add('t/lib').Str;
 use Do321::Screen;

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Harness-input provenance: a receipt names, by a salted digest, what 321
 # itself put before the harness in each attempt, and keeps the hashes in
 # order beside the run.  The material is never kept: a test of the

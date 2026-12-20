@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What `321 <controller> install|status|remove` says, in its own words (the
 # controller today is iz4).  The sentences live here, apart from the logic
 # that chooses them, so they can be read and rewritten as writing:

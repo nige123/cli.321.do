@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The distribution the Raku ecosystem installs.  META6.json is written by
 # hand, so these tests hold it to the tree: a module left out of it would
 # install a 321 that cannot find its own parts.

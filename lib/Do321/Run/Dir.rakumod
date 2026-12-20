@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Dir;
 
 #| One directory per run, one writer per file.  Processes do the work,

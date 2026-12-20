@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Session::HoldsTheWorkToItsConditions;
 
 #| The work is done when the package's done conditions say so, not when the

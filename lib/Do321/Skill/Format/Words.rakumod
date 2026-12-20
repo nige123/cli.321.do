@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is wrong with a skill against the open Agent Skills format, each
 # problem in the words the format's reference validator (skills-ref) uses
 # for it, so a person who knows one checker reads the other.  The sentences

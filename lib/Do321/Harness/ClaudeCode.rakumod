@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::ClaudeCode;
 
 #| The Claude Code adapter: how 321 starts it, what it may touch, and how

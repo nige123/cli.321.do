@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What `321 doctor` says, in its own words.  The sentences live here, apart
 # from the logic that chooses them, so they can be read and rewritten as
 # writing: lib/Do321/CLI/Command/Doctor.rakumod looks at the adapters, the

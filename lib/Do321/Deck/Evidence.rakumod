@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Evidence;
 
 #| A run's evidence on the screen: what its receipt and its events show,

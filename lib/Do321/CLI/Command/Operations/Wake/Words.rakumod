@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What '321 operations due', 'hold', 'release' and 'wake' say, in their own
 # words.  The sentences live here, apart from the logic that chooses them,
 # so they can be read and rewritten as writing:

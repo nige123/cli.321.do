@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Workspace;
 
 #| Where a command works: whether it touches a workspace, and which one.

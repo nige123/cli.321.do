@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 #| Slash commands: what a person asks 321 to do, by one word after '/'.
 #|
 #| A command is what is asked, a skill is how an agent knows to do it, an

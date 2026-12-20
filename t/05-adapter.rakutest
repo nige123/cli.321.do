@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Adapters: requirements from grants, selection that denies rather than
 # weakens, the Claude Code surface, and the procedure executor's refusals.
 use lib $?FILE.IO.parent.add('lib').Str;

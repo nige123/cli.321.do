@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The real Claude Code, asked to keep nothing of the work (state none).
 # Run only when DO_321_LIVE_CLAUDE=1: it needs an installed, signed-in
 # claude and spends a fraction of a cent on its cheapest model.

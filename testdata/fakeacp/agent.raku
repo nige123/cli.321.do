@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A stand-in for an agent that speaks the Agent Client Protocol: JSON-RPC,
 # a message a line, on standard input and output.  No model.
 #   FAKE_ACP_MODE  answer (default) | structured | prose-then-structured | prose |

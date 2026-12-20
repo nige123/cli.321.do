@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Sweep: an operation's reports consolidated into a digest, so understanding
 # from many actions is taken in without reading every one.  Nothing is
 # rewritten, sweeping again repeats nothing, every item names its reports,

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is said about a slash command: what is wrong with a command file,
 # what an agent is told when a command gives it nothing else to go on, and
 # why no agent could be chosen to carry one out.  The sentences live here,

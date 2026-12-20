@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Trust;
 
 #| `321 trust`: who is trusted, the policy, and the network it allows.

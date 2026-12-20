@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Canonical JSON: the fixtures under testdata/canonical are the contract a
 # second implementation must reproduce, byte for byte and digest for digest.
 use lib $?FILE.IO.parent.add('lib').Str;

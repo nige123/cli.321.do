@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Session::FillsItsReceipt;
 
 #| What the last attempt left, copied onto the receipt: the conditions in

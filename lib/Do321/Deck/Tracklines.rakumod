@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Tracklines;
 
 #| Tracklines: a line an agent, its runs along it as shapes, done at the

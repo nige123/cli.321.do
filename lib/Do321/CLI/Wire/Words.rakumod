@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The few things the machine-facing invocation says in prose.  A work
 # system reads this module's frames by their fields (a protocol error by
 # its code, a receipt by its status), and those are not here.  What is

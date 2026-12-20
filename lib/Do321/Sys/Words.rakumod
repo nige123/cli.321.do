@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the operating system's facts come to, in words: why a file was not
 # read as ours, and why a directory is not safe to hold control files.  The
 # sentences live here, apart from the logic that chooses them, so they can

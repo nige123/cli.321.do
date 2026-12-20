@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Adapter;
 
 #| What a harness adapter is, what it may honestly claim to enforce, and

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 #| The store an earlier 321 kept, carried over to today's words.
 #|
 #| Before decision 0009 an operation was a track and a report a trail:

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Session::KeepsWhatItWasGiven;
 
 #| What 321 itself put before the harness in an attempt.  Each delivery is

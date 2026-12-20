@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Why an upgrade was refused, in its own words.  Each of these is the
 # message of the exception an upgrade stops with, and '321 upgrade' says
 # it after its own name.  The sentences live here, apart from the logic

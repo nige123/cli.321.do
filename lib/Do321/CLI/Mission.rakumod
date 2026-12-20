@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Mission;
 
 #| The words of Mission Control: open the screen, start a run that

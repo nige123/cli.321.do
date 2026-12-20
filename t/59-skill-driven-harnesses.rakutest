@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A skill says what it needs, a harness says what it has of its own, and
 # a run is given a native capability only under the grant for it.  The
 # first is a browser: Claude Code's own, to read under browser.read and

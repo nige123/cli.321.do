@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Marks;
 
 #| A run's state as a person reads it at a glance: its mark, its word and

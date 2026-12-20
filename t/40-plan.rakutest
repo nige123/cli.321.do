@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Choosing how a run is executed: the model connectors, what a harness
 # says it can be asked for, the agent's curation, and the plan the runtime
 # pins.  The agent asks; the runtime decides, records why, and climbs only

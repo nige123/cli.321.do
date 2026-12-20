@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Curate;
 
 #| Execution curation: how an agent decides what a piece of work needs.

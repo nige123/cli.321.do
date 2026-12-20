@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a run is told before it starts, in 321's own words: the prompt a
 # model-driven harness is handed.  The sentences live here, apart from the
 # logic that chooses them, so they can be read and rewritten as writing:

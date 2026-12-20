@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a run's session says, in its own words: why a package is refused
 # before anything runs, what the run may not be granted, what its
 # controllers did and could not do, which limit ended it, why it ends

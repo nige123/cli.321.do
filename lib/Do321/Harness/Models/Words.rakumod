@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is wrong with a model connector, in the runtime's own words: the
 # problems a connector document is checked for, and why a file in
 # ~/.321/models/ was left out.  The sentences live here, apart from the

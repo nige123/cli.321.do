@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What is said about issuers, in 321's own words: why an issuer, a key or
 # a key document is not taken, who revoked a key, and why a signed package
 # is told nothing or refused.  The sentences live here, apart from the

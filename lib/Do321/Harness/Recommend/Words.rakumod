@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Why a harness is the advice, in the runtime's own words: the `why` of a
 # harness recommendation.  The sentences live here, apart from the logic
 # that chooses them, so they can be read and rewritten as writing:

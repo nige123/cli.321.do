@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Screen::Look;
 
 use Do321::Screen::Palette;

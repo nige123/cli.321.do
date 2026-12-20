@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Trust::Ed25519;
 
 #| Ed25519 (RFC 8032) in plain Raku on the compiler's big integers and its

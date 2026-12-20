@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 #| Issuers a person trusts to bring work into this machine's Terrain.
 #|
 #| A work system that issues packages (123.do, or any other) may sign

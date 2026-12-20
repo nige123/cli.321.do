@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A recording stand-in for the deployment engine's entry point, for tests
 # of the dp tool binding. It answers `status` and `plan` with
 # deployment-status.v1 / deployment-plan.v1 documents and REFUSES anything

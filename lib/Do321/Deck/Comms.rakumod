@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Comms;
 
 #| A run's conversation: what was asked, what the agent said and did, and

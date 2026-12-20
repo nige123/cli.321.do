@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # ACP: what it gives 321, and what it does not
 
 First written 2026-11-24 as research. Since 2026-12-02 the adapter is

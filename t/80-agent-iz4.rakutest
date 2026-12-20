@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # An agent's own IZ4 on its receipt, as facts read by iz4: the file's
 # sha256, its namespace and the ids of its promises.  Never under
 # guarantees unless a controller holds it.  A package whose IZ4 iz4

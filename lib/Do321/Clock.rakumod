@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Clock;
 
 #| The time, as 321 writes it down in the records people read: lessons,

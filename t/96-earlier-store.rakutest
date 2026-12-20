@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A store an earlier 321 kept as tracks and trails is carried over to
 # today's words the first time anything looks at it: the names, the
 # keys, the schema names and the addresses.  What a report says, and a

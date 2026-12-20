@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What trust says, in its own words: why a trust file, a name, a package
 # or a key is refused, and what a loaded package is labelled.  The
 # sentences live here, apart from the logic that chooses them, so they can

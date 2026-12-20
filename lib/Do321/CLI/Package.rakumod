@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Package;
 
 #| A person's words made into a work package: `321 AGENT REQUEST` and its

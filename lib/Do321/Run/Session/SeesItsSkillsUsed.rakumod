@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Session::SeesItsSkillsUsed;
 
 #| What a run saw of the skills pinned for it.  A skill handed over a part

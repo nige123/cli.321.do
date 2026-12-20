@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The commands a person sees the choice through: what a harness can be
 # asked for, what an agent would run a request on, setting it by hand,
 # and which version of a harness is trusted here.  The same plan comes

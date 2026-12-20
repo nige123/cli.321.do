@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321Test;
 
 #| Helpers the test suite shares: temp dirs, fixture copies, and one seam

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What an orchestration says, in its own words: why a plan is refused, the
 # notes its host keeps as the units go, what a unit's agent is told of the
 # work before it, and what the receipt says was established and was not.

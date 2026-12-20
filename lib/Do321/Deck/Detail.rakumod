@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Detail;
 
 #| What the lens is on, said in a few rows: a run, an agent or a harness,

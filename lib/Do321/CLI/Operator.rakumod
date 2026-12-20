@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Operator;
 
 #| An operator's own command to deploy: the approval it carries is the

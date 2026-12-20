@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Shared improvements. Private knowledge. Smarter agents.
 
 321 gets better at doing people's work without learning their secrets

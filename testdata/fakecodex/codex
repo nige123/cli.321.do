@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A stand-in for OpenAI's `codex` CLI, speaking `codex exec --json` as
 # codex-cli 0.164.0 does (event and item names read off the real binary,
 # the opening and failure lines captured from it).  No model.

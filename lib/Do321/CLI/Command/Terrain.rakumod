@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Terrain;
 
 #| `321 resources`, `operations`, `issuers` and `reports`: the doors to the Terrain commands.

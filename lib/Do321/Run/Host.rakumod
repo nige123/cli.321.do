@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Host;
 
 #| The run host: one detached process per run, which outlives the

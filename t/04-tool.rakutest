@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The dp tool binding: strict argument vectors, the recording fake engine,
 # redaction, and the execution boundary with a recording executor.
 use lib $?FILE.IO.parent.add('lib').Str;

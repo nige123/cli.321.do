@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a status of enforcement says, in its own words: the lines of
 # `321 <controller> status`, the one-row verdict, the warnings, and what an
 # install came to.  The sentences live here, apart from the logic that

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Harness hooks: wiring a hook command into Claude Code's settings, merging
 # and idempotent, and the doctor's JSON that says what each adapter enforces.
 use lib $?FILE.IO.parent.add('lib').Str;

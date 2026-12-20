@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Pi;
 
 #| Pi (pi.dev), the coding agent, driven in its JSON mode: a prompt in,

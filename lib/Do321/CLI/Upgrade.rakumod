@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Upgrade;
 
 #| `321 upgrade`: put the latest released 321 where this one is.

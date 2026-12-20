@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a step's dossier says, in its own words: the lines an action is told
 # of what earlier work left, the instruction it closes with, why a package
 # could not join a step, and what is said of an action whose run never

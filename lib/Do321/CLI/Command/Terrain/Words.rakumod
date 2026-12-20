@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What `321 resources` says, in its own words: the things a run can be given
 # besides its own directory.  The sentences live here, apart from the logic
 # that chooses them, so they can be read and rewritten as writing:

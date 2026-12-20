@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Print the compatibility matrix from the adapters' own claims: the table
 # docs/harnesses.md carries between its two markers.  t/29 fails when the
 # document and this differ; paste this in to mend it.

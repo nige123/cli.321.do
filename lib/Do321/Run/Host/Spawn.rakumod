@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Host::Spawn;
 
 #| Starting the host process of a run, detached from the terminal that

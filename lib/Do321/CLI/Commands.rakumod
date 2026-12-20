@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Commands;
 
 #| The command registry: what 321 can be asked, in one place.

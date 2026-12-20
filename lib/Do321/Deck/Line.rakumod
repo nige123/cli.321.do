@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Line;
 
 #| What a typed line does when Enter is pressed: a slash command, a word

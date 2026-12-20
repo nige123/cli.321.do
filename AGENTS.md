@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 <!-- IZ4-AGENT v8 START (managed by 'iz4 agent install'; edits inside are overwritten) -->
 ## Project intent: IZ4
 

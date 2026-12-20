@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Checked-in GoReleaser config for `dp gobin make` (the escape hatch the
 # gobin design names: when this file exists, the engine uses it instead of
 # generating one; it still supplies the tag, the signing key and S3).

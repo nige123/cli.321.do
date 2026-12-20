@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Controller::Hooks;
 
 #| The older direct wiring: a controller's own hook command (iz4's

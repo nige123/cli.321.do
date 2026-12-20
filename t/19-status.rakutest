@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # `321 status`: what is going on with this 321, on one screen, ending with
 # the next step the newest run that needs a person is waiting for.  It is
 # the runtime's own state, never an agent called "status".

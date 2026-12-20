@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The NDJSON machine protocol, through the real entry point: package on
 # stdin or from a file, directives on stdin, events then one receipt.
 use lib $?FILE.IO.parent.add('lib').Str;

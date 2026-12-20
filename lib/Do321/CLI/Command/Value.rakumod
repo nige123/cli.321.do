@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Value;
 
 #| `321 value` and `321 outcome`: what runs came to, and what a person says of one.

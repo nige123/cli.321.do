@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Models;
 
 #| `321 models` and `321 choose`, and what a harness is noted, recommended and versioned as.

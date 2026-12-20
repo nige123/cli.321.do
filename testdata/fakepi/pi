@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A stand-in for the Pi coding agent in its JSON mode (pi --print --mode
 # json): it reads a prompt on standard input and prints events, one JSON
 # object a line, as Pi's docs/json.md describes them.  No model.

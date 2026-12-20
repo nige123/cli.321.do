@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The fake claude, leaving a background task behind the way Claude Code's
 # auto-backgrounded shells do: a session leader of its own, outside the
 # harness's process group, which a group kill does not reach.  Its pid is

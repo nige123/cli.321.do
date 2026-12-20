@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Log;
 
 #| Mission Control's own record of a session: every key and where it went,

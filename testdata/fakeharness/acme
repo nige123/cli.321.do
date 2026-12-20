@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A stand-in for a command-line agent of the plainest kind: it reads a
 # prompt on standard input and prints what it has to say.  No model.
 #   FAKE_ACME_MODE    answer (default) | structured | events | fail | hang

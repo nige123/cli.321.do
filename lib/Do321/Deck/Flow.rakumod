@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Flow;
 
 #| The flow: an hourglass of what is coming in, the agents, the harnesses

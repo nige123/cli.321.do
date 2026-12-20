@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Frame;
 
 #| One frame of Mission Control: where each part of the screen goes at this

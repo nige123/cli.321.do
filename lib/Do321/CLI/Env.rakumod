@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Env;
 
 #| What every command is handed: the Env it reads and writes through, the

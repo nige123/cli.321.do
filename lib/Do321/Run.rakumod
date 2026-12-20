@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run;
 
 #| Executes one WorkPackage: checks the package against the loaded agent

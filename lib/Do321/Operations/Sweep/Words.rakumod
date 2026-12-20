@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a sweep says, in its own words: the digest it makes of an operation's
 # reports, as a run is told it in short and whole, why it made none, and
 # what a look over the digests found.  The sentences live here, apart from

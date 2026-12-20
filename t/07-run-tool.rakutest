@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The dp tool binding through the runner, with the unbranded operator
 # fixture and the recording fake engine.  Nothing here needs a model, a
 # network, or a real engine.

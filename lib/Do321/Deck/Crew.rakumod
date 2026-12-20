@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Crew;
 
 #| A run as Mission Control holds it: its directory, the events read so

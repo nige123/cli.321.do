@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # When a limit ends a run, the receipt says which, how far the run got,
 # and who stopped it: a harness that stopped at its own limit, or the
 # runtime between attempts.  No model is involved.

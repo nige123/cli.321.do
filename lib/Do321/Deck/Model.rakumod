@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Model;
 
 #| What Mission Control's screen knows between one key and the next: the

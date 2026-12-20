@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0010: Small modules in a namespace of parts, read when asked for
 
 2026-12-19. Decided by the owner.

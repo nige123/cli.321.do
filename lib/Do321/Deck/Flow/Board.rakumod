@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Flow::Board;
 
 #| Where everything sits on the flow's board.  Worked out once, for both

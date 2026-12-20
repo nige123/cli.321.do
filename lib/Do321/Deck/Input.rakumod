@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Deck::Input;
 
 #| The typed line, laid out: how many rows it may take, where it wraps,

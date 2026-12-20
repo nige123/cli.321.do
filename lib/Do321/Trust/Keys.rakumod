@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Trust::Keys;
 
 #| The runtime's own signing key, so a receipt can be shown to come from

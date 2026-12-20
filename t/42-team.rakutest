@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Two people, one repository.  Each has a home of their own (their runs,
 # their trust file, their own skills); what the project knows and what it
 # pins are files in the repository, shared by committing them.  A pin

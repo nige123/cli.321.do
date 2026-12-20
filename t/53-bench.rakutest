@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The benchmark's own ground: each task fails where the work starts and
 # passes on its reference answer, the summary never counts an unreported
 # figure as nothing, and a live run is not made without a number said

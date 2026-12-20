@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Steering;
 
 #| What a person types while a run is on, made into directives.

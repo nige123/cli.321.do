@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What need to know says, in its own words: how a report reads to the
 # action that is told it, why a thing was left out of a dossier, what is
 # wrong with a name it was given, and what comes next.  The sentences live

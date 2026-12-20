@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What an agent is told of earlier work, three ways, measured without a
 # model: see lib/Do321/Bench/Terrain.rakumod and docs/terrain-measurement.md.
 # Usage: rakupp -Ilib bench/terrain.raku [--budget N] [--json] [SCENARIO...]

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Commands;
 
 #| `321 commands`, and the slash words a harness hands back as a command.

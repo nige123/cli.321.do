@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Issuers;
 
 #| `321 issuers`: the work systems whose packages this 321 takes, and their keys.

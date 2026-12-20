@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # 321 upgrade: the latest release, put where this 321 is, and only once
 # the file is whole and answers as the version it says.  The releases
 # here are a directory laid out as the real ones are; nothing is fetched.

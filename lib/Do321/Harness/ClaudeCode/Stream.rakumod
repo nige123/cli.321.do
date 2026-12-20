@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::ClaudeCode::Stream;
 
 #| Reading Claude Code's stream as it runs: each line becomes an event,

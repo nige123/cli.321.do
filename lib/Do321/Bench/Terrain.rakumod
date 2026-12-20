@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 #| What an agent is told of earlier work, measured without a model.
 #|
 #| Made-up histories of work, each with facts planted in it that a later

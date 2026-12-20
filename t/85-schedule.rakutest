@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Scheduled steps: future work is NEXT work with a time on it.  What is
 # due is decided without a model; each occurrence is claimed by one waker
 # only; a missed day is not made up; nothing wakes unless a person put a

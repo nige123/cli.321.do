@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0007: Tracks and Action Trails, kept in the place the work is done
 
 Status: slices 1 to 7 built, 2026-12-13: tracks, trails, the Careometer,

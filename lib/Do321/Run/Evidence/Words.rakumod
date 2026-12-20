@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What a receipt's view says, in its own words: the value of each row a
 # person reads in `321 receipt show` and on Mission Control's evidence
 # pane.  The sentences live here, apart from the logic that chooses them,

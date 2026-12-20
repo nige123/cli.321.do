@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Reports;
 
 #| `321 reports`: show, record, add, find, related, check and sweep.

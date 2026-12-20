@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What learning says, in its own words: why a lesson or a knowledge store
 # cannot be kept, who may be told a lesson, how a lesson reaches a run, why
 # an outcome teaches nothing, what the runs say of a lesson, what a saving

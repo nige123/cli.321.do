@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Sys;
 
 #| The few operating-system facts Mission Control rests on, read from the

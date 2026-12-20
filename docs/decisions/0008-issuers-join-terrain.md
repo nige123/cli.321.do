@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0008: An issuer trusted once brings its signed work into Terrain
 
 Status: built in cli.321.do, 2026-12-13. api.123.do signs every package

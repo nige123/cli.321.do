@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Source map
 
 Where to go to change a thing. Read this before you search the code.
@@ -327,6 +328,11 @@ What reads this repo from outside, and what must not move without telling its re
   out. `t/98-starts-light.rakutest` keeps the door light. A `require`
   goes in a named routine: one in a block is left out of the compiled
   binary (ash/rakupp#356), so run a new binary from another directory.
+- **Every file starts with its copyright notice**, on the first line, or
+  the second under a `#!` line; Markdown carries it as a comment.
+  `t/69-copyright.rakutest` fails for a new file without one, and says
+  which files cannot carry one. `tools/new-harness` writes it into the
+  files it makes.
 - **An exported name has one home.** Two modules that export a constant
   of one name each see the other's, by the order they load
   (ash/rakupp#357); an exported class answers to the last part of its

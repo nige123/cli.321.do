@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Why a directive to a run under way is rejected, in the run's own words.
 # The sentences live here, apart from the logic that chooses them, so they
 # can be read and rewritten as writing: lib/Do321/Run/Directives.rakumod

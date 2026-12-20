@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # A stand-in for `321 run` that talks a lot and then ends: forty lines of
 # the agent's words, a tool call, then a receipt.  For the host's log cap.
 set -u

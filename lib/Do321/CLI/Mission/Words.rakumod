@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What Mission Control's words say at the shell: '321 tui', start, stop,
 # restart, hold, resume, steer, harness can and orchestration.  The
 # sentences live here, apart from the logic that chooses them, so they can

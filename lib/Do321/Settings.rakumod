@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 #| How 321 paces itself and how much it holds: the numbers, in one place.
 #|
 #| Each one is a judgement about people, machines and the work, not a

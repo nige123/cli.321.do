@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Hook;
 
 #| `321 hook`: what a harness calls before and after a tool, and the baseline it keeps.

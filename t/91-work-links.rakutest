@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # Work issued elsewhere joins this place's operations only through a link a
 # person made: a work reference (KIND:ID, opaque) tied to a local operation.
 # A linked package runs on a new step there, is told that step's dossier

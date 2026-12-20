@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What Mission Control says, in its own words.  The sentences of the whole
 # screen live here, apart from the logic that chooses them, so they can be
 # read and rewritten as writing.  The modules under lib/Do321/Deck/ and the

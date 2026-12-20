@@ -1,0 +1,47 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# Every file that can carry one starts with the copyright notice: the
+# owner and the author, on the first line, or the second where the first
+# says what runs the file.  Markdown carries it as a comment.  A new file
+# is caught here if it comes without one.
+#
+# Left alone: data with no comment form, the licence, the IZ4, a SKILL.md
+# (it opens with its own header), and files whose bytes are pinned or are
+# another thing's content, which live under testdata/, packages/ and bench/.
+use v6.d;
+use Test;
+
+constant NOTICE = 'Copyright Nige Ltd. Author: Nigel Hamilton.';
+my $root = $*PROGRAM.parent.parent;
+
+sub files-under(IO::Path $dir) {
+    return () unless $dir.d;
+    $dir.dir.sort.map({ .d ?? |files-under($_) !! $_ });
+}
+
+#| The line a file of this kind starts with, or Nil for one that carries none.
+sub its-notice(IO::Path $file) {
+    given $file.extension {
+        when 'rakumod' | 'rakutest' | 'raku' | 'yml' | 'yaml' { "# {NOTICE}" }
+        when 'md'  { $file.basename eq 'SKILL.md' ?? Nil !! "<!-- {NOTICE} -->" }
+        when ''    { $file.lines.head.starts-with('#!') ?? "# {NOTICE}" !! Nil }
+        default    { Nil }
+    }
+}
+
+#| Where a file's notice is: under the line that says what runs it, if it has one.
+sub its-first-line(IO::Path $file --> Str) {
+    my @top = $file.lines.head(2);
+    (@top[0] // '').starts-with('#!') ?? (@top[1] // '') !! (@top[0] // '');
+}
+
+my @places = <lib bin tools t docs .github>.map({ |files-under($root.add($_)) }).grep({ !.Str.contains('/docs/examples/teaching/') });
+my @named  = <README.md CHANGELOG.md SOURCE-MAP.md AGENTS.md CLAUDE.md 321.yml bench/README.md bench/operations.raku bench/terrain.raku>
+    .map({ $root.add($_) }).grep(*.f);
+my @carry  = (|@places, |@named).grep({ its-notice($_).defined });
+
+plan 2;
+
+ok @carry.elems > 300, "looked at {@carry.elems} files";
+
+my @without = @carry.grep({ its-first-line($_) ne its-notice($_) }).map(*.relative($root));
+is @without.join("\n"), '', 'each starts with the copyright notice';

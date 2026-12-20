@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::AgentNamed;
 
 #| An agent by the name a person typed: its package loaded, and its byline.

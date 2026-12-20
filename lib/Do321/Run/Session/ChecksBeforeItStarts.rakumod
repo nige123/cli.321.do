@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Session::ChecksBeforeItStarts;
 
 #| What stops a run before it starts.  A package the runtime must not

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Trust;
 
 #| Resolves agent names to configured, pinned packages and loads them

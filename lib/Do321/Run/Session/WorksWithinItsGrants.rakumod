@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Session::WorksWithinItsGrants;
 
 #| What a run may do.  The caller's grants are narrowed by local policy and

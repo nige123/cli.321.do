@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What an execution plan says, in its own words: why a harness cannot run
 # what was asked, what had to give when a model or an effort stood in for
 # the one asked for, and the configuration in a few words.  The sentences

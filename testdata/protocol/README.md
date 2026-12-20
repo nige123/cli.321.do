@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Protocol fixtures
 
 `valid/<schema>-<name>.json` must pass the validator for its `schema`.

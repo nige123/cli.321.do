@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321ScreenFixtures;
 
 use Do321::Screen;

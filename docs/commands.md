@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # Slash commands
 
 Type `/` in Mission Control and the palette shows every command here, best

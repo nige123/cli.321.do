@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What '321 upgrade' and '321 completion' say, in their own words.  The
 # sentences live here, apart from the logic that chooses them, so they can
 # be read and rewritten as writing: lib/Do321/CLI/Command/Upgrade.rakumod

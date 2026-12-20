@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 use Test;
 use lib 't/lib';
 use Do321::Run::Words;

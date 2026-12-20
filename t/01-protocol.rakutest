@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The protocol layer: fixtures shared with the Perl consumer in
 # api.123.do, digests, identities, ULIDs and the validators.
 #

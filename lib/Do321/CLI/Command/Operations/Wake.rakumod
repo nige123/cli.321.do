@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Operations::Wake;
 
 #| `321 operations due`, `hold`, `release` and `wake`: what is due, and

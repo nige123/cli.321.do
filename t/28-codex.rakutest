@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # The Codex adapter against a stand-in for the `codex` executable
 # (testdata/fakecodex/codex): what it claims, the command it builds, how
 # it reads the event stream, and how it stops.  No model is involved.

@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Host::RunBeingLaunched;
 
 #| A run a person typed, being launched under a host of its own.

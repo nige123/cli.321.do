@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the hooks really did, as a status reads it: the outcome of a call,
 # the records, the counts, the words.
 use lib $?FILE.IO.parent.add('lib').Str;

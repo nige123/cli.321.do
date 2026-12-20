@@ -1,3 +1,4 @@
+<!-- Copyright Nige Ltd. Author: Nigel Hamilton. -->
 # 0004: Work with no harness: a model called directly
 
 Status: agreed in design, 2026-12-08. **Not built.** 321 has no adapter

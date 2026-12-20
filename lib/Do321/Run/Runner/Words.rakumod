@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 # What the runner says of a run, in its own words: why a package is refused
 # before anything starts, what a completion check came to, who holds each
 # guarantee, why this harness, and the few things said while attempts are

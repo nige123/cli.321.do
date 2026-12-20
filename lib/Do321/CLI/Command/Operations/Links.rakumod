@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::CLI::Command::Operations::Links;
 
 #| `321 operations link`: issued work joins an operation only through a

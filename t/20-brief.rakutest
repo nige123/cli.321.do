@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 use v6.d;
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;

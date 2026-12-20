@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Harness::Registry;
 
 #| The harness registry: the adapters installed here, and the choice of

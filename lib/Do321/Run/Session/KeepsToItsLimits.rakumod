@@ -1,3 +1,4 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
 unit module Do321::Run::Session::KeepsToItsLimits;
 
 #| The limits a run keeps to: the package's time, and its budget of money
