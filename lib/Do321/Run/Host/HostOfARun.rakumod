@@ -423,8 +423,11 @@ class HostOfARun is export {
     method !keep-the-heartbeat(--> Promise) {
         start {
             until $!ended {
-                self.write-status();
-                snapshot-tree($!r);
+                # A beat that fails is missed, and the next one is tried:
+                # /proc changes under the reader, and one bad read must
+                # not end the noting of what a force stop will need.
+                try self.write-status();
+                try snapshot-tree($!r);
                 for ^10 { last if $!ended; sleep 0.2 }
             }
         }

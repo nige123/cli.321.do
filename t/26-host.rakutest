@@ -150,7 +150,8 @@ subtest 'a host killed outright: lost, then stopped by force' => {
     my %e = $r.ended;
     is %e<outcome>, 'lost', 'ended.json says lost';
     ok @(%e<basis><signalled>).elems >= 1, 'with what was signalled as its basis';
-    ok @tree.elems >= 2, 'the host had noted what ran below it';
+    ok @tree.elems >= 2, 'the host had noted what ran below it'
+        or diag "tree.json: {$r.dir.add('tree.json').e ?? $r.dir.add('tree.json').slurp !! 'not there'}\nstatus: {$r.status-file.e ?? $r.status-file.slurp !! 'not there'}";
     ok wait-for({ so @tree.map({ !same-process(.<pid>.Int, .<start>.Int, '') }).all }, 3e0), 'and every one of them is gone, the escaped task included';
     is liveness($r)<outcome>, 'lost', 'its outcome is lost: it ended, and how is unknown';
 }
