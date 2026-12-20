@@ -5,6 +5,16 @@ What changed in 321, newest first. Each entry says what a person or a
 calling program will notice. Why a choice was made is in
 [`docs/decisions/`](docs/decisions/).
 
+## 0.26.1, 2026-12-20
+
+### Fixed
+
+- The package raku.land carries passes its own tests when it is
+  installed. One check of the bench reached for `tools/bench.raku`,
+  which the package leaves out; it is skipped where the runner is not
+  there, as its neighbour already was. Nothing in the `321` command
+  changes.
+
 ## 0.26.0, 2026-12-20
 
 ### Added

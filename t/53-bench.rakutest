@@ -205,7 +205,9 @@ subtest 'a live run is never made without a number' => sub {
     ok $p.exitcode == 2 && $err.contains('nothing was run'), 'with too few, nothing is run either' or diag $err;
 };
 
-subtest 'a run of Claude Code driven directly under a ceiling is held to its limit in flight' => {
+subtest 'a run of Claude Code driven directly under a ceiling is held to its limit in flight' => sub {
+    # tools/ stays in the repository; the package raku.land carries leaves it out
+    unless $root.add('tools/bench.raku').e { skip 'the runner is in the repository, not in the package'; return }
     # a stand-in claude, on a PATH where no real one can be reached: no model is called
     my $dir = temp-dir();
     my $bin = $dir.add('bin'); $bin.mkdir;
@@ -225,6 +227,6 @@ subtest 'a run of Claude Code driven directly under a ceiling is held to its lim
     is $p.exitcode, 0, 'it runs' or diag $err;
     ok $log.lines.first(*.starts-with('-p')).contains('--max-budget-usd 1.00'), 'with the most it may spend handed to the harness' or diag $log.slurp;
     ok parse-json($out.lines.head)<spendCapped>, 'and its result says it was held to it';
-}
+};
 
 done-testing;
