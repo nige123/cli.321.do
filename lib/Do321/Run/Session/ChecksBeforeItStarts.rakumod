@@ -15,6 +15,7 @@ use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Controller;
 use Do321::Run::Session::Words;
+use Do321::Words;
 
 role ChecksBeforeItStarts is export {
     #| Refuse packages the runtime must not execute at all.  Returns
@@ -29,24 +30,32 @@ role ChecksBeforeItStarts is export {
     #| Why the package itself may not run here, as (reason, details); List where it may.
     method !what-refuses-the-package(--> List) {
         my $ps = validate-work-package(self.wp);
-        return (THE-WORK-PACKAGE-IS-INVALID, [ |$ps.list.map(*.Str) ]) if $ps;
-        return (THE-WORK-PACKAGE-HAS-EXPIRED, ['expiresAt ' ~ self.wp<expiresAt>]) if self!has-expired;
-        return (THE-PACKAGE-NAMES-A-DIFFERENT-AGENT,
-                [the-package-wants-and-what-was-loaded(self.wp<agent><id>, self.agent.id)])
-            if self.wp<agent><id> ne self.agent.id;
-        return (THE-PINNED-VERSION-DOES-NOT-MATCH,
-                [the-package-wants-and-what-was-loaded(self.wp<agent><version>, self.agent.manifest<version>)])
-            if self.wp<agent><version> ne '' && self.wp<agent><version> ne self.agent.manifest<version>;
-        return (THE-PINNED-DIGEST-DOES-NOT-MATCH,
-                [the-package-wants-and-what-was-loaded(self.wp<agent><digest>, self.agent.digest)])
-            if self.wp<agent><digest> ne '' && self.wp<agent><digest> ne self.agent.digest;
+        return (phrase('session.the-work-package-is-invalid'), [ |$ps.list.map(*.Str) ]) if $ps;
+        return (phrase('session.the-work-package-has-expired'), ['expiresAt ' ~ self.wp<expiresAt>])
+            if self!has-expired;
+        if self.wp<agent><id> ne self.agent.id {
+            return (phrase('session.the-package-names-a-different-agent'),
+                [phrase('session.the-package-wants-and-what-was-loaded',
+                    wanted => self.wp<agent><id>, loaded => self.agent.id)]);
+        }
+        if self.wp<agent><version> ne '' && self.wp<agent><version> ne self.agent.manifest<version> {
+            return (phrase('session.the-pinned-version-does-not-match'),
+                [phrase('session.the-package-wants-and-what-was-loaded',
+                    wanted => self.wp<agent><version>, loaded => self.agent.manifest<version>)]);
+        }
+        if self.wp<agent><digest> ne '' && self.wp<agent><digest> ne self.agent.digest {
+            return (phrase('session.the-pinned-digest-does-not-match'),
+                [phrase('session.the-package-wants-and-what-was-loaded',
+                    wanted => self.wp<agent><digest>, loaded => self.agent.digest)]);
+        }
         if self.wp<placement> ne PLACEMENT-EITHER {
             my @allowed = @(self.agent.manifest<placement><allowed> // []);
-            return (THE-PLACEMENT-IS-NOT-ALLOWED,
-                    [the-placement-and-what-the-agent-allows(self.wp<placement>, @allowed.join(', '))])
+            return (phrase('session.the-placement-is-not-allowed'),
+                [phrase('session.the-placement-and-what-the-agent-allows',
+                    placement => self.wp<placement>, allowed => @allowed.join(', '))])
                 unless is-in(self.wp<placement>, @allowed);
         }
-        return (RUNTIME-OWNED-WORKSPACES-ARE-NOT-SUPPORTED, [])
+        return (phrase('session.runtime-owned-workspaces-are-not-supported'), [])
             if self.wp<workspace><kind> eq 'git' && self.wp<workspace><ownership> ne 'caller';
         List;
     }
@@ -62,18 +71,22 @@ role ChecksBeforeItStarts is export {
     #| Why the receipt this run continues cannot be continued, as (reason, details); List where it can.
     method !what-refuses-the-continuation(--> List) {
         with self.opts.continue -> %prev {
-            return (THE-CONTINUED-RECEIPT-IS-FOR-ANOTHER-PACKAGE,
-                    [the-receipts-package-and-this-one(%prev<packageId>, self.wp<packageId>)])
+            return (phrase('session.the-continued-receipt-is-for-another-package'),
+                [phrase('session.the-receipts-package-and-this-one',
+                    receipts => %prev<packageId>, this => self.wp<packageId>)])
                 if %prev<packageId> ne self.wp<packageId>;
-            return (THE-CONTINUED-RECEIPT-SAW-ANOTHER-DOCUMENT,
-                    [the-digest-then-and-now(%prev<packageDigest>, self.receipt<packageDigest>)])
+            return (phrase('session.the-continued-receipt-saw-another-document'),
+                [phrase('session.the-digest-then-and-now',
+                    then => %prev<packageDigest>, now => self.receipt<packageDigest>)])
                 if %prev<packageDigest> ne '' && %prev<packageDigest> ne self.receipt<packageDigest>;
-            return (THE-CONTINUED-RECEIPT-RAN-ANOTHER-AGENT,
-                    [the-agent-it-ran-and-the-one-loaded(%prev<agent><digest>, self.agent.digest)])
+            return (phrase('session.the-continued-receipt-ran-another-agent'),
+                [phrase('session.the-agent-it-ran-and-the-one-loaded',
+                    ran => %prev<agent><digest>, loaded => self.agent.digest)])
                 if %prev<agent><digest> ne '' && %prev<agent><digest> ne self.agent.digest;
-            return (THE-CONTINUED-RECEIPT-DOES-NOT-MATCH-ITS-DIGEST, [])
+            return (phrase('session.the-continued-receipt-does-not-match-its-digest'), [])
                 unless receipt-digest(%prev) eq %prev<receiptDigest>;
-            return (ONLY-SOME-RUNS-CAN-BE-CONTINUED, [the-previous-status-was(%prev<status>)])
+            return (phrase('session.only-some-runs-can-be-continued'),
+                [phrase('session.the-previous-status-was', status => %prev<status>)])
                 unless is-in(%prev<status>, [STATUS-BLOCKED, STATUS-STOPPED, STATUS-COMPLETED, STATUS-NO-CHANGE]);
         }
         List;
@@ -82,10 +95,11 @@ role ChecksBeforeItStarts is export {
     #| Why the receipt this run follows cannot be followed, as (reason, details); List where it can.
     method !what-refuses-the-follow-up(--> List) {
         with self.opts.follows -> %prev {
-            return (THE-FOLLOWED-RECEIPT-DOES-NOT-MATCH-ITS-DIGEST, [])
+            return (phrase('session.the-followed-receipt-does-not-match-its-digest'), [])
                 unless receipt-digest(%prev) eq %prev<receiptDigest>;
-            return (THE-FOLLOWED-RECEIPT-RAN-ANOTHER-AGENT,
-                    [the-agent-it-ran-and-the-one-loaded(%prev<agent><digest>, self.agent.digest)])
+            return (phrase('session.the-followed-receipt-ran-another-agent'),
+                [phrase('session.the-agent-it-ran-and-the-one-loaded',
+                    ran => %prev<agent><digest>, loaded => self.agent.digest)])
                 if %prev<agent><digest> ne '' && %prev<agent><digest> ne self.agent.digest;
         }
         List;
@@ -105,7 +119,9 @@ role ChecksBeforeItStarts is export {
         my $sha = (try sha256-hex($file.slurp(:bin))) // '';
         my @given = self.opts.controllers.defined ?? @(self.opts.controllers) !! default-controllers();
         my $iz4 = @given.first(IZ4);
-        my %d = $iz4.defined ?? $iz4.discover(self.agent.root) !! %( reason => NO-IZ4-CONTROLLER-DRIVES-THIS-RUN );
+        my %d = $iz4.defined
+            ?? $iz4.discover(self.agent.root)
+            !! %( reason => phrase('session.no-iz4-controller-drives-this-run') );
         my $mine = (%d<subject> // '') ne '' && %d<subject>.IO.resolve.Str eq $file.resolve.Str;
         if $mine && %d<available> {
             self.receipt<agent><iz4> = doc('AgentIZ4', namespace => (%d<namespace> // '').Str, sha256 => $sha,
@@ -114,7 +130,8 @@ role ChecksBeforeItStarts is export {
         }
         return %d<reason>.Str if $mine && (%d<reason> // '').starts-with('the IZ4 is invalid');
         self.receipt<agent><iz4> = doc('AgentIZ4', sha256 => $sha, promises => [], read => False);
-        self!uncertain(the-agents-own-iz4-was-not-read((%d<reason> // '') || IZ4-READ-ANOTHER-FILE));
+        self!uncertain(phrase('session.the-agents-own-iz4-was-not-read',
+            why => (%d<reason> // '') || phrase('session.iz4-read-another-file')));
         Str;
     }
 }

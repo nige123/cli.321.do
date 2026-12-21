@@ -13,6 +13,7 @@ use Do321::Deck::Input;
 use Do321::Deck::Actions;
 use Do321::Deck::Line;
 use Do321::Deck::Words;
+use Do321::Words;
 
 #| The rows kept for the 3 2 1: three, always, so nothing moves as the
 #| cursor goes from run to run, and on a tall screen an empty row under
@@ -47,7 +48,7 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) is export
 sub choices-for(Model $m --> List) is export {
     return choices-for-an-agent($m) if $m.layout eq 'flow' && $m.on-agent ne '';
     my $c = $m.selected;
-    return (%( label => START-AN-AGENT-ON-SOMETHING, type => '/start ' ),).List unless $c.defined;
+    return (%( label => phrase('deck.start-an-agent-on-something'), type => '/start ' ),).List unless $c.defined;
     RunChoices.new(:$m, :$c).three;
 }
 
@@ -58,9 +59,11 @@ my sub choices-for-an-agent(Model $m --> List) {
     my $n = $who.defined ?? $who.display !! $m.on-agent;
     (
         $m.only eq $m.on-agent
-            ?? %( label => EVERY-AGENTS-RUNS, act => 'all' )
-            !! %( label => only-their-runs($n), act => 'only' ),
-        %( label => start-them-on-something($n), type => "/start {$m.on-agent.lc} " ),
+            ?? %( label => phrase('deck.every-agents-runs'), act => 'all' )
+            !! %(label => phrase('deck.only-their-runs', agent => $n),
+                act => 'only'),
+        %(label => phrase('deck.start-them-on-something', agent => $n),
+            type => "/start {$m.on-agent.lc} "),
     ).List;
 }
 
@@ -71,19 +74,29 @@ my class RunChoices {
     has Crew $.c;
 
     method watch {
-        return %( label => BACK-TO-EVERY-LINE, act => 'unzoom' ) if $!m.zoom;
-        %( label => watch-them-alone($!c.display), act => 'zoom' );
+        return %( label => phrase('deck.back-to-every-line'), act => 'unzoom' ) if $!m.zoom;
+        %(label => phrase('deck.watch-them-alone', agent => $!c.display),
+            act => 'zoom');
     }
     method look {
-        return %( label => PUT-THE-EVIDENCE-AWAY, act => 'evidence' ) if $!m.evidence;
-        %( label => SEE-THE-EVIDENCE, act => 'evidence' );
+        return %( label => phrase('deck.put-the-evidence-away'), act => 'evidence' ) if $!m.evidence;
+        %( label => phrase('deck.see-the-evidence'), act => 'evidence' );
     }
-    method stop  { %( label => STOP-IT, word => '/stop' ) }
-    method again { %( label => RUN-IT-AGAIN, word => '/restart' ) }
-    method force { %( label => FORCE-STOP-IT, act => 'force' ) }
-    method anew  { %( label => start-them-on-something-new($!c.display), type => "/start {$!c.name.lc} " ) }
-    method answer { %( label => answer-them($!c.display), type => '' ) }
-    method more   { %( label => ask-them-for-more($!c.display), type => '' ) }
+    method stop  { %( label => phrase('deck.stop-it'), word => '/stop' ) }
+    method again { %( label => phrase('deck.run-it-again'), word => '/restart' ) }
+    method force { %( label => phrase('deck.force-stop-it'), act => 'force' ) }
+    method anew  {
+        %(label => phrase('deck.start-them-on-something-new', agent => $!c.display),
+            type => "/start {$!c.name.lc} ")
+    }
+    method answer {
+        %(label => phrase('deck.answer-them', agent => $!c.display),
+            type => '')
+    }
+    method more   {
+        %(label => phrase('deck.ask-them-for-more', agent => $!c.display),
+            type => '')
+    }
 
     #| A control nobody acknowledged, a run lost, or one that will not
     #| end: the way out is to force it.
@@ -98,9 +111,9 @@ my class RunChoices {
 
     method for-its-phase(--> List) {
         given $!c.phase {
-            when 'running'  { (self.watch, %( label => HOLD-IT, word => '/hold' ), self.stop) }
-            when 'held'     { (%( label => CARRY-ON, word => '/resume' ), self.stop, self.watch) }
-            when 'queued'   { (%( label => START-IT-NOW, word => '/resume' ), self.stop, self.watch) }
+            when 'running'  { (self.watch, %( label => phrase('deck.hold-it'), word => '/hold' ), self.stop) }
+            when 'held'     { (%( label => phrase('deck.carry-on'), word => '/resume' ), self.stop, self.watch) }
+            when 'queued'   { (%( label => phrase('deck.start-it-now'), word => '/resume' ), self.stop, self.watch) }
             when 'starting' { (self.watch, self.stop, self.look) }
             when 'stopping' {
                 self.must-be-forced ?? (self.force, self.watch, self.look) !! (self.watch, self.look, self.anew)
@@ -128,7 +141,9 @@ my class RunChoices {
         my $grants = @(%a<grant>).map({ " --grant $_" }).join;
         my $skills = @(%a<skill>).map({ " --skill $_" }).join;
         my $word = '/restart' ~ $grants ~ $skills;
-        (%( label => run-it-again-with(@more), word => $word ), self.answer, self.look);
+        (%(label => phrase('deck.run-it-again-with', more => @more.join(', ')),
+            word => $word),
+            self.answer, self.look);
     }
 }
 
@@ -138,11 +153,11 @@ sub do-choice(Model $m, Int $n --> Bool) is export {
     my $c = $m.selected;
     my $back = $m.mode eq 'nav' ?? 'nav' !! 'input';
     $m.lit = 0;
-    .note(log-choice($n, %c<label>)) with $m.log;
+    .note(phrase('deck.log-choice', :$n, label => %c<label>)) with $m.log;
     with %c<type> {
         $m.mode = 'input';
         $m.input = $_; $m.cursor = $_.chars;
-        $m.tell($_ eq '' ?? say-it-to($c.display) !! SAY-WHAT-IT-SHOULD-DO);
+        $m.tell($_ eq '' ?? phrase('deck.say-it-to', agent => $c.display) !! phrase('deck.say-what-it-should-do'));
         return True;
     }
     $m.mode = $back;
@@ -155,9 +170,11 @@ sub do-choice(Model $m, Int $n --> Bool) is export {
         when 'only' {
             $m.only = $m.on-agent;
             flow-go($m, "agent:{$m.on-agent}");
-            $m.tell(their-runs-alone($m.only));
+            $m.tell(phrase('deck.their-runs-alone', agent => $m.only));
         }
-        when 'all'      { $m.only = ''; flow-go($m, "agent:{$m.on-agent}"); $m.tell(EVERY-AGENTS-RUNS-AGAIN) }
+        when 'all'      {
+            $m.only = ''; flow-go($m, "agent:{$m.on-agent}"); $m.tell(phrase('deck.every-agents-runs-again'))
+        }
     }
     True;
 }

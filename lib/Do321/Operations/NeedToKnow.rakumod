@@ -5,6 +5,7 @@ use Do321::Operations;
 use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow::Words;
 use Do321::Settings;
+use Do321::Words;
 
 #| Need to know: what an action on a step should take into account, and
 #| no more.  It reads one place's operations and reports, never another's, and
@@ -82,21 +83,28 @@ sub substantive(%t --> Bool) is export {
 
 #| A report as the action reads it, at one level of detail.
 sub report-text(%t, Str $level --> Str) is export {
-    my $basis = %t<by> && %t<by><kind> ne 'unstated' ?? the-word-of(%t<by><kind>) !! WORD-UNSTATED;
+    my $basis = %t<by> && %t<by><kind> ne 'unstated'
+        ?? phrase('operations.need-to-know.the-word-of', kind => %t<by><kind>)
+        !! phrase('operations.need-to-know.word-unstated');
     # how it ended, when not done: a retry must know it is one
     my $st = (%t<status> // 'completed').Str;
     my $s = ($st eq any(<completed no_change>) ?? '' !! "($st) ") ~ "%t<headline>";
     if $level ne 'headline' {
         $s ~= ". %t<summary>" if %t<summary> ne '' && %t<summary> ne %t<headline>;
         # a finding with its basis, and where its evidence is, so it can be checked
-        $s ~= and-what-it-found(%t<findings>.map({ finding-text($_) }).join('; ')) if %t<findings>;
-        $s ~= and-what-it-decided(%t<decisions>.join('; ')) if %t<decisions>;
-        $s ~= and-what-it-left-open(%t<unresolved>.join('; ')) if %t<unresolved>;
+        my $findings = @(%t<findings> // []).map({ finding-text($_) }).join('; ');
+        $s ~= phrase('operations.need-to-know.and-what-it-found', :$findings) if %t<findings>;
+        $s ~= phrase('operations.need-to-know.and-what-it-decided', decisions => %t<decisions>.join('; '))
+            if %t<decisions>;
+        $s ~= phrase('operations.need-to-know.and-what-it-left-open', questions => %t<unresolved>.join('; '))
+            if %t<unresolved>;
     }
     # what it says of other reports, so a disagreement is told as one
     for @(%t<links> // []).grep({ .<rel> eq any(<contradicts supersedes>) }) -> %l {
         my $address = (%l<address> // %l<to>).subst('local/operation/', '');
-        $s ~= and-what-it-says-of-another($address, contradicts => %l<rel> eq 'contradicts');
+        $s ~= %l<rel> eq 'contradicts'
+            ?? phrase('operations.need-to-know.and-what-it-says-of-another.contradicts', :$address)
+            !! phrase('operations.need-to-know.and-what-it-says-of-another.not-contradicts', :$address);
     }
     $s.subst(/\s+/, ' ', :g).trim ~ " [$basis]";
 }
@@ -199,7 +207,8 @@ my class Wanted {
         @!in-digest.push(%(
             address => %report<address>,
             id      => %report<id>,
-            why     => left-to-the-digest(%!covered-by{%report<id>}<address>),
+            why     => phrase('operations.need-to-know.left-to-the-digest',
+                digest => %!covered-by{%report<id>}<address>),
         ));
         @!candidates.push(%( digest => %digest, why => 'digest' )) unless %!seen{%digest<id>}++;
     }
@@ -227,7 +236,9 @@ my class Wanted {
     method !want-digest-named-by(%report, $address, Bool $mandatory) {
         my %found = resolve($!place, $address);
         return self.want-digest(%found<digest>, 'named-by', :$mandatory) if %found<kind> && %found<kind> eq 'digest';
-        @!problems.push(the-report-names-no-digest(%report<address>, $address, %found<error>));
+        my $why = %found<error> // phrase('operations.need-to-know.the-report-names-no-digest.not-a-digest');
+        @!problems.push(phrase('operations.need-to-know.the-report-names-no-digest',
+            report => %report<address>, named => $address, :$why));
     }
 
     #| What the caller named: taken whatever else is chosen.  A name that is
@@ -251,8 +262,8 @@ my class Wanted {
     method !take-waited-on() {
         for @(%!step<after> // []) -> $n {
             my @left = reports($!place, %!operation<name>, $n.Int);
-            @!problems.push(waited-on-and-no-report-yet(step-address(%!operation<name>, $n.Int)))
-                unless @left;
+            my $step = step-address(%!operation<name>, $n.Int);
+            @!problems.push(phrase('operations.need-to-know.waited-on-and-no-report-yet', :$step)) unless @left;
             self!take-left-by-waited-step($_.value, latest => $_.key == 0) for @left.reverse.pairs;
         }
     }
@@ -366,11 +377,14 @@ my class Fitting {
         my $mandatory = so %c<mandatory>;
         # the operation's own digest, when every report it covers is taken itself, adds nothing
         my $adds-nothing = %c<why> eq 'digest' && !@(%d<covers> // []).first({ !%!taken{$_} });
-        return self!leave-out(%d, EVERY-REPORT-IT-COVERS-IS-TAKEN) if !$mandatory && $adds-nothing;
+        return self!leave-out(%d, phrase('operations.need-to-know.every-report-it-covers-is-taken'))
+            if !$mandatory && $adds-nothing;
         # whole when it fits: the digest is the entry point to everything before
         my ($level, $text) = self!fullest-that-fits(%c);
-        return self!leave-out(%d, over-the-budget($!budget, WHY{%c<why>}))
-            if !$mandatory && self!over-budget(%c, $text);
+        if !$mandatory && self!over-budget(%c, $text) {
+            return self!leave-out(%d,
+                phrase('operations.need-to-know.over-the-budget', budget => $!budget, wanted-because => WHY{%c<why>}));
+        }
         $!used += cost(%c, $text);
         @!done.push(%(
             address => %d<address>,
@@ -399,14 +413,19 @@ my class Fitting {
     method !fit-report(%c) {
         my %t = %c<report>;
         my @superseded-by = @($!wanted.superseded-by{%t<id>} // []);
-        return self!leave-out(%t, superseded-by-the-reports(@superseded-by)) if @superseded-by && %c<why> ne 'named';
+        if @superseded-by && %c<why> ne 'named' {
+            return self!leave-out(%t,
+                phrase('operations.need-to-know.superseded-by-the-reports', addresses => @superseded-by.join(', ')));
+        }
         my $mandatory = %c<why> eq any(MANDATORY) || so %c<mandatory>;
         # a routine report says what it is in its headline; so does one there is no room to say more of
         my $level = %c<why> eq 'waited-routine' ?? 'headline' !! 'summary';
         $level = 'headline' if self!over-budget(%c, report-text(%t, $level));
         my $text = report-text(%t, $level);
-        return self!leave-out(%t, over-the-budget($!budget, WHY{%c<why>}))
-            if !$mandatory && self!over-budget(%c, $text);
+        if !$mandatory && self!over-budget(%c, $text) {
+            return self!leave-out(%t,
+                phrase('operations.need-to-know.over-the-budget', budget => $!budget, wanted-because => WHY{%c<why>}));
+        }
         $!used += cost(%c, $text);
         my @contradicted-by = @($!wanted.contradicted-by{%t<id>} // []);
         @!done.push(%(
@@ -432,7 +451,7 @@ my sub what-comes-next(Wanted $wanted, @done --> List) {
     for @waiting -> %s {
         @next.push(%(
             address => %s<address>,
-            text    => a-step-that-waits-on-this(%s<objective>),
+            text    => phrase('operations.need-to-know.a-step-that-waits-on-this', objective => %s<objective>),
             why     => 'waits on this step',
         ));
     }
@@ -450,18 +469,24 @@ my sub left-for-later($address, %t --> List) {
         @later.push(%(
             address => $address,
             text    => ~$_,
-            why     => LEFT-OPEN-BY-A-REPORT-TAKEN,
+            why     => phrase('operations.need-to-know.left-open-by-a-report-taken'),
             open    => True,
         ));
     }
     for @(%t<next> // []) {
         @later.push(%(
             address => $address,
-            text    => said-to-come-next($_),
-            why     => NAMED-NEXT-BY-A-REPORT-TAKEN,
+            text    => phrase('operations.need-to-know.said-to-come-next', what => $_),
+            why     => phrase('operations.need-to-know.named-next-by-a-report-taken'),
         ));
     }
     @later.List;
+}
+
+#| A dossier is a step's.  Asked for anything else, 321 says what it was given.
+my sub not-a-step(%at --> Hash) {
+    my ($address, $kind) = %at<address kind>;
+    %( error => phrase('operations.need-to-know.a-dossier-is-a-steps', :$address, :$kind) );
 }
 
 #| The dossier of one step.  @named are addresses or ids the caller wants
@@ -471,7 +496,7 @@ sub need-to-know(Str $place, Str $step-address, :@named = (), Int :$budget = DOS
     my $t0 = now;
     my %at = resolve($place, $step-address);
     return %( error => %at<error> ) if %at<error>;
-    return %( error => a-dossier-is-a-steps(%at<address>, %at<kind>) ) unless %at<kind> eq 'step';
+    return not-a-step(%at) unless %at<kind> eq 'step';
 
     my $wanted = Wanted.new(:$place, operation => %at<operation>, step => %at<step>);
     $wanted.gather(@named);
@@ -484,7 +509,8 @@ sub need-to-know(Str $place, Str $step-address, :@named = (), Int :$budget = DOS
     # what is mandatory may go past the budget; that is said, never silent
     my $mand = @done.grep(*<mandatory>).map(*<tokens>).sum;
     my @problems = $wanted.problems;
-    @problems.push(the-must-haves-are-over-the-budget($mand, $budget)) if $mand > $budget;
+    @problems.push(phrase('operations.need-to-know.the-must-haves-are-over-the-budget', tokens => $mand, :$budget))
+        if $mand > $budget;
     my %operation = $wanted.operation;
     my %step = $wanted.step;
     %(
@@ -516,7 +542,7 @@ my sub core-of(Str $place, %operation, %step --> Hash) {
         objective => %step<objective>,
         iz4       => %(
             file => ($place.IO.add('IZ4').e ?? 'IZ4' !! Nil),
-            told => WHOLE-BY-THE-RUNTIME-ON-EVERY-RUN,
+            told => phrase('operations.need-to-know.whole-by-the-runtime-on-every-run'),
         ),
     );
 }
@@ -534,7 +560,8 @@ my sub now-of(Str $place, %step --> Hash) {
 #| never a context the action cannot hold.
 my sub past-the-ceiling($mand, $budget --> List) {
     return () unless $mand > $budget * DOSSIER-CEILING-FACTOR;
-    (error => more-than-an-action-can-hold($mand, DOSSIER-CEILING-FACTOR, $budget),);
+    (error => phrase('operations.need-to-know.more-than-an-action-can-hold',
+        tokens => $mand, ceiling-factor => DOSSIER-CEILING-FACTOR, :$budget),);
 }
 
 #| Actions compiled for a step here and not yet ended: other work in

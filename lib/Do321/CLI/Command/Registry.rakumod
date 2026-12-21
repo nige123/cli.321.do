@@ -14,15 +14,16 @@ use Do321::Learn::Value;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
 use Do321::CLI::Command::Registry::Words;
+use Do321::Words;
 
 sub age-text(Str $iso --> Str) is export {
     my $t = try DateTime.new($iso);
-    return IT-NEVER-HAPPENED without $t;
+    return phrase('registry.command.it-never-happened') without $t;
     my $s = (now - $t.Instant).Int max 0;
-    return IT-HAPPENED-JUST-NOW if $s < 120;
-    return so-many-minutes-ago($s div 60) if $s < 7200;
-    return so-many-hours-ago($s div 3600) if $s < 172800;
-    so-many-days-ago($s div 86400);
+    return phrase('registry.command.it-happened-just-now') if $s < 120;
+    return phrase('registry.command.so-many-minutes-ago', minutes => $s div 60) if $s < 7200;
+    return phrase('registry.command.so-many-hours-ago', hours => $s div 3600) if $s < 172800;
+    phrase('registry.command.so-many-days-ago', days => $s div 86400);
 }
 
 #| `321 registry`, asked once, with a method for each thing it can be asked.
@@ -41,21 +42,24 @@ my class RegistryCommand {
             when 'use'             { self.use-another }
             when 'token'           { self.take-a-token }
             when 'sync' | 'status' { self.read-or-say-where-it-stands($sub) }
-            default { return usage-error($!env, 'registry', it-is-sync-token-or-use-not($sub)) }
+            default {
+                return usage-error($!env,
+                    'registry', phrase('registry.command.it-is-sync-token-or-use-not', word => $sub))
+            }
         }
     }
 
     method use-another(--> Int) {
         if @!a < 2 || !(@!a[1] ~~ / ^ [ 'https://' | 'http://' | 'file://' ] /) {
-            return usage-error($!env, 'registry', SAY-WHICH-REGISTRY);
+            return usage-error($!env, 'registry', phrase('registry.command.say-which-registry'));
         }
         set-registry-url($!home, @!a[1]);
         if $!json { $!w.say(encode-json(%( url => registry-url($!home) ))); return 0 }
         if $!g.brief { $!w.say(brief-line('registry', registry-url($!home))); return 0 }
         learn-say($!env, [header('registry use', registry-url($!home)), '',
             |row-lines('registry:', registry-url($!home)),
-            |row-lines('copy:', THE-COPY-IS-OF-THE-ONE-IT-WAS-READ-FROM), '',
-            next-text(READ-THE-REGISTRY-NOW, '321 registry sync')]);
+            |row-lines('copy:', phrase('registry.command.the-copy-is-of-the-one-it-was-read-from')), '',
+            next-text(phrase('registry.command.read-the-registry-now'), '321 registry sync')]);
         return 0;
     }
 
@@ -65,11 +69,11 @@ my class RegistryCommand {
         if $!json { $!w.say(encode-json(%( token => ($t ne '' ?? 'set' !! 'removed') ))); return 0 }
         if $!g.brief { $!w.say(brief-line('token', $t ne '' ?? 'set' !! 'removed')); return 0 }
         my $kept = $t ne ''
-            ?? THE-TOKEN-IS-KEPT-AND-NEVER-SHOWN
-            !! NO-TOKEN-SO-READ-AS-ANYONE;
+            ?? phrase('registry.command.the-token-is-kept-and-never-shown')
+            !! phrase('registry.command.no-token-so-read-as-anyone');
         learn-say($!env, [header('registry token', $t ne '' ?? 'set' !! 'removed'), '',
             |row-lines('token:', $kept), '',
-            next-text(READ-WHAT-IT-LETS-YOU-SEE, '321 registry sync')]);
+            next-text(phrase('registry.command.read-what-it-lets-you-see'), '321 registry sync')]);
         return 0;
     }
 
@@ -98,26 +102,26 @@ my class RegistryCommand {
     #| and were signed, and what the registry would not count.
     method send-the-reports(--> Str) {
         my %r = try { send-reports($!home) } // %();
-        return the-reports-were-not-sent($!.message) if $!;
-        return NOTHING-NEW-TO-SEND unless %r<sent>;
+        return phrase('registry.command.the-reports-were-not-sent', why => $!.message) if $!;
+        return phrase('registry.command.nothing-new-to-send') unless %r<sent>;
         the-reports-were-sent(%r);
     }
 
     method say-where-it-stands(Str $sub, %s, Bool $failed, Str $told --> Int) {
         my $have = (%s<syncedAt> // '') ne '';
-        my $read = $failed ?? THE-REGISTRY-WAS-NOT-READ
-                !! $have   ?? the-registry-was-read(age-text(%s<syncedAt>))
-                !!            THE-REGISTRY-WAS-NEVER-READ;
+        my $read = $failed ?? phrase('registry.command.the-registry-was-not-read')
+                !! $have   ?? phrase('registry.command.the-registry-was-read', how-long-ago => age-text(%s<syncedAt>))
+                !!            phrase('registry.command.the-registry-was-never-read');
         my $you-are = registry-token($!home) ne ''
-            ?? KNOWN-TO-IT-BY-YOUR-TOKEN
-            !! ANYONE-WITHOUT-A-TOKEN;
+            ?? phrase('registry.command.known-to-it-by-your-token')
+            !! phrase('registry.command.anyone-without-a-token');
         my @l = header("registry" ~ ($sub eq 'sync' ?? ' sync' !! ''), $read), '';
         @l.append: row-lines('registry:', registry-url($!home));
         @l.append: row-lines('you are:', $you-are);
         @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' && ($failed || $sub eq 'status');
         @l.append: self.rows-on-the-copy-here(%s, $failed);
         @l.append: row-lines('your reports:', $told) if $told ne '';
-        @l.append: row-lines('packages:', PACKAGES-ARE-NEVER-SERVED-BY-THE-REGISTRY);
+        @l.append: row-lines('packages:', phrase('registry.command.packages-are-never-served-by-the-registry'));
         @l.push: '';
         @l.push: self.next-step($failed, $have, %s);
         learn-say($!env, @l);
@@ -126,13 +130,15 @@ my class RegistryCommand {
 
     #| The copy of the registry kept here: what it holds, and when it was read.
     method rows-on-the-copy-here(%s, Bool $failed --> List) {
-        return row-lines('copy here:', NO-COPY-HERE-YET) unless (%s<syncedAt> // '') ne '';
+        return row-lines('copy here:', phrase('registry.command.no-copy-here-yet')) unless (%s<syncedAt> // '') ne '';
         my $skills = (%s<skills>:exists) ?? %s<skills>.Int !! Int;     # no count where it lists none
         my @l;
         @l.append: row-lines('copy here:', what-the-copy-here-holds(
             (%s<agents> // 0).Int, age-text(%s<syncedAt>), :$skills, still-in-use => $failed));
-        @l.append: row-lines('skills:', skills-not-listed-by-this-registry(%s<skillsNote>))
-            if (%s<skillsNote> // '') ne '';
+        if (%s<skillsNote> // '') ne '' {
+            @l.append: row-lines('skills:',
+                phrase('registry.command.skills-not-listed-by-this-registry', note => %s<skillsNote>));
+        }
         @l.List;
     }
 
@@ -140,11 +146,12 @@ my class RegistryCommand {
     #| else see who to ask, or the skills it offers; else read it.
     method next-step(Bool $failed, Bool $have, %s --> Str) {
         if $failed {
-            return next-text(TRY-AGAIN-WHEN-IT-CAN-BE-REACHED, '321 registry sync');
+            return next-text(phrase('registry.command.try-again-when-it-can-be-reached'), '321 registry sync');
         }
-        return next-text(SEE-WHO-YOU-CAN-ASK-HERE, '321 agents') if $have && (%s<skillsNote> // '') ne '';
-        return next-text(SEE-THE-SKILLS-IT-OFFERS-YOU, '321 skills available') if $have;
-        next-text(READ-WHAT-YOU-MAY-SEE-AND-KEEP-A-COPY, '321 registry sync');
+        return next-text(phrase('registry.command.see-who-you-can-ask-here'), '321 agents')
+            if $have && (%s<skillsNote> // '') ne '';
+        return next-text(phrase('registry.command.see-the-skills-it-offers-you'), '321 skills available') if $have;
+        next-text(phrase('registry.command.read-what-you-may-see-and-keep-a-copy'), '321 registry sync');
     }
 }
 
@@ -165,7 +172,8 @@ sub cmd-registry(Env $env, Global $g, @args --> Int) is export {
 my sub record-share(Env $env, Global $g, IO::Path $home, @a, Bool $json --> Int) {
     my $w = $env.stdout;
     my $word = (@a[1] // '').Str;
-    return usage-error($env, 'record', it-is-on-or-off-not($word)) unless $word eq '' | 'on' | 'off';
+    return usage-error($env, 'record', phrase('registry.command.it-is-on-or-off-not', :$word))
+        unless $word eq '' | 'on' | 'off';
     my $done = try { set-sharing($home, $word eq 'on') if $word ne ''; True };
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
     my $on = sharing-on($home);
@@ -202,17 +210,17 @@ my sub say-the-sharing-as-records($w, $on, @p --> Int) {
 my sub say-the-sharing-as-a-screen(Env $env, IO::Path $home, $on, $token, @p --> Int) {
     my @l = header('record share', $on ?? 'on' !! 'off'), '';
     @l.append: row-lines('sharing:', $on
-        ?? sharing-is-on-and-sends-to(registry-url($home))
-        !! SHARING-IS-OFF-NOTHING-LEAVES);
-    @l.append: row-lines('goes:', WHAT-GOES-IN-A-REPORT);
-    @l.append: row-lines('stays:', WHAT-STAYS-ON-THIS-MACHINE);
-    @l.append: row-lines('to send:', runs-waiting-to-be-sent(@p.elems));
+        ?? phrase('registry.command.sharing-is-on-and-sends-to', registry => registry-url($home))
+        !! phrase('registry.command.sharing-is-off-nothing-leaves'));
+    @l.append: row-lines('goes:', phrase('registry.command.what-goes-in-a-report'));
+    @l.append: row-lines('stays:', phrase('registry.command.what-stays-on-this-machine'));
+    @l.append: row-lines('to send:', phrase('registry.command.runs-waiting-to-be-sent', n => @p.elems));
     @l.append: row-lines('signed:', how-the-reports-are-signed($home, @p)) if @p;
-    @l.append: row-lines('token:', NO-TOKEN-SO-REPORTS-ARE-NOT-TAKEN) if $on && !$token;
+    @l.append: row-lines('token:', phrase('registry.command.no-token-so-reports-are-not-taken')) if $on && !$token;
     if @p {
         @l.push: '';
         @l.push: line-of-a-report($_) for @p.head(8);
-        @l.push: and-so-many-more(@p.elems - 8) if @p.elems > 8;
+        @l.push: phrase('registry.command.and-so-many-more', more => @p.elems - 8) if @p.elems > 8;
     }
     @l.push: '';
     @l.push: next-step-for-sharing($on, $token, @p);
@@ -224,25 +232,27 @@ my sub say-the-sharing-as-a-screen(Env $env, IO::Path $home, $on, $token, @p -->
 #| receipts, and why not where they do not.
 my sub how-the-reports-are-signed(IO::Path $home, @p --> Str) {
     my $sg = @p.grep({ .<signature>:exists }).elems;
-    return so-many-carry-the-signature($sg) if $sg;
-    return NONE-SIGNED-BY-THE-KEY-HERE-NOW if report-key($home);
-    NO-KEY-HERE-TO-SIGN-WITH;
+    return phrase('registry.command.so-many-carry-the-signature', signed => $sg) if $sg;
+    return phrase('registry.command.none-signed-by-the-key-here-now') if report-key($home);
+    phrase('registry.command.no-key-here-to-sign-with');
 }
 
 #| One report waiting to be sent: the agent, its version, the outcome and
 #| the tokens it used.
 my sub line-of-a-report($r --> Str) {
     sprintf('  %-22s %-10s %-10s %s', $r<agent>, ($r<version> || '-'), $r<outcome>,
-        ($r<tokens>.defined ?? so-many-tokens(count-text($r<tokens>)) !! TOKENS-NOT-REPORTED));
+        ($r<tokens>.defined
+            ?? phrase('registry.command.so-many-tokens', count => count-text($r<tokens>))
+            !! phrase('registry.command.tokens-not-reported')));
 }
 
 #| The one next step for sharing: turn it on, say who you are, send what
 #| waits, or say what came of a run.
 my sub next-step-for-sharing($on, $token, @p --> Str) {
-    return next-text(ADD-WHAT-YOU-SAID-TO-THE-RECORD, '321 record share on') unless $on;
-    return next-text(SAY-WHO-YOU-ARE-TO-THE-REGISTRY, '321 registry token') unless $token;
-    return next-text(SEND-THE-REPORTS, '321 registry sync') if @p;
-    next-text(SAY-WHAT-CAME-OF-A-RUN-TO-SEND-IT, '321 outcome accepted');
+    return next-text(phrase('registry.command.add-what-you-said-to-the-record'), '321 record share on') unless $on;
+    return next-text(phrase('registry.command.say-who-you-are-to-the-registry'), '321 registry token') unless $token;
+    return next-text(phrase('registry.command.send-the-reports'), '321 registry sync') if @p;
+    next-text(phrase('registry.command.say-what-came-of-a-run-to-send-it'), '321 outcome accepted');
 }
 
 #| `321 record AGENT`: how that agent's versions have done, as reported.
@@ -251,7 +261,7 @@ my sub record-of-an-agent(Env $env, Global $g, IO::Path $home, @a, Bool $json --
     my %r = try { agent-record($home, @a[0]) } // %();
     if $! {
         $env.stderr.say("321: {$!.message}");
-        $env.stderr.say(next-text(SEE-THE-AGENTS-THE-REGISTRY-HOLDS, '321 registry sync'));
+        $env.stderr.say(next-text(phrase('registry.command.see-the-agents-the-registry-holds'), '321 registry sync'));
         return EXIT-FAILED;
     }
     if $json { $w.say(encode-json(%r)); return 0 }
@@ -263,23 +273,25 @@ my sub record-of-an-agent(Env $env, Global $g, IO::Path $home, @a, Bool $json --
         return 0;
     }
     my $name = (%r<agent> // record-name(@a[0])).Str;
-    my @l = header("record $name", so-many-versions-reported(@v.elems)), '';
+    my @l = header("record $name", phrase('registry.command.so-many-versions-reported', n => @v.elems)), '';
     for @v -> %v {
         my @t = version-lines(%v);
         @l.append: row-lines(@t[0] ~ ':', @t[1 .. *].join('; '));
     }
     my %min = (%r<minimum> // {}).Hash;
     my $shown-at = %min
-        ?? when-a-version-shows-its-figures(%min<reports> // '?', %min<accounts> // '?')
+        ?? phrase('registry.command.when-a-version-shows-its-figures',
+            reports => %min<reports> // '?', accounts => %min<accounts> // '?')
         !! '';
-    @l.append: row-lines('basis:', (%r<basis> // REPORTED-BY-PEOPLE-WHO-RAN-IT).Str ~ $shown-at);
+    @l.append: row-lines('basis:',
+        (%r<basis> // phrase('registry.command.reported-by-people-who-ran-it')).Str ~ $shown-at);
     if @v.first({ .<signed> ~~ Associative }) {
-        @l.append: row-lines('signed:', WHAT-A-SIGNED-REPORT-CARRIES);
+        @l.append: row-lines('signed:', phrase('registry.command.what-a-signed-report-carries'));
     }
     @l.push: '';
     @l.push: sharing-on($home)
-        ?? next-text(SAY-WHAT-CAME-OF-A-RUN-TO-JOIN-THE-RECORD, '321 outcome accepted')
-        !! next-text(ADD-WHAT-YOU-SAID-TO-THE-RECORD, '321 record share on');
+        ?? next-text(phrase('registry.command.say-what-came-of-a-run-to-join-the-record'), '321 outcome accepted')
+        !! next-text(phrase('registry.command.add-what-you-said-to-the-record'), '321 record share on');
     learn-say($env, @l);
     0;
 }
@@ -292,7 +304,7 @@ sub cmd-record(Env $env, Global $g, @args --> Int) is export {
     my $json = $g.json-out || so @a.first('--json');
     $g.brief = True if @a.first('--brief');
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
-    return usage-error($env, 'record', NAME-AN-AGENT-OR-SAY-SHARE) unless @a;
+    return usage-error($env, 'record', phrase('registry.command.name-an-agent-or-say-share')) unless @a;
     return record-share($env, $g, $home, @a, $json) if @a[0] eq 'share';
     record-of-an-agent($env, $g, $home, @a, $json);
 }

@@ -29,7 +29,7 @@ use Do321::Trust::Digest;
 use Do321::Trust::Ed25519;
 use Do321::Run::Dir;
 use Do321::Clock;
-use Do321::Trust::Issuers::Words;
+use Do321::Words;
 
 constant SCHEMA-ISSUERS is export = 'issuers.v1';
 constant ISSUER-STATES  is export = <active suspended>;
@@ -93,16 +93,18 @@ sub issuer(IO::Path $home, Str $name --> Hash) is export { issuers($home).first(
 sub trust-issuer(IO::Path $home, Str $name, Str $key,
                  Str :$ref-kind = '', :@places = (), Str :$by = '', Bool :$require = False,
                  Str :$valid-until = '' --> Hash) is export {
-    return %( error => not-an-issuers-name($name) )
+    return %( error => phrase('issuers.not-an-issuers-name', :$name) )
         unless $name ~~ /^ <[\w.-]>+ $/;
     my $pub = try parse-public-key($key);
-    return %( error => issuers-key-is-not-a-public-key($name, $!.message) ) without $pub;
-    return %( error => not-a-reference-kind($ref-kind) ) unless $ref-kind eq '' || $ref-kind ~~ /^ <[\w.-]>+ $/;
-    return %( error => a-revoked-key-is-not-trusted-again(key-id($pub)) )
+    return %( error => phrase('issuers.issuers-key-is-not-a-public-key', :$name, why => $!.message) ) without $pub;
+    return %( error => phrase('issuers.not-a-reference-kind', :$ref-kind) )
+        unless $ref-kind eq '' || $ref-kind ~~ /^ <[\w.-]>+ $/;
+    return %( error => phrase('issuers.a-revoked-key-is-not-trusted-again', key-id => key-id($pub)) )
         if is-revoked($home, $name, key-id($pub));
-    return %( error => not-a-time($valid-until) ) unless $valid-until eq '' || valid-time($valid-until);
+    return %( error => phrase('issuers.not-a-time', :$valid-until) )
+        unless $valid-until eq '' || valid-time($valid-until);
     my @p = @places.map({ $_ eq 'any' ?? 'any' !! .IO.absolute.Str }).unique;
-    return %( error => SAY-WHERE-ITS-WORK-MAY-JOIN )
+    return %( error => phrase('issuers.say-where-its-work-may-join') )
         if $ref-kind ne '' && !@p;
     my @i = issuers($home);
     my %was = @i.first(*<name> eq $name) // %();
@@ -139,38 +141,40 @@ my sub active-key(Str $key, Str $id, Str $until --> Hash) {
 sub issuer-key(IO::Path $home, Str $name,
                Str :$add = '', Str :$revoke = '', Str :$accept = '', Str :$valid-until = '' --> Hash) is export {
     my @i = issuers($home);
-    my $k = @i.first(*<name> eq $name, :k) // return %( error => no-issuer-called($name) );
+    my $k = @i.first(*<name> eq $name, :k) // return %( error => phrase('issuers.no-issuer-called', :$name) );
     my @keys = @(@i[$k]<keys> // []).map(*.Hash);
     my @offers = @(@i[$k]<offers> // []).map(*.Hash);
     my @newly-revoked;
-    return %( error => not-a-time($valid-until) ) unless $valid-until eq '' || valid-time($valid-until);
+    return %( error => phrase('issuers.not-a-time', :$valid-until) )
+        unless $valid-until eq '' || valid-time($valid-until);
     my $add-key = $add;
     my $until = $valid-until;
     if $accept ne '' {
         # a key the issuer's own trusted key endorsed: the person's yes trusts it
         my %o = @offers.first(*<keyId> eq $accept) // return %(
-            error => issuer-offers-no-such-key($name, $accept)
+            error => phrase('issuers.issuer-offers-no-such-key', :$name, :$accept)
         );
         $add-key = %o<key>;
         $until = %o<validUntil> // '' if $until eq '';
     }
     if $add-key ne '' {
         my $pub = try parse-public-key($add-key);
-        return %( error => that-is-not-a-public-key($!.message) ) without $pub;
+        return %( error => phrase('issuers.that-is-not-a-public-key', why => $!.message) ) without $pub;
         my $id = key-id($pub);
-        return %( error => a-revoked-key-is-not-trusted-again($id) )
+        return %( error => phrase('issuers.a-revoked-key-is-not-trusted-again', key-id => $id) )
             if is-revoked($home, $name, $id);
         @keys.push(active-key($add-key, $id, $until)) unless @keys.first(*<keyId> eq $id);
         @offers = @offers.grep(*<keyId> ne $id);
     }
     if $revoke ne '' {
-        my $j = @keys.first(*<keyId> eq $revoke, :k) // return %( error => issuer-has-no-such-key($name, $revoke) );
+        my $j = @keys.first(*<keyId> eq $revoke, :k) // return %( error => phrase('issuers.issuer-has-no-such-key',
+            :$name, :$revoke) );
         @keys[$j] = %( |@keys[$j], state => 'revoked', at => now-to-the-second() );
         @newly-revoked.push(%(
             issuer => $name,
             keyId  => $revoke,
             at     => now-to-the-second(),
-            by     => REVOKED-BY-A-PERSON,
+            by     => phrase('issuers.revoked-by-a-person'),
         )) unless is-revoked($home, $name, $revoke);
     }
     @i[$k] = %(
@@ -247,11 +251,11 @@ my class KeyReading {
         # the key revokes itself, or a key trusted now revokes it
         my &may-revoke = -> $by { $by eq $id || self!is-trusted-now($by) };
         unless self!is-signed-by-any(@(%r<signatures> // []), $msg, &may-revoke) {
-            @!unverified.push(revocation-that-did-not-verify($id));
+            @!unverified.push(phrase('issuers.revocation-that-did-not-verify', :$id));
             return;
         }
         self!revoke($id, %(
-            by        => REVOKED-BY-THE-ISSUER-SIGNED,
+            by        => phrase('issuers.revoked-by-the-issuer-signed'),
             revokedAt => %r<revokedAt>,
             |(%r<reason> ?? (reason => %r<reason>) !! ()),
             statement => %r,
@@ -275,7 +279,7 @@ my class KeyReading {
             return;
         }
         if (%d<state> // '') eq 'revoked' {
-            self!revoke($id, %( by => REVOKED-BY-THE-ISSUERS-KEY-LIST ));
+            self!revoke($id, %( by => phrase('issuers.revoked-by-the-issuers-key-list') ));
             return;
         }
         self!end-sooner($j, $id, (%d<validUntil> // '').Str);
@@ -304,7 +308,7 @@ my class KeyReading {
             || is-revoked($!home, $!name, $id)
             || @!offers.first(*<keyId> eq $id);
         my %by = self!endorser(%e, $id);
-        unless %by { @!unverified.push(endorsement-that-did-not-verify($id)); return }
+        unless %by { @!unverified.push(phrase('issuers.endorsement-that-did-not-verify', :$id)); return }
         @!offers.push(%(
             keyId      => $id,
             key        => %e<newPublicKey>,
@@ -338,8 +342,9 @@ my class KeyReading {
 #| - A validUntil may shorten a key's life here, never lengthen it.
 sub refresh-issuer(IO::Path $home, Str $name, %doc --> Hash) is export {
     my @i = issuers($home);
-    my $k = @i.first(*<name> eq $name, :k) // return %( error => no-issuer-called($name) );
-    return %( error => not-that-issuers-key-document(%doc<issuer>, $name) )
+    my $k = @i.first(*<name> eq $name, :k) // return %( error => phrase('issuers.no-issuer-called', :$name) );
+    my $whose = %doc<issuer> // phrase('issuers.not-that-issuers-key-document.nobody');
+    return %( error => phrase('issuers.not-that-issuers-key-document', :$whose, :$name) )
         unless (%doc<issuer> // '') eq $name;
     my $reading = KeyReading.new(
         :$home,
@@ -369,15 +374,16 @@ sub refresh-issuer(IO::Path $home, Str $name, %doc --> Hash) is export {
 
 sub forget-issuer(IO::Path $home, Str $name --> Hash) is export {
     my @i = issuers($home);
-    my %was = @i.first(*<name> eq $name) // return %( error => no-issuer-called($name) );
+    my %was = @i.first(*<name> eq $name) // return %( error => phrase('issuers.no-issuer-called', :$name) );
     save($home, @i.grep(*<name> ne $name));
     %( forgotten => %was );
 }
 
 sub set-issuer-state(IO::Path $home, Str $name, Str $state --> Hash) is export {
-    return %( error => an-issuer-is-one-of(ISSUER-STATES) ) unless $state eq any(ISSUER-STATES);
+    return %( error => phrase('issuers.an-issuer-is-one-of', states => ISSUER-STATES.join(' or ')) )
+        unless $state eq any(ISSUER-STATES);
     my @i = issuers($home);
-    my $k = @i.first(*<name> eq $name, :k) // return %( error => no-issuer-called($name) );
+    my $k = @i.first(*<name> eq $name, :k) // return %( error => phrase('issuers.no-issuer-called', :$name) );
     @i[$k] = %( |@i[$k], :$state, at => now-to-the-second() );
     save($home, @i);
     %( issuer => @i[$k] );
@@ -393,26 +399,32 @@ sub set-issuer-state(IO::Path $home, Str $name, Str $state --> Hash) is export {
 sub signed-by(IO::Path $home, Str $digest, %sig, %wp --> Hash) is export {
     my $said = ((%wp<issuer> // {})<id> // '').Str;
     my %i = issuer($home, $said);
-    return %( why => issued-by-one-not-trusted-here($said) )
+    return %( why => phrase('issuers.issued-by-one-not-trusted-here', :$said) )
         unless %i;
-    return %( why => issuer-is-suspended-here($said) ) unless %i<state> eq 'active';
-    return %( why => signature-is-not-in-the-form(SIGNATURE-PROTOCOL), refuse => True )
-        unless (%sig<protocol> // '') eq SIGNATURE-PROTOCOL;
-    return %( why => ITS-SIGNATURE-IS-NOT-ED25519, refuse => True ) unless (%sig<algorithm> // '') eq 'ed25519';
+    return %( why => phrase('issuers.issuer-is-suspended-here', :$said) ) unless %i<state> eq 'active';
+    unless (%sig<protocol> // '') eq SIGNATURE-PROTOCOL {
+        return %(why => phrase('issuers.signature-is-not-in-the-form', protocol => SIGNATURE-PROTOCOL),
+            refuse => True);
+    }
+    return %( why => phrase('issuers.its-signature-is-not-ed25519'), refuse => True )
+        unless (%sig<algorithm> // '') eq 'ed25519';
     my %k = @(%i<keys> // []).first({ .<keyId> eq (%sig<keyId> // '') }) // return %(
-        why    => signed-with-a-key-not-trusted-here(%sig<keyId>, $said),
+        why    => phrase('issuers.signed-with-a-key-not-trusted-here', key-id => %sig<keyId> // '?', :$said),
         refuse => True,
     );
-    return %( why => signed-with-a-revoked-key(%k<keyId>), refuse => True )
-        if %k<state> eq 'revoked' || is-revoked($home, $said, %k<keyId>);
+    if %k<state> eq 'revoked' || is-revoked($home, $said, %k<keyId>) {
+        return %(why => phrase('issuers.signed-with-a-revoked-key', key-id => %k<keyId>),
+            refuse => True);
+    }
     return %(
-        why    => signed-with-a-key-whose-life-ended(%k<keyId>, %k<validUntil>, $said),
+        why    => phrase('issuers.signed-with-a-key-whose-life-ended',
+            key-id => %k<keyId>, valid-until => %k<validUntil>, :$said),
         refuse => True,
     ) if %k<validUntil> && DateTime.now > DateTime.new(%k<validUntil>);
     my $value = try base64-decode((%sig<value> // '').Str);
-    return %( why => ITS-SIGNATURE-VALUE-IS-NOT-BASE64, refuse => True ) without $value;
+    return %( why => phrase('issuers.its-signature-value-is-not-base64'), refuse => True ) without $value;
     my $ok = try verify(parse-public-key(%k<key>), signed-message($said, $digest), $value);
-    return %( why => its-signature-does-not-hold-for($said), refuse => True ) unless $ok;
+    return %( why => phrase('issuers.its-signature-does-not-hold-for', :$said), refuse => True ) unless $ok;
     %( issuer => %i, keyId => %k<keyId> );
 }
 

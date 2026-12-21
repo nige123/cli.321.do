@@ -13,7 +13,7 @@ use Do321::Harness::Adapter;
 use Do321::Harness::Registry;
 use Do321::CLI::Env;
 use Do321::Harness::Versions;
-use Do321::Harness::Names::Words;
+use Do321::Words;
 
 #| The capability report's name: what `321 harness can --json` prints.
 constant SCHEMA-HARNESS-CAPABILITIES is export = '321.harness-capabilities.v1';
@@ -67,17 +67,17 @@ sub held-words(%receipt --> Str) is export {
     my $h = (%receipt<harness> // {})<held>;
     return '' unless $h ~~ Associative;
     my @w;
-    @w.push(ITS-WORKSPACE-AND-NOTHING-ELSE) if ($h<reach> // '') eq 'workspace';
-    @w.push(KEEPING-NOTHING-OF-THE-WORK) if ($h<state> // '') eq 'none';
+    @w.push(phrase('harness.names.its-workspace-and-nothing-else')) if ($h<reach> // '') eq 'workspace';
+    @w.push(phrase('harness.names.keeping-nothing-of-the-work')) if ($h<state> // '') eq 'none';
     @w.join('; ');
 }
 
 #| What a steer does on this harness, in one line for the person who sent it.
 sub steer-note(Str $adapter --> Str) is export {
-    my $a = known-registry().get($adapter) // return SENT-TAKEN-WHEN-IT-CAN;
+    my $a = known-registry().get($adapter) // return phrase('harness.names.sent-taken-when-it-can');
     my %e = $a.enforcement;
-    %e{FEAT-LIVE-STEER} ?? sent-and-handed-over-now(harness-name($adapter))
-        !! sent-and-taken-when-the-step-ends(harness-name($adapter));
+    %e{FEAT-LIVE-STEER} ?? phrase('harness.names.sent-and-handed-over-now', harness => harness-name($adapter))
+        !! phrase('harness.names.sent-and-taken-when-the-step-ends', harness => harness-name($adapter));
 }
 
 #| One record per known harness: what it is, whether it is here, whether
@@ -108,7 +108,9 @@ sub native-report(Adapter $a, Bool $installed --> Hash) is export {
 #| One native capability of the report: the five claims kept apart.
 my sub native-entry(Adapter $a, $cap, $entry, Bool $installed --> Hash) {
     my %c = $entry;
-    my $why = $installed ?? $a.native-here($cap) !! 'not found: ' ~ THE-HARNESS-IS-NOT-INSTALLED-HERE;
+    my $why = $installed
+        ?? $a.native-here($cap)
+        !! 'not found: ' ~ phrase('harness.names.the-harness-is-not-installed-here');
     %(
         means      => (%c<means> // '').Str,
         how        => (%c<how> // '').Str,
@@ -150,11 +152,13 @@ sub policy-points(Adapter $a --> Hash) is export {
 
 #| One line a person reads for a native capability.
 sub native-words(Str $cap, %n --> Str) is export {
-    my $state = %n<available>  ?? IT-IS-HERE
-             !! %n<discovered> ?? found-and-not-usable(%n<reason>)
-             !! not-here-because(%n<reason>);
-    my $proof = %n<verified> ?? used-through-this-runtime-on(%n<verifiedVersion>) !! NOT-YET-USED-THROUGH-THIS-RUNTIME;
-    a-native-capability($cap, %n<means>, $state, $proof);
+    my $state = %n<available>  ?? phrase('harness.names.it-is-here')
+             !! %n<discovered> ?? phrase('harness.names.found-and-not-usable', reason => %n<reason>)
+             !! phrase('harness.names.not-here-because', reason => %n<reason>);
+    my $proof = %n<verified>
+        ?? phrase('harness.names.used-through-this-runtime-on', version => %n<verifiedVersion>)
+        !! phrase('harness.names.not-yet-used-through-this-runtime');
+    phrase('harness.names.a-native-capability', capability => $cap, means => %n<means>, :$state, :$proof);
 }
 
 sub fresh-records(--> List) {
@@ -222,10 +226,13 @@ sub check-harness(Str $want --> List) is export {
     my $w = $want.lc;
     $w = 'claude_code' if $w eq 'claude' | 'claude-code' | 'claudecode';
     my $known = known-registry().get($w);
-    return (Str, no-harness-is-called($want)) without $known;
+    return (Str, phrase('harness.names.no-harness-is-called', name => $want)) without $known;
     my $d = $known.detect;
-    return (Str, is-not-available-here(harness-name($w), $d.reason)) unless $d.available;
-    return (Str, is-installed-and-not-driven-yet(harness-name($w))) without runtime-registry().get($w);
+    return (Str, phrase('harness.names.is-not-available-here', harness => harness-name($w), reason => $d.reason))
+        unless $d.available;
+    return (Str,
+        phrase('harness.names.is-installed-and-not-driven-yet',
+            harness => harness-name($w))) without runtime-registry().get($w);
     ($w, Str);
 }
 
@@ -241,14 +248,15 @@ sub harness-matrix(--> Str) is export {
     @rows.push: '|---|' ~ ('---|' x @a.elems);
     @rows.push: '| `--harness` | ' ~ @a.map({ "`{.name}`" }).join(' | ') ~ ' |';
     @rows.push: '| standing | ' ~ @a.map(*.standing).join(' | ') ~ ' |';
-    @rows.push: '| driven through | ' ~ @a.map({ .via eq 'acp' ?? 'ACP' !! ITS-OWN-INTERFACE }).join(' | ') ~ ' |';
+    my @driven-through = @a.map({ .via eq 'acp' ?? 'ACP' !! phrase('harness.names.its-own-interface') });
+    @rows.push: '| driven through | ' ~ @driven-through.join(' | ') ~ ' |';
     for features() -> $f {
         @rows.push: "| `$f` | " ~ @a.map(-> $h { matrix-cell($h, $f) }).join(' | ') ~ ' |';
     }
     @rows.push: '| reports cost | '
-        ~ @a.map({ .manifest<reports><usd> ?? 'yes' !! NOT-PROMISED }).join(' | ') ~ ' |';
+        ~ @a.map({ .manifest<reports><usd> ?? 'yes' !! phrase('harness.names.not-promised') }).join(' | ') ~ ' |';
     @rows.push: '| reports tokens | '
-        ~ @a.map({ .manifest<reports><tokens> ?? 'yes' !! NOT-PROMISED }).join(' | ') ~ ' |';
+        ~ @a.map({ .manifest<reports><tokens> ?? 'yes' !! phrase('harness.names.not-promised') }).join(' | ') ~ ' |';
     @rows.join("\n") ~ "\n";
 }
 
@@ -257,6 +265,8 @@ sub harness-matrix(--> Str) is export {
 my sub matrix-cell($h, $f --> Str) {
     my %e = $h.enforcement;
     return 'no' unless %e{$f};
-    my $who = ($h.enforced-by{$f} // '') eq '321' ?? YES-BY-THIS-RUNTIME !! 'yes';
-    $who ~ ($h.seen-on-harness{$f} ?? seen-on-version($h.seen-on-harness{$f}<version>) !! '');
+    my $who = ($h.enforced-by{$f} // '') eq '321' ?? phrase('harness.names.yes-by-this-runtime') !! 'yes';
+    $who ~ ($h.seen-on-harness{$f}
+        ?? phrase('harness.names.seen-on-version', version => $h.seen-on-harness{$f}<version>)
+        !! '');
 }

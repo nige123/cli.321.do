@@ -15,6 +15,7 @@ unit module Do321::Run::Session::SeesItsSkillsUsed;
 use Do321::Protocol::Shape;
 use Do321::Protocol;
 use Do321::Run::Session::Words;
+use Do321::Words;
 
 role SeesItsSkillsUsed is export {
     #| The path of a file inside a skill's folder, or '' when $at is not
@@ -42,7 +43,7 @@ role SeesItsSkillsUsed is export {
                     skill        => %sk<id>,
                     version      => %sk<version>,
                     bundleDigest => %sk<bundleDigest>,
-                    seen         => seen-in-a-tool-call($tool)
+                    seen         => phrase('session.seen-in-a-tool-call', :$tool)
                 )),);
             }
             default {
@@ -73,7 +74,7 @@ role SeesItsSkillsUsed is export {
                 version => %sk<version>,
                 path    => $rel,
                 digest  => %sk<files>{$rel},
-                seen    => seen-in-a-command-naming-it($tool)
+                seen    => phrase('session.seen-in-a-command-naming-it', :$tool)
             ));
         }).List;
     }
@@ -94,8 +95,8 @@ role SeesItsSkillsUsed is export {
             }) ]
         }
         my @limits = |@(%sk<limits> // []);
-        @limits.push(A-FILE-READ-ANOTHER-WAY-IS-NOT-SEEN) if $managed;
-        @limits.push(HOW-A-SCRIPT-ENDED-IS-NOT-KNOWN)
+        @limits.push(phrase('session.a-file-read-another-way-is-not-seen')) if $managed;
+        @limits.push(phrase('session.how-a-script-ended-is-not-known'))
             if $managed && @(%sk<scripts> // []);
         doc('RunSkill',
             id           => %sk<id>,

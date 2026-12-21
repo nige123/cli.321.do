@@ -14,9 +14,10 @@ calling program will notice. Why a choice was made is in
   is a template with named slots in a catalogue, one for each part of
   321 in each language. The language is the person's (`DO_321_LANG`,
   else the terminal's), looked up in the place's variant, then the
-  language, then English. `321 packages` is the first part to speak from
-  it, and says what it said before. `docs/decisions/0011-words-by-key.md`
-  has the design.
+  language, then English. Every part of 321 speaks from it, and says
+  what it said before: 37 catalogues in `lib/Do321/Words/EN/`. A counted
+  sentence has a form for one and for many, and for none where none has
+  words of its own. `docs/decisions/0011-words-by-key.md` has the design.
 
 ### Fixed
 

@@ -5,6 +5,7 @@ use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Learn::Words;
 use Do321::Clock;
+use Do321::Words;
 
 #| What 321 keeps so that work gets better and its value can be seen:
 #| a repository's lessons, what came of a run, and the sums over them.
@@ -174,10 +175,10 @@ sub knowledge-stores(%policy --> List) is export {
 #| it can: its name, a name given twice (%seen counts the names read so
 #| far), or a path that is not absolute.
 my sub store-problem(Str $name, Str $path, %seen --> Str) {
-    return not-a-name-for-a-knowledge-store($name)
+    return phrase('learning.not-a-name-for-a-knowledge-store', :$name)
         if $name !~~ / ^ <[a..z0..9]> <[a..z0..9-]> ** 0..47 $ /;
-    return the-knowledge-store-is-named-twice($name) if %seen{$name}++;
-    return the-knowledge-store-needs-its-path($name) unless $path.starts-with('/');
+    return phrase('learning.the-knowledge-store-is-named-twice', :$name) if %seen{$name}++;
+    return phrase('learning.the-knowledge-store-needs-its-path', :$name) unless $path.starts-with('/');
     '';
 }
 
@@ -244,16 +245,17 @@ my sub lessons-not-yet-had(%store, %have --> List) {
 #| the places its store lists.
 sub lesson-access(%l, %policy --> Str) is export {
     my $owner = (%l<owner> // '').Str;
-    return told-to-runs-in-its-repository(place-name((%l<place> // '').Str)) if $owner eq '';
+    return phrase('learning.told-to-runs-in-its-repository', repository => place-name((%l<place> // '').Str))
+        if $owner eq '';
     my $store = knowledge-stores(%policy)[0].first({ .<name> eq $owner });
-    return TOLD-TO-NO-RUN without $store;
+    return phrase('learning.told-to-no-run') without $store;
     my $places = @($store<places>)
-        .map({ .ends-with('/') ?? any-repository-under($_) !! place-name($_) })
-        .join(', ') || NO-PLACE-YET;
+        .map({ .ends-with('/') ?? phrase('learning.any-repository-under', directory => $_) !! place-name($_) })
+        .join(', ') || phrase('learning.no-place-yet');
     my $sent-to = ($store<providers>:exists)
         ?? and-sent-only-to(@($store<providers>))
         !! '';
-    told-to-runs-in-the-places-listed($places) ~ $sent-to;
+    phrase('learning.told-to-runs-in-the-places-listed', :$places) ~ $sent-to;
 }
 
 #| A new lesson for a place, on trial: it is tried from the next run
@@ -261,9 +263,9 @@ sub lesson-access(%l, %policy --> Str) is export {
 #| provenance, where it came from.  When it holds and why may be said too.
 sub add-lesson(Str $place, Str $text, %scope, %provenance, Str :$when = '', Str :$because = '',
                Str :$expires = '', Str :$owner = '' --> Hash) is export {
-    die A-LESSON-IS-KEPT-IN-A-REPOSITORY if $place eq '';
-    die not-a-day($expires) if $expires ne '' && !(try Date.new($expires)).defined;
-    die THE-WORDS-CARRY-A-SECRET
+    die phrase('learning.a-lesson-is-kept-in-a-repository') if $place eq '';
+    die phrase('learning.not-a-day', given => $expires) if $expires ne '' && !(try Date.new($expires)).defined;
+    die phrase('learning.the-words-carry-a-secret')
         if secret-in("$text $when $because");
     my $d = lessons-dir($place);
     $d.parent.mkdir unless $d.parent.d;
@@ -332,9 +334,9 @@ sub lesson-applies(%l, Str :$agent = '', :@skills) is export {
 sub scope-text(%l --> Str) is export {
     my %s = %l<scope> ~~ Associative ?? %l<scope>.Hash !! {};
     my @p;
-    @p.push(scoped-to-the-agent(%s<agent>)) if (%s<agent> // '') ne '';
-    @p.push(scoped-to-the-skill(%s<skill>)) if (%s<skill> // '') ne '';
-    @p ?? @p.join(', ') !! EVERY-AGENT;
+    @p.push(phrase('learning.scoped-to-the-agent', agent => %s<agent>)) if (%s<agent> // '') ne '';
+    @p.push(phrase('learning.scoped-to-the-skill', skill => %s<skill>)) if (%s<skill> // '') ne '';
+    @p ?? @p.join(', ') !! phrase('learning.every-agent');
 }
 
 #| What a run in a place is told of the lessons learnt there: the lines,
@@ -368,9 +370,9 @@ sub known-lines(Str $place, Str :$agent = '', :@skills, :%policy --> List) is ex
 #| One lesson as a run is told it: whose it is, and that it is advice.
 my sub told-as-known(%l --> Str) {
     my $whose = (%l<owner> // '') ne ''
-        ?? a-lesson-of-a-store(%l<owner>)
-        !! A-LESSON-LEARNT-IN-THIS-REPOSITORY;
-    told-as-advice($whose, %l<text>);
+        ?? phrase('learning.a-lesson-of-a-store', owner => %l<owner>)
+        !! phrase('learning.a-lesson-learnt-in-this-repository');
+    phrase('learning.told-as-advice', :$whose, lesson => %l<text>);
 }
 
 #| Why these words should not go into a file other people read, or
@@ -380,10 +382,11 @@ my sub told-as-known(%l --> Str) {
 #| reads them before they go anywhere.
 sub private-in(Str $text --> List) is export {
     my @why;
-    @why.push(IT-NAMES-A-PATH-ON-A-MACHINE) if $text ~~ / [ ^ | <[\s"'(=]> ] [ '/' | '~/' ] <[\w.-]>+ '/' <[\w.-]> /;
-    @why.push(IT-CARRIES-A-WEB-ADDRESS) if $text ~~ / <[a..z]>+ '://' /;
-    @why.push(IT-CARRIES-AN-EMAIL-ADDRESS) if $text ~~ / <[\w.+-]>+ '@' <[\w-]>+ '.' <[\w]> /;
-    @why.push(IT-CARRIES-WHAT-LOOKS-A-SECRET) if secret-in($text);
+    @why.push(phrase('learning.it-names-a-path-on-a-machine'))
+        if $text ~~ / [ ^ | <[\s"'(=]> ] [ '/' | '~/' ] <[\w.-]>+ '/' <[\w.-]> /;
+    @why.push(phrase('learning.it-carries-a-web-address')) if $text ~~ / <[a..z]>+ '://' /;
+    @why.push(phrase('learning.it-carries-an-email-address')) if $text ~~ / <[\w.+-]>+ '@' <[\w-]>+ '.' <[\w]> /;
+    @why.push(phrase('learning.it-carries-what-looks-a-secret')) if secret-in($text);
     @why.List;
 }
 

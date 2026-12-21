@@ -20,7 +20,7 @@ unit module Do321::Run::Dir;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Sys;
-use Do321::Run::Dir::Words;
+use Do321::Words;
 
 constant SCHEMA-RUN       is export = '321-run/1';
 constant SCHEMA-HOST      is export = '321-host/1';
@@ -49,7 +49,7 @@ sub runs-root(IO::Path $home = home-dir() --> IO::Path) is export { $home.add('r
 
 #| What a person can do about a directory refused as unsafe, in one clause.
 sub remedy(IO::Path $d, Str $why --> Str) is export {
-    $why eq 'others may write to it' ?? chmod-makes-it-yours-alone($d) !! '';
+    $why eq 'others may write to it' ?? phrase('run.dir.chmod-makes-it-yours-alone', dir => $d) !! '';
 }
 
 #| Make a directory that holds control files: 0700, and refuse to use one
@@ -59,7 +59,11 @@ sub private-dir(IO::Path $d --> IO::Path) is export {
         mkdir-p($d);
         $d.chmod(0o700);
     }
-    with unsafe-dir($d.Str) { die the-directory-is-not-safe-to-use($d, $_, remedy($d, $_)) }
+    with unsafe-dir($d.Str) {
+        die phrase('run.dir.the-directory-is-not-safe-to-use',
+            dir => $d, why => $_,
+            remedy => remedy($d, $_))
+    }
     $d;
 }
 
@@ -68,10 +72,10 @@ sub private-dir(IO::Path $d --> IO::Path) is export {
 #| host's identity), so a crash of the machine cannot leave half of it.
 sub write-atomic(IO::Path $p, Str $text, Bool :$durable = False) is export {
     my $tmp = $p.parent.add(".{$p.basename}.{my-pid()}.tmp");
-    if $durable { write-synced($tmp.Str, $text) or die could-not-write-the-file($tmp) }
+    if $durable { write-synced($tmp.Str, $text) or die phrase('run.dir.could-not-write-the-file', file => $tmp) }
     else { $tmp.spurt($text) }
     $tmp.chmod(0o600);
-    rename-into($tmp.Str, $p.Str) or die could-not-replace-the-file($p);
+    rename-into($tmp.Str, $p.Str) or die phrase('run.dir.could-not-replace-the-file', file => $p);
     sync-dir($p.parent.Str) if $durable;
 }
 
@@ -116,7 +120,7 @@ class RunDir is export {
 
 #| A run directory by id, refusing anything that is not a ULID.
 sub run-dir(Str $id, IO::Path $home = home-dir() --> RunDir) is export {
-    die not-a-run-id($id) unless valid-run-id($id);
+    die phrase('run.dir.not-a-run-id', :$id) unless valid-run-id($id);
     RunDir.new(:dir(runs-root($home).add($id)));
 }
 
@@ -133,10 +137,15 @@ sub all-runs(IO::Path $home = home-dir() --> List) is export {
 sub find-run(Str $name, IO::Path $home = home-dir() --> List) is export {
     my $n = $name.uc;
     return (run-dir($n, $home), Str) if valid-run-id($n) && runs-root($home).add($n).d;
-    return (RunDir, not-a-run-id-or-the-end-of-one($name)) unless $n ~~ /^ <[0..9 A..Z]> ** 3..26 $/;
+    return (RunDir, phrase('run.dir.not-a-run-id-or-the-end-of-one', :$name)) unless $n ~~ /^ <[0..9 A..Z]> ** 3..26 $/;
     my @m = all-runs($home).grep({ .id.ends-with($n) });
-    return (RunDir, no-run-here-ends-in($n)) unless @m;
-    return (RunDir, several-runs-end-in(@m.elems, $n, @m.map(*.id).join(', '))) if @m > 1;
+    return (RunDir, phrase('run.dir.no-run-here-ends-in', ending => $n)) unless @m;
+    if @m > 1 {
+        return (RunDir,
+            phrase('run.dir.several-runs-end-in',
+                runs => @m.elems, ending => $n,
+                ids => @m.map(*.id).join(', ')));
+    }
     (@m[0], Str);
 }
 
@@ -147,10 +156,11 @@ sub find-run(Str $name, IO::Path $home = home-dir() --> List) is export {
 #| directive id, the key that makes a retry harmless.
 sub send-directive(RunDir $r, Str $kind, Str :$text = '', Str :$reason = '', Str :$client = 'mission-control',
                    Str :$id = new-ulid() --> Str) is export {
-    die a-run-is-not-asked-to($kind, INBOX-KINDS.join(', ')) unless $kind (elem) INBOX-KINDS;
-    die the-request-needs-words($kind) if $kind eq 'steer' | 'clarify' && $text.trim eq '';
+    die phrase('run.dir.a-run-is-not-asked-to', :$kind, kinds => INBOX-KINDS.join(', '))
+        unless $kind (elem) INBOX-KINDS;
+    die phrase('run.dir.the-request-needs-words', :$kind) if $kind eq 'steer' | 'clarify' && $text.trim eq '';
     my $inbox = $r.inbox;
-    die the-run-has-no-inbox($r.id) unless $inbox.d;
+    die phrase('run.dir.the-run-has-no-inbox', run-id => $r.id) unless $inbox.d;
     my $tmpd = private-dir($inbox.add('.tmp'));
     my %d =
         schema      => SCHEMA-DIRECTIVE,
@@ -162,8 +172,9 @@ sub send-directive(RunDir $r, Str $kind, Str :$text = '', Str :$reason = '', Str
         from        => { client => $client, uid => my-uid(), tty => (%*ENV<SSH_TTY> // '') },
         sentAt      => now-stamp();
     my $tmp = $tmpd.add("$id.json");
-    create-exclusive($tmp.Str, encode-json(%d) ~ "\n") or die the-directive-was-already-sent($id);
-    rename-into($tmp.Str, $inbox.add("$id-$kind.json").Str) or die could-not-deliver-the-directive($id, $r.id);
+    create-exclusive($tmp.Str, encode-json(%d) ~ "\n") or die phrase('run.dir.the-directive-was-already-sent', :$id);
+    rename-into($tmp.Str, $inbox.add("$id-$kind.json").Str) or die phrase('run.dir.could-not-deliver-the-directive',
+        :$id, run-id => $r.id);
     $id;
 }
 
@@ -196,7 +207,7 @@ sub read-a-request(IO::Path $f, RunDir $r --> List) {
     my ($text, $why) = read-owned($f.Str, :max(65536));
     return ($why, %().item) with $why;
     my $data = try parse-json($text);
-    return (THE-REQUEST-IS-NOT-A-JSON-OBJECT, %().item) unless $data ~~ Associative;
+    return (phrase('run.dir.the-request-is-not-a-json-object'), %().item) unless $data ~~ Associative;
     my %d = $data.Hash;
     (why-it-is-refused(%d, $name, $r), %d.item);
 }
@@ -204,11 +215,14 @@ sub read-a-request(IO::Path $f, RunDir $r --> List) {
 #| Why a well-formed request is not believed, or nothing where it is.
 sub why-it-is-refused(%d, Str $name, RunDir $r --> Str) {
     my $fid = $name.substr(0, 26);
-    return its-schema-is-not(SCHEMA-DIRECTIVE) if (%d<schema> // '') ne SCHEMA-DIRECTIVE;
-    return ITS-ID-DOES-NOT-MATCH-ITS-FILE-NAME if (%d<directiveId> // '') ne $fid;
-    return it-is-addressed-to-another-run(%d<runId>, $r.id) if (%d<runId> // '') ne $r.id;
-    return a-run-is-not-asked-that-through-its-inbox(%d<kind> // '') unless (%d<kind> // '') (elem) INBOX-KINDS;
-    return A-STEER-NEEDS-WORDS if %d<kind> eq 'steer' | 'clarify' && (%d<text> // '').trim eq '';
+    return phrase('run.dir.its-schema-is-not', schema => SCHEMA-DIRECTIVE) if (%d<schema> // '') ne SCHEMA-DIRECTIVE;
+    return phrase('run.dir.its-id-does-not-match-its-file-name') if (%d<directiveId> // '') ne $fid;
+    my $the-run-it-names = %d<runId> // phrase('run.dir.it-is-addressed-to-another-run.none');
+    return phrase('run.dir.it-is-addressed-to-another-run', :$the-run-it-names, this-run => $r.id)
+        if (%d<runId> // '') ne $r.id;
+    return phrase('run.dir.a-run-is-not-asked-that-through-its-inbox', kind => %d<kind> // '')
+        unless (%d<kind> // '') (elem) INBOX-KINDS;
+    return phrase('run.dir.a-steer-needs-words') if %d<kind> eq 'steer' | 'clarify' && (%d<text> // '').trim eq '';
     Str;
 }
 
@@ -316,16 +330,25 @@ sub liveness(RunDir $r, Int :$grace = 15 --> Hash) is export {
     unless %h {
         my %run = $r.run;
         my $age = run-age(%run<launchedAt> // '');
-        return %( phase => 'starting', why => THE-HOST-HAS-NOT-STARTED-YET ) if $age.defined && $age < $grace;
-        return %( phase => 'lost', why => NO-HOST-EVER-STARTED-FOR-IT );
+        return %( phase => 'starting', why => phrase('run.dir.the-host-has-not-started-yet') )
+            if $age.defined && $age < $grace;
+        return %( phase => 'lost', why => phrase('run.dir.no-host-ever-started-for-it') );
     }
     if same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') {
-        return %( phase => 'queued', why => the-host-is-alive-and-waits-its-turn(%h<pid>), host => %h )
+        return %(phase => 'queued',
+            why => phrase('run.dir.the-host-is-alive-and-waits-its-turn', pid => %h<pid>),
+            host => %h)
             if $r.queued-file.e;
-        return %( phase => 'running', why => the-host-is-alive(%h<pid>), host => %h );
+        return %(phase => 'running',
+            why => phrase('run.dir.the-host-is-alive', pid => %h<pid>),
+            host => %h);
     }
-    my $why = (%h<bootId> // '') ne boot-id() ?? THE-MACHINE-RESTARTED-SINCE-IT-BEGAN !! the-host-is-gone(%h<pid>);
-    %( phase => 'lost', why => and-left-no-receipt($why), host => %h );
+    my $why = (%h<bootId> // '') ne boot-id()
+        ?? phrase('run.dir.the-machine-restarted-since-it-began')
+        !! phrase('run.dir.the-host-is-gone', pid => %h<pid>);
+    %(phase => 'lost',
+        why => phrase('run.dir.and-left-no-receipt', what-became-of-the-host => $why),
+        host => %h);
 }
 
 #| A run with its receipt has ended.  The live marker outlasting a dead
@@ -335,13 +358,13 @@ sub ended-with-a-receipt(RunDir $r --> Hash) {
     my %l =
         phase   => 'ended',
         outcome => outcome-word(%rc<status> // ''),
-        why     => KNOWN-BY-THE-RECEIPT,
+        why     => phrase('run.dir.known-by-the-receipt'),
         receipt => %rc;
     return %l unless $r.live-file.e;
     my %h = $r.host;
     return %l if %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '');
     %l<unswept> = True;
-    %l<why> = THE-RECEIPT-BUT-ITS-HOST-DIED-FIRST;
+    %l<why> = phrase('run.dir.the-receipt-but-its-host-died-first');
     %l;
 }
 

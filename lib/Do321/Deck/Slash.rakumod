@@ -15,6 +15,7 @@ use Do321::CLI::Slash;
 use Do321::Deck::Terrain;
 use Do321::Deck::Input;
 use Do321::Deck::Words;
+use Do321::Words;
 
 #| The palette: while a line is '/' and a word, the commands it could be
 #| stand where the 3 2 1 do, the best nearest the prompt, the lens on one.
@@ -34,7 +35,7 @@ sub palette(Model $m --> List) is export {
 sub draw-palette(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) is export {
     my @p = palette($m);
     unless @p {
-        $cv.put($top + $rows - 1, 4, no-command-is-like($m.input), 'dim', :max($cols - 6));
+        $cv.put($top + $rows - 1, 4, phrase('deck.no-command-is-like', typed => $m.input), 'dim', :max($cols - 6));
         return;
     }
     $m.pick = @p.end if $m.pick > @p.end;
@@ -60,8 +61,8 @@ sub draw-sheet(Canvas $cv, Model $m, Int $top, Int $bottom, Int $cols) is export
     my $cut = @l.elems > $room;
     @l = @l.head($room - 1) if $cut;
     $cv.put($top + $_, 1, @l[$_], '', :max($cols - 2)) for ^@l;
-    my $more = $cut ?? all-of-it-at-the-shell($m.sheet<words>) !! '';
-    $cv.put($bottom - 1, 1, ANY-KEY-CLOSES-THIS ~ $more, 'dim', :max($cols - 2));
+    my $more = $cut ?? phrase('deck.all-of-it-at-the-shell', words => $m.sheet<words>) !! '';
+    $cv.put($bottom - 1, 1, phrase('deck.any-key-closes-this') ~ $more, 'dim', :max($cols - 2));
 }
 
 #| In the operations view, the step under the lens explained in full: why
@@ -72,11 +73,11 @@ sub terrain-sheet(Model $m, Str $what) is export {
     my $v = $m.terrain // return;
     my @words = $what eq 'report' ?? terrain-report-words($v) !! terrain-why-words($v);
     unless @words {
-        $m.tell($what eq 'report' ?? NO-REPORT-FROM-THIS-STEP !! THE-LENS-IS-ON-NO-STEP);
+        $m.tell($what eq 'report' ?? phrase('deck.no-report-from-this-step') !! phrase('deck.the-lens-is-on-no-step'));
         return;
     }
     my @argv = |mission-argv(), '--plain', |@words;
-    my $title = $what eq 'report' ?? ITS-REPORT-TITLE !! WHY-TITLE;
+    my $title = $what eq 'report' ?? phrase('deck.its-report-title') !! phrase('deck.why-title');
     $m.sheet-job = [
         $title,
         @words.join(' '),
@@ -87,7 +88,7 @@ sub terrain-sheet(Model $m, Str $what) is export {
             $o ~ $e
         },
     ];
-    $m.tell(reading-it($title));
+    $m.tell(phrase('deck.reading-it', :$title));
 }
 
 #| A native command's answer has come: it goes over the work.
@@ -95,14 +96,14 @@ sub sheet-ready(Model $m --> Bool) is export {
     my $j = $m.sheet-job // return False;
     my $st = $j[2].status.Str;
     return False if $st eq 'Planned';
-    my $text = $st eq 'Kept' ?? $j[2].result !! it-did-not-finish($j[2].cause.message);
+    my $text = $st eq 'Kept' ?? $j[2].result !! phrase('deck.it-did-not-finish', why => $j[2].cause.message);
     $m.sheet = %(
         title => $j[0],
         words => $j[1],
         lines => $text.lines.List,
     );
     $m.sheet-job = Nil;
-    .note(log-sheet($j[0])) with $m.log;
+    .note(phrase('deck.log-sheet', title => $j[0])) with $m.log;
     True;
 }
 
@@ -126,7 +127,7 @@ sub slash-run(Model $m, SlashCommand $c, Str $rest) is export {
                 $o ~ $e
             },
         ];
-        $m.tell(reading-it("/{$c.name}"));
+        $m.tell(phrase('deck.reading-it', title => "/{$c.name}"));
         return;
     }
     my %i = split-invocation($rest);
@@ -140,10 +141,10 @@ sub slash-run(Model $m, SlashCommand $c, Str $rest) is export {
         $harness = $name;
     }
     $clear();
-    $m.tell(starting-on-the-command($agent, $c.name));
+    $m.tell(phrase('deck.starting-on-the-command', :$agent, command => $c.name));
     my ($rd, $err) = launch($m, $agent, render-command($c, %i<args>), :via('mission-control'), :$harness,
         :want($c.requires.List), :skill($c.skills.List), :isolate($c.context eq 'isolated'));
-    with $err { $m.tell(not-started($_)); return }
+    with $err { $m.tell(phrase('deck.not-started', why => $_)); return }
     $m.filter = 'all'; $m.scan;
     $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
     $m.tell(started-on-the-command($agent, $rd.short, $c.name, $c.requires));
@@ -154,28 +155,31 @@ sub slash-hint(Model $m --> Str) is export {
     # an agent being named: who it could be
     if mention($t) -> ($typed, @names, $at) {
         my $p = $at ?? '@' !! '';
-        return no-agent-begins($p ~ $typed) unless @names;
-        my $then = $typed eq @names[0] ?? THEN-WHAT-IT-SHOULD-DO !! TAB-COMPLETES;
+        return phrase('deck.no-agent-begins', typed => $p ~ $typed) unless @names;
+        my $then = $typed eq @names[0] ?? phrase('deck.then-what-it-should-do') !! phrase('deck.tab-completes');
         return "{$p}{@names[0]}   $then" if @names == 1;
-        return @names.map({ $p ~ $_ }).join('  ') ~ '   ' ~ TAB-COMPLETES;
+        return @names.map({ $p ~ $_ }).join('  ') ~ '   ' ~ phrase('deck.tab-completes');
     }
     return '' unless $t.starts-with('/') && !$t.starts-with('//');
     my $word = $t.substr(1).split(' ', 2)[0];
     # the palette shows the commands; the line under says what the lens is on
     if palette-open($m) {
-        my $p = palette($m)[$m.pick] // return nothing-is-like($word);
+        my $p = palette($m)[$m.pick] // return phrase('deck.nothing-is-like', :$word);
         my $hint = $p.hint ne '' ?? " {$p.hint}" !! '';
-        return "/{$p.name}$hint" ~ PALETTE-KEYS;
+        return "/{$p.name}$hint" ~ phrase('deck.palette-keys');
     }
     if !run-word($word) && $m.commands && command-named($m.commands, $word) -> $p {
-        return "/{$p.name}" ~ ($p.hint ne '' ?? " {$p.hint}" !! '') ~ "   {$p.description}   " ~ ENTER-DOES-IT;
+        return "/{$p.name}" ~ ($p.hint ne '' ?? " {$p.hint}" !! '')
+            ~ "   {$p.description}   " ~ phrase('deck.enter-does-it');
     }
     my @w = $t.contains(' ') ?? run-words().grep(*.name eq $word) !! run-words-starting($word);
-    return no-word-starts($word) unless @w;
-    return @w.map({ '/' ~ .name }).join('  ') ~ '   ' ~ TAB-COMPLETES if @w > 1;
+    return phrase('deck.no-word-starts', :$word) unless @w;
+    return @w.map({ '/' ~ .name }).join('  ') ~ '   ' ~ phrase('deck.tab-completes') if @w > 1;
     # on the screen a run left out is the one you are on, and a steer has no run word
     my $usage = @w[0].name eq 'steer' ?? '<words...>' !! @w[0].usage.subst('<run>', '[run]');
-    "/{@w[0].name} $usage   {@w[0].what}" ~ '   ' ~ ($t.contains(' ') ?? ENTER-DOES-IT !! TAB-COMPLETES);
+    "/{@w[0].name} $usage   {@w[0].what}" ~ '   ' ~ ($t.contains(' ')
+        ?? phrase('deck.enter-does-it')
+        !! phrase('deck.tab-completes'));
 }
 
 #| Start a run as the person asked: in the demo, one of its story's

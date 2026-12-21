@@ -21,6 +21,7 @@ use Do321::Protocol;
 use Do321::Harness::Adapter;
 use Do321::Harness::Command;
 use Do321::Harness::Words;
+use Do321::Words;
 
 #| The grants Pi has a tool for, as its tools.
 constant PI-TOOLS is export = %(
@@ -34,7 +35,7 @@ constant PI-TOOLS is export = %(
 #| Why Pi cannot hold a set of grants to exactly what they allow, or ''.
 sub pi-cannot-hold(@grants --> Str) is export {
     my @known = |PI-TOOLS.keys, CAP-MODEL-TEXT;
-    if @grants.sort.first({ $_ !(elem) @known }) -> $c { return it-has-no-tool-for($c) }
+    if @grants.sort.first({ $_ !(elem) @known }) -> $c { return phrase('harness.it-has-no-tool-for', capability => $c) }
     '';
 }
 
@@ -42,7 +43,7 @@ class Pi is CommandHarness is export {
     method name(--> Str)    { 'pi' }
     method label(--> Str)   { 'Pi' }
     method command(--> Str) { 'pi' }
-    method note(--> Str)    { WHAT-PI-IS }
+    method note(--> Str)    { phrase('harness.what-pi-is') }
     method help-argv(--> List)  { ('--help',) }
     method flags-used(--> List) {
         <--print --mode --tools --no-tools --no-extensions --no-skills --no-prompt-templates --no-themes
@@ -54,7 +55,7 @@ class Pi is CommandHarness is export {
         my $p = try run $path, '--offline', '--list-models', :out, :err, :%env;
         return '' without $p;
         my $said = $p.out.slurp(:close) ~ $p.err.slurp(:close);
-        $said.contains('No models available') ?? PI-IS-NOT-SIGNED-IN !! '';
+        $said.contains('No models available') ?? phrase('harness.pi-is-not-signed-in') !! '';
     }
     method needs-finish(--> Bool) { True }
     method asks-again(--> Bool)   { True }
@@ -100,7 +101,9 @@ class Pi is CommandHarness is export {
                 $r.tool(($e<toolName> // '').Str, (($args<command> // $args<path> // $args<pattern> // '')).Str);
             }
             when 'message_end' { self!its-message($e<message>, $r) }
-            when 'auto_retry_end' { $r.failed(($e<finalError> // THE-MODEL-CALL-FAILED).Str) unless $e<success> }
+            when 'auto_retry_end' {
+                $r.failed(($e<finalError> // phrase('harness.the-model-call-failed')).Str) unless $e<success>
+            }
             when 'agent_end' { $r.finish }
         }
     }
@@ -113,7 +116,8 @@ class Pi is CommandHarness is export {
         $r.said-text(@text.map({ (.<text> // '').Str }).join);
         $r.add-turn;
         self!count-what-it-used($m<usage>, $r);
-        $r.failed(($m<errorMessage> // THE-MODEL-CALL-FAILED).Str) if ($m<stopReason> // '') eq 'error';
+        $r.failed(($m<errorMessage> // phrase('harness.the-model-call-failed')).Str)
+            if ($m<stopReason> // '') eq 'error';
     }
 
     #| The tokens a message used, every kind of them, and its cost where

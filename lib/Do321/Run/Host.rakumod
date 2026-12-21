@@ -29,6 +29,7 @@ use Do321::Run::Host::HostOfARun;
 use Do321::Run::Host::RunBeingLaunched;
 use Do321::Run::Host::PackageBeingHosted;
 use Do321::Run::Host::Words;
+use Do321::Words;
 
 #| Exit code when a run started and how it ended is unknown.
 constant EXIT-LOST is export = 6;
@@ -78,7 +79,7 @@ sub host-main(Str $dir --> Int) is export {
 sub restart-refusal(RunDir $r --> Str) is export {
     my %l = liveness($r);
     return Str if %l<phase> eq 'ended' | 'lost';
-    it-is-still-going-so-stop-it-first(%l<phase>);
+    phrase('host.it-is-still-going-so-stop-it-first', phase => %l<phase>);
 }
 
 #| The question a person answers before a run's request is run again: what
@@ -90,9 +91,10 @@ sub restart-question(RunDir $r, Str :$harness = '', :@grant, :@skill --> Str) is
     my $tools = $r.events-file.e
         ?? fold($r.events-file.lines.map({ try parse-json($_) }).grep(Associative)).tools
         !! 0;
-    my $who = "{%run<agent><displayName> // %run<agent><name> // THE-AGENT-WITH-NO-NAME} {$r.short}";
-    my $more = (|@grant.map({ granted-as-well($_) }), |@skill.map({ given-the-skill-as-well($_) })).join(', ');
-    my $where = $harness ne '' ?? on-the-harness-named(harness-name($harness)) !! '';
+    my $who = "{%run<agent><displayName> // %run<agent><name> // phrase('host.the-agent-with-no-name')} {$r.short}";
+    my $more = (|@grant.map({ phrase('host.granted-as-well', capability => $_) }),
+        |@skill.map({ phrase('host.given-the-skill-as-well', skill => $_) })).join(', ');
+    my $where = $harness ne '' ?? phrase('host.on-the-harness-named', harness => harness-name($harness)) !! '';
     my $also = $more ne '' ?? ", $more" !! '';
     run-its-request-again($who, $where, $also, $files, $tools);
 }

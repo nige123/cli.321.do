@@ -37,6 +37,7 @@ class Dictionary is export {
 
     #| The catalogues read so far, by language and part.
     has %!read;
+    has %!found;
 
     #| The sentence at a key, with its slots filled.
     method phrase(Str $key, %with = %() --> Str) {
@@ -60,8 +61,10 @@ class Dictionary is export {
         @templates.map({ |slots-of($_) }).unique.sort.List;
     }
 
+    # A key is looked up once: Mission Control asks for the same words
+    # many times a second.
     method !entry-at(Str $key) {
-        self!found-at($key) // X::Do321::Words::Missing.new(:$key).throw;
+        %!found{$key} //= self!found-at($key) // X::Do321::Words::Missing.new(:$key).throw;
     }
 
     # The nearest language that has the key: the place's own variant
@@ -81,8 +84,10 @@ class Dictionary is export {
 
     # A counted sentence says its number: the form is chosen by :n as
     # the locale counts, and 'other' is said where a form is not given.
+    # A 'zero' form, where a sentence has one, is what is said of none.
     method !form-for(%forms, %with, Str $key --> Str) {
         X::Do321::Words::Unfilled.new(:$key, slot => 'n').throw unless %with<n>:exists;
+        return %forms<zero>.Str if %with<n> == 0 && (%forms<zero>:exists);
         (%forms{counted-as($!locale, %with<n>)} // %forms<other>).Str;
     }
 }

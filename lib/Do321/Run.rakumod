@@ -33,6 +33,7 @@ use Do321::Run::Session::FillsItsReceipt;
 use Do321::Run::Directives;
 use Do321::Run::Prompt::Words;
 use Do321::Run::Runner::Words;
+use Do321::Words;
 
 #| Receives run events in order.  Implementations must not block for
 #| long: the wire layer buffers and coalesces; tests collect.
@@ -58,7 +59,9 @@ sub promises-words(@p --> Str) is export {
     my $passed = @checked.grep({ (.<outcome> // '') eq 'passed' }).elems;
     my $failed = @checked.grep({ (.<outcome> // '') ne 'passed' }).elems;
     my $review = @p.grep({ .<standing> eq STANDING-REVIEW }).elems;
-    how-the-promises-stood(@p.elems, $passed, $failed, $review);
+    phrase('runner.how-the-promises-stood',
+        promises => @p.elems, :$passed, n => $failed,
+        for-review => $review);
 }
 
 sub null-sink() { SinkFunc.new(:f(-> % {})) }
@@ -132,7 +135,7 @@ sub with-needs(Str $schema --> Str) is export {
     $d<properties><needs> = %(
         type                 => 'object',
         additionalProperties => False,
-        description          => WHAT-NEEDS-IS-FOR,
+        description          => phrase('prompt.what-needs-is-for'),
         properties           => %( capabilities => %list, skills => %list )
     );
     encode-json($d);
@@ -142,19 +145,27 @@ sub with-needs(Str $schema --> Str) is export {
 #| part at a time gets its name, what it is for, which release, and where
 #| to read it: nothing of its words.  One given whole gets its words.
 sub skill-brief-entry(%sk --> Str) is export {
-    my $which = which-release-of-a-skill(%sk<id>, %sk<version>, (%sk<bundleDigest> // '').Str.substr(0, 19));
+    my $which = phrase('prompt.which-release-of-a-skill',
+        id => %sk<id>, version => %sk<version>,
+        digest => (%sk<bundleDigest> // '').Str.substr(0, 19));
     return "\n### $which\n\n{(%sk<words> // '').Str.trim}\n" unless (%sk<mode> // '') eq SKILL-MODE-MANAGED;
     my $what-it-is-for = (%sk<description> // '').Str.subst(/\s+/, ' ', :g).trim;
-    a-skill-to-take-up($which, $what-it-is-for, %sk<dir>, :named((%sk<why> // '') eq 'named'));
+    phrase(((%sk<why> // '') eq 'named')
+        ?? 'prompt.a-skill-to-take-up.named'
+        !! 'prompt.a-skill-to-take-up.not-named', :$which, :$what-it-is-for, dir => %sk<dir>);
 }
 
 #| Who the agent is, in its package's own words, and its prompt.
 my sub who-it-is(Loaded $agent --> Str) {
     my %m = $agent.manifest;
-    my $b = you-are-this-agent(%m<displayName>, %m<id>, %m<identity><role>);
-    $b ~= your-personality-is(%m<identity><personality>) if %m<identity><personality> ne '';
-    $b ~= your-tone-is(%m<identity><tone>) if %m<identity><tone> ne '';
-    $b ~= your-decision-style-is(%m<identity><decisionStyle>) if %m<identity><decisionStyle> ne '';
+    my $b = phrase('prompt.you-are-this-agent',
+        display-name => %m<displayName>, id => %m<id>,
+        role => %m<identity><role>);
+    $b ~= phrase('prompt.your-personality-is', personality => %m<identity><personality>)
+        if %m<identity><personality> ne '';
+    $b ~= phrase('prompt.your-tone-is', tone => %m<identity><tone>) if %m<identity><tone> ne '';
+    $b ~= phrase('prompt.your-decision-style-is', style => %m<identity><decisionStyle>)
+        if %m<identity><decisionStyle> ne '';
     my $p = $agent.prompt;
     $b ~= "\n$p\n" if $p ne '';
     $b;
@@ -168,7 +179,7 @@ my sub its-own-skills(Loaded $agent, Str $harness --> Str) {
     # its publisher, so they are told whoever issued the work.
     my @own = $agent.skills-for($harness);
     if @own {
-        $b ~= THESE-ARE-YOUR-OWN-SKILLS;
+        $b ~= phrase('prompt.these-are-your-own-skills');
         $b ~= "\n### {.<name>}\n\n{.<words>}\n" for @own;
     }
     $b;
@@ -182,7 +193,7 @@ my sub its-own-iz4(Loaded $agent --> Str) {
     # IZ4 of the project the work is in, which follows; neither loosens the
     # other, and the foundation both carry says what to do where they clash.
     with $agent.iz4 -> $own {
-        $b ~= this-is-your-own-iz4($own.trim);
+        $b ~= phrase('prompt.this-is-your-own-iz4', iz4 => $own.trim);
     }
     $b;
 }
@@ -191,7 +202,7 @@ my sub its-own-iz4(Loaded $agent --> Str) {
 my sub what-governs-the-work(Str $policy --> Str) {
     my $b = '';
     if $policy ne '' {
-        $b ~= this-governs-the-work($policy);
+        $b ~= phrase('prompt.this-governs-the-work', :$policy);
     }
     $b;
 }
@@ -199,7 +210,7 @@ my sub what-governs-the-work(Str $policy --> Str) {
 #| The work itself, and the instructions that came with it.
 my sub the-work(%wp --> Str) {
     my $b = '';
-    $b ~= the-work-is(%wp<objective>);
+    $b ~= phrase('prompt.the-work-is', objective => %wp<objective>);
     $b ~= "\n{%wp<instructions>}\n" if %wp<instructions> ne '';
     $b;
 }
@@ -211,12 +222,12 @@ my sub the-skills-for-this-work(@skills --> Str) {
     # permission, and nothing in it changes what the run may do.
     my @m = @skills.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED });
     if @m {
-        $b ~= SKILLS-YOU-MAY-TAKE-UP;
+        $b ~= phrase('prompt.skills-you-may-take-up');
         $b ~= skill-brief-entry($_) for @m;
     }
     my @e = @skills.grep({ (.<mode> // '') eq SKILL-MODE-EAGER && .<available> && (.<words> // '') ne '' });
     if @e {
-        $b ~= SKILLS-CHOSEN-FOR-THIS-WORK;
+        $b ~= phrase('prompt.skills-chosen-for-this-work');
         $b ~= skill-brief-entry($_) for @e;
     }
     $b;
@@ -227,23 +238,25 @@ my sub when-it-is-done(%wp --> Str) {
     my $b = '';
     my @conds = @(%wp<completion><conditions> // []);
     if @conds {
-        $b ~= YOU-ARE-DONE-WHEN;
+        $b ~= phrase('prompt.you-are-done-when');
         for @conds.kv -> $i, $c { $b ~= "{$i + 1}. $c\n" }
-        $b ~= ANSWER-EACH-CONDITION;
+        $b ~= phrase('prompt.answer-each-condition');
     }
     my @ev = @(%wp<completion><expectedEvidence> // []);
-    $b ~= the-evidence-expected(@ev) if @ev;
+    $b ~= phrase('prompt.the-evidence-expected', evidence => @ev.join('; ')) if @ev;
     $b;
 }
 
 #| What it is granted, and what a browser grant means.
 my sub what-it-may-use(@grants --> Str) {
     my $b = '';
-    $b ~= you-may-use-only(@grants) if @grants;
+    $b ~= phrase('prompt.you-may-use-only', grants => @grants.join(', ')) if @grants;
     # A browser grant is a word of 321's and no tool is named for it:
     # a model that looks for a tool called browser.read finds none.
     if is-in(CAP-BROWSER-READ, @grants) {
-        $b ~= what-a-browser-grant-means(:may-act(is-in(CAP-BROWSER-ACT, @grants)));
+        $b ~= phrase(is-in(CAP-BROWSER-ACT, @grants)
+            ?? 'prompt.what-a-browser-grant-means.may-act'
+            !! 'prompt.what-a-browser-grant-means.not-may-act');
     }
     $b;
 }
@@ -264,13 +277,13 @@ my sub what-the-task-allows(%a --> Str) {
     my @may-not = @(%a<mayNot> // []);
     my @approval = @(%a<approvalRequired> // []);
     return '' unless @may || @may-not || @approval;
-    my $b = AUTHORITY-FOR-THIS-TASK;
+    my $b = phrase('prompt.authority-for-this-task');
     for @may -> %g {
         $b ~= the-task-may(%g<capability>, %g<scope>);
     }
-    $b ~= the-task-may-not($_) for @may-not;
-    $b ~= the-task-needs-approval-for($_) for @approval;
-    $b ~= ABSENCE-OF-A-GRANT-IS-DENIAL;
+    $b ~= phrase('prompt.the-task-may-not', what => $_) for @may-not;
+    $b ~= phrase('prompt.the-task-needs-approval-for', what => $_) for @approval;
+    $b ~= phrase('prompt.absence-of-a-grant-is-denial');
     $b;
 }
 
@@ -279,13 +292,13 @@ my sub what-is-known(%wp, %told --> Str) {
     my $b = '';
     my @lines = @(%wp<context><lines> // []);
     if @lines {
-        $b ~= WHAT-IS-ALREADY-KNOWN;
+        $b ~= phrase('prompt.what-is-already-known');
         $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @lines;
     }
     # a linked issued package: what this place's operations know, apart from
     # the package and below it in standing
     if %told<lines> {
-        $b ~= WHAT-EARLIER-WORK-LEFT;
+        $b ~= phrase('prompt.what-earlier-work-left');
         $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @(%told<lines>);
         $b ~= "{%told<instruction>}\n" if (%told<instruction> // '') ne '';
     }
@@ -295,7 +308,7 @@ my sub what-is-known(%wp, %told --> Str) {
 #| The resources it is given besides its working directory.
 my sub what-it-is-given(@resources --> Str) {
     return '' unless @resources;
-    my $b = BESIDES-YOUR-WORKING-DIRECTORY;
+    my $b = phrase('prompt.besides-your-working-directory');
     for @resources -> %r {
         $b ~= a-resource-you-are-given(%r<name>, %r<kind>, %r<path>, :may-change(%r<access> eq 'write'));
     }
@@ -310,11 +323,11 @@ my sub who-it-may-hand-work-to(%wp --> Str) {
     my $d = (%wp<capabilities> // {})<delegable>;
     return '' without $d;
     my @team = @((%wp<context> // {})<team> // []).grep(Associative);
-    my $b = YOU-MAY-HAND-THIS-WORK-TO;
+    my $b = phrase('prompt.you-may-hand-this-work-to');
     $b ~= one-of-the-team($_) for @team;
-    $b ~= NOBODY-TO-HAND-IT-TO unless @team;
+    $b ~= phrase('prompt.nobody-to-hand-it-to') unless @team;
     $b ~= what-they-may-be-given(@$d);
-    $b ~= ANSWER-WITH-UNITS;
+    $b ~= phrase('prompt.answer-with-units');
     $b;
 }
 
@@ -328,7 +341,7 @@ my sub what-is-attached(%wp --> Str) {
     my $b = '';
     my @att = @(%wp<context><attachments> // []);
     if @att {
-        $b ~= WHAT-IS-ATTACHED;
+        $b ~= phrase('prompt.what-is-attached');
         for @att -> %at { $b ~= "- {%at<name>}" ~ (%at<uri> ne '' ?? " ({%at<uri>})" !! '') ~ "\n" }
     }
     $b;
@@ -338,7 +351,7 @@ my sub what-is-attached(%wp --> Str) {
 my sub what-it-was-told-since(@instructions --> Str) {
     my $b = '';
     if @instructions {
-        $b ~= FURTHER-INSTRUCTIONS-RECEIVED;
+        $b ~= phrase('prompt.further-instructions-received');
         for @instructions.kv -> $i, $t { $b ~= "{$i + 1}. {$t.trim}\n" }
     }
     $b;
@@ -347,16 +360,18 @@ my sub what-it-was-told-since(@instructions --> Str) {
 #| How to end: where the change goes, and what to report when it cannot go on.
 my sub how-to-end(%wp, Str $policy --> Str) {
     my $b = '';
-    $b ~= %wp<workspace><kind> eq 'git' ?? MAKE-THE-CHANGE-AND-STOP !! WHEN-YOU-ARE-DONE-STOP;
-    $b ~= IF-YOU-CANNOT-PROCEED;
-    $b ~= IF-NOTHING-NEEDS-CHANGING;
-    $b ~= IF-YOU-NEED-WHAT-YOU-WERE-NOT-GIVEN;
+    $b ~= %wp<workspace><kind> eq 'git'
+        ?? phrase('prompt.make-the-change-and-stop')
+        !! phrase('prompt.when-you-are-done-stop');
+    $b ~= phrase('prompt.if-you-cannot-proceed');
+    $b ~= phrase('prompt.if-nothing-needs-changing');
+    $b ~= phrase('prompt.if-you-need-what-you-were-not-given');
     # Said again at the end, where a model reads its closing instructions:
     # the preamble under "What governs this work" asked for the report once
     # already, and a run on 2026-10-25 changed files, wrote a summary with
     # no report, and was held back by the project's check for exactly that.
     return $b if $policy eq '';
-    $b ~= END-YOUR-SUMMARY-WITH-THE-REPORT;
+    $b ~= phrase('prompt.end-your-summary-with-the-report');
     $b;
 }
 
@@ -568,9 +583,11 @@ class Session
     method !note-tool-failure(%p) {
         return unless (%p<ok>:exists) && !%p<ok>;
         my sub s($v) { $v ~~ Str ?? $v !! '' }
-        my $what = (s(%p<tool>), s(%p<op>)).grep(* ne '').join(' ') || A-TOOL-THAT-WAS-NOT-NAMED;
+        my $what = (s(%p<tool>), s(%p<op>)).grep(* ne '').join(' ') || phrase('runner.a-tool-that-was-not-named');
         my $why = s(%p<unavailable>) || s(%p<error>)
-            || ((%p<exitCode>:exists) ?? it-exited-with-code(%p<exitCode>) !! IT-FAILED-AND-DID-NOT-SAY-WHY);
+            || ((%p<exitCode>:exists)
+                ?? phrase('runner.it-exited-with-code', code => %p<exitCode>)
+                !! phrase('runner.it-failed-and-did-not-say-why'));
         $!mu.protect({
             if @!tool-failures.elems < 10 { @!tool-failures.push("$what: $why") }
             else { $!tool-failures-more++ }
@@ -580,7 +597,9 @@ class Session
     method tool-failures(--> List) {
         $!mu.protect({
             ( |@!tool-failures,
-              |($!tool-failures-more ?? (more-failing-tool-results($!tool-failures-more),) !! ()) ).List
+              |($!tool-failures-more
+                  ?? (phrase('runner.more-failing-tool-results', more => $!tool-failures-more),)
+                  !! ()) ).List
         });
     }
 
@@ -750,8 +769,8 @@ class Session
         return False unless $gap ne '' && self.budget-exhausted eq '';
         my $moved = escalate-plan(%!plan, $!adapter, $!opts.models, $n, $gap);
         return False if $moved eq '';
-        self.emit(EVENT-PROGRESS, %( text => going-on-with-more($gap, $moved) ));
-        @!carry.push(go-on-from-where-it-stopped($gap));
+        self.emit(EVENT-PROGRESS, %( text => phrase('runner.going-on-with-more', :$gap, climbed => $moved) ));
+        @!carry.push(phrase('prompt.go-on-from-where-it-stopped', :$gap));
         $out.session-ref = '' unless enforces(%live, FEAT-SESSION-CONTINUE);
         True;
     }
@@ -807,37 +826,43 @@ class Session
         %res<condition> = %c<condition>.Int if (%c<condition> // 0) > 0;
         %res<observe> = True if %c<observe>;
         my sub done(Str $result, Str $reason, *%more) { doc('CheckResult', |%res, :$result, :$reason, |%more) }
-        if $ws eq '' { return done(CHECK-NOT-RUN, NO-WORKSPACE-TO-CHECK) }
+        if $ws eq '' { return done(CHECK-NOT-RUN, phrase('runner.no-workspace-to-check')) }
         my @files = self!pinned-files-as-found(%c, $ws);
         my @bad = @files.grep({ .<found> ne .<expected> });
-        if @bad {
-            my $what = @bad.map({ a-pinned-file-differs(.<path>, :gone(.<found> eq '')) }).join(', ');
-            return done(CHECK-TAMPERED, pinned-files-are-not-as-pinned($what), :@files);
-        }
+        return done(CHECK-TAMPERED, not-as-pinned(@bad), :@files) if @bad;
         # from here on, the pinned files go with every result of a check that pins any
         my %files = @files ?? (:@files) !! ();
         my @argv = @(%c<argv> // []).map(*.Str);
         unless @argv {
-            return done(CHECK-PASSED, EVERY-PINNED-FILE-IS-AS-PINNED, |%files) if @files;
-            return done(CHECK-NOT-RUN, THE-CHECK-NAMES-NOTHING);
+            return done(CHECK-PASSED, phrase('runner.every-pinned-file-is-as-pinned'), |%files) if @files;
+            return done(CHECK-NOT-RUN, phrase('runner.the-check-names-nothing'));
         }
         unless is-in(CAP-SHELL-RUN, @grants) {
-            return done(CHECK-NOT-RUN, THE-RUN-WAS-NOT-GRANTED-A-SHELL, |%files);
+            return done(CHECK-NOT-RUN, phrase('runner.the-run-was-not-granted-a-shell'), |%files);
         }
         my @jail = check-confinement($ws);
-        return done(CHECK-NOT-RUN, NO-CONFINEMENT-FOR-A-CHECK, |%files) unless @jail;
+        return done(CHECK-NOT-RUN, phrase('runner.no-confinement-for-a-check'), |%files) unless @jail;
         my $timeout = (try parse-duration((%c<timeout> // '5m').Str)) || 300;
-        self.emit(EVENT-PROGRESS, %( text => checking-this-now(%res<name>) ));
+        self.emit(EVENT-PROGRESS, %( text => phrase('runner.checking-this-now', name => %res<name>) ));
         my ($started, $code, $sout, $serr, $timed-out, $cancelled) =
             run-bounded(@jail[0], [ |@jail[1 .. *], |@argv ], :$timeout, :max-out(64 * 1024));
         my $tail = ($sout ~ ($serr ne '' ?? "\n$serr" !! '')).trim;
         $tail = $tail.substr(*-2000) if $tail.chars > 2000;
-        return done(CHECK-NOT-RUN, the-check-could-not-be-started($serr.lines.head // ''), |%files) unless $started;
-        if $timed-out {
-            return done(CHECK-FAILED, the-check-ran-past-its-time(%c<timeout> // '5m'), output => $tail, |%files);
-        }
-        return done(CHECK-PASSED, the-command-exited(0), exitCode => $code, output => $tail, |%files) if $code == 0;
-        done(CHECK-FAILED, the-command-exited($code), exitCode => $code, output => $tail, |%files);
+        my $not-started = phrase('runner.the-check-could-not-be-started', why => $serr.lines.head // '');
+        return done(CHECK-NOT-RUN, $not-started, |%files) unless $started;
+        my $past-its-time = phrase('runner.the-check-ran-past-its-time', timeout => %c<timeout> // '5m');
+        return done(CHECK-FAILED, $past-its-time, output => $tail, |%files) if $timed-out;
+        my $exited = phrase('runner.the-command-exited', :$code);
+        done($code == 0 ?? CHECK-PASSED !! CHECK-FAILED, $exited, exitCode => $code, output => $tail, |%files);
+    }
+
+    #| The pinned files that are not as pinned, each said: gone, or changed.
+    my sub not-as-pinned(@bad --> Str) {
+        my @each = @bad.map({
+            .<found> eq '' ?? phrase('runner.a-pinned-file-differs.gone', path => .<path>)
+                           !! phrase('runner.a-pinned-file-differs.not-gone', path => .<path>)
+        });
+        phrase('runner.pinned-files-are-not-as-pinned', how => @each.join(', '));
     }
 
     #| Each file a check pins, with the digest it was pinned at and the
@@ -888,14 +913,14 @@ class Session
         # larger model cannot install it.  An agent's curation may add it.
         my %on = @(%!plan<escalateOn> // ['harness_failure']).map({ $_ => True });
         if $out.status eq STATUS-FAILED {
-            return THE-HARNESS-STOPPED-BEFORE-A-RESULT
+            return phrase('runner.the-harness-stopped-before-a-result')
                 if %on<harness_failure> && $out.end-reason eq 'harness_error' | 'no_result';
             return '';
         }
         if %on<unmet_conditions> && is-in($out.status, [STATUS-COMPLETED, STATUS-NO-CHANGE]) {
             my @want = @(%!wp<completion><conditions> // []);
             my @unmet = @want.keys.grep({ !(($out.conditions[$_] // {})<met>) });
-            return conditions-were-not-met(+@unmet, +@want) if @want && @unmet;
+            return phrase('runner.conditions-were-not-met', unmet => +@unmet, conditions => +@want) if @want && @unmet;
         }
         '';
     }
@@ -932,8 +957,8 @@ class Session
             directives => $live,
         );
         my $out = try $!adapter.run($ctx, $spec, $ctl);
-        return (Outcome.new, the-adapter-failed($!.message)) if $!;
-        return (Outcome.new, THE-ADAPTER-RETURNED-NOTHING) without $out;
+        return (Outcome.new, phrase('runner.the-adapter-failed', why => $!.message)) if $!;
+        return (Outcome.new, phrase('runner.the-adapter-returned-nothing')) without $out;
         ($out, Str);
     }
 
@@ -1016,7 +1041,7 @@ class Session
         my $guarded = is-in('guarded', @levels);
         doc('Guarantee',
             name     => $name,
-            why      => THE-PROJECT-STATES-WHAT-MUST-REMAIN-TRUE,
+            why      => phrase('runner.the-project-states-what-must-remain-true'),
             status   => ($guarded ?? GUARANTEE-ENFORCED !! GUARANTEE-ADVISORY),
             by       => %c<name>.Str,
             evidence => 'observed',
@@ -1041,7 +1066,8 @@ class Session
         %r<events><coalesced> = $!opts.sink.coalesced if $!opts.sink ~~ CoalescingSink;
         my @history = $!mu.protect({ [ |@!history ] });
         my ($uri, $hdigest, $err) = write-history($!opts.history-dir, @history);
-        %r<uncertain> = [ |@(%r<uncertain> // []), the-history-could-not-be-written($err) ] with $err;
+        %r<uncertain> = [|@(%r<uncertain> // []),
+            phrase('runner.the-history-could-not-be-written', why => $err)] with $err;
         %r<instructionHistory> = doc('HistoryRef', uri => $uri, digest => $hdigest);
         %r<receiptDigest> = receipt-digest(%r);
         %r;
@@ -1114,7 +1140,7 @@ class Runner is export {
     method !refuse-at-the-door($s --> Hash) {
         my ($reason, $details) = $s.check;
         return $s.deny($reason, @$details) if $reason ne '';
-        with $s.own-iz4 -> $why { return $s.deny(THE-AGENTS-OWN-IZ4-IS-NOT-VALID, [$why]) }
+        with $s.own-iz4 -> $why { return $s.deny(phrase('runner.the-agents-own-iz4-is-not-valid'), [$why]) }
         Hash;
     }
 
@@ -1142,21 +1168,22 @@ class Runner is export {
         my @cks = @((%wp<completion> // {})<checks> // []).grep(Associative);
         my $n = @((%wp<completion> // {})<conditions> // []).elems;
         my @why;
-        @why.push(CHECKS-NEED-A-WORKSPACE)
+        @why.push(phrase('runner.checks-need-a-workspace'))
             if @cks && ((%wp<workspace> // {})<path> // '') eq '';
         for @cks -> %c {
             my $name = (%c<name> // '').Str;
             my $c = (%c<condition> // 0).Int;
-            @why.push(a-check-decides-no-such-condition($name, $c, $n)) if $c > $n;
-            @why.push(a-check-pins-what-is-outside($name, .key))
+            @why.push(phrase('runner.a-check-decides-no-such-condition', :$name, condition => $c, conditions => $n))
+                if $c > $n;
+            @why.push(phrase('runner.a-check-pins-what-is-outside', :$name, path => .key))
                 for (%c<files> // {}).grep({ !safe-rel-path(.key.Str) });
             my @argv = @(%c<argv> // []);
-            @why.push(a-check-names-nothing($name)) unless @argv || (%c<files> // {});
+            @why.push(phrase('runner.a-check-names-nothing', :$name)) unless @argv || (%c<files> // {});
             next unless @argv;
-            @why.push(a-check-needs-shell-run($name)) unless is-in(CAP-SHELL-RUN, @$grants);
-            @why.push(a-check-needs-bwrap($name)) unless on-path('bwrap');
+            @why.push(phrase('runner.a-check-needs-shell-run', :$name)) unless is-in(CAP-SHELL-RUN, @$grants);
+            @why.push(phrase('runner.a-check-needs-bwrap', :$name)) unless on-path('bwrap');
         }
-        return $s.deny(THE-PACKAGE-BINDS-CHECKS-THAT-CANNOT-RUN, [ |@why.unique ]) if @why;
+        return $s.deny(phrase('runner.the-package-binds-checks-that-cannot-run'), [ |@why.unique ]) if @why;
         Hash;
     }
 
@@ -1169,14 +1196,17 @@ class Runner is export {
         # a caller may hand these over as one list inside another
         my sub flat-of(@l) { @l.map({ $_ ~~ Positional ?? |@$_ !! $_ }).List }
         my %here = flat-of($opts.resources).grep(Associative).map({ (.<name> // '').Str => $_ });
-        my @absent = @refs.grep({ !%here{.<name>} }).map({ a-resource-was-not-found(.<name>) });
+        my @absent = @refs.grep({ !%here{.<name>} }).map({ phrase('runner.a-resource-was-not-found',
+            name => .<name>) });
         my @why = flat-of($opts.resource-problems) || @absent.List;
-        return $s.deny(A-RESOURCE-IS-NOT-AVAILABLE-HERE, [ |@why ]) if @why || @absent;
+        return $s.deny(phrase('runner.a-resource-is-not-available-here'), [ |@why ]) if @why || @absent;
         # to change a resource is to change files: the package must be
         # granted that, as for its own workspace
-        my @unbacked = @refs.grep({ (.<access> // '') eq 'write' }).map({ a-resource-is-to-be-changed(.<name>) });
+        my @unbacked = @refs.grep({ (.<access> // '') eq 'write' }).map({ phrase('runner.a-resource-is-to-be-changed',
+            name => .<name>) });
         my $may-change-files = so @$grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
-        return $s.deny(NOTHING-GRANTED-CHANGES-FILES, [ |@unbacked ]) if @unbacked && !$may-change-files;
+        return $s.deny(phrase('runner.nothing-granted-changes-files'), [ |@unbacked ])
+            if @unbacked && !$may-change-files;
         $s.resources = @refs.map({ %here{.<name>} });
         $s.resources-before = %( $s.resources.map({ .<name> => resource-state($_) }) );
         Hash;
@@ -1235,12 +1265,18 @@ class Runner is export {
             ));
             $s.deny($why, [ |@details ]);
         }
-        return refuse(A-PINNED-SKILL-IS-NOT-KEPT-HERE, [the-release-is-not-here($id, $v)]) without $m;
-        return refuse(NOT-THE-RELEASE-PINNED, [kept-with-another-digest($id, $v, $m<bundleDigest>, $want)])
-            unless ($m<bundleDigest> // '') eq $want;
+        return refuse(phrase('runner.a-pinned-skill-is-not-kept-here'),
+            [phrase('runner.the-release-is-not-here', :$id, version => $v)]) without $m;
+        unless ($m<bundleDigest> // '') eq $want {
+            return refuse(phrase('runner.not-the-release-pinned'),
+                [phrase('runner.kept-with-another-digest', :$id, version => $v, pinned => $want,
+                    kept => $m<bundleDigest> // phrase('runner.kept-with-another-digest.none'))]);
+        }
         my @p = installed-bundle-problems($home, $id, $v);
-        return refuse(THE-COPY-IS-NO-LONGER-THE-RELEASE, [ |@p.map({ what-is-wrong-with-the-copy($id, $v, $_) }) ])
-            if @p;
+        if @p {
+            return refuse(phrase('runner.the-copy-is-no-longer-the-release'),
+                [ |@p.map({ phrase('runner.what-is-wrong-with-the-copy', :$id, version => $v, problem => $_) }) ]);
+        }
         Hash;
     }
 
@@ -1253,7 +1289,8 @@ class Runner is export {
         my @needs = ($req ~~ Positional ?? $req.map(*.Str) !! $req.Str.split(/ <[\s,]>+ /)).map(*.trim).grep(* ne '');
         my @lacking = @needs.grep({ !is-in($_, @($s.grants)) });
         return Hash unless @lacking;
-        $s.deny(A-SKILL-REQUIRES-WHAT-IS-NOT-GRANTED, [a-skill-requires-more($id, @lacking)]);
+        $s.deny(phrase('runner.a-skill-requires-what-is-not-granted'),
+            [phrase('runner.a-skill-requires-more', :$id, lacking => @lacking.join(', '))]);
     }
 
     #| What runs the package: the procedure its request names, or the first
@@ -1267,7 +1304,7 @@ class Runner is export {
 
     method !take-the-procedure-executor($s, $proc --> Hash) {
         my $ad = $!adapters.get('procedure');
-        return $s.deny(NO-PROCEDURE-EXECUTOR-IS-REGISTERED, []) without $ad;
+        return $s.deny(phrase('runner.no-procedure-executor-is-registered'), []) without $ad;
         $s.plan = procedure-plan($ad);
         $s.emit(EVENT-PROCEDURE-SELECTED, %( procedure => $proc<name> ));
         $s.adapter = $ad;
@@ -1301,13 +1338,16 @@ class Runner is export {
         # be held and that a harness here said it could not hold
         my @lacking = @reqs.grep(-> $r { @$rejections.first({ .missing.first(*.starts-with($r.feature ~ ' ')) }) });
         $s.receipt<authority><guarantees> = [ @lacking.map(-> $r { unheld-guarantee($r, $rejections) }) ] if @lacking;
-        @details.push(enforcement-that-was-required(@reqs.map(*.feature).List)) if @reqs;
+        if @reqs {
+            @details.push(phrase('runner.enforcement-that-was-required',
+                features => (@reqs.map(*.feature).List).join(', ')));
+        }
         # the one step that most often puts it right: a shell with
         # the network shut needs a harness none installed is
         if @reqs.first(*.feature eq FEAT-NETWORK-DENY) && @$rejections.first({ .Str.contains(FEAT-NETWORK-DENY) }) {
-            @details.push(OPEN-THE-NETWORK-TO-RUN-IT-HERE);
+            @details.push(phrase('runner.open-the-network-to-run-it-here'));
         }
-        return $s.deny(NO-ADAPTER-CAN-ENFORCE-IT, @details);
+        return $s.deny(phrase('runner.no-adapter-can-enforce-it'), @details);
     }
 
     #| The guarantee for one thing no harness here could hold, naming
@@ -1318,7 +1358,7 @@ class Runner is export {
             name   => $r.feature,
             why    => $r.reason,
             status => GUARANTEE-UNAVAILABLE,
-            detail => they-could-not-hold-it($who)
+            detail => phrase('runner.they-could-not-hold-it', harnesses => $who)
         );
     }
 
@@ -1331,7 +1371,7 @@ class Runner is export {
         $s.receipt<authority><guarantees> = [ @reqs.map(-> $r { held-guarantee($r, %by, %seen) }) ];
         my %pol = package-policy($opts.policy<adapters> // {}, %wp);
         my @because = why-this-harness($ad, $opts, %pol);
-        @because.push(EARLIER-RUNS-CHOSE-NOTHING);
+        @because.push(phrase('runner.earlier-runs-chose-nothing'));
         my @over = @($plan<considered> // []);
         $s.receipt<authority><selection> = doc('Selection', harness => $ad.name, because => [ |@because ],
             |(@over ?? (passedOver => [ |@over ]) !! ()));
@@ -1353,16 +1393,16 @@ class Runner is export {
             status   => GUARANTEE-ENFORCED,
             by       => (%by{$r.feature} // 'harness').Str,
             evidence => (%seen{$r.feature} ?? 'seen_on_harness' !! 'declared'),
-            |($r.grants ?? (detail => it-is-held-to($r.grants)) !! ())
+            |($r.grants ?? (detail => phrase('runner.it-is-held-to', grants => $r.grants.join(', '))) !! ())
         );
     }
 
     #| Why this harness was chosen: by name, by the order policy prefers,
     #| or by the order harnesses are tried here.
     my sub why-this-harness($ad, Options $opts, %pol --> Str) {
-        return IT-WAS-ASKED-FOR-BY-NAME if $opts.adapter ne '';
-        return FIRST-THAT-POLICY-PREFERS if is-in($ad.name, @(%pol<preferred> // []));
-        FIRST-IN-THE-ORDER-TRIED-HERE;
+        return phrase('runner.it-was-asked-for-by-name') if $opts.adapter ne '';
+        return phrase('runner.first-that-policy-prefers') if is-in($ad.name, @(%pol<preferred> // []));
+        phrase('runner.first-in-the-order-tried-here');
     }
 
     #| How this harness is given each skill, said before it starts.
@@ -1393,7 +1433,7 @@ class Runner is export {
     #| pinned for it says it was not given to the run.
     method !say-no-skill-is-given-to-a-procedure($s) {
         for $s.skills.keys -> $i {
-            $s.skills[$i]<limits> = [A-PROCEDURE-READS-NO-SKILL];
+            $s.skills[$i]<limits> = [phrase('runner.a-procedure-reads-no-skill')];
         }
     }
 

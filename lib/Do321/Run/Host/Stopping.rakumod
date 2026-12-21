@@ -8,6 +8,7 @@ use Do321::Sys;
 use Do321::Run::Dir;
 use Do321::Settings;
 use Do321::Run::Host::Words;
+use Do321::Words;
 
 #| Stop every process below $root: SIGTERM, a grace period, then SIGKILL
 #| for what remains.  Returns what was found and what it took.
@@ -50,10 +51,10 @@ sub sweep(Int $root, Int :$grace = KILL-GRACE --> List) is export {
 }
 
 #| Ask a run to stop through its inbox.  Returns (directive id, error).
-sub request-stop(RunDir $r, Str :$reason = STOPPED-FROM-MISSION-CONTROL,
+sub request-stop(RunDir $r, Str :$reason = phrase('host.stopped-from-mission-control'),
                  Str :$client = 'mission-control' --> List) is export {
     my %l = liveness($r);
-    return (Str, it-has-already-ended(%l<outcome>)) if %l<phase> eq 'ended';
+    return (Str, phrase('host.it-has-already-ended', outcome => %l<outcome>)) if %l<phase> eq 'ended';
     return (Str, "it is lost: {%l<why>}") if %l<phase> eq 'lost';
     my $id = try send-directive($r, 'stop', :$reason, :$client);
     return (Str, $!.message) if $!;
@@ -70,7 +71,8 @@ sub force-stop(RunDir $r --> Hash) is export {
     # Ended and swept by its host: nothing to do.  Ended but unswept (the
     # host died before it could look for leftovers) still gets the sweep.
     if %l<phase> eq 'ended' && !%l<unswept> {
-        return %( done => False, why => it-has-already-ended(%l<outcome>) );
+        return %(done => False,
+            why => phrase('host.it-has-already-ended', outcome => %l<outcome>));
     }
     my %h = $r.host;
     my @signalled;
@@ -79,8 +81,8 @@ sub force-stop(RunDir $r --> Hash) is export {
     sleep 0.3;
     my $recorded = $r.receipt-file.e ?? False !! record-ended($r, %(
         summary       => @signalled
-                             ?? STOPPED-BY-FORCE-WITH-NO-RECEIPT
-                             !! THE-HOST-WAS-GONE-AND-NOTHING-RAN,
+                             ?? phrase('host.stopped-by-force-with-no-receipt')
+                             !! phrase('host.the-host-was-gone-and-nothing-ran'),
         hostPid       => %h<pid> // Nil,
         lastHeartbeat => ($r.status<heartbeatAt> // ''),
         signalled     => @signalled,
@@ -107,7 +109,7 @@ sub stop-its-host(%h --> Array) {
     if same-process($hp, %h<startTicks>.Int, '') { send-signal($hp, SIGKILL); $sig = 'KILL' }
     @signalled.push(%(
         pid     => $hp,
-        command => THE-RUN-HOST,
+        command => phrase('host.the-run-host'),
         signal  => $sig
     ));
     @signalled;

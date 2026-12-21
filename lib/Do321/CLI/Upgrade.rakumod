@@ -17,6 +17,7 @@ unit module Do321::CLI::Upgrade;
 
 use Do321::Protocol;
 use Do321::CLI::Upgrade::Words;
+use Do321::Words;
 
 constant RELEASES is export = 'https://github.com/nige123/cli.321.do/releases';
 
@@ -89,11 +90,11 @@ sub installed(IO::Path :$exe = $*EXECUTABLE.IO --> Hash) is export {
 my sub curl(*@args --> List) {
     my @curl = 'curl', '--silent', '--show-error', '--fail', '--location', '--proto', '=https', '--max-time', '300';
     my $p = try run |@curl, |@args, :out, :err;
-    fail-with(CURL-IS-NEEDED) without $p;
+    fail-with(phrase('upgrade.curl-is-needed')) without $p;
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close).trim;
     my $rc = $p.exitcode;
-    fail-with(CURL-IS-NEEDED) if $rc == 127;
+    fail-with(phrase('upgrade.curl-is-needed')) if $rc == 127;
     ($rc, $out, $err.subst(/^ 'curl: ' /, ''));
 }
 
@@ -102,12 +103,12 @@ sub latest-version(--> Str) is export {
     my $base = releases-base();
     unless $base ~~ / ^ 'https://' / {
         my $f = $base.IO.add('latest');
-        fail-with(no-latest-release-is-named($base)) unless $f.f;
+        fail-with(phrase('upgrade.no-latest-release-is-named', :$base)) unless $f.f;
         return $f.slurp.trim.subst(/^ 'v'/, '');
     }
     my ($rc, $out, $err) = curl('--output', '/dev/null', '--write-out', '%{url_effective}', "$base/latest");
     fail-with(the-releases-could-not-be-reached($err)) if $rc != 0;
-    fail-with(the-releases-named-no-latest-version($out))
+    fail-with(phrase('upgrade.the-releases-named-no-latest-version', address => $out))
         unless $out ~~ / '/tag/v' $<v>=[ \d+ [ '.' \d+ ]+ ] $ /;
     ~$<v>;
 }
@@ -117,7 +118,7 @@ sub fetch(Str $version, Str $name, IO::Path $to) is export {
     my $base = releases-base();
     unless $base ~~ / ^ 'https://' / {
         my $f = $base.IO.add("download/v$version/$name");
-        fail-with(the-release-has-no-such-file($version, $name, $base)) unless $f.f;
+        fail-with(phrase('upgrade.the-release-has-no-such-file', :$version, :$name, :$base)) unless $f.f;
         $f.copy($to);
         return;
     }
@@ -135,7 +136,7 @@ sub file-sha256(IO::Path $f --> Str) is export {
         $p.err.slurp(:close);
         return ~$0 if $p.exitcode == 0 && $out.lc ~~ / ^ (<[0..9a..f]> ** 64) /;
     }
-    fail-with(A-SHA256-TOOL-IS-NEEDED);
+    fail-with(phrase('upgrade.a-sha256-tool-is-needed'));
 }
 
 #| Put release $version where this 321 is.  Returns version, path (the
@@ -144,11 +145,12 @@ sub file-sha256(IO::Path $f --> Str) is export {
 #| is whole and answers as that version.
 sub upgrade-to(Str $version, Str $current, %inst --> Hash) is export {
     my $name = asset-name();
-    fail-with(nothing-is-published-for-this-system($*KERNEL.name, $*KERNEL.arch)) if $name eq '';
+    fail-with(phrase('upgrade.nothing-is-published-for-this-system', kernel => $*KERNEL.name, arch => $*KERNEL.arch))
+        if $name eq '';
     my $command = %inst<command>.IO;
     my $file = %inst<file>.IO;
     my $dir = $file.parent;
-    fail-with(you-cannot-write-where-it-is($dir)) unless $dir.w;
+    fail-with(phrase('upgrade.you-cannot-write-where-it-is', :$dir)) unless $dir.w;
     my $tmp = $dir.add(".321-{$version}-{$*PID}.tmp");
     my $sum = $dir.add(".321-{$version}-{$*PID}.sha256");
     LEAVE { for $tmp, $sum { try .unlink if .e } }
@@ -172,10 +174,10 @@ my sub fetch-and-check(Str $version, Str $name, IO::Path $tmp, IO::Path $sum -->
     fetch($version, $name, $tmp);
     fetch($version, "$name.sha256", $sum);
     my $said = ($sum.slurp.lc ~~ / (<[0..9a..f]> ** 64) /) ?? ~$0 !! '';
-    fail-with(the-release-publishes-no-sha256($version, $name))
+    fail-with(phrase('upgrade.the-release-publishes-no-sha256', :$version, :$name))
         if $said eq '';
     my $got = file-sha256($tmp);
-    fail-with(the-file-is-not-the-one-published($version, $got, $said)) if $got ne $said;
+    fail-with(phrase('upgrade.the-file-is-not-the-one-published', :$version, :$got, :$said)) if $got ne $said;
     $got;
 }
 
@@ -185,7 +187,7 @@ my sub check-it-runs-as(Str $version, IO::Path $tmp) {
     my $p = try run $tmp.Str, 'version', :out, :err;
     my $answer = $p.defined ?? $p.out.slurp(:close).trim !! '';
     $p.err.slurp(:close) with $p;
-    fail-with(the-file-does-not-run-as($version, $answer))
+    fail-with(phrase('upgrade.the-file-does-not-run-as', :$version, :$answer))
         unless $answer eq "321 $version";
 }
 
@@ -200,7 +202,7 @@ my sub move-the-link(IO::Path $tmp, Str :$version, Str :$current, IO::Path :$com
     try $link.unlink;
     my $ln = run 'ln', '-s', ($command.parent.Str eq $dir.Str ?? $now.basename !! $now.Str), $link.Str, :err;
     $ln.err.slurp(:close);
-    fail-with(the-link-could-not-be-moved($command, $now, $current))
+    fail-with(phrase('upgrade.the-link-could-not-be-moved', :$command, :$now, :$current))
         unless $ln.exitcode == 0 && $link.rename($command);
     ($now, $file);
 }

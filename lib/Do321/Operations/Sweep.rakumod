@@ -5,10 +5,10 @@ use Data::Native;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Operations;
-use Do321::Operations::Words;
 use Do321::Operations::Sweep::Words;
 use Do321::Clock;
 use Do321::Screen::Look;
+use Do321::Words;
 
 #| Sweep: an operation's understanding, consolidated, so a run can take in
 #| what a thousand actions left without reading a thousand reports.
@@ -88,7 +88,8 @@ my class Standing {
         %!superseded-by{%l<to>}.push(%o<address>) if %l<rel> eq 'supersedes';
         return unless %l<rel> eq 'contradicts';
         %!contradicted-by{%l<to>}.push(%o<address>);
-        my %b = %by-id{%l<to>} // %( address => %l<address>, headline => THE-REPORT-IS-NOT-HERE );
+        my %b = %by-id{%l<to>} // %(address => %l<address>,
+            headline => phrase('operations.sweep.the-report-is-not-here'));
         @!contradictions.push(%(
             report      => %o<address>,
             says        => %o<headline>,
@@ -184,15 +185,16 @@ my sub superseded-reports(@reports, %superseded-by --> Array) {
 #| Consolidate one operation.  Returns the digest made, or why none was:
 #| `unchanged` when the latest digest already covers every report.
 sub sweep-operation(Str $place, Str $name --> Hash) is export {
-    my %t = operation($place, $name) // return %( error => no-operation-called($name) );
+    my %t = operation($place, $name) // return %( error => phrase('operations.no-operation-called', :$name) );
     my @steps = steps($place, $name);
     my @reports = @steps.map({ |reports($place, $name, .<n>.Int) });
-    return %( unchanged => True, why => IT-HAS-NO-REPORTS-YET ) unless @reports;
+    return %( unchanged => True, why => phrase('operations.sweep.it-has-no-reports-yet') ) unless @reports;
     my @ids = @reports.map(*<id>).sort;
     my $covers-digest = 'sha256:' ~ sha256-hex(@ids.join("\n").encode);
     my %last = latest-digest($place, $name) // %();
     if %last && %last<coversDigest> eq $covers-digest {
-        my $why = a-digest-already-covers-them(digest-address($name, %last<seq>.Int), @ids.elems);
+        my $why = phrase('operations.sweep.a-digest-already-covers-them',
+            address => digest-address($name, %last<seq>.Int), reports => @ids.elems);
         return %( unchanged => True, :$why, digest => %last );
     }
 
@@ -216,7 +218,7 @@ sub sweep-operation(Str $place, Str $name --> Hash) is export {
         coversCount   => @ids.elems,
         span          => %( from => @reports.map(*<recorded>).min, to => @reports.map(*<recorded>).max ),
         |%said,
-        note          => THE-WORD-OF-THE-REPORTS-IT-NAMES,
+        note          => phrase('operations.sweep.the-word-of-the-reports-it-names'),
         |(%last ?? (replaces => %( id => %last<id>, address => %last<address> )) !! ());
     publish-digest($place, $name, %in);
 }
@@ -277,29 +279,41 @@ sub sweep(Str $place, Str :$operation = '' --> List) is export {
 sub digest-text(%d, Str $level = 'summary' --> Str) is export {
     return digest-full(%d) if $level eq 'full';
     my $s = what-the-digest-covers(%d);
-    return said-as-the-runtimes-digest($s) if $level eq 'headline';
+    return phrase('operations.sweep.said-as-the-runtimes-digest', text => $s) if $level eq 'headline';
     my $at = short-address(%d<address>);
     my sub cut(Str $part, @items, &say --> Str) {
         return '' unless @items;
         my $k = SHOWN{$part} // 6;
-        my $more = @items > $k ?? and-more-at(@items - $k, $at, $part) !! '';
+        my $more = @items > $k
+            ?? phrase('operations.sweep.and-more-at', more => @items - $k, digest => $at, :$part)
+            !! '';
         @items.head($k).map(&say).join('; ') ~ $more;
     }
     my @bits;
-    @bits.push(what-was-decided(cut('decisions', %d<decisions>, &decided-words))) if %d<decisions>;
-    @bits.push(what-was-found(cut('findings', %d<findings>, &found-words))) if %d<findings>;
-    @bits.push(what-is-open(cut('open', %d<open>, &open-words))) if %d<open>;
-    @bits.push(what-is-contradicted(cut('contradictions', %d<contradictions>, &contradicted-words)))
-        if %d<contradictions>;
-    @bits.push(how-many-were-superseded(%d<superseded>.elems, $at)) if %d<superseded>;
-    @bits.push(how-many-lessons-were-suggested(%d<suggested>.elems, $at)) if %d<suggested>;
-    said-as-the-runtimes-digest(($s, |@bits).join('. ').subst(/\s+/, ' ', :g));
+    if %d<decisions> {
+        @bits.push(phrase('operations.sweep.what-was-decided',
+            decisions => cut('decisions', %d<decisions>, &decided-words)));
+    }
+    @bits.push(phrase('operations.sweep.what-was-found', findings => cut('findings', %d<findings>, &found-words)))
+        if %d<findings>;
+    @bits.push(phrase('operations.sweep.what-is-open', questions => cut('open', %d<open>, &open-words))) if %d<open>;
+    if %d<contradictions> {
+        @bits.push(phrase('operations.sweep.what-is-contradicted',
+            contradictions => cut('contradictions', %d<contradictions>, &contradicted-words)));
+    }
+    @bits.push(phrase('operations.sweep.how-many-were-superseded', reports => %d<superseded>.elems, digest => $at))
+        if %d<superseded>;
+    if %d<suggested> {
+        @bits.push(phrase('operations.sweep.how-many-lessons-were-suggested',
+            lessons => %d<suggested>.elems, digest => $at));
+    }
+    phrase('operations.sweep.said-as-the-runtimes-digest', text => ($s, |@bits).join('. ').subst(/\s+/, ' ', :g));
 }
 
 #| A digest whole, every item with the reports it came from: what a run
 #| that must judge the digest itself (n1on's review) is told.
 sub digest-full(%d --> Str) is export {
-    my @l = said-as-the-runtimes-digest(what-the-digest-covers(%d));
+    my @l = phrase('operations.sweep.said-as-the-runtimes-digest', text => what-the-digest-covers(%d));
     @l.push(where-the-step-stands($_))     for @(%d<steps> // []);
     @l.push(the-decision-in-full($_))      for @(%d<decisions> // []);
     @l.push(the-finding-in-full($_))       for @(%d<findings> // []);
@@ -330,13 +344,17 @@ my sub digest-problems(Str $place, $name, %ids --> List) {
     return () unless $d.d;
     my @found;
     for $d.dir -> $f {
-        @found.push(a-write-was-left-half-done($f.relative($place))) if $f.basename.starts-with('.tmp-');
+        my $file = $f.relative($place);
+        @found.push(phrase('operations.a-write-was-left-half-done', :$file)) if $f.basename.starts-with('.tmp-');
         next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
-        my %g = (try parse-json($f.slurp)) // do { @found.push(not-a-digest-file($f.relative($place))); next };
+        my %g = (try parse-json($f.slurp))
+            // do { @found.push(phrase('operations.sweep.not-a-digest-file', :$file)); next };
         my $want = digest-address($name, $f.basename.substr(0, 6).Int);
-        @found.push(the-file-says-it-is-elsewhere($f.relative($place), %g<address>)) if %g<address> ne $want;
+        @found.push(phrase('operations.the-file-says-it-is-elsewhere', :$file, address => %g<address>))
+            if %g<address> ne $want;
         my @gone = @(%g<covers> // []).grep({ !%ids{$_} });
-        @found.push(it-covers-reports-no-longer-here($want, @gone.elems)) if @gone;
+        @found.push(phrase('operations.sweep.it-covers-reports-no-longer-here', address => $want, n => @gone.elems))
+            if @gone;
     }
     @found.List;
 }

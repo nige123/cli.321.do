@@ -13,6 +13,7 @@ use Do321::CLI::Env;
 use Do321::CLI::Learnt;
 use Do321::CLI::Commands;
 use Do321::CLI::Command::Upgrade::Words;
+use Do321::Words;
 
 #| What `321 upgrade` says, in the form that was asked for: a screen,
 #| a record or a document, and a failure on stderr.
@@ -42,12 +43,13 @@ my class UpgradeBeingAnswered {
         }
         if $!g.brief { $w.say(brief-line($ahead ?? 'available' !! 'latest', VERSION, $want)); return 0 }
         my @l = header('upgrade' ~ ($sub eq 'check' ?? ' check' !! ''),
-            $ahead ?? the-release-is-out($want) !! NOTHING-TO-DO);
+            $ahead ?? phrase('upgrade.command.the-release-is-out', :$want) !! phrase('upgrade.command.nothing-to-do'));
         @l.push: '';
-        @l.append: row-lines('this is:', this-version-at(VERSION, %inst<command>));
+        @l.append: row-lines('this is:',
+            phrase('upgrade.command.this-version-at', version => VERSION, path => %inst<command>));
         @l.append: row-lines('latest:', self!what-the-latest-is($sub, $want, $ahead));
         @l.push: '';
-        @l.push: $ahead ?? next-text(PUT-IT-WHERE-THIS-ONE-IS, '321 upgrade')
+        @l.push: $ahead ?? next-text(phrase('upgrade.command.put-it-where-this-one-is'), '321 upgrade')
                         !! this-is-the-latest(VERSION);
         learn-say($!env, @l);
         return 0;
@@ -55,27 +57,27 @@ my class UpgradeBeingAnswered {
 
     #| What the screen says of the latest: the one asked for, or the latest beside this one.
     method !what-the-latest-is(Str $sub, Str $want, Bool $ahead --> Str) {
-        return not-looked-up-you-asked-for($want) if $sub eq 'to';
-        return the-latest-is-newer($want) if $ahead;
-        return the-latest-is-behind-this($want) if newer(VERSION, $want);
-        the-latest-is-this($want);
+        return phrase('upgrade.command.not-looked-up-you-asked-for', :$want) if $sub eq 'to';
+        return phrase('upgrade.command.the-latest-is-newer', :$want) if $ahead;
+        return phrase('upgrade.command.the-latest-is-behind-this', :$want) if newer(VERSION, $want);
+        phrase('upgrade.command.the-latest-is-this', :$want);
     }
 
     #| Where a release cannot replace this 321, it says so and gives the exit code; nothing where it can.
     method cannot-replace-it(%inst --> Int) {
         return self.failed(
-            built-in-its-own-repository(%inst<file>),
-            BRING-THE-REPOSITORY-UP-TO-DATE,
+            phrase('upgrade.command.built-in-its-own-repository', file => %inst<file>),
+            phrase('upgrade.command.bring-the-repository-up-to-date'),
             'git pull',
         ) if %inst<kind> eq 'checkout';
         return self.failed(
-            IT-RUNS-FROM-SOURCE,
-            BRING-THE-SOURCE-UP-TO-DATE,
+            phrase('upgrade.command.it-runs-from-source'),
+            phrase('upgrade.command.bring-the-source-up-to-date'),
             'git pull',
         ) if %inst<kind> eq 'source';
         return self.failed(
-            WINDOWS-CANNOT-REPLACE-ITSELF,
-            THE-RELEASES-HAVE-IT,
+            phrase('upgrade.command.windows-cannot-replace-itself'),
+            phrase('upgrade.command.the-releases-have-it'),
             RELEASES ~ '/latest',
         ) if $*DISTRO.is-win;
         Int;
@@ -83,12 +85,13 @@ my class UpgradeBeingAnswered {
 
     #| Fetch it, check it and put it in place, with a line while it fetches; then say what is where.
     method replace-it(Str $want, %inst --> Int) {
-        $!env.stderr.print(fetching-the-release($want) ~ "\r") if $!env.interactive && !$!g.brief && !$!json;
+        $!env.stderr.print(phrase('upgrade.command.fetching-the-release', :$want) ~ "\r")
+            if $!env.interactive && !$!g.brief && !$!json;
         # held as an item: a refusal leaves the try with nothing, which no hash can be made of
         my $u = try upgrade-to($want, VERSION, %inst);
         my $problem = $! ?? $!.message !! '';
         $!env.stderr.print("\e[2K\r") if $!env.interactive && !$!g.brief && !$!json;
-        return self.failed($problem, THIS-ONE-IS-AS-IT-WAS, '321 version') if $problem ne '';
+        return self.failed($problem, phrase('upgrade.command.this-one-is-as-it-was'), '321 version') if $problem ne '';
         self!say-it-was-replaced($want, %$u);
     }
 
@@ -109,15 +112,15 @@ my class UpgradeBeingAnswered {
             return 0;
         }
         if $!g.brief { $w.say(brief-line('upgraded', VERSION, $want, %u<path>, %u<kept>)); return 0 }
-        my @l = header('upgrade', from-this-version-to(VERSION, $want)), '';
-        @l.append: row-lines('now:', this-version-at($want, %u<path>));
-        @l.append: row-lines('kept:', this-version-at(VERSION, %u<kept>));
-        @l.append: row-lines('checked:', the-file-is-the-one-published($want));
-        @l.append: row-lines('not checked:', WHO-BUILT-IT-IS-NOT-CHECKED);
-        @l.append: row-lines('runs:', RUNS-IN-FLIGHT-GO-ON);
+        my @l = header('upgrade', phrase('upgrade.command.from-this-version-to', version => VERSION, :$want)), '';
+        @l.append: row-lines('now:', phrase('upgrade.command.this-version-at', version => $want, path => %u<path>));
+        @l.append: row-lines('kept:', phrase('upgrade.command.this-version-at', version => VERSION, path => %u<kept>));
+        @l.append: row-lines('checked:', phrase('upgrade.command.the-file-is-the-one-published', :$want));
+        @l.append: row-lines('not checked:', phrase('upgrade.command.who-built-it-is-not-checked'));
+        @l.append: row-lines('runs:', phrase('upgrade.command.runs-in-flight-go-on'));
         @l.push: '';
         @l.push: you-are-on($want);
-        @l.push: next-text(TO-GO-BACK, "321 upgrade to {VERSION}");
+        @l.push: next-text(phrase('upgrade.command.to-go-back'), "321 upgrade to {VERSION}");
         learn-say($!env, @l);
         0;
     }
@@ -134,16 +137,17 @@ sub cmd-upgrade(Env $env, Global $g, @args --> Int) is export {
     @a = @a.grep({ $_ ne '--json' && $_ ne '--brief' });
     my $sub = @a ?? @a[0] !! 'now';
     return usage-error($env, 'upgrade',
-        not-a-form-of-upgrade($sub),
+        phrase('upgrade.command.not-a-form-of-upgrade', word => $sub),
     ) unless $sub eq 'now' | 'check' | 'to';
-    return usage-error($env, 'upgrade', SAY-WHICH-VERSION)
+    return usage-error($env, 'upgrade', phrase('upgrade.command.say-which-version'))
         if $sub eq 'to' && !(@a.elems == 2 && version-word(@a[1]));
-    return usage-error($env, 'upgrade', no-more-words-after($sub)) if $sub ne 'to' && @a > 1;
+    return usage-error($env, 'upgrade', phrase('upgrade.command.no-more-words-after', word => $sub))
+        if $sub ne 'to' && @a > 1;
     my $up = UpgradeBeingAnswered.new(:$env, :$g, :$json);
     my $want = $sub eq 'to' ?? @a[1].subst(/^ 'v'/, '') !! (try latest-version());
     return $up.failed(
         $!.message,
-        TRY-AGAIN-WHEN-THE-RELEASES-CAN-BE-REACHED,
+        phrase('upgrade.command.try-again-when-the-releases-can-be-reached'),
         '321 upgrade check',
     ) without $want;
     my $ahead = newer($want, VERSION);
@@ -162,7 +166,7 @@ sub cmd-upgrade(Env $env, Global $g, @args --> Int) is export {
 #| (loading-executes-nothing.cli.321.do): it reads trust.json and each
 #| package's agent.json, and writes nothing anywhere.
 sub cmd-completion(Env $env, Global $g, @args --> Int) is export {
-    return usage-error($env, 'completion', SAY-WHICH-SHELL) unless @args;
+    return usage-error($env, 'completion', phrase('upgrade.command.say-which-shell')) unless @args;
     my $what = @args[0];
     if $what eq 'words' {
         my @typed = @args[1 .. *];
@@ -173,7 +177,7 @@ sub cmd-completion(Env $env, Global $g, @args --> Int) is export {
         $env.stdout.say($_) for candidates(@typed, :$trust);
         return 0;
     }
-    return usage-error($env, 'completion', no-completion-for($what))
+    return usage-error($env, 'completion', phrase('upgrade.command.no-completion-for', shell => $what))
         unless so($what eq 'bash' | 'zsh' | 'fish');
     $env.stdout.print(script($what));
     0;

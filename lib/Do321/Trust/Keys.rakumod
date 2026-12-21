@@ -16,6 +16,7 @@ use Do321::Trust::Digest;
 use Do321::Trust::Ed25519;
 use Do321::Protocol;
 use Do321::Trust::Words;
+use Do321::Words;
 
 constant KEY-FILE is export = 'key.json';
 
@@ -29,7 +30,7 @@ sub key-path(IO::Path $home --> IO::Path) is export { $home.add(KEY-FILE) }
 #| receipts is history, not something to overwrite by accident.
 sub new-key(IO::Path $home --> Hash) is export {
     my $f = key-path($home);
-    keys-error(a-key-already-exists-at($f)) if $f.e;
+    keys-error(phrase('trust.a-key-already-exists-at', file => $f)) if $f.e;
     my ($pub, $priv) = generate-key();
     my %k =
         algorithm  => ALGORITHM-ED25519,
@@ -47,10 +48,11 @@ sub load-key(IO::Path $home --> Hash) is export {
     my $f = key-path($home);
     return Nil unless $f.f;
     my $k = try parse-json($f.slurp);
-    keys-error(not-a-key-file-because($f, $!.message)) if $!;
-    keys-error(not-a-key-file($f))
+    keys-error(phrase('trust.not-a-key-file-because', file => $f, why => $!.message)) if $!;
+    keys-error(phrase('trust.not-a-key-file', file => $f))
         unless $k ~~ Associative && $k<privateKey> && $k<publicKey> && $k<keyId>;
-    keys-error(key-algorithm-is-unsupported($f, $k<algorithm>)) unless ($k<algorithm> // '') eq ALGORITHM-ED25519;
+    keys-error(phrase('trust.key-algorithm-is-unsupported', file => $f, algorithm => $k<algorithm>))
+        unless ($k<algorithm> // '') eq ALGORITHM-ED25519;
     %$k;
 }
 
@@ -66,7 +68,7 @@ sub public-part(%k --> Hash) is export {
 #| Sign a receipt with the key: its signature is over its receiptDigest.
 #| Returns the receipt with the signature set.
 sub sign-receipt(%receipt, %key --> Hash) is export {
-    keys-error(RECEIPT-HAS-NO-DIGEST-TO-SIGN) unless (%receipt<receiptDigest> // '') ne '';
+    keys-error(phrase('trust.receipt-has-no-digest-to-sign')) unless (%receipt<receiptDigest> // '') ne '';
     my %r = %receipt;
     %r<signature> = sign-digest(%r<receiptDigest>, base64-decode(%key<privateKey>));
     %r;
@@ -85,8 +87,8 @@ sub sign-receipt-if-keyed(%receipt, IO::Path $home --> Hash) is export {
 #| the content and the signature must verify over it.  Throws with the
 #| reason when it does not hold; returns the key id when it does.
 sub verify-receipt(%receipt, Str $public-key --> Str) is export {
-    keys-error(RECEIPT-CARRIES-NO-SIGNATURE) without %receipt<signature>;
-    keys-error(RECEIPT-DIGEST-DOES-NOT-MATCH)
+    keys-error(phrase('trust.receipt-carries-no-signature')) without %receipt<signature>;
+    keys-error(phrase('trust.receipt-digest-does-not-match'))
         if receipt-digest(%receipt) ne (%receipt<receiptDigest> // '');
     verify-signature(%receipt<receiptDigest>, %receipt<signature>, base64-decode($public-key));
     %receipt<signature><keyId>;

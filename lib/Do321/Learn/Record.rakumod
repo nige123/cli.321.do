@@ -12,6 +12,7 @@ use Do321::Registry;
 use Do321::Trust::Keys;
 use Do321::Clock;
 use Do321::Settings;
+use Do321::Words;
 
 #| An agent's record: how its versions have done, as the people who ran
 #| them reported, kept at the registry; and this person's part in it.
@@ -125,7 +126,7 @@ sub reports-pending(IO::Path $home, Int :$days = 90 --> List) is export {
 #| Throws, having sent nothing more, when the registry refuses a batch;
 #| what went before the refusal stays written down as sent.
 sub send-reports(IO::Path $home --> Hash) is export {
-    die X::Do321::Registry.new(message => SHARING-IS-OFF) unless sharing-on($home);
+    die X::Do321::Registry.new(message => phrase('learning.sharing-is-off')) unless sharing-on($home);
     my @all = reports-pending($home);
     my %sum =
         sent             => 0,
@@ -172,7 +173,7 @@ sub record-name(Str $agent --> Str) is export { $agent.split('/').tail.lc }
 #| An agent's record, read from the registry now.
 sub agent-record(IO::Path $home, Str $agent --> Hash) is export {
     my $n = record-name($agent);
-    die X::Do321::Registry.new(message => not-a-name-the-registry-could-hold($agent))
+    die X::Do321::Registry.new(message => phrase('learning.not-a-name-the-registry-could-hold', :$agent))
         unless $n ~~ / ^ <[a..z 0..9]> <[a..z 0..9 . _ -]> ** 0..63 $ /;
     registry-get($home, "/api/agents/$n/record").Hash;
 }
@@ -182,26 +183,30 @@ my sub pct(Int $n, Int $of --> Str) { $of > 0 ?? ($n * 100 / $of).round ~ '%' !!
 #| One version of a record in words.  A figure that rests on fewer
 #| reports than the version has says how many it rests on.
 sub version-lines(%v --> List) is export {
-    my $name = (%v<version> // '') eq '' ?? NO-VERSION !! "v%v<version>";
-    return ($name, NOT-ENOUGH-REPORTS-YET).List unless %v<enough>;
+    my $name = (%v<version> // '') eq '' ?? phrase('learning.no-version') !! "v%v<version>";
+    return ($name, phrase('learning.not-enough-reports-yet')).List unless %v<enough>;
     my $r = (%v<reports> // 0).Int;
     my %o = (%v<outcomes> // {}).Hash;
-    my @l = reports-from-accounts($r, (%v<accounts> // 0).Int);
+    my @l = phrase('learning.reports-from-accounts', n => $r, accounts => (%v<accounts> // 0).Int);
     @l.push: <accepted corrected rejected>.map({ pct((%o{$_} // 0).Int, $r) ~ " $_" }).join(', ');
     with %v<tokens> {
-        @l.push: the-median-tokens(count-text(.<median>.Int)) ~ of-those-that-said($_, $r) if $_ ~~ Associative;
+        @l.push: phrase('learning.the-median-tokens', tokens => count-text(.<median>.Int)) ~ of-those-that-said($_, $r)
+            if $_ ~~ Associative;
     }
-    else { @l.push: THE-TOKENS-WERE-NOT-REPORTED }
+    else { @l.push: phrase('learning.the-tokens-were-not-reported') }
     with %v<usd> {
-        @l.push: the-median-of(money(.<median>)) ~ of-those-that-said($_, $r) if $_ ~~ Associative;
+        @l.push: phrase('learning.the-median-of', figure => money(.<median>)) ~ of-those-that-said($_, $r)
+            if $_ ~~ Associative;
     }
-    with %v<seconds> { @l.push: the-median-of(duration(.<median>)) if $_ ~~ Associative }
-    with %v<signed> { @l.push: how-many-were-signed((.<reports> // 0).Int) if $_ ~~ Associative }
+    with %v<seconds> { @l.push: phrase('learning.the-median-of', figure => duration(.<median>)) if $_ ~~ Associative }
+    with %v<signed> {
+        @l.push: phrase('learning.how-many-were-signed', reports => (.<reports> // 0).Int) if $_ ~~ Associative
+    }
     ($name, |@l).List;
 }
 
 #| Where a figure rests on fewer reports than the version has, how many it
 #| rests on.
 my sub of-those-that-said($figure, Int $r --> Str) {
-    ($figure<reports> // $r).Int < $r ?? of-the-reports-that-said($figure<reports>) !! '';
+    ($figure<reports> // $r).Int < $r ?? phrase('learning.of-the-reports-that-said', reports => $figure<reports>) !! '';
 }

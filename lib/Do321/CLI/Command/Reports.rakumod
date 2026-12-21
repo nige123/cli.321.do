@@ -11,17 +11,21 @@ use Do321::Operations;
 use Do321::Operations::Sweep;
 use Do321::CLI::Command::Operations::Answer;
 use Do321::CLI::Command::Reports::Words;
-use Do321::CLI::Command::Operations::Words :alike;
+use Do321::Words;
 
 sub reports-command($env, Str $place, IO::Path $home, @args, Bool :$json = False, Bool :$brief = False
                     --> Int) is export {
     my $o = Out.new(w => $env.stdout, e => $env.stderr, :$json, :$brief);
     my @a = @args.Array;
     my $sub = @a ?? @a.shift !! '';
-    return $o.fail('reports', not-a-reports-command($sub), SEE-WHAT-EACH-DOES, '321 help reports')
-        unless $sub eq any(<show record add find related check sweep>);
-    return $o.fail('reports', NO-REPOSITORY-TO-KEEP-A-REPORT,
-        WORK-FROM-INSIDE-OR-NAME-IT, "321 --workspace <repo> reports $sub") if $place eq '';
+    unless $sub eq any(<show record add find related check sweep>) {
+        return $o.fail('reports',
+            phrase('reports.not-a-reports-command',
+                word => $sub), phrase('operations.command.see-what-each-does'), '321 help reports');
+    }
+    return $o.fail('reports', phrase('reports.no-repository-to-keep-a-report'),
+        phrase('operations.command.work-from-inside-or-name-it'), "321 --workspace <repo> reports $sub")
+        if $place eq '';
     given $sub {
         when 'show'   { reports-show-cmd($o, $place, @a) }
         when 'record' { record-cmd($o, $place, $home, @a) }
@@ -35,14 +39,17 @@ sub reports-command($env, Str $place, IO::Path $home, @args, Bool :$json = False
 
 #| `321 reports show`: a report, or a digest of reports.
 my sub reports-show-cmd(Out $o, Str $place, @a --> Int) {
-    my $where = @a.shift // return $o.fail('reports show', SAY-WHICH-REPORT,
-        FOR-EXAMPLE, '321 reports show paydance/2/1');
+    my $where = @a.shift // return $o.fail('reports show', phrase('reports.say-which-report'),
+        phrase('operations.command.for-example'), '321 reports show paydance/2/1');
     my %r = resolve($place, $where);
-    return $o.fail('reports show', %r<error>, SEE-THE-OPERATIONS-HERE, '321 operations') if %r<error>;
+    return $o.fail('reports show', %r<error>, phrase('operations.command.see-the-operations-here'), '321 operations')
+        if %r<error>;
     return show-digest($o, $place, %r) if %r<kind> eq 'digest';
-    return $o.fail('reports show', it-is-not-a-report(%r<address>, %r<kind>),
-        SEE-IT-AS-WHAT-IT-IS, "321 operations show $where")
-        unless %r<kind> eq 'report';
+    unless %r<kind> eq 'report' {
+        return $o.fail('reports show',
+            phrase('reports.it-is-not-a-report', address => %r<address>, kind => %r<kind>),
+            phrase('reports.see-it-as-what-it-is'), "321 operations show $where");
+    }
     show-report($o, $place, %r);
 }
 
@@ -52,7 +59,9 @@ my sub sweep-cmd(Out $o, Str $place, @a --> Int) {
     my $which = @a.shift // '';
     if $which ne '' {
         my %r = resolve($place, $which);
-        return $o.fail('reports sweep', %r<error>, SEE-THE-OPERATIONS-HERE, '321 operations') if %r<error>;
+        return $o.fail('reports sweep',
+            %r<error>, phrase('operations.command.see-the-operations-here'), '321 operations')
+            if %r<error>;
         $which = %r<operation><name>;
     }
     my $t0 = now;
@@ -74,9 +83,11 @@ my sub sweep-cmd(Out $o, Str $place, @a --> Int) {
         if %x<unchanged> { $o.say(nothing-new-to-sweep(%x<operation>, %x<why>)); next }
         $o.say("  {glyph('yes')} {as-typed(%x<address>)}  %x<headline>");
     }
-    $o.say('', row-lines('took', the-sweep-took($ms)).join("\n"), '', A-DIGEST-IS-THE-RUNTIMES-WORD);
-    $o.say('', @made ?? next-text(READ-ONE-OF-THEM, "321 reports show {as-typed(@made[0]<address>)}")
-                     !! next-text(SEE-THE-OPERATIONS, '321 operations'));
+    $o.say('',
+        row-lines('took', phrase('reports.the-sweep-took', :$ms)).join("\n"), '',
+        phrase('reports.a-digest-is-the-runtimes-word'));
+    $o.say('', @made ?? next-text(phrase('reports.read-one-of-them'), "321 reports show {as-typed(@made[0]<address>)}")
+                     !! next-text(phrase('reports.see-the-operations'), '321 operations'));
     0;
 }
 
@@ -104,7 +115,9 @@ my sub show-digest(Out $o, Str $place, %r --> Int) {
     if $o.brief { $o.say(brief-line(%d<address>, %d<coversCount>, %d<headline>)); return 0 }
     my $at = as-typed(%d<address>);
     $o.say(header('reports show', %d<address>), '', "{glyph('yes')} %d<headline>", '');
-    my $covers = what-the-digest-covers(%d<coversCount>, %d<span><from>, %d<span><to>);
+    my $covers = phrase('reports.what-the-digest-covers',
+        n => %d<coversCount>, from => %d<span><from>,
+        to => %d<span><to>);
     $o.say(row-lines('covers', $covers).join("\n"));
     $o.say(row-lines('replaces', as-typed(%d<replaces><address>)).join("\n")) if %d<replaces>;
     # the part of the digest that holds each chunk, for the line that says
@@ -123,11 +136,12 @@ my sub show-digest(Out $o, Str $place, %r --> Int) {
         $o.say(row-lines($label, @items[0]).join("\n"));
         $o.say(row-lines('', $_).join("\n")) for @items[1 .. (5 min @items.end)];
         my $part = %part-of{$label};
-        $o.say(row-lines('', more-of-this-part(@items - 6, $at, $part)).join("\n")) if @items > 6;
+        $o.say(row-lines('', phrase('reports.more-of-this-part', more => @items - 6, digest => $at, :$part)).join("\n"))
+            if @items > 6;
     }
     my $evidence = %d<decisions>[0]<from>[0] // %d<findings>[0]<from>[0] // %d<steps>[0]<latest> // %d<address>;
-    $o.say('', A-DIGEST-NAMES-ITS-REPORTS, '',
-        next-text(SEE-THE-EVIDENCE-FOR-AN-ITEM, "321 reports show {as-typed($evidence)}"));
+    $o.say('', phrase('reports.a-digest-names-its-reports'), '',
+        next-text(phrase('reports.see-the-evidence-for-an-item'), "321 reports show {as-typed($evidence)}"));
     0;
 }
 
@@ -150,12 +164,13 @@ my sub digest-chunks(%d --> List) {
         ('found',       %d<findings>.map({ "$_<text> ($_<basis>; {.<from>.map(&as-typed).join(', ')})" })),
         ('open',        %d<open>.map({ "$_<text> ({as-typed(.<from>[0])})" })),
         ('contradicts', %d<contradictions>.map({
-            one-contradicts-another(as-typed(.<report>), as-typed(.<contradicts>))
+            phrase('reports.one-contradicts-another', report => as-typed(.<report>), other => as-typed(.<contradicts>))
         })),
         ('superseded',  %d<superseded>.map({
-            one-superseded-by-others(as-typed(.<report>), .<by>.map(&as-typed).join(', '))
+            phrase('reports.one-superseded-by-others',
+                report => as-typed(.<report>), later => .<by>.map(&as-typed).join(', '))
         })),
-        ('suggests',    %d<suggested>.map({ only-a-suggestion($_<text>) })),
+        ('suggests',    %d<suggested>.map({ phrase('reports.only-a-suggestion', lesson => $_<text>) })),
     );
 }
 
@@ -165,20 +180,23 @@ sub show-report(Out $o, Str $place, %r --> Int) is export {
     if $o.json { $o.doc(%t); return 0 }
     if $o.brief { $o.say(brief-line(%t<address>, %t<status>, %t<headline>)); return 0 }
     my $who = %t<by><kind> eq 'unstated'
-        ?? ITS-WRITER-DID-NOT-SAY
+        ?? phrase('reports.its-writer-did-not-say')
         !! "%t<by><kind>" ~ (%t<by><name> ?? " %t<by><name>" !! '');
     $o.say(header('reports show', %t<address>), '', "{status-glyph(%t<status>)} %t<headline>", '');
     $o.say(row-lines('written by', "$who, %t<recorded>").join("\n"));
     $o.say(row-lines('asked', %t<intention><objective>).join("\n")) if %t<intention> && %t<intention><objective>;
-    $o.say(row-lines('run', the-run-and-its-receipt(%t<run><runId>, %t<run><receiptDigest>.substr(0, 19))).join("\n"))
-        if %t<run> && %t<run><runId>;
+    if %t<run> && %t<run><runId> {
+        $o.say(row-lines('run',
+            phrase('reports.the-run-and-its-receipt',
+                run-id => %t<run><runId>, receipt => %t<run><receiptDigest>.substr(0, 19))).join("\n"));
+    }
     $o.say('', wrap-at(%t<summary>, 76).map({ "  $_" })) if %t<summary> ne '' && %t<summary> ne %t<headline>;
     my @chunks = ('found',    %t<findings>.map({ "$_<text> ($_<basis>)" })),
                  ('decided',  %t<decisions>),
                  ('open',     %t<unresolved>),
                  ('touches',  %t<affects>),
                  ('next',     %t<next>),
-                 ('suggests', %t<suggestedLessons>.map({ only-a-suggestion($_) })),
+                 ('suggests', %t<suggestedLessons>.map({ phrase('reports.only-a-suggestion', lesson => $_) })),
                  ('links',    %t<links>.map({ "$_<rel> $_<address>" }));
     for @chunks -> ($label, @items) {
         next unless @items;
@@ -186,8 +204,8 @@ sub show-report(Out $o, Str $place, %r --> Int) is export {
         $o.say(row-lines($label, @items[0]).join("\n"));
         $o.say(row-lines('', $_).join("\n")) for @items[1..*];
     }
-    $o.say('', A-REPORT-IS-ITS-WRITERS-WORD, '',
-        next-text(READ-ONE-PART-OF-IT, "321 reports show {as-typed(%t<address>)}#summary"));
+    $o.say('', phrase('reports.a-report-is-its-writers-word'), '',
+        next-text(phrase('reports.read-one-part-of-it'), "321 reports show {as-typed(%t<address>)}#summary"));
     0;
 }
 
@@ -196,7 +214,8 @@ sub show-report(Out $o, Str $place, %r --> Int) is export {
 my sub show-a-report-part(Out $o, Str $place, %r --> Int) {
     my %t = %r<report>;
     my $v = report-part($place, %t, %r<part>);
-    return $o.fail('reports show', it-has-no-such-part(%r<address>, %r<part>)) without $v;
+    return $o.fail('reports show',
+        phrase('reports.it-has-no-such-part', address => %r<address>, part => %r<part>)) without $v;
     if $v ~~ Associative | Positional { $o.doc($v ~~ Associative ?? %$v !! %( items => @$v )) }
     else { $o.w.print($v ~ ($v.ends-with("\n") ?? '' !! "\n")) }
     0;
@@ -204,15 +223,16 @@ my sub show-a-report-part(Out $o, Str $place, %r --> Int) {
 
 my sub publish(Out $o, Str $place, Str $cmd, Str $step-addr, %in --> Int) {
     my %r = resolve($place, $step-addr);
-    return $o.fail($cmd, %r<error>, SEE-THE-OPERATIONS-HERE, '321 operations') if %r<error>;
-    return $o.fail($cmd, a-report-goes-on-a-step(%r<address>, %r<kind>),
-        NAME-THE-STEP, "321 $cmd ... --step {as-typed(%r<address>)}/1") unless %r<kind> eq 'step';
+    return $o.fail($cmd, %r<error>, phrase('operations.command.see-the-operations-here'), '321 operations')
+        if %r<error>;
+    return $o.fail($cmd, phrase('reports.a-report-goes-on-a-step', address => %r<address>, kind => %r<kind>),
+        phrase('reports.name-the-step'), "321 $cmd ... --step {as-typed(%r<address>)}/1") unless %r<kind> eq 'step';
     my %t = (try add-report($place, %r<operation><name>, %r<step><n>.Int, %in))
         // return $o.fail($cmd, ~$!.message);
     if $o.json { $o.doc(%t); return 0 }
     if $o.brief { $o.say(%t<address>); return 0 }
     $o.say(header($cmd, %t<address>), '', left-a-report(%t<headline>), '',
-        next-text(READ-THE-NEW-REPORT, "321 reports show {as-typed(%t<address>)}"));
+        next-text(phrase('reports.read-the-new-report'), "321 reports show {as-typed(%t<address>)}"));
     0;
 }
 
@@ -222,14 +242,15 @@ my sub step-or-current(Out $o, Str $place, @a --> Str) {
 
 my sub record-cmd(Out $o, Str $place, IO::Path $home, @a --> Int) {
     my $step = step-or-current($o, $place, @a);
-    my $name = @a.shift // return $o.fail('reports record', SAY-WHICH-RUN,
-        FOR-EXAMPLE, '321 reports record 01M9Q9MQ --step paydance/2');
-    return $o.fail('reports record', SAY-WHICH-STEP-IT-GOES-ON,
-        NAME-THE-STEP-IT-GOES-ON, "321 reports record $name --step OPERATION/STEP") without $step;
+    my $name = @a.shift // return $o.fail('reports record', phrase('reports.say-which-run'),
+        phrase('operations.command.for-example'), '321 reports record 01M9Q9MQ --step paydance/2');
+    return $o.fail('reports record', phrase('reports.say-which-step-it-goes-on'),
+        phrase('reports.name-the-step-it-goes-on'), "321 reports record $name --step OPERATION/STEP") without $step;
     my ($r, $err) = find-run($name, $home);
-    return $o.fail('reports record', $err, SEE-THE-RUNS-THERE-ARE, '321 status') without $r;
+    return $o.fail('reports record', $err, phrase('reports.see-the-runs-there-are'), '321 status') without $r;
     my %in = report-from-run($r);
-    return $o.fail('reports record', %in<error>, SEE-WHERE-THE-RUN-IS, "321 status $name") if %in<error>;
+    return $o.fail('reports record', %in<error>, phrase('reports.see-where-the-run-is'), "321 status $name")
+        if %in<error>;
     publish($o, $place, 'reports record', $step, %in);
 }
 
@@ -241,21 +262,24 @@ my sub read-all($in --> Str) {
 
 my sub add-cmd(Out $o, Str $place, $env, @a --> Int) {
     my $step = step-or-current($o, $place, @a);
-    my $src = @a.shift // return $o.fail('reports add', GIVE-THE-REPORT-AS-JSON,
-        FOR-EXAMPLE, '321 reports add report.json --step paydance/2');
-    return $o.fail('reports add', SAY-WHICH-STEP-IT-GOES-ON,
-        NAME-THE-STEP-IT-GOES-ON, "321 reports add $src --step OPERATION/STEP") without $step;
-    return $o.fail('reports add', there-is-no-such-file($src)) unless $src eq '-' || $src.IO.f;
+    my $src = @a.shift // return $o.fail('reports add', phrase('reports.give-the-report-as-json'),
+        phrase('operations.command.for-example'), '321 reports add report.json --step paydance/2');
+    return $o.fail('reports add', phrase('reports.say-which-step-it-goes-on'),
+        phrase('reports.name-the-step-it-goes-on'), "321 reports add $src --step OPERATION/STEP") without $step;
+    return $o.fail('reports add', phrase('reports.there-is-no-such-file', file => $src))
+        unless $src eq '-' || $src.IO.f;
     my $text = $src eq '-' ?? read-all($env.stdin) !! $src.IO.slurp;
     my $doc = try parse-json($text);
-    return $o.fail('reports add', THE-SHAPE-OF-A-REPORT) unless $doc ~~ Associative;
+    return $o.fail('reports add', phrase('reports.the-shape-of-a-report')) unless $doc ~~ Associative;
     publish($o, $place, 'reports add', $step, %$doc);
 }
 
 my sub find-cmd(Out $o, Str $place, @a --> Int) {
     my $words = @a.join(' ');
-    return $o.fail('reports find', SAY-WHAT-TO-LOOK-FOR, FOR-EXAMPLE, '321 reports find duplicate invoice')
-        if $words.trim eq '';
+    if $words.trim eq '' {
+        return $o.fail('reports find', phrase('reports.say-what-to-look-for'),
+            phrase('operations.command.for-example'), '321 reports find duplicate invoice');
+    }
     my $t0 = now;
     my @f = find-reports($place, $words);
     my $ms = ((now - $t0) * 1000).round;
@@ -273,22 +297,24 @@ my sub find-cmd(Out $o, Str $place, @a --> Int) {
         return $rc;
     }
     if $o.brief { $o.say(brief-line(.<address>, .<status>, .<headline>)) for @f; return $rc }
-    $o.say(header('reports find', how-many-say-it(@f.elems, $words)), '');
+    $o.say(header('reports find', phrase('reports.how-many-say-it', n => @f.elems, :$words)), '');
     $o.say(sprintf("  %s %s  %s", status-glyph(.<status>), as-typed(.<address>), .<headline>)) for @f;
     $o.say('') if @f;
-    my $searched = what-was-searched(all-reports($place).elems, place-name($place), $ms);
+    my $searched = phrase('reports.what-was-searched',
+        n => all-reports($place).elems, place => place-name($place), :$ms);
     $o.say(row-lines('searched', $searched).join("\n"), '');
-    $o.say(@f ?? next-text(READ-THE-FIRST-FOUND, "321 reports show {as-typed(@f[0]<address>)}")
-              !! next-text(TRY-FEWER-WORDS, "321 reports find {$words.words[0]}"));
+    $o.say(@f ?? next-text(phrase('reports.read-the-first-found'), "321 reports show {as-typed(@f[0]<address>)}")
+              !! next-text(phrase('reports.try-fewer-words'), "321 reports find {$words.words[0]}"));
     $rc;
 }
 
 my sub related-cmd(Out $o, Str $place, @a --> Int) {
-    my $where = @a.shift // return $o.fail('reports related', SAY-WHICH-REPORT,
-        FOR-EXAMPLE, '321 reports related paydance/1/1');
+    my $where = @a.shift // return $o.fail('reports related', phrase('reports.say-which-report'),
+        phrase('operations.command.for-example'), '321 reports related paydance/1/1');
     my %r = resolve($place, $where);
     return $o.fail('reports related', %r<error>) if %r<error>;
-    return $o.fail('reports related', it-is-not-a-report(%r<address>, %r<kind>)) unless %r<kind> eq 'report';
+    return $o.fail('reports related', phrase('reports.it-is-not-a-report', address => %r<address>, kind => %r<kind>))
+        unless %r<kind> eq 'report';
     my @rel = related($place, %r<report>);
     if $o.json {
         $o.doc(%(
@@ -300,9 +326,9 @@ my sub related-cmd(Out $o, Str $place, @a --> Int) {
     }
     if $o.brief { $o.say(brief-line(.<way>, .<rel>, .<report><address>, .<report><headline> // '')) for @rel; return 0 }
     $o.say(header('reports related', %r<address>), '', "  %r<report><headline>", '');
-    unless @rel { $o.say(NO-REPORT-LINKS-EITHER-WAY, ''); return 0 }
+    unless @rel { $o.say(phrase('reports.no-report-links-either-way'), ''); return 0 }
     $o.say(related-line($_)) for @rel;
-    $o.say('', next-text(READ-ONE-OF-THEM, "321 reports show {as-typed(@rel[0]<report><address>)}"));
+    $o.say('', next-text(phrase('reports.read-one-of-them'), "321 reports show {as-typed(@rel[0]<report><address>)}"));
     0;
 }
 
@@ -320,8 +346,14 @@ my sub related-record(%x --> Hash) {
 #| One report related to another, and which way the link runs.
 my sub related-line(%x --> Str) {
     my $a = as-typed(%x<report><address>);
-    return it-links-to-another(%x<rel>, $a, %x<report><headline> // REPORT-NOT-HERE) if %x<way> eq 'to';
-    another-links-to-it($a, %x<rel>, %x<report><headline>);
+    if %x<way> eq 'to' {
+        return phrase('reports.it-links-to-another',
+            rel => %x<rel>, address => $a,
+            headline => %x<report><headline> // phrase('reports.report-not-here'));
+    }
+    phrase('reports.another-links-to-it',
+        address => $a, rel => %x<rel>,
+        headline => %x<report><headline>);
 }
 
 my sub check-cmd(Out $o, Str $place --> Int) {
@@ -340,9 +372,9 @@ my sub check-cmd(Out $o, Str $place --> Int) {
     $o.say(header('reports check', place-name($place)), '');
     if @f {
         $o.say("  {glyph('no')} $_") for @f;
-        $o.say('', NOTHING-WAS-CHANGED-BY-THE-CHECK);
+        $o.say('', phrase('reports.nothing-was-changed-by-the-check'));
         return EXIT-FOUND;
     }
-    $o.say(all-well('intact', every-report-is-where-it-says($n)));
+    $o.say(all-well('intact', phrase('reports.every-report-is-where-it-says', :$n)));
     0;
 }

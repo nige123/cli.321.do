@@ -20,7 +20,7 @@ unit module Do321::Controller::ClaudeHooks;
 use Do321::JSON;
 use Do321::Protocol;
 use Do321::Controller;
-use Do321::Controller::Words;
+use Do321::Words;
 use Do321::Screen::Look;
 
 constant CLAUDE-HARNESS  is export = 'claude_code';
@@ -79,7 +79,7 @@ sub claude-entries(Str $self, Str $controller, @controls --> Hash) is export {
 sub read-settings(IO::Path $target --> Hash) {
     return %() unless $target.e;
     my $parsed = try parse-json($target.slurp);
-    die the-settings-are-not-a-json-object($target.Str) unless $parsed ~~ Associative;
+    die phrase('controller.the-settings-are-not-a-json-object', file => $target.Str) unless $parsed ~~ Associative;
     %$parsed;
 }
 
@@ -373,7 +373,7 @@ sub claude-system-message(Str $text --> Str) is export { encode-json(%( systemMe
 #| :strength is what the harness can do at this control here (enforces or
 #| advises); :controller names who was asked, for the message.
 sub claude-answer(Str $control, Verdict $v, Bool :$headless = False, Str :$strength = STRENGTH-ENFORCES,
-                  Str :$controller = THE-CONTROLLER-UNNAMED --> List) is export {
+                  Str :$controller = phrase('controller.the-controller-unnamed') --> List) is export {
     my $event = claude-event($control)[0] // '';
     my $who = $controller.uc;
     return answer-unchecked($v, $event, :$strength, :$controller) unless $v.ran;
@@ -382,7 +382,8 @@ sub claude-answer(Str $control, Verdict $v, Bool :$headless = False, Str :$stren
         when 'Stop'       { return answer-at-the-end($v, $who) }
     }
     # After the fact nothing can be stopped; what was found is still shown.
-    return (0, claude-system-message(what-the-controller-found($who, $v.reason)), '') if $v.result ne RESULT-PASS;
+    return (0, claude-system-message(phrase('controller.what-the-controller-found', :$who, reason => $v.reason)), '')
+        if $v.result ne RESULT-PASS;
     (0, '', '');
 }
 
@@ -396,13 +397,15 @@ my sub answer-unchecked(Verdict $v, Str $event, Str :$strength, Str :$controller
     my $who = $controller.uc;
     my $can-stop = $strength eq STRENGTH-ENFORCES && ($event eq 'PreToolUse' || $event eq 'Stop');
     unless $can-stop {
-        my $note = it-was-let-through-unchecked($who, $v.reason);
+        my $note = phrase('controller.it-was-let-through-unchecked', :$who, reason => $v.reason);
         return (0, claude-system-message($note), "$note\n");
     }
     my $what = $event eq 'Stop'
-        ?? the-turn-may-not-end-unchecked($who)
-        !! THE-ACTION-WAS-STOPPED-UNCHECKED;
-    (2, '', it-was-stopped-unchecked($who, $v.reason, $what, $controller));
+        ?? phrase('controller.the-turn-may-not-end-unchecked', :$who)
+        !! phrase('controller.the-action-was-stopped-unchecked');
+    (2,
+        '',
+        phrase('controller.it-was-stopped-unchecked', :$who, reason => $v.reason, what-to-do => $what, :$controller));
 }
 
 #| Before a tool is used: refuse, ask the person, warn, or say nothing.
@@ -415,7 +418,7 @@ my sub answer-before-a-tool(Verdict $v, Str $who, Bool :$headless --> List) {
             my %context = hookEventName => 'PreToolUse', additionalContext => $why;
             my %answer =
                 hookSpecificOutput => %context,
-                systemMessage      => the-controller-warns($who, $v.reason);
+                systemMessage      => phrase('controller.the-controller-warns', :$who, reason => $v.reason);
             return (0, encode-json(%answer) ~ "\n", '');
         }
     }
@@ -424,7 +427,7 @@ my sub answer-before-a-tool(Verdict $v, Str $who, Bool :$headless --> List) {
 
 #| The harness asks the person, where there is one to ask.
 my sub ask-the-person(Str $why, Bool :$headless --> List) {
-    my $nobody = NOBODY-CAN-BE-ASKED-FROM-HERE;
+    my $nobody = phrase('controller.nobody-can-be-asked-from-here');
     return (2, '', "$why\n$nobody\n") if $headless;
     my %ask =
         hookEventName            => 'PreToolUse',
@@ -439,7 +442,8 @@ my sub answer-at-the-end(Verdict $v, Str $who --> List) {
     # nothing appended: the harness shows it to the agent as it stands.
     # (A proposal already opens with the controller's name.)
     return (2, '', ($v.proposal ne '' ?? why($v) !! "$who: {why($v)}") ~ "\n") if $v.stops;
-    return (0, claude-system-message(the-controller-warns($who, $v.reason)), '') if $v.result eq RESULT-WARN;
+    return (0, claude-system-message(phrase('controller.the-controller-warns', :$who, reason => $v.reason)), '')
+        if $v.result eq RESULT-WARN;
     # A clean end is quiet: Claude Code shows any line here as a warning
     # ("Stop says:"), and nothing waits on the person.  What held is
     # shown where nothing labels it: the status line and Mission

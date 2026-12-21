@@ -19,6 +19,7 @@ use Do321::Learn::Value;
 use Do321::Learn::Outcomes;
 use Do321::Harness::Adapter;
 use Do321::Run::Evidence::Words;
+use Do321::Words;
 
 #| The evidence document's name: what `321 receipt show --json` prints.
 constant SCHEMA-RUN-EVIDENCE is export = '321.run-evidence.v1';
@@ -113,9 +114,9 @@ sub evidence-sections(%e --> List) is export {
     my sub section(Str $title, @rows) {
         @s.push(%( :$title, rows => @rows.grep(*.defined).List )) if @rows.grep(*.defined);
     }
-    section('ASKED', [ ('', %e<request> || NOT-RECORDED, %e<request> ?? '' !! 'dim'), ]);
+    section('ASKED', [ ('', %e<request> || phrase('run.evidence.not-recorded'), %e<request> ?? '' !! 'dim'), ]);
     unless %r {
-        section('HAPPENED', [ ('', NO-RECEIPT-YET-THE-RUN-HAS-NOT-ENDED, 'dim'), ]);
+        section('HAPPENED', [ ('', phrase('run.evidence.no-receipt-yet-the-run-has-not-ended'), 'dim'), ]);
         return @s.List;
     }
     # each check the package bound to the work, as 321 ran it after the agent stopped
@@ -124,7 +125,7 @@ sub evidence-sections(%e --> List) is export {
     section('HAPPENED', happened-rows(%r));
     section('RAN', ran-rows(%r));
     section('CHANGED', changed-rows(%r));
-    section('CHECKED', @checks ?? @checks !! [ ('', NOTHING-CHECKED-THIS-WORK, 'wait'), ]);
+    section('CHECKED', @checks ?? @checks !! [ ('', phrase('run.evidence.nothing-checked-this-work'), 'wait'), ]);
     section('NOT ESTABLISHED', not-established-rows(%e, %r, @checks, @bound));
     section('AUTHORITY', authority-rows(%r));
     section('TIME AND COST', time-and-cost-rows(%r));
@@ -155,7 +156,9 @@ my sub ran-rows(%r) {
     my @because = @(((%r<authority> // {})<selection> // {})<because> // []);
     my @over = @(((%r<authority> // {})<selection> // {})<passedOver> // []);
     my $version = (%h<version> // '') ne '' ?? ", {%h<version>}" !! '';
-    my $effort = (%plan<effort> // '') ne '' ?? and-the-effort-asked-of-it(%plan<effort>) !! '';
+    my $effort = (%plan<effort> // '') ne ''
+        ?? phrase('run.evidence.and-the-effort-asked-of-it', effort => %plan<effort>)
+        !! '';
     [
         ('agent', "$agent {(%r<agent> // {})<version> // ''}".trim, ''),
         ('harness', (harness-display((%h<adapter> // '').Str) ~ $version), ''),
@@ -163,7 +166,9 @@ my sub ran-rows(%r) {
             ?? ('model', (%plan<modelName> // %plan<model>) ~ $effort, '')
             !! Any),
         (@because
-            ?? ('chosen', @because.head.Str ~ (@over ?? and-so-many-passed-over(@over.elems) !! ''), 'dim')
+            ?? ('chosen', @because.head.Str ~ (@over
+                ?? phrase('run.evidence.and-so-many-passed-over', harnesses => @over.elems)
+                !! ''), 'dim')
             !! Any),
         ((%plan<evidence> // {}) ~~ Associative && (%plan<evidence><comparable> // 0) > 0
             ?? ('on evidence', what-the-plan-rests-on(%plan<evidence>), 'dim')
@@ -173,17 +178,23 @@ my sub ran-rows(%r) {
 }
 
 my sub what-the-plan-rests-on(%ev --> Str) {
-    the-plan-rested-on-these-runs(%ev<comparable>, %ev<judged> // 0, %ev<accepted> // 0, %ev<basis> // '');
+    phrase('run.evidence.the-plan-rested-on-these-runs',
+        comparable => %ev<comparable>, judged => %ev<judged> // 0,
+        accepted => %ev<accepted> // 0, basis => %ev<basis> // '');
 }
 
 #| The runtime sees the workspace, not the hand: what changed there while
 #| the run was on, by it or by anyone else working there.
 my sub changed-rows(%r) {
     my @files = @((%r<evidence> // {})<filesChanged> // []);
-    my $more = @files > 6 ?? and-so-many-more-files(@files - 6) !! '';
+    my $more = @files > 6 ?? phrase('run.evidence.and-so-many-more-files', files => @files - 6) !! '';
     [ @files
-        ?? ('files', files-changed-while-it-ran(@files.elems, @files.head(6).join(', '), $more), '')
-        !! ('files', NONE-CHANGED-IN-ITS-WORKSPACE, 'dim'), ];
+        ?? ('files',
+            phrase('run.evidence.files-changed-while-it-ran',
+                files => @files.elems, the-first-few => @files.head(6).join(', '),
+                and-more => $more),
+            '')
+        !! ('files', phrase('run.evidence.none-changed-in-its-workspace'), 'dim'), ];
 }
 
 #| What checked the work, each check as its own controller recorded it.
@@ -204,7 +215,9 @@ my sub bound-check-rows(@bound) {
     my @rows;
     for @bound -> %k {
         my $res = (%k<result> // '').Str;
-        my $decides = (%k<condition> // 0) > 0 ?? it-decides-the-condition(%k<condition>) !! '';
+        my $decides = (%k<condition> // 0) > 0
+            ?? phrase('run.evidence.it-decides-the-condition', condition => %k<condition>)
+            !! '';
         my $tone = $res eq 'passed' ?? 'ok' !! $res eq 'failed' | 'tampered' ?? 'bad' !! 'wait';
         @rows.push(("check {%k<name>}", "$res: {%k<reason> // ''}" ~ $decides, $tone));
     }
@@ -217,11 +230,15 @@ my sub condition-rows(%e, %r, @bound) {
     my @rows;
     for @(%r<conditions> // []).kv -> $i, $c {
         next unless $c ~~ Associative;
-        my $what = (%e<conditions> // [])[$i] // the-condition-numbered($i + 1);
+        my $what = (%e<conditions> // [])[$i] // phrase('run.evidence.the-condition-numbered', number => $i + 1);
         my @on = @bound.grep({ (.<condition> // 0) == $i + 1 && (.<result> // '') ne 'not_run' });
         my $checked = @on && @on.map(*<result>).all eq 'passed';
         my $proof = ($c<proof> // '') ne '' ?? " ({$c<proof>})" !! '';
-        my $check = @on ?? ($checked ?? AND-ITS-CHECK-PASSED !! AND-ITS-CHECK-DID-NOT-PASS) !! '';
+        my $check = @on
+            ?? ($checked
+                ?? phrase('run.evidence.and-its-check-passed')
+                !! phrase('run.evidence.and-its-check-did-not-pass'))
+            !! '';
         @rows.push(('condition', the-agent-says-of-the-condition($c<met>, $what) ~ $proof ~ $check,
             $checked ?? 'ok' !! 'wait'));
     }
@@ -231,10 +248,10 @@ my sub condition-rows(%e, %r, @bound) {
 #| What nothing here establishes: said plainly, so it is never read as checked.
 my sub not-established-rows(%e, %r, @checks, @bound) {
     my @open;
-    @open.push(('outcome', NOBODY-HAS-SAID-WHETHER-IT-DID-IT, 'wait')) unless %e<outcome>;
-    @open.push(('tests', NO-TEST-RESULT-IS-RECORDED, 'dim'))
+    @open.push(('outcome', phrase('run.evidence.nobody-has-said-whether-it-did-it'), 'wait')) unless %e<outcome>;
+    @open.push(('tests', phrase('run.evidence.no-test-result-is-recorded'), 'dim'))
         unless @checks.first({ .[0].contains('test') }) || @bound.first({ (.<result> // '') ne 'not_run' });
-    @open.push(('conditions', THE-AGENTS-ANSWERS-UNCHECKED, 'wait'))
+    @open.push(('conditions', phrase('run.evidence.the-agents-answers-unchecked'), 'wait'))
         if @(%r<conditions> // []) && !@bound.first({ (.<condition> // 0) > 0 && (.<result> // '') ne 'not_run' });
     @open;
 }
@@ -245,11 +262,16 @@ my sub authority-rows(%r) {
     my @held = @g.grep({ (.<status> // '') eq 'enforced' });
     my @not = @g.grep({ (.<status> // '') ne 'enforced' });
     [
-        ('granted', @(%a<granted> // []).join(', ') || NOTHING-WAS-GRANTED, ''),
+        ('granted', @(%a<granted> // []).join(', ') || phrase('run.evidence.nothing-was-granted'), ''),
         ((%a<requested> // []) && @(%a<requested> // []).sort ne @(%a<granted> // []).sort
             ?? ('asked for', @(%a<requested> // []).join(', '), 'wait')
             !! Any),
-        (@held ?? ('held to', @held.map({ held-to-it-by(.<name>, .<by> // 'harness') }).join(', '), 'dim') !! Any),
+        (@held
+            ?? ('held to',
+                @held.map({ phrase('run.evidence.held-to-it-by',
+                    guarantee => .<name>, holder => .<by> // 'harness') }).join(', '),
+                'dim')
+            !! Any),
         (@not ?? ('not held', @not.map({ .<name> }).join(', '), 'wait') !! Any),
     ];
 }
@@ -257,12 +279,12 @@ my sub authority-rows(%r) {
 my sub time-and-cost-rows(%r) {
     my %cost = %r<cost> // {};
     my $basis = (%cost<basis> // '').Str;
-    my $turns = (%cost<turns> // 0) ?? over-so-many-turns(%cost<turns>) !! '';
+    my $turns = (%cost<turns> // 0) ?? phrase('run.evidence.over-so-many-turns', turns => %cost<turns>) !! '';
     [
-        ('time', secs((%r<startedAt> // '').Str, (%r<endedAt> // '').Str) || NOT-RECORDED, ''),
+        ('time', secs((%r<startedAt> // '').Str, (%r<endedAt> // '').Str) || phrase('run.evidence.not-recorded'), ''),
         ('cost', $basis eq 'harness' | 'mixed' ?? cost-as-the-harness-reported-it((%cost<usd> // 0).Num)
-               !! $basis eq 'none' ?? NO-COST-FOR-NO-MODEL-WAS-CALLED
-               !! COST-NOT-REPORTED-AND-NONE-GUESSED,
+               !! $basis eq 'none' ?? phrase('run.evidence.no-cost-for-no-model-was-called')
+               !! phrase('run.evidence.cost-not-reported-and-none-guessed'),
                $basis eq 'harness' | 'mixed' | 'none' ?? '' !! 'dim'),
         ((%cost<tokens> // 0) > 0 ?? ('tokens', "{%cost<tokens>}" ~ $turns, 'dim') !! Any),
     ];
@@ -272,7 +294,12 @@ my sub lesson-rows(%l) {
     my @applied = @(%l<applied> // []);
     my @proposed = @(%l<proposed> // []);
     [
-        (@applied ?? ('given', lessons-given-as-advice(@applied.elems, @applied.join(', ')), '') !! Any),
+        (@applied
+            ?? ('given',
+                phrase('run.evidence.lessons-given-as-advice',
+                    lessons => @applied.elems, their-ids => @applied.join(', ')),
+                '')
+            !! Any),
         (@proposed ?? ('learnt', @proposed.map({ "{.<text>} ({.<state>})" }).join('; '), '') !! Any),
     ];
 }
@@ -280,12 +307,14 @@ my sub lesson-rows(%l) {
 #| What was said of the run after it ended, and by whom.
 my sub said-since-rows(%o) {
     my $not-the-agent = (%o<cause> // '') ne '' && (%o<cause>) (elem) NOT-THE-AGENT
-        ?? IT-TEACHES-THE-AGENT-NOTHING !! '';
+        ?? phrase('run.evidence.it-teaches-the-agent-nothing') !! '';
     my $on = (%o<at> // '') ne '' ?? ", {%o<at>.substr(0, 10)}" !! '';
     my $tone = (%o<outcome> // '') eq 'accepted' ?? 'ok' !! (%o<outcome> // '') eq 'rejected' ?? 'bad' !! 'wait';
     my %judge = %o<judge> ~~ Associative ?? %o<judge> !! %();
     [
-        ((%o<cause> // '') ne '' ?? ('cause', the-cause-that-was-said(%o<cause>) ~ $not-the-agent, 'dim') !! Any),
+        ((%o<cause> // '') ne ''
+            ?? ('cause', phrase('run.evidence.the-cause-that-was-said', cause => %o<cause>) ~ $not-the-agent, 'dim')
+            !! Any),
         ('outcome', the-outcome-and-who-said-it(%o<outcome>, %o<by>, %o<judgeKind>) ~ $on, $tone),
         ((%o<note> // '') ne '' ?? ('why', %o<note>, 'dim') !! Any),
         ((%o<judge> ~~ Associative) && (%judge<met> // []) ?? ('met', @(%judge<met> // []).join('; '), 'ok') !! Any),
@@ -293,17 +322,21 @@ my sub said-since-rows(%o) {
             ?? ('not met', @(%judge<unmet> // []).join('; '), 'wait')
             !! Any),
         ((%o<judge> ~~ Associative) && (%judge<rework> // '') ne '' ?? ('rework', %judge<rework>, 'wait') !! Any),
-        ('', KEPT-BESIDE-THE-RECEIPT, 'dim'),
+        ('', phrase('run.evidence.kept-beside-the-receipt'), 'dim'),
     ];
 }
 
 my sub signature-rows(%sg) {
     [ do given %sg<state> // 'none' {
-        when 'verified'         { ('signed', it-holds-under-this-key(%sg<keyId>), 'ok') }
-        when 'signed-elsewhere' {
-            ('signed', signed-by-a-key-not-held-here(%sg<keyId>), 'wait')
+        when 'verified'         {
+            ('signed', phrase('run.evidence.it-holds-under-this-key', key-id => %sg<keyId>), 'ok')
         }
-        when 'broken'           { ('signed', the-signature-does-not-hold(%sg<why>), 'bad') }
-        default                 { ('unsigned', NO-KEY-SIGNED-IT, 'dim') }
-    }, ('', WHAT-A-SIGNATURE-SAYS, 'dim') ];
+        when 'signed-elsewhere' {
+            ('signed', phrase('run.evidence.signed-by-a-key-not-held-here', key-id => %sg<keyId>), 'wait')
+        }
+        when 'broken'           {
+            ('signed', phrase('run.evidence.the-signature-does-not-hold', why => %sg<why>), 'bad')
+        }
+        default                 { ('unsigned', phrase('run.evidence.no-key-signed-it'), 'dim') }
+    }, ('', phrase('run.evidence.what-a-signature-says'), 'dim') ];
 }

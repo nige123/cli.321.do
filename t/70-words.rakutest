@@ -43,6 +43,7 @@ my %shelf =
         'greeting.hello'  => 'Hello, {name}.',
         'greeting.colour' => 'the color {shade}',
         'greeting.runs'   => %( one => '{n} run going', other => '{n} runs going' ),
+        'greeting.waits'  => %( zero => 'nobody waits', one => '{n} waits', other => '{n} wait' ),
         'greeting.lines'  => ('321 {word}', '', 'and no more'),
     ),
     'en-gb/greeting' => %( 'greeting.colour' => 'the colour {shade}' ),
@@ -67,6 +68,8 @@ subtest 'a dictionary: a key, said in the language asked for' => {
     is speaking('en').phrase('greeting.runs', %( n => 1 )), '1 run going', 'a counted sentence: one';
     is speaking('en').phrase('greeting.runs', %( n => 0 )), '0 runs going', 'none, as English counts';
     is speaking('fr').phrase('greeting.runs', %( n => 0 )), '0 exécution en cours', 'and as French does';
+    is speaking('en').phrase('greeting.waits', %( n => 0 )), 'nobody waits', 'none, where none has words of its own';
+    is speaking('en').phrase('greeting.waits', %( n => 2 )), '2 wait', 'and many beside it';
     is-deeply speaking('en').phrases('greeting.lines', %( word => 'tui' )), ('321 tui', '', 'and no more'), 'lines said together';
     is-deeply speaking('en').slots-at('greeting.runs'), ('n',), 'the slots a key takes';
     ok speaking('fr').knows('greeting.colour'), 'a key is known where a fallback has it';
@@ -120,12 +123,29 @@ sub what-the-code-asks(--> List) {
         my $source = $file.slurp;
         for $source.match(/ <!after <[\w-]>> 'phrase' 's'? '(' /, :g) -> $call {
             my $text = the-call-from($source, $call.to);
-            my @keys  = $text.match(/ "'" ( <[a..z]> <[a..z 0..9 -]>* [ '.' <[a..z 0..9 -]>+ ]+ ) "'" /, :g).map({ ~.[0] });
+            my @keys  = the-key-asked-for($text).match(/ "'" ( <[a..z]> <[a..z 0..9 -]>* [ '.' <[a..z 0..9 -]>+ ]+ ) "'" /, :g).map({ ~.[0] });
             my @given = $text.match(/ [ ':' '$'? ( <[a..z]> <[a..z 0..9 -]>* ) ] | [ ( <[a..z]> <[a..z 0..9 -]>* ) \s* '=>' ] /, :g).map({ ~(.[0] // .[1]) });
             @asked.push(%( file => in-the-repo($file), :@keys, :@given ));
         }
     }
     @asked.List;
+}
+
+#| The first thing a call gives is its key, or a choice between two: what
+#| follows the first comma outside brackets and quotes is the values, and
+#| a value may be a file's name with a dot in it.
+sub the-key-asked-for(Str $call --> Str) {
+    my $depth = 0;
+    my $quote = '';
+    for ^$call.chars -> $at {
+        my $c = $call.substr($at, 1);
+        if $quote ne ''               { $quote = '' if $c eq $quote }
+        elsif $c eq "'" | '"'         { $quote = $c }
+        elsif $c eq '(' | '[' | '{'   { $depth++ }
+        elsif $c eq ')' | ']' | '}'   { $depth-- }
+        elsif $c eq ',' && $depth == 0 { return $call.substr(0, $at) }
+    }
+    $call;
 }
 
 #| Each catalogue module under lib/Do321/Words: its language and part,

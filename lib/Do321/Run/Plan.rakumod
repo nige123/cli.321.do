@@ -22,7 +22,7 @@ use Do321::Protocol::Shape;
 use Do321::Harness::Adapter;
 use Do321::Harness::Registry;
 use Do321::Harness::Models;
-use Do321::Run::Plan::Words;
+use Do321::Words;
 
 constant SCHEMA-EXECUTION-PLAN is export = 'execution-plan.v1';
 
@@ -51,19 +51,22 @@ sub fit-harness(Adapter $a, Str $tier, Str $effort, Str $named, @models --> List
     my @providers = @(%m<providers> // []);
     my @notes;
     unless @providers {
-        return (Model, '', @notes, it-runs-no-model($named)) if $named ne '';
+        return (Model, '', @notes, phrase('run.plan.it-runs-no-model', :$named)) if $named ne '';
         return (Model, '', @notes, '');
     }
     my @reach = models-for(@models, @providers).grep({ .access eq (%m<access> // '') });
     my $model = Model;
     if $named ne '' {
         $model = find-model(@reach, $named);
-        return (Model, '', @notes, it-cannot-reach-the-model($named, @providers)) without $model;
-        return (Model, '', @notes, IT-TAKES-NO-MODEL-FOR-ONE-RUN) unless %m<sets-model> || $model.flag eq '';
+        return (Model,
+            '', @notes,
+            phrase('run.plan.it-cannot-reach-the-model', :$named, providers => @providers.join(', '))) without $model;
+        return (Model, '', @notes, phrase('run.plan.it-takes-no-model-for-one-run'))
+            unless %m<sets-model> || $model.flag eq '';
     }
     elsif $tier ne '' {
         $model = model-of-the-class(@reach, $tier, $a, @notes);
-        return (Model, '', @notes, NO-MODEL-IS-KNOWN-FOR-IT) without $model;
+        return (Model, '', @notes, phrase('run.plan.no-model-is-known-for-it')) without $model;
         $model = Model unless %m<sets-model> || $model.flag eq '';
     }
     my $given = $effort ne '' ?? effort-to-give(%m, $model, $effort, @notes) !! '';
@@ -78,7 +81,9 @@ my sub model-of-the-class(@reach, Str $tier, Adapter $a, @notes) {
     return $model with $model;
     # the nearest class above, so the work is not under-served; then below
     $model = @reach.grep({ tier-rank(.tier) > $want }).head // @reach.grep({ tier-rank(.tier) < $want }).tail // Model;
-    @notes.push(another-model-stands-in($tier, harness-word($a.name), $model.label, $model.tier))
+    @notes.push(phrase('run.plan.another-model-stands-in',
+        :$tier, harness => harness-word($a.name), model => $model.label,
+        its-tier => $model.tier))
         with $model;
     $model;
 }
@@ -90,8 +95,8 @@ my sub effort-to-give(%m, $model, Str $effort, @notes) {
     return $effort if @can.first($effort);
     my $given = @can.grep({ effort-rank($_) <= effort-rank($effort) }).tail // '';
     @notes.push($given ne ''
-        ?? a-lower-effort-is-used($effort, $given)
-        !! EFFORT-CANNOT-BE-SET-THERE);
+        ?? phrase('run.plan.a-lower-effort-is-used', asked => $effort, :$given)
+        !! phrase('run.plan.effort-cannot-be-set-there'));
     $given;
 }
 
@@ -187,7 +192,7 @@ sub procedure-plan(Adapter $a --> Hash) is export {
         schema         => SCHEMA-EXECUTION-PLAN,
         harness        => $a.name,
         harnessVersion => $a.detect.version,
-        reasons        => [A-PROCEDURE-USES-NO-MODEL]);
+        reasons        => [phrase('run.plan.a-procedure-uses-no-model')]);
     %plan<planDigest> = plan-digest(%plan);
     %plan;
 }
@@ -210,13 +215,13 @@ sub escalate-plan(%plan, Adapter $a, @models, Int $attempt, Str $why --> Str) is
     my $to = plan-words(%plan);
     return '' if $to eq $from;
     %plan<escalated> = [ |@done, doc('PlanEscalation', :$attempt, :$from, :$to, :$why) ];
-    from-one-to-the-next($from, $to);
+    phrase('run.plan.from-one-to-the-next', :$from, :$to);
 }
 
 #| The configuration in a few words, for a person: model, then effort.
 sub plan-words(%plan --> Str) is export {
     my @w;
     @w.push(%plan<modelName>) if (%plan<modelName> // '') ne '';
-    @w.push(at-this-effort(%plan<effort>)) if (%plan<effort> // '') ne '';
-    @w ?? @w.join(', ') !! THE-HARNESS-OWN-MODEL;
+    @w.push(phrase('run.plan.at-this-effort', effort => %plan<effort>)) if (%plan<effort> // '') ne '';
+    @w ?? @w.join(', ') !! phrase('run.plan.the-harness-own-model');
 }

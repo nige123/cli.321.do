@@ -20,7 +20,7 @@ unit module Do321::Protocol::Shape;
 #| ptr:<Type>, list:<Type>, map:<Type>; a trailing ? is omitempty.
 
 use Do321::JSON;
-use Do321::Protocol::Words;
+use Do321::Words;
 
 class X::Do321::Protocol::Shape is Exception {
     has Str $.message;
@@ -237,7 +237,7 @@ define 'HistoryLine', ( kind => 'str', package => 'ptr:WorkPackage?', directive 
 
 #| The field names a shape declares, in order (for the schema tests).
 sub shape-fields(Str $type --> List) is export {
-    shape-error(no-shape-named($type)) unless %TYPES{$type}:exists;
+    shape-error(phrase('protocol.no-shape-named', :$type)) unless %TYPES{$type}:exists;
     %TYPES{$type}.List.map(*.key).List;
 }
 
@@ -268,9 +268,10 @@ sub json-type(Any $v --> Str) {
 #| throws X::Do321::Protocol::Shape; scalars and nested structs are always present
 #| afterwards, lists and maps only when given.  Idempotent.
 sub load(Str $type, Any $data, Str :$path = $type --> Hash) is export {
-    shape-error(no-shape-named($type)) unless %TYPES{$type}:exists;
+    shape-error(phrase('protocol.no-shape-named', :$type)) unless %TYPES{$type}:exists;
     my @fields = %TYPES{$type}.List;
-    shape-error(cannot-unmarshal-into(json-type($data), $path)) unless $data ~~ Associative || !$data.defined;
+    shape-error(phrase('protocol.cannot-unmarshal-into', found => json-type($data), where => $path))
+        unless $data ~~ Associative || !$data.defined;
     my %in = $data.defined ?? %($data) !! %();
     my %out;
     for @fields -> $field {
@@ -296,53 +297,77 @@ sub a-field-of-its-kind(Str $kind, Str $sub, $v, Str $here, Str $spec) {
         when 'bool' { return a-bool($v, $here) }
         when 'strs' { return some-strings($v, $here) }
         when 'anys' {
-            shape-error(cannot-unmarshal-as(json-type($v), $here, '[]interface')) unless $v ~~ Positional;
+            shape-error(phrase('protocol.cannot-unmarshal-as',
+                found => json-type($v), where => $here,
+                go-type => '[]interface'))
+                unless $v ~~ Positional;
             return [ |@$v ];   # Raku++: [ @$v ] nests
         }
         when 'any'  {
-            shape-error(cannot-unmarshal-as(json-type($v), $here, 'map')) unless $v ~~ Associative;
+            shape-error(phrase('protocol.cannot-unmarshal-as',
+                found => json-type($v), where => $here,
+                go-type => 'map'))
+                unless $v ~~ Associative;
             return %( $v );
         }
         when 'map'  { return a-map($sub, $v, $here) }
         when 'obj' | 'ptr' { return load($sub, $v, :path($here)) }
         when 'list' {
-            shape-error(cannot-unmarshal-as(json-type($v), $here, '[]' ~ $sub)) unless $v ~~ Positional;
+            shape-error(phrase('protocol.cannot-unmarshal-as',
+                found => json-type($v), where => $here,
+                go-type => '[]' ~ $sub))
+                unless $v ~~ Positional;
             return [ @$v.kv.map(-> $i, $e { load($sub, $e, :path("$here\[$i]")) }) ];
         }
-        default { shape-error(bad-spec-for($spec, $here)) }
+        default { shape-error(phrase('protocol.bad-spec-for', :$spec, where => $here)) }
     }
 }
 
 sub a-string($v, Str $here) {
     return '' unless $v.defined;
     return $v if $v ~~ Str;
-    shape-error(cannot-unmarshal-as(json-type($v), $here, 'string'));
+    shape-error(phrase('protocol.cannot-unmarshal-as',
+        found => json-type($v), where => $here,
+        go-type => 'string'));
 }
 
 sub an-int($v, Str $here) {
     return 0 unless $v.defined;
     return $v if $v ~~ Int;
     return $v.Int if $v ~~ Numeric && $v == $v.Int;
-    shape-error(cannot-unmarshal-as(json-type($v), $here, 'int'));
+    shape-error(phrase('protocol.cannot-unmarshal-as',
+        found => json-type($v), where => $here,
+        go-type => 'int'));
 }
 
 sub a-number($v, Str $here) {
     return 0 unless $v.defined;
     return $v if $v ~~ Numeric && $v !~~ Bool;
-    shape-error(cannot-unmarshal-as(json-type($v), $here, 'float64'));
+    shape-error(phrase('protocol.cannot-unmarshal-as',
+        found => json-type($v), where => $here,
+        go-type => 'float64'));
 }
 
 sub a-bool($v, Str $here) {
     return False unless $v.defined;
     return $v if $v ~~ Bool;
-    shape-error(cannot-unmarshal-as(json-type($v), $here, 'bool'));
+    shape-error(phrase('protocol.cannot-unmarshal-as',
+        found => json-type($v), where => $here,
+        go-type => 'bool'));
 }
 
 sub some-strings($v, Str $here --> Array) {
-    shape-error(cannot-unmarshal-as(json-type($v), $here, '[]string')) unless $v ~~ Positional;
+    unless $v ~~ Positional {
+        shape-error(phrase('protocol.cannot-unmarshal-as',
+            found => json-type($v), where => $here,
+            go-type => '[]string'));
+    }
     my @l;
     for @$v.kv -> $i, $e {
-        shape-error(cannot-unmarshal-as(json-type($e), "$here\[$i]", 'string')) unless $e ~~ Str;
+        shape-error(phrase('protocol.cannot-unmarshal-as',
+            found => json-type($e), where => "$here\[$i]",
+            go-type => 'string'))
+            unless $e ~~ Str;
         @l.push($e);
     }
     @l;
@@ -350,11 +375,18 @@ sub some-strings($v, Str $here --> Array) {
 
 #| A map whose values are strings, or documents of the shape it names.
 sub a-map(Str $sub, $v, Str $here --> Hash) {
-    shape-error(cannot-unmarshal-as(json-type($v), $here, 'map')) unless $v ~~ Associative;
+    unless $v ~~ Associative {
+        shape-error(phrase('protocol.cannot-unmarshal-as',
+            found => json-type($v), where => $here,
+            go-type => 'map'));
+    }
     my %m;
     for $v.kv -> $k, $e {
         if $sub ne 'str' { %m{$k} = load($sub, $e, :path("$here.$k")); next }
-        shape-error(cannot-unmarshal-as(json-type($e), "$here.$k", 'string')) unless $e ~~ Str;
+        shape-error(phrase('protocol.cannot-unmarshal-as',
+            found => json-type($e), where => "$here.$k",
+            go-type => 'string'))
+            unless $e ~~ Str;
         %m{$k} = $e;
     }
     %m;
@@ -379,7 +411,7 @@ sub empty-scalar($kind, $v --> Bool) {
 #| The plain data Go's encoding/json would emit for a document of the
 #| named shape: an Ordered of the struct's fields, omitempty applied.
 sub marshal(Str $type, Any $doc --> Ordered) is export {
-    shape-error(no-shape-named($type)) unless %TYPES{$type}:exists;
+    shape-error(phrase('protocol.no-shape-named', :$type)) unless %TYPES{$type}:exists;
     my @fields = %TYPES{$type}.List;
     my %in = $doc.defined ?? %($doc) !! %();
     my @pairs;

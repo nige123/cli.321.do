@@ -21,7 +21,7 @@ for modules-under($lib) -> $module {
 
 plan 2;
 
-ok %homes.elems > 500, "read {%homes.elems} exported constants";
+ok %homes.elems > 100, "read {%homes.elems} exported constants";
 
 my @shared = %homes.grep({ .value.elems > 1 }).sort(*.key).map({ "{.key}: {.value.join(', ')}" });
 is @shared.join("\n"), '', 'each exported constant has one home';

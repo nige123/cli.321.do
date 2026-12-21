@@ -9,6 +9,7 @@ use Do321::Learn::Measures;
 use Do321::Learn::Outcomes;
 use Do321::Learn::Words;
 use Do321::Settings;
+use Do321::Words;
 
 #| A lesson against the work it could have helped: the runs in its place
 #| that were given it, and comparable runs there that were not (the same
@@ -53,13 +54,14 @@ constant EVIDENCE is export = 'evidence';
 #| `refused`, with why, and nothing is written.
 sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
     return %() if $place eq '';
-    return %( skipped => ITS-OWN-WORD-TEACHES-NOTHING ) if self-judged(%o);
+    return %( skipped => phrase('learning.its-own-word-teaches-nothing') ) if self-judged(%o);
     return %() unless (%o<outcome> // '') eq 'corrected' | 'rejected';
     my $text = (%o<note> // '').Str.trim.subst(/\s+/, ' ', :g);
     return %() if $text eq '';
     # what went wrong with the request, the harness, the model or the
     # authority is not something the agent should be taught
-    return %( skipped => the-cause-was-not-the-agent(%o<cause>) ) if (%o<cause> // '') (elem) NOT-THE-AGENT;
+    return %( skipped => phrase('learning.the-cause-was-not-the-agent', cause => %o<cause>) )
+        if (%o<cause> // '') (elem) NOT-THE-AGENT;
     my $run = (%o<runId> // '').Str;
     return %() if $run eq '';
     my $existing = lessons($place).first({ ((.<provenance> // {})<fromOutcome> // '') eq $run });
@@ -176,15 +178,22 @@ sub judge-lesson(%l, @work --> Hash) is export {
     my $or = rate(%c<without><accepted>, $oj);
     my sub pct($r) { ($r * 100).round ~ '%' }
     my sub the-verdict(Str $verdict, Str $why) { %( :$verdict, figures => %f, :$why ) }
-    my $rates = accepted-with-it-against-without(pct($wr), $wj, pct($or), $oj);
-    return the-verdict('too-few', too-few-judged-runs-with-it($wj, MIN-SAMPLE)) if $wj < MIN-SAMPLE;
-    return the-verdict('contradicted', none-with-it-was-accepted($wj))
+    my $rates = phrase('learning.accepted-with-it-against-without',
+        with-rate => pct($wr), with-runs => $wj,
+        without-rate => pct($or), without-runs => $oj);
+    return the-verdict('too-few', phrase('learning.too-few-judged-runs-with-it', judged => $wj, needed => MIN-SAMPLE))
+        if $wj < MIN-SAMPLE;
+    return the-verdict('contradicted', phrase('learning.none-with-it-was-accepted', judged => $wj))
         if %c<with><accepted> == 0;
-    return the-verdict('no-baseline', too-few-judged-runs-without-it($oj, MIN-SAMPLE))
-        if $oj < MIN-SAMPLE;
+    if $oj < MIN-SAMPLE {
+        return the-verdict('no-baseline',
+            phrase('learning.too-few-judged-runs-without-it', judged => $oj, needed => MIN-SAMPLE));
+    }
     return the-verdict('contradicted', $rates) if $wr < $or;
-    return the-verdict('too-few', too-few-accepted-runs-with-it(%c<with><accepted>, MIN-SAMPLE))
-        if %c<with><accepted> < MIN-SAMPLE;
+    if %c<with><accepted> < MIN-SAMPLE {
+        return the-verdict('too-few',
+            phrase('learning.too-few-accepted-runs-with-it', accepted => %c<with><accepted>, needed => MIN-SAMPLE));
+    }
     the-verdict('supported', $rates);
 }
 

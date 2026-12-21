@@ -23,6 +23,7 @@ use Do321::Controller;
 use Do321::Harness::Adapter;
 use Do321::Controller::Exercised;
 use Do321::Harness::Enforcement::Words;
+use Do321::Words;
 
 constant PROTECT-AWARE    is export = 'aware';
 constant PROTECT-CHECKED  is export = 'checked';
@@ -58,10 +59,10 @@ sub levels-from(%operating, @answers --> List) is export {
 #| the truth about wiring 321 did not write and does not drive.
 sub legacy-does(Str $control --> Str) is export {
     given $control {
-        when CTRL-AUTHORITATIVE-CONTEXT { IT-DELIVERS-THE-CONTEXT }
-        when CTRL-FILESYSTEM-GUARD      { IT-REFUSES-ONE-EARLY-EDIT }
-        when CTRL-POST-RUN              { IT-REFUSES-ONE-UNREPORTED-TURN-END }
-        default                         { IT-IS-NOT-DRIVEN-BY-THIS-RUNTIME }
+        when CTRL-AUTHORITATIVE-CONTEXT { phrase('harness.enforcement.it-delivers-the-context') }
+        when CTRL-FILESYSTEM-GUARD      { phrase('harness.enforcement.it-refuses-one-early-edit') }
+        when CTRL-POST-RUN              { phrase('harness.enforcement.it-refuses-one-unreported-turn-end') }
+        default                         { phrase('harness.enforcement.it-is-not-driven-by-this-runtime') }
     }
 }
 
@@ -82,8 +83,14 @@ sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $works
     }
     my @levels = (%found && %found<available>) ?? levels-from(%operating, $controller.answers) !! ();
     say-how-approval-is-asked(@rows, %operating);
-    @warnings.unshift(cannot-be-driven-here($controller.name, %found<reason>)) if %found && !%found<available>;
-    @warnings.unshift(was-not-detected-here($adapter.name, $det.reason)) if %found && !$det.available;
+    if %found && !%found<available> {
+        @warnings.unshift(phrase('harness.enforcement.cannot-be-driven-here',
+            controller => $controller.name, reason => %found<reason>));
+    }
+    if %found && !$det.available {
+        @warnings.unshift(phrase('harness.enforcement.was-not-detected-here',
+            harness => $adapter.name, reason => $det.reason));
+    }
     %(
         schema     => 'enforcement.v1',
         harness    => $adapter.name,
@@ -101,7 +108,7 @@ sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $works
         levels     => [ |@levels ],
         headline   => headline(@levels),
         warnings   => @warnings,
-        note       => WHAT-A-STATUS-HOLDS,
+        note       => phrase('harness.enforcement.what-a-status-holds'),
     );
 }
 
@@ -137,12 +144,13 @@ my sub control-warnings(%row, Str $harness --> List) {
     my $strength = %row<harness>;
     my $wanted = %row<wanted>;
     my @w;
-    @w.push(is-not-available-in($label, $harness))
+    @w.push(phrase('harness.enforcement.is-not-available-in', control => $label, :$harness))
         if $strength eq STRENGTH-NONE && ($wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]));
-    @w.push(is-wired-the-old-way($label, legacy-does($c))) if %row<state> eq 'legacy';
+    @w.push(phrase('harness.enforcement.is-wired-the-old-way', control => $label, what-it-does => legacy-does($c)))
+        if %row<state> eq 'legacy';
     # Telling is all a context ever is, in any harness, so that one needs
     # no warning; a guard or an end check that can only advise does.
-    @w.push(only-advises-in($label, $harness))
+    @w.push(phrase('harness.enforcement.only-advises-in', control => $label, :$harness))
         if $wanted && $strength eq STRENGTH-ADVISES && $c ne CTRL-AUTHORITATIVE-CONTEXT;
     @w.List;
 }
@@ -178,7 +186,8 @@ sub with-exercised(%s, %x --> Hash) is export {
     return %s unless %x;
     %s<exercised> = %x;
     my $u = %x<unansweredSince> // 0;
-    %s<warnings>.push(hook-calls-could-not-reach($u, %s<controller>)) if $u > 0;
+    %s<warnings>.push(phrase('harness.enforcement.hook-calls-could-not-reach', n => $u, controller => %s<controller>))
+        if $u > 0;
     %s;
 }
 
@@ -240,7 +249,7 @@ sub what-came-of-the-install(%s, $action is copy, Str $error, @legacy, @can, Boo
     %s<mode> = $advisory ?? 'advisory' !! 'full';
     if $error eq '' && @missing {
         %s<action> = 'failed';
-        %s<error> = still-not-wired-after-installing(@missing);
+        %s<error> = phrase('harness.enforcement.still-not-wired-after-installing', controls => @missing.join(', '));
     }
     %s;
 }
@@ -258,9 +267,9 @@ sub remove-enforcement(Adapter $adapter, Controller $controller, IO::Path $works
 sub status-lines(%s --> List) is export {
     my @l;
     unless %s<applies> {
-        @l.push(no-controller-in-this-project(%s<controller>.uc));
+        @l.push(phrase('harness.enforcement.no-controller-in-this-project', controller => %s<controller>.uc));
         @l.push(the-harness-is(%s<harness>, detected => %s<detected>));
-        @l.push(NOTHING-TO-ENFORCE);
+        @l.push(phrase('harness.enforcement.nothing-to-enforce'));
         return @l.List;
     }
     @l.push(the-project-has(%s<controller>.uc, %s<subject>, driven => %s<available>));
@@ -272,14 +281,16 @@ sub status-lines(%s --> List) is export {
     }
     @l.push('');
     @l.push(effective-enforcement(%s<headline>, @(%s<levels> // [])));
-    @l.push(checks-run(exercised-row(%s<exercised>))) if %s<exercised>;
+    @l.push(phrase('harness.enforcement.checks-run', what-they-did => exercised-row(%s<exercised>))) if %s<exercised>;
     if @(%s<legacy> // []) {
-        @l.push(managed-by-legacy-wiring(%s<controller>.uc, %s<wiring>));
+        @l.push(phrase('harness.enforcement.managed-by-legacy-wiring',
+            controller => %s<controller>.uc, wiring => %s<wiring>));
         my $what-it-does = @(%s<legacy> // []).map({ legacy-does($_) }).join('; ');
-        @l.push(what-the-legacy-wiring-does(%s<legacyMode> // 'advisory', $what-it-does));
-        @l.push(how-to-adopt-the-legacy-wiring(%s<controller>));
+        @l.push(phrase('harness.enforcement.what-the-legacy-wiring-does',
+            mode => %s<legacyMode> // 'advisory', :$what-it-does));
+        @l.push(phrase('harness.enforcement.how-to-adopt-the-legacy-wiring', controller => %s<controller>));
     }
-    elsif (%s<managedBy> // '') eq '321' { @l.push(MANAGED-BY-THIS-RUNTIME) }
+    elsif (%s<managedBy> // '') eq '321' { @l.push(phrase('harness.enforcement.managed-by-this-runtime')) }
     if %s<warnings> { @l.push(''); @l.push('Warning:'); @l.push("  $_") for @(%s<warnings> // []) }
     @l.List;
 }
@@ -288,14 +299,22 @@ sub status-lines(%s --> List) is export {
 #| and how.
 my sub what-a-control-is-here(%c --> Str) {
     if %c<control> eq CTRL-HUMAN-APPROVAL && %c<harness> ne STRENGTH-NONE {
-        return %c<state> eq 'through the guards' ?? A-GUARD-ASKS-THE-PERSON !! IT-IS-NOT-INSTALLED;
+        return %c<state> eq 'through the guards'
+            ?? phrase('harness.enforcement.a-guard-asks-the-person')
+            !! phrase('harness.enforcement.it-is-not-installed');
     }
-    return (%c<harness> eq STRENGTH-NONE ?? IT-CANNOT-HOLD-HERE !! AVAILABLE-AND-NOT-USED) unless %c<wanted>;
-    return IT-CANNOT-HOLD-HERE if %c<state> eq 'unavailable';
-    return OLD-WIRING-STILL-ACTIVE if %c<state> eq 'legacy';
-    return IT-IS-NOT-INSTALLED unless %c<state> eq 'installed';
-    return THE-AGENT-IS-TOLD if %c<control> eq CTRL-AUTHORITATIVE-CONTEXT;
-    %c<harness> eq STRENGTH-ADVISES ?? IT-ONLY-ADVISES-HERE !! IT-HOLDS-HERE;
+    unless %c<wanted> {
+        return (%c<harness> eq STRENGTH-NONE
+            ?? phrase('harness.enforcement.it-cannot-hold-here')
+            !! phrase('harness.enforcement.available-and-not-used'));
+    }
+    return phrase('harness.enforcement.it-cannot-hold-here') if %c<state> eq 'unavailable';
+    return phrase('harness.enforcement.old-wiring-still-active') if %c<state> eq 'legacy';
+    return phrase('harness.enforcement.it-is-not-installed') unless %c<state> eq 'installed';
+    return phrase('harness.enforcement.the-agent-is-told') if %c<control> eq CTRL-AUTHORITATIVE-CONTEXT;
+    %c<harness> eq STRENGTH-ADVISES
+        ?? phrase('harness.enforcement.it-only-advises-here')
+        !! phrase('harness.enforcement.it-holds-here');
 }
 
 #| One row for a person: the harness, its level, and what that level is
@@ -304,28 +323,31 @@ my sub what-a-control-is-here(%c --> Str) {
 #| delivered, never enforced; old wiring holds one edit and checks no
 #| action.
 sub verdict(%s --> Str) is export {
-    return NO-IZ4-NOTHING-TO-ENFORCE unless %s<applies>;
+    return phrase('harness.enforcement.no-iz4-nothing-to-enforce') unless %s<applies>;
     my %st = %s<controls>.map({ .<control> => .<state> });
     my %hs = %s<controls>.map({ .<control> => .<harness> });
     my @c;
-    @c.push: (%st{CTRL-AUTHORITATIVE-CONTEXT} // '') eq 'installed' | 'legacy' ?? CONTEXT-DELIVERED !! NO-CONTEXT;
+    @c.push: (%st{CTRL-AUTHORITATIVE-CONTEXT} // '') eq 'installed' | 'legacy'
+        ?? phrase('harness.enforcement.context-delivered')
+        !! phrase('harness.enforcement.no-context');
     my $fs = (%st{CTRL-FILESYSTEM-GUARD} // '') eq 'installed' && %hs{CTRL-FILESYSTEM-GUARD} eq STRENGTH-ENFORCES;
     my $sh = (%st{CTRL-SHELL-GUARD} // '') eq 'installed' && %hs{CTRL-SHELL-GUARD} eq STRENGTH-ENFORCES;
-    @c.push: $fs && $sh ?? EDITS-AND-SHELL-HELD
-          !! $fs ?? EDITS-HELD-SHELL-NOT
-          !! $sh ?? SHELL-HELD-EDITS-NOT
-          !! (%st{CTRL-FILESYSTEM-GUARD} // '') eq 'legacy' ?? ONE-EDIT-HELD-NO-ACTION-CHECKED
-          !! NO-ACTION-CHECKED;
+    @c.push: $fs && $sh ?? phrase('harness.enforcement.edits-and-shell-held')
+          !! $fs ?? phrase('harness.enforcement.edits-held-shell-not')
+          !! $sh ?? phrase('harness.enforcement.shell-held-edits-not')
+          !! (%st{CTRL-FILESYSTEM-GUARD} // '') eq 'legacy'
+              ?? phrase('harness.enforcement.one-edit-held-no-action-checked')
+          !! phrase('harness.enforcement.no-action-checked');
     @c.push: do given %st{CTRL-POST-RUN} // '' {
-        when 'installed' { THE-TURN-END-CHECKED }
-        when 'legacy'    { A-REPORT-DEMANDED-AT-TURN-END }
-        default          { THE-TURN-END-UNCHECKED }
+        when 'installed' { phrase('harness.enforcement.the-turn-end-checked') }
+        when 'legacy'    { phrase('harness.enforcement.a-report-demanded-at-turn-end') }
+        default          { phrase('harness.enforcement.the-turn-end-unchecked') }
     };
-    my $lead = !%s<available> ?? NONE-IZ4-NOT-DRIVEN
-        !! %s<headline>.lc ~ (@(%s<legacy> // []) ?? BY-OLD-WIRING !! '');
+    my $lead = !%s<available> ?? phrase('harness.enforcement.none-iz4-not-driven')
+        !! %s<headline>.lc ~ (@(%s<legacy> // []) ?? phrase('harness.enforcement.by-old-wiring') !! '');
     my $n = @(%s<warnings> // []).elems;
-    my $tail = (%s<detected> ?? '' !! HARNESS-NOT-DETECTED-HERE)
-             ~ ($n ?? warnings-to-read($n) !! '');
+    my $tail = (%s<detected> ?? '' !! phrase('harness.enforcement.harness-not-detected-here'))
+             ~ ($n ?? phrase('harness.enforcement.warnings-to-read', :$n) !! '');
     # then what happened: when the controller last answered here, or the
     # calls that could not reach it
     "$lead: {@c.join(', ')}{exercised-words(%s<exercised> // %(), :controller(%s<controller>))}$tail";

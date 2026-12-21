@@ -42,6 +42,7 @@ use Do321::Run::Tool;
 use Do321::Harness::Adapter;
 use Do321::Harness::Reading;
 use Do321::Harness::Words;
+use Do321::Words;
 
 #| The sandbox that confines a grant set exactly, or '' when none does.
 sub codex-sandbox(@grants --> Str) is export {
@@ -56,11 +57,13 @@ sub codex-sandbox(@grants --> Str) is export {
 #| Why Codex cannot hold an agent to exactly these grants, or ''.
 sub codex-cannot-hold(@grants --> Str) is export {
     my %g = @grants.map({ $_ => True });
-    return ITS-SANDBOX-HAS-NO-NETWORK if %g{CAP-NET-FETCH};
+    return phrase('harness.its-sandbox-has-no-network') if %g{CAP-NET-FETCH};
     my @known = CAP-REPO-READ, CAP-REPO-WRITE, CAP-FILES-READ, CAP-FILES-WRITE, CAP-SHELL-RUN, CAP-MODEL-TEXT;
-    if %g.keys.sort.first({ $_ !(elem) @known }) -> $c { return it-has-no-way-to-hold($c) }
+    if %g.keys.sort.first({ $_ !(elem) @known }) -> $c {
+        return phrase('harness.it-has-no-way-to-hold', capability => $c)
+    }
     my $files = %g{CAP-REPO-READ} || %g{CAP-REPO-WRITE} || %g{CAP-FILES-READ} || %g{CAP-FILES-WRITE};
-    return IT-READS-ONLY-THROUGH-ITS-SHELL if $files && !%g{CAP-SHELL-RUN};
+    return phrase('harness.it-reads-only-through-its-shell') if $files && !%g{CAP-SHELL-RUN};
     '';
 }
 
@@ -196,7 +199,7 @@ class CodexStream is export {
                 self!count-the-tokens($ev<usage>);
             }
             when 'turn.failed' {
-                $!failure = str-of(($ev<error> // {})<message>) || THE-TURN-FAILED;
+                $!failure = str-of(($ev<error> // {})<message>) || phrase('harness.the-turn-failed');
             }
             when 'error' {
                 # Codex says when it retries; that is a notice, not the end
@@ -271,7 +274,7 @@ class Codex does Adapter is export {
 
     method name(--> Str) { 'codex' }
     method label(--> Str) { 'Codex' }
-    method note(--> Str) { WHAT-CODEX-IS }
+    method note(--> Str) { phrase('harness.what-codex-is') }
 
     method !binary(--> Str) { $!binary ne '' ?? $!binary !! 'codex' }
     method executable(--> Str) {
@@ -297,7 +300,7 @@ class Codex does Adapter is export {
         my $l = try run $path.Str, 'login', 'status', :out, :err;
         if $l.defined {
             $l.out.slurp(:close); $l.err.slurp(:close);
-            return Detection.new(:$version, :reason(NOT-LOGGED-IN)) if $l.exitcode != 0;
+            return Detection.new(:$version, :reason(phrase('harness.not-logged-in'))) if $l.exitcode != 0;
         }
         Detection.new(:available, :$version);
     }
@@ -428,7 +431,7 @@ class Codex does Adapter is export {
     method !say-how-it-ended(Outcome $out, $doc, Str $failure, $completed, Int $exit, Str $err, Cancel $cancel) {
         if $cancel.done {
             $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
-            $out.summary = STOPPED-BEFORE-THE-HARNESS-FINISHED if $out.summary eq '';
+            $out.summary = phrase('harness.stopped-before-the-harness-finished') if $out.summary eq '';
         }
         elsif $failure ne '' {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
@@ -436,8 +439,8 @@ class Codex does Adapter is export {
         }
         elsif !$completed {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
-            $out.errors.push($exit != 0 ?? exited-with($exit, cap-tail($err, 2048))
-                                        !! EXITED-WITHOUT-FINISHING-ITS-TURN);
+            $out.errors.push($exit != 0 ?? phrase('harness.exited-with', :$exit, its-last-words => cap-tail($err, 2048))
+                                        !! phrase('harness.exited-without-finishing-its-turn'));
         }
         elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' {
             $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
@@ -506,7 +509,7 @@ class Codex does Adapter is export {
     method !did-not-start($e --> Outcome) {
         my $out = Outcome.new;
         $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
-        $out.errors.push(process-did-not-start('codex', $e.message));
+        $out.errors.push(phrase('harness.process-did-not-start', harness => 'codex', why => $e.message));
         $out;
     }
 }

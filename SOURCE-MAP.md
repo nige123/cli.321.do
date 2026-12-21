@@ -16,9 +16,9 @@ Keyed by what someone wants to change. Open the first file named.
 |---|---|---|---|
 | a command's name, its sub-words or its flags | `lib/Do321/CLI/Commands.rakumod`, then its own module under `lib/Do321/CLI/Command/` (the dispatch is `lib/Do321/CLI.rakumod`; the global options are `lib/Do321/CLI/Env.rakumod`) | `t/10-cli.rakutest`, `t/22-completion.rakutest` | `lib/Do321/CLI/Help.rakumod`, `docs/commands.md` |
 | a help screen | `lib/Do321/CLI/Help.rakumod` | `t/18-help.rakutest` | |
-| a sentence `321 packages` says (the first part moved to the dictionary) | its catalogue, `lib/Do321/Words/EN/Packages.rakumod`: a dotted key to a template with named slots; the code asks with `phrase('packages.no-such-word', word => ...)` | `t/70-words.rakutest`, and the tests of the command that says it | a key the code asks for and no catalogue has fails that test, and so does a slot the code never fills |
+| a sentence 321 says to a person: a refusal, a next step, a row's words | its part's catalogue under `lib/Do321/Words/EN/` (search for the words): a dotted key to a template with named slots; the code asks with `phrase('packages.no-such-word', word => ...)` | `t/70-words.rakutest`, and the tests of the module that says it | a key the code asks for and no catalogue has fails that test, and so does a slot the code never fills, or a sentence nobody asks for |
 | a part of 321 in another language, or English as one place says it | a new catalogue beside `lib/Do321/Words/EN/Packages.rakumod`, in a folder named for the language (`FR`, `EN-GB`) and holding only what differs, and its line in `lib/Do321/Words/Catalogues.rakumod` | `t/70-words.rakutest` | a key English does not have, or a slot English does not fill, fails that test; the person's language is `DO_321_LANG`, else the terminal's |
-| any other sentence 321 says: a refusal, a next step, a row's words | the `Words.rakumod` beside the module that says it (`lib/Do321/Trust/Words.rakumod` for `lib/Do321/Trust.rakumod`; Mission Control's are all in `lib/Do321/Deck/Words.rakumod`) | the tests of the module that says it | a constant's name is the sentence's own: `t/99-one-name-one-constant.rakutest` fails if two modules export one name |
+| which sentence is said, where there is a choice (one of several, a count, a mark) | the routine named for that moment in the `Words.rakumod` beside the module that says it (`lib/Do321/Trust/Words.rakumod` for `lib/Do321/Trust.rakumod`; Mission Control's are all in `lib/Do321/Deck/Words.rakumod`) | the tests of the module that says it | its pieces are keys in the part's catalogue; a key is written out where it is asked for, so `t/70-words.rakutest` can find it |
 | a new command | a module under `lib/Do321/CLI/Command/`, one arm in `routine-for` in `lib/Do321/CLI.rakumod`, its line in `lib/Do321/CLI/Commands.rakumod` | `t/22-completion.rakutest`, `t/98-starts-light.rakutest` | `lib/Do321/CLI/Help.rakumod`, `lib/Do321/CLI/Complete.rakumod` |
 | how 321 paces itself or how much it holds: a timeout, a limit, a size, the welcome's timing | `lib/Do321/Settings.rakumod` | the tests of the module that uses the number | |
 | how every screen looks: title, rows, next step, marks | `lib/Do321/Screen/Look.rakumod`, `lib/Do321/Screen.rakumod` | `t/21-screen.rakutest` | `tools/snapshot-screens` |
@@ -68,64 +68,58 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Async.rakumod` | the two concurrency primitives the runtime is built on |
 | `lib/Do321/Bench.rakumod` | the benchmark: the same work from the same start, compared |
 | `lib/Do321/Bench/Terrain.rakumod` | what an agent is told of earlier work, measured without a model |
-| `lib/Do321/Bench/Terrain/Words.rakumod` | what the offline measurement of Terrain says: the title of its table and the words to read it by |
-| `lib/Do321/Bench/Words.rakumod` | what the benchmark says: a task or arm that is not well made, the history an arm is told, the reports of results and of harness versions |
+| `lib/Do321/Bench/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Bench.rakumod` |
 | `lib/Do321/CLI.rakumod` | the front door: which command was asked for, and the module that answers it |
 | `lib/Do321/CLI/AgentNamed.rakumod` | loading the agent a person named, and its byline |
 | `lib/Do321/CLI/Command/Agent.rakumod` | 321 AGENT REQUEST, a run typed by hand |
 | `lib/Do321/CLI/Command/Agents.rakumod` | 321 agents, whois and an agent profile; built-in packages |
-| `lib/Do321/CLI/Command/Agents/Words.rakumod` | what `321 agents` and `321 whois` say around the package's own words |
+| `lib/Do321/CLI/Command/Agents/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Agents.rakumod` |
 | `lib/Do321/CLI/Command/Commands.rakumod` | 321 commands, and slash words from a harness |
-| `lib/Do321/CLI/Command/Commands/Words.rakumod` | what `321 commands` says, and a slash word at the shell that cannot be carried out |
+| `lib/Do321/CLI/Command/Commands/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Commands.rakumod` |
 | `lib/Do321/CLI/Command/Controller.rakumod` | 321 controller |
-| `lib/Do321/CLI/Command/Controller/Words.rakumod` | what `321 iz4 install`, `status` and `remove` say: refusals, adopted wiring, the next step, all wired |
+| `lib/Do321/CLI/Command/Controller/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Controller.rakumod` |
 | `lib/Do321/CLI/Command/Doctor.rakumod` | 321 doctor |
-| `lib/Do321/CLI/Command/Doctor/Words.rakumod` | what `321 doctor` says: the adapters, the tools, iz4, trust and what next |
 | `lib/Do321/CLI/Command/Harness.rakumod` | 321 harness |
 | `lib/Do321/CLI/Command/Help.rakumod` | 321 help, the command |
 | `lib/Do321/CLI/Command/Hook.rakumod` | 321 hook, the seam a harness calls |
-| `lib/Do321/CLI/Command/Hook/Words.rakumod` | what `321 hook` says of its own: the reason kept with a verdict, and work that went unchecked |
 | `lib/Do321/CLI/Command/Hooks.rakumod` | 321 hooks |
 | `lib/Do321/CLI/Command/Issuers.rakumod` | 321 issuers |
-| `lib/Do321/CLI/Command/Issuers/Words.rakumod` | what `321 issuers` says: the list, trusting one, its keys, a refresh, and forget, suspend and resume |
+| `lib/Do321/CLI/Command/Issuers/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Issuers.rakumod` |
 | `lib/Do321/CLI/Command/Key.rakumod` | 321 key and 321 version |
 | `lib/Do321/CLI/Command/Lessons.rakumod` | 321 lessons |
-| `lib/Do321/CLI/Command/Lessons/Words.rakumod` | what `321 lessons` says: the list, adding, the evidence for one, keeping, reverting, removing, and its refusals |
+| `lib/Do321/CLI/Command/Lessons/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Lessons.rakumod` |
 | `lib/Do321/CLI/Command/Log.rakumod` | 321 log |
 | `lib/Do321/CLI/Command/Mission.rakumod` | when the full screen is wanted, and opening Mission Control |
 | `lib/Do321/CLI/Command/Models.rakumod` | 321 models, choose, and the harness notes |
-| `lib/Do321/CLI/Command/Models/Words.rakumod` | what `321 models`, `321 choose` and the `321 harness` notes, advice and versions say |
+| `lib/Do321/CLI/Command/Models/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Models.rakumod` |
 | `lib/Do321/CLI/Command/Operations.rakumod` | 321 operations: the dispatch, and list, new, use and show |
 | `lib/Do321/CLI/Command/Operations/Answer.rakumod` | how an operations, reports or issuers command takes its options and says its answer |
 | `lib/Do321/CLI/Command/Operations/Dossier.rakumod` | 321 operations dossier |
-| `lib/Do321/CLI/Command/Operations/Dossier/Words.rakumod` | what `321 operations dossier` says: what a step would be told, and what the dossier weighed |
 | `lib/Do321/CLI/Command/Operations/Links.rakumod` | 321 operations link, links, unlink, suspend and resume |
-| `lib/Do321/CLI/Command/Operations/Links/Words.rakumod` | what `321 operations link`, `links`, `unlink`, `suspend` and `resume` say |
+| `lib/Do321/CLI/Command/Operations/Links/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
 | `lib/Do321/CLI/Command/Operations/Steps.rakumod` | 321 operations step |
-| `lib/Do321/CLI/Command/Operations/Steps/Words.rakumod` | what `321 operations step` says: what a new step needs, when it runs, and what to do next |
 | `lib/Do321/CLI/Command/Operations/Wake.rakumod` | 321 operations due, hold, release and wake |
-| `lib/Do321/CLI/Command/Operations/Wake/Words.rakumod` | what `321 operations due`, `hold`, `release` and `wake` say, and the report a sweep leaves on its step |
-| `lib/Do321/CLI/Command/Operations/Words.rakumod` | what `321 operations` says: the list, new, use and show, and their refusals |
+| `lib/Do321/CLI/Command/Operations/Wake/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
+| `lib/Do321/CLI/Command/Operations/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
 | `lib/Do321/CLI/Command/Packages.rakumod` | 321 packages |
 | `lib/Do321/CLI/Command/Receipt.rakumod` | 321 receipt |
-| `lib/Do321/CLI/Command/Receipt/Words.rakumod` | what `321 receipt` says: a run to show, a file verified or not |
+| `lib/Do321/CLI/Command/Receipt/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Receipt.rakumod` |
 | `lib/Do321/CLI/Command/Registry.rakumod` | 321 registry and 321 record |
-| `lib/Do321/CLI/Command/Registry/Words.rakumod` | what `321 registry` and `321 record` say: the copy here, the token, sharing, a record, and how long ago |
+| `lib/Do321/CLI/Command/Registry/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Registry.rakumod` |
 | `lib/Do321/CLI/Command/Reports.rakumod` | 321 reports |
-| `lib/Do321/CLI/Command/Reports/Words.rakumod` | what `321 reports` says: showing a report or a digest, the sweep, leaving a report, find, related and the check |
+| `lib/Do321/CLI/Command/Reports/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Reports.rakumod` |
 | `lib/Do321/CLI/Command/Run.rakumod` | 321 run --package |
 | `lib/Do321/CLI/Command/Skills.rakumod` | 321 skills |
-| `lib/Do321/CLI/Command/Skills/Words.rakumod` | what `321 skills` says: the lists, installing, making, always, publishing, checking, exporting, and its refusals |
+| `lib/Do321/CLI/Command/Skills/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Skills.rakumod` |
 | `lib/Do321/CLI/Command/Status.rakumod` | 321 status |
-| `lib/Do321/CLI/Command/Status/Words.rakumod` | what `321 status` says: how long ago, the workspace and its IZ4, agents, deploy, receipts, the last runs and the next step |
+| `lib/Do321/CLI/Command/Status/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Status.rakumod` |
 | `lib/Do321/CLI/Command/Terrain.rakumod` | 321 resources, operations, issuers, reports: the doors |
-| `lib/Do321/CLI/Command/Terrain/Words.rakumod` | what `321 resources` says: the list, one added, one removed |
 | `lib/Do321/CLI/Command/Trust.rakumod` | 321 trust |
-| `lib/Do321/CLI/Command/Trust/Words.rakumod` | what `321 trust` says: the trust file, a project's pins, the check, the network, how many runs at once, the policy in words |
+| `lib/Do321/CLI/Command/Trust/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Trust.rakumod` |
 | `lib/Do321/CLI/Command/Upgrade.rakumod` | 321 upgrade and completion |
-| `lib/Do321/CLI/Command/Upgrade/Words.rakumod` | what `321 upgrade` and `321 completion` say: where this 321 stands, what was replaced, usage errors |
+| `lib/Do321/CLI/Command/Upgrade/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Upgrade.rakumod` |
 | `lib/Do321/CLI/Command/Value.rakumod` | 321 value and 321 outcome |
-| `lib/Do321/CLI/Command/Value/Words.rakumod` | what `321 value` and `321 outcome` say: the totals, what was saved and what it rests on, the comparison, an outcome and what it taught |
+| `lib/Do321/CLI/Command/Value/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Value.rakumod` |
 | `lib/Do321/CLI/Commands.rakumod` | the command registry: everything 321 can be asked |
 | `lib/Do321/CLI/Complete.rakumod` | what a shell offers when somebody presses TAB |
 | `lib/Do321/CLI/Env.rakumod` | what every command is handed: Env, the global options, the home, trust and runner |
@@ -133,28 +127,25 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/CLI/Help.rakumod` | every help screen |
 | `lib/Do321/CLI/Interactions.rakumod` | 321's own record of how it is used |
 | `lib/Do321/CLI/Learnt.rakumod` | what the learning commands share: who, where, and the sums |
-| `lib/Do321/CLI/Learnt/Words.rakumod` | what the learning commands say alike: no repository here, how far back, and what a set of runs came to |
+| `lib/Do321/CLI/Learnt/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Learning.rakumod` |
 | `lib/Do321/CLI/Mission.rakumod` | the words of Mission Control: open it, start a run, orchestrate |
-| `lib/Do321/CLI/Mission/Words.rakumod` | what Mission Control's words say at the shell: tui, start, stop, restart, hold, resume, steer, harness can, orchestration |
+| `lib/Do321/CLI/Mission/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Mission.rakumod` |
 | `lib/Do321/CLI/Operator.rakumod` | the approval an operator command carries |
 | `lib/Do321/CLI/Package.rakumod` | how typed words become a work package |
-| `lib/Do321/CLI/Package/Words.rakumod` | why a run is refused before it starts: grants, network, resources, skills, step, output schema |
+| `lib/Do321/CLI/Package/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Loading.rakumod` |
 | `lib/Do321/CLI/Render.rakumod` | how a run and its receipt are printed |
-| `lib/Do321/CLI/Render/Words.rakumod` | what a run says on a person's screen: a line for each event, and the receipt's rows |
+| `lib/Do321/CLI/Render/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Render.rakumod` |
 | `lib/Do321/CLI/Slash.rakumod` | slash commands |
-| `lib/Do321/CLI/Slash/Words.rakumod` | what is wrong with a command file, what an agent is told when a command gives nothing else, and why no agent could be chosen |
 | `lib/Do321/CLI/Steering.rakumod` | steering typed during a run |
 | `lib/Do321/CLI/Upgrade.rakumod` | `321 upgrade` |
-| `lib/Do321/CLI/Upgrade/Words.rakumod` | why an upgrade was refused: the release, its sha256, the file fetched, the link |
+| `lib/Do321/CLI/Upgrade/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Upgrade.rakumod` |
 | `lib/Do321/CLI/Wire.rakumod` | the machine-facing invocation: NDJSON in, NDJSON out |
-| `lib/Do321/CLI/Wire/Words.rakumod` | the prose of the machine-facing invocation: protocol error messages, a run refused before it began, two stderr lines |
 | `lib/Do321/CLI/Workspace.rakumod` | which workspace a command works in |
 | `lib/Do321/Clock.rakumod` | the time now, as 321 writes it in the records people read: to the second |
 | `lib/Do321/Controller.rakumod` | controllers: things outside a harness that say what must hold |
 | `lib/Do321/Controller/ClaudeHooks.rakumod` | what 321 knows about Claude Code's hooks |
 | `lib/Do321/Controller/Exercised.rakumod` | what the hooks really did for a project |
 | `lib/Do321/Controller/Hooks.rakumod` | the older direct wiring of a controller's own hook command |
-| `lib/Do321/Controller/Words.rakumod` | what 321 says of a controller and for one: why iz4 could not be asked, what a hook tells the agent and the person, what the hooks' records come to |
 | `lib/Do321/Deck.rakumod` | Mission Control's loop: read a key, change the model, draw the frame; and please-fix-this notes |
 | `lib/Do321/Deck/Actions.rakumod` | what a key or word does to a run or to the view |
 | `lib/Do321/Deck/Choices.rakumod` | the 3 2 1: the choices offered for a run, and doing one |
@@ -183,7 +174,7 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Deck/Terrain.rakumod` | Mission Control's view of operations, steps and dossiers |
 | `lib/Do321/Deck/Tracklines.rakumod` | the tracklines view (a line an agent) and its panel |
 | `lib/Do321/Deck/Welcome.rakumod` | the welcome shown the first time Mission Control opens |
-| `lib/Do321/Deck/Words.rakumod` | what Mission Control says: the header, the lens, a run's evidence, the terrain, the 3 2 1, the palette, what is said back, and its own log |
+| `lib/Do321/Deck/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Deck.rakumod` |
 | `lib/Do321/Figures.rakumod` | the sums 321 does on a list of figures: the median |
 | `lib/Do321/Harness/ACP.rakumod` | driving any agent that speaks the Agent Client Protocol |
 | `lib/Do321/Harness/Adapter.rakumod` | the contract: what a harness adapter is, what it is handed and hands back, and what it may claim to enforce |
@@ -192,20 +183,18 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Harness/Codex.rakumod` | driving OpenAI's codex CLI |
 | `lib/Do321/Harness/Command.rakumod` | a harness taught by describing its command line |
 | `lib/Do321/Harness/Enforcement.rakumod` | what actually protects a piece of work on one harness |
-| `lib/Do321/Harness/Enforcement/Words.rakumod` | what a status of enforcement says: its lines, the one-row verdict, the warnings, what an install came to |
+| `lib/Do321/Harness/Enforcement/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Harness.rakumod` |
 | `lib/Do321/Harness/Models.rakumod` | what the runtime knows about the models a harness can be asked for |
-| `lib/Do321/Harness/Models/Words.rakumod` | what is wrong with a model connector: the problems a connector document is checked for |
 | `lib/Do321/Harness/Names.rakumod` | harnesses as Mission Control names and shows them |
-| `lib/Do321/Harness/Names/Words.rakumod` | what is said of a harness where it is named and shown: a steer, what it was held to, its native capabilities, why it cannot be asked for, the matrix cells |
 | `lib/Do321/Harness/Notes.rakumod` | what 321 has learnt about driving each harness |
 | `lib/Do321/Harness/Pi.rakumod` | driving the Pi coding agent |
 | `lib/Do321/Harness/Procedure.rakumod` | a deterministic procedure: steps 321 runs itself, with no model |
 | `lib/Do321/Harness/Reading.rakumod` | reading what a harness says: a field that may not be text, a first line cut to length |
 | `lib/Do321/Harness/Recommend.rakumod` | which harness to run an agent on, as advice |
-| `lib/Do321/Harness/Recommend/Words.rakumod` | why a harness is the advice: the why of a harness recommendation |
+| `lib/Do321/Harness/Recommend/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Harness.rakumod` |
 | `lib/Do321/Harness/Registry.rakumod` | the harness registry: which adapters are installed, and which one a run goes to |
 | `lib/Do321/Harness/Versions.rakumod` | which version of a harness is trusted here |
-| `lib/Do321/Harness/Words.rakumod` | what the harness adapters say (ACP, Command, Codex, Pi): what a harness is, why it cannot hold a set of grants, a refusal in the protocol, the result asked for again, how an attempt ended |
+| `lib/Do321/Harness/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Harness.rakumod` |
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |
 | `lib/Do321/Learn.rakumod` | the lessons: where they are kept, whose they are, which a run is told |
 | `lib/Do321/Learn/Measures.rakumod` | the work done, read from the runs' receipts and summed |
@@ -213,38 +202,31 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Learn/Proposals.rakumod` | a lesson proposed from an outcome or a steer, put on trial, judged and kept or reverted |
 | `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
 | `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
-| `lib/Do321/Learn/Words.rakumod` | what learning says: a lesson or knowledge store that cannot be kept, who may be told a lesson, a lesson as a run is told it, what the runs say of one, what a saving rests on, and an agent's record (Learn and the modules under Learn/) |
+| `lib/Do321/Learn/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Learning.rakumod` |
 | `lib/Do321/Operations.rakumod` | operations, steps and reports as kept on disk, and their addresses |
 | `lib/Do321/Operations/Dossier.rakumod` | a step's dossier, worded, kept by digest and told beside the package |
-| `lib/Do321/Operations/Dossier/Words.rakumod` | what a step's dossier says: the lines an action is told, the closing instruction, why a package joins no step, and what is said of an action whose run never ended it |
+| `lib/Do321/Operations/Dossier/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
 | `lib/Do321/Operations/Earlier.rakumod` | carrying over a store an earlier 321 kept as tracks |
 | `lib/Do321/Operations/NeedToKnow.rakumod` | need to know: which reports a step's dossier takes, and why |
-| `lib/Do321/Operations/NeedToKnow/Words.rakumod` | what need to know says: how a report reads to an action, why a thing was left out, a name that is no report here, and what comes next |
+| `lib/Do321/Operations/NeedToKnow/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
 | `lib/Do321/Operations/Schedule.rakumod` | steps set to run later, and what is due |
-| `lib/Do321/Operations/Schedule/Words.rakumod` | what a schedule says: a time or zone not taken, why a step set to run stands where it does, and what the crontab said |
 | `lib/Do321/Operations/Sweep.rakumod` | sweep: an operation's reports consolidated into a digest |
-| `lib/Do321/Operations/Sweep/Words.rakumod` | what a sweep says: the digest as a run is told it in short and whole, why none was made, and what a look over the digests found |
-| `lib/Do321/Operations/Words.rakumod` | what the store of operations says: why an operation, a step, a report or an address is refused, what a look over the store found, and why a work reference joins no operation (Operations, WorkLinks, and a few said by Sweep) |
+| `lib/Do321/Operations/Sweep/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
 | `lib/Do321/Operations/WorkLinks.rakumod` | links from a work system's references to operations here |
 | `lib/Do321/Orchestrate.rakumod` | an orchestration: one objective, divided, run and brought back |
-| `lib/Do321/Orchestrate/Words.rakumod` | what an orchestration says: why a plan is refused, its host's notes, what a unit's agent is told, what its receipt established |
 | `lib/Do321/Protocol.rakumod` | the public protocols: schema names, vocabularies, identities |
 | `lib/Do321/Protocol/Shape.rakumod` | the protocol documents as field tables, in their order |
-| `lib/Do321/Protocol/Words.rakumod` | what the protocol says of a document that is not sound: the validators' findings, bad identities, times and durations, and the shapes' type errors |
 | `lib/Do321/Registry.rakumod` | talking to the agent registry |
-| `lib/Do321/Registry/Words.rakumod` | what 321 says of the agent registry and the skills kept here: why one cannot be reached, installed, put back or given to a run |
 | `lib/Do321/Run.rakumod` | executing one work package: the session's story and its attempt loop, the runner, the directives; its parts are under `Run/Session/` |
 | `lib/Do321/Run/Choose.rakumod` | the one place a run's curation is asked for |
 | `lib/Do321/Run/Curate.rakumod` | how an agent decides what a piece of work needs |
-| `lib/Do321/Run/Curate/Words.rakumod` | what curation says: what is wrong with a curation document, a kind of work or a profile the agent does not have, and each reason for the profile it chose |
+| `lib/Do321/Run/Curate/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Run.rakumod` |
 | `lib/Do321/Run/Dir.rakumod` | one directory a run, one writer a file |
-| `lib/Do321/Run/Dir/Words.rakumod` | what a run's directory says: why a directory or file cannot be used, why a run cannot be found by the name given, why a request to a run is not sent or believed, where a run stands |
 | `lib/Do321/Run/Directives.rakumod` | directives to a run under way: taken in order, applied once, summarised on the receipt |
-| `lib/Do321/Run/Directives/Words.rakumod` | why a directive to a run under way is rejected |
 | `lib/Do321/Run/Evidence.rakumod` | what a receipt shows, in the order a person asks |
-| `lib/Do321/Run/Evidence/Words.rakumod` | what a receipt's view says: the value of each row in `321 receipt show` and on Mission Control's evidence pane |
+| `lib/Do321/Run/Evidence/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Run.rakumod` |
 | `lib/Do321/Run/Fold.rakumod` | a run's state, folded from its events |
-| `lib/Do321/Run/Fold/Words.rakumod` | what a run's conversation says of the run itself: its notes, the mark on a thing you sent, its tokens, model and cost |
+| `lib/Do321/Run/Fold/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Run.rakumod` |
 | `lib/Do321/Run/History.rakumod` | what the crew has done, read from the receipts |
 | `lib/Do321/Run/Host.rakumod` | hosting a run: the doors to launch a run or a package under a host of its own, and restart |
 | `lib/Do321/Run/Host/HostOfARun.rakumod` | the host of one run: it waits its turn, runs the session, keeps the log and the heartbeat |
@@ -252,13 +234,12 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Run/Host/RunBeingLaunched.rakumod` | a run typed by a person, being launched under a host |
 | `lib/Do321/Run/Host/Spawn.rakumod` | starting the host process of a run, detached from the terminal |
 | `lib/Do321/Run/Host/Stopping.rakumod` | stopping a run's host, and sweeping up what a host that is gone left behind |
-| `lib/Do321/Run/Host/Words.rakumod` | what hosting a run says (shared by the modules under `Run/Host/`): why a run cannot be launched or a package hosted, what the host says of itself, why a request was refused, how a run was stopped |
+| `lib/Do321/Run/Host/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Host.rakumod` |
 | `lib/Do321/Run/Plan.rakumod` | the execution plan a run is pinned to before it begins |
-| `lib/Do321/Run/Plan/Words.rakumod` | what an execution plan says: why a harness cannot run what was asked, what stood in, the configuration in a few words |
-| `lib/Do321/Run/Prompt/Words.rakumod` | what a run is told before it starts: the prompt a harness is handed, heading by heading |
+| `lib/Do321/Run/Prompt/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Prompt.rakumod` |
 | `lib/Do321/Run/Resources.rakumod` | what a piece of work may be given besides its workspace |
-| `lib/Do321/Run/Resources/Words.rakumod` | what is said of a resource: why an address cannot be kept, a resource added or found, or a worktree made of one |
-| `lib/Do321/Run/Runner/Words.rakumod` | what the session and the runner say of a run: why a package is refused, what a completion check came to, the guarantees, why this harness |
+| `lib/Do321/Run/Resources/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Run.rakumod` |
+| `lib/Do321/Run/Runner/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Runner.rakumod` |
 | `lib/Do321/Run/Session/AnswersToItsControllers.rakumod` | controllers on a run: their context in the prompt, the hooks that report back, the finished work put to each |
 | `lib/Do321/Run/Session/ChecksBeforeItStarts.rakumod` | what stops a run before it starts: the package, the receipt it goes on from, the agent's own IZ4 |
 | `lib/Do321/Run/Session/FillsItsReceipt.rakumod` | what the last attempt left, copied onto the receipt |
@@ -266,10 +247,10 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Run/Session/KeepsToItsLimits.rakumod` | the time and budget a run keeps to, and what ends it when one is reached |
 | `lib/Do321/Run/Session/KeepsWhatItWasGiven.rakumod` | what 321 put before the harness in an attempt: hashed, logged, and one salted digest on the receipt |
 | `lib/Do321/Run/Session/SeesItsSkillsUsed.rakumod` | what a run saw of the skills pinned for it, and the receipt's account of each |
-| `lib/Do321/Run/Session/Words.rakumod` | what a run's session says (shared by the roles under `Run/Session/`): why a package is refused, what may not be granted, what its controllers did, which limit ended it, why it ends blocked |
+| `lib/Do321/Run/Session/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Session.rakumod` |
 | `lib/Do321/Run/Session/WorksWithinItsGrants.rakumod` | what a run may do: its effective grants, the exact approval, and what a person may do about a need |
 | `lib/Do321/Run/Tool.rakumod` | the bounded interface between a procedure and an outside tool |
-| `lib/Do321/Run/Tool/Words.rakumod` | what a bound tool says: why an approval does not hold, why a call to dp is refused, a status or a plan in a line, what the engine did |
+| `lib/Do321/Run/Tool/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Tool.rakumod` |
 | `lib/Do321/Run/Words.rakumod` | the words that act on runs, the same at the terminal and in Mission Control |
 | `lib/Do321/Screen.rakumod` | what a command says, as values, before it is text |
 | `lib/Do321/Screen/Catalogue.rakumod` | each screen built from facts: one function a screen, nothing printed |
@@ -278,25 +259,57 @@ runner and the session share `lib/Do321/Run.rakumod`.
 | `lib/Do321/Screen/Result.rakumod` | what a command says, for a program |
 | `lib/Do321/Settings.rakumod` | how 321 paces itself and how much it holds: every such number, named and explained |
 | `lib/Do321/Skill/Bundle.rakumod` | a skill as a whole folder |
-| `lib/Do321/Skill/Bundle/Words.rakumod` | what is said about a skill as a whole folder: why a path, a manifest, a kept copy or an archive is refused |
 | `lib/Do321/Skill/Format.rakumod` | the open Agent Skills format, checked |
-| `lib/Do321/Skill/Format/Words.rakumod` | what is wrong with a skill against the open Agent Skills format, in the reference validator's words |
+| `lib/Do321/Skill/Format/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Skills.rakumod` |
 | `lib/Do321/Skill/Promote.rakumod` | a person's own skills, made from kept lessons |
-| `lib/Do321/Skill/Promote/Words.rakumod` | what is said about a person's own skills: check warnings, the text of a skill made of lessons, why one is not made, given or published |
+| `lib/Do321/Skill/Promote/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Skills.rakumod` |
 | `lib/Do321/Sys.rakumod` | the operating-system facts Mission Control rests on |
-| `lib/Do321/Sys/Words.rakumod` | why a file was not read as ours, and why a directory is not safe to hold control files |
 | `lib/Do321/Trust.rakumod` | resolving an agent's name to a pinned package, and loading it |
 | `lib/Do321/Trust/Digest.rakumod` | a package directory's digest, and checking its signature |
-| `lib/Do321/Trust/Digest/Words.rakumod` | what the digest and signature checks say: why a package folder, its DIGEST, its SIGNATURE or a public key does not hold |
 | `lib/Do321/Trust/Ed25519.rakumod` | Ed25519 signatures in plain Raku |
 | `lib/Do321/Trust/Issuers.rakumod` | issuers a person trusts, their keys, and whether a signature holds |
-| `lib/Do321/Trust/Issuers/Words.rakumod` | what is said about issuers: why an issuer, a key or a key document is not taken, who revoked a key, why a signed package is told nothing or refused |
 | `lib/Do321/Trust/Keys.rakumod` | the runtime's own signing key |
-| `lib/Do321/Trust/Words.rakumod` | what trust says: why a trust file, a name, a package or a key is refused, what a loaded package is labelled; shared by Trust, Trust::Keys and Trust::Ed25519 |
+| `lib/Do321/Trust/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Trust.rakumod` |
 | `lib/Do321/Words.rakumod` | `phrase` and `phrases`: what 321 says to a person, asked for by dotted key and said in their language |
 | `lib/Do321/Words/Catalogues.rakumod` | which module holds each part's words in each language; read when the part first speaks |
 | `lib/Do321/Words/Dictionary.rakumod` | the dictionary: a key looked up in the place's variant, then the language, then English; counted sentences and lines |
+| `lib/Do321/Words/EN/Agents.rakumod` | in English, by key: what `321 agents` and `321 whois` say around the package's own words |
+| `lib/Do321/Words/EN/Bench.rakumod` | in English, by key: what the offline measurement of Terrain says: the title of its table and the words to read it by; what the benchmark says: a task or arm that is not well made, the history an arm is told, the reports of results and of harness versions |
+| `lib/Do321/Words/EN/Commands.rakumod` | in English, by key: what `321 commands` says, and a slash word at the shell that cannot be carried out |
+| `lib/Do321/Words/EN/Controller.rakumod` | in English, by key: what `321 iz4 install`, `status` and `remove` say: refusals, adopted wiring, the next step, all wired; what 321 says of a controller and for one: why iz4 could not be asked, what a hook tells the agent and the person, what the hooks' records come to |
+| `lib/Do321/Words/EN/Deck.rakumod` | in English, by key: what Mission Control says: the header, the lens, a run's evidence, the terrain, the 3 2 1, the palette, what is said back, and its own log |
+| `lib/Do321/Words/EN/Doctor.rakumod` | in English, by key: what `321 doctor` says: the adapters, the tools, iz4, trust and what next |
+| `lib/Do321/Words/EN/Harness.rakumod` | in English, by key: what a status of enforcement says: its lines, the one-row verdict, the warnings, what an install came to; what is said of a harness where it is named and shown: a steer, what it was held to, its native capabilities, why it cannot be asked for, the matrix cells; why a harness is the advice: the why of a harness recommendation; what the harness adapters say (ACP, Command, Codex, Pi): what a harness is, why it cannot hold a set of grants, a refusal in the protocol, the result asked for again, how an attempt ended |
+| `lib/Do321/Words/EN/Hook.rakumod` | in English, by key: what `321 hook` says of its own: the reason kept with a verdict, and work that went unchecked |
+| `lib/Do321/Words/EN/Host.rakumod` | in English, by key: what hosting a run says (shared by the modules under `Run/Host/`): why a run cannot be launched or a package hosted, what the host says of itself, why a request was refused, how a run was stopped |
+| `lib/Do321/Words/EN/Issuers.rakumod` | in English, by key: what `321 issuers` says: the list, trusting one, its keys, a refresh, and forget, suspend and resume; what is said about issuers: why an issuer, a key or a key document is not taken, who revoked a key, why a signed package is told nothing or refused |
+| `lib/Do321/Words/EN/Learning.rakumod` | in English, by key: what the learning commands say alike: no repository here, how far back, and what a set of runs came to; what learning says: a lesson or knowledge store that cannot be kept, who may be told a lesson, a lesson as a run is told it, what the runs say of one, what a saving rests on, and an agent's record (Learn and the modules under Learn/) |
+| `lib/Do321/Words/EN/Lessons.rakumod` | in English, by key: what `321 lessons` says: the list, adding, the evidence for one, keeping, reverting, removing, and its refusals |
+| `lib/Do321/Words/EN/Loading.rakumod` | in English, by key: why a run is refused before it starts: grants, network, resources, skills, step, output schema |
+| `lib/Do321/Words/EN/Mission.rakumod` | in English, by key: what Mission Control's words say at the shell: tui, start, stop, restart, hold, resume, steer, harness can, orchestration |
+| `lib/Do321/Words/EN/Models.rakumod` | in English, by key: what `321 models`, `321 choose` and the `321 harness` notes, advice and versions say; what is wrong with a model connector: the problems a connector document is checked for |
+| `lib/Do321/Words/EN/Operations.rakumod` | in English, by key: what `321 operations dossier` says: what a step would be told, and what the dossier weighed; what `321 operations link`, `links`, `unlink`, `suspend` and `resume` say; what `321 operations step` says: what a new step needs, when it runs, and what to do next; what `321 operations due`, `hold`, `release` and `wake` say, and the report a sweep leaves on its step; what `321 operations` says: the list, new, use and show, and their refusals; what a step's dossier says: the lines an action is told, the closing instruction, why a package joins no step, and what is said of an action whose run never ended it; what need to know says: how a report reads to an action, why a thing was left out, a name that is no report here, and what comes next; what a schedule says: a time or zone not taken, why a step set to run stands where it does, and what the crontab said; what a sweep says: the digest as a run is told it in short and whole, why none was made, and what a look over the digests found; what the store of operations says: why an operation, a step, a report or an address is refused, what a look over the store found, and why a work reference joins no operation (Operations, WorkLinks, and a few said by Sweep) |
+| `lib/Do321/Words/EN/Orchestrate.rakumod` | in English, by key: what an orchestration says: why a plan is refused, its host's notes, what a unit's agent is told, what its receipt established |
 | `lib/Do321/Words/EN/Packages.rakumod` | what `321 packages` says, in English: verdicts, the files digested, next steps |
+| `lib/Do321/Words/EN/Prompt.rakumod` | in English, by key: what a run is told before it starts: the prompt a harness is handed, heading by heading |
+| `lib/Do321/Words/EN/Protocol.rakumod` | in English, by key: what the protocol says of a document that is not sound: the validators' findings, bad identities, times and durations, and the shapes' type errors |
+| `lib/Do321/Words/EN/Receipt.rakumod` | in English, by key: what `321 receipt` says: a run to show, a file verified or not |
+| `lib/Do321/Words/EN/Registry.rakumod` | in English, by key: what `321 registry` and `321 record` say: the copy here, the token, sharing, a record, and how long ago; what 321 says of the agent registry and the skills kept here: why one cannot be reached, installed, put back or given to a run |
+| `lib/Do321/Words/EN/Render.rakumod` | in English, by key: what a run says on a person's screen: a line for each event, and the receipt's rows |
+| `lib/Do321/Words/EN/Reports.rakumod` | in English, by key: what `321 reports` says: showing a report or a digest, the sweep, leaving a report, find, related and the check |
+| `lib/Do321/Words/EN/Run.rakumod` | in English, by key: what curation says: what is wrong with a curation document, a kind of work or a profile the agent does not have, and each reason for the profile it chose; what a run's directory says: why a directory or file cannot be used, why a run cannot be found by the name given, why a request to a run is not sent or believed, where a run stands; why a directive to a run under way is rejected; what a receipt's view says: the value of each row in `321 receipt show` and on Mission Control's evidence pane; what a run's conversation says of the run itself: its notes, the mark on a thing you sent, its tokens, model and cost; what an execution plan says: why a harness cannot run what was asked, what stood in, the configuration in a few words; what is said of a resource: why an address cannot be kept, a resource added or found, or a worktree made of one |
+| `lib/Do321/Words/EN/Runner.rakumod` | in English, by key: what the session and the runner say of a run: why a package is refused, what a completion check came to, the guarantees, why this harness |
+| `lib/Do321/Words/EN/Session.rakumod` | in English, by key: what a run's session says (shared by the roles under `Run/Session/`): why a package is refused, what may not be granted, what its controllers did, which limit ended it, why it ends blocked |
+| `lib/Do321/Words/EN/Skills.rakumod` | in English, by key: what `321 skills` says: the lists, installing, making, always, publishing, checking, exporting, and its refusals; what is said about a skill as a whole folder: why a path, a manifest, a kept copy or an archive is refused; what is wrong with a skill against the open Agent Skills format, in the reference validator's words; what is said about a person's own skills: check warnings, the text of a skill made of lessons, why one is not made, given or published |
+| `lib/Do321/Words/EN/Slash.rakumod` | in English, by key: what is wrong with a command file, what an agent is told when a command gives nothing else, and why no agent could be chosen |
+| `lib/Do321/Words/EN/Status.rakumod` | in English, by key: what `321 status` says: how long ago, the workspace and its IZ4, agents, deploy, receipts, the last runs and the next step |
+| `lib/Do321/Words/EN/Sys.rakumod` | in English, by key: why a file was not read as ours, and why a directory is not safe to hold control files |
+| `lib/Do321/Words/EN/Terrain.rakumod` | in English, by key: what `321 resources` says: the list, one added, one removed |
+| `lib/Do321/Words/EN/Tool.rakumod` | in English, by key: what a bound tool says: why an approval does not hold, why a call to dp is refused, a status or a plan in a line, what the engine did |
+| `lib/Do321/Words/EN/Trust.rakumod` | in English, by key: what `321 trust` says: the trust file, a project's pins, the check, the network, how many runs at once, the policy in words; what the digest and signature checks say: why a package folder, its DIGEST, its SIGNATURE or a public key does not hold; what trust says: why a trust file, a name, a package or a key is refused, what a loaded package is labelled; shared by Trust, Trust::Keys and Trust::Ed25519 |
+| `lib/Do321/Words/EN/Upgrade.rakumod` | in English, by key: what `321 upgrade` and `321 completion` say: where this 321 stands, what was replaced, usage errors; why an upgrade was refused: the release, its sha256, the file fetched, the link |
+| `lib/Do321/Words/EN/Value.rakumod` | in English, by key: what `321 value` and `321 outcome` say: the totals, what was saved and what it rests on, the comparison, an outcome and what it taught |
+| `lib/Do321/Words/EN/Wire.rakumod` | in English, by key: the prose of the machine-facing invocation: protocol error messages, a run refused before it began, two stderr lines |
 | `lib/Do321/Words/Locale.rakumod` | the person's locale from their environment, where its words are looked for, and how it counts |
 | `lib/Do321/Words/Template.rakumod` | a sentence with named slots, and filling them |
 | `tools/bench` | the benchmark runner's command |

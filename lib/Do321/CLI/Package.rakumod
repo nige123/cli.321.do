@@ -18,6 +18,7 @@ use Do321::CLI::Env;
 use Do321::CLI::Workspace;
 use Do321::CLI::Commands;
 use Do321::CLI::Package::Words;
+use Do321::Words;
 
 #| A standalone WorkPackage as it is made from what a person typed: each
 #| method adds one part, or refuses the run with the reason before
@@ -73,14 +74,18 @@ my class PackageInTheMaking {
     method !its-name { %!m<displayName> // $!agent.id }
 
     #| What the package holds so far and what else it may be given, as a refusal says it.
-    method !what-it-may-be-given(--> Str) { what-it-holds-and-may-be-given(@!grants, @!optional) }
+    method !what-it-may-be-given(--> Str) {
+        phrase('loading.what-it-holds-and-may-be-given',
+            grants => @!grants.join(', '), optional => @!optional.join(', '))
+    }
 
     method take-the-grants {
         %!m = $!agent.manifest;
         @!optional = @(%!m<capabilities><optional> // []);
         @!grants = @(%!m<capabilities><required> // []);
         for $!g.grant -> $c {
-            self!refuse(the-package-does-not-list-it-as-optional($c, self!what-it-may-be-given))
+            self!refuse(phrase('loading.the-package-does-not-list-it-as-optional',
+                :$c, may-be-given => self!what-it-may-be-given))
                 unless is-in($c, @!optional);
             @!grants.push($c);
         }
@@ -88,7 +93,8 @@ my class PackageInTheMaking {
         # package allows it, refused otherwise; the command adds nothing
         for $!g.wants -> $c {
             next if is-in($c, @!grants);
-            self!refuse(the-command-requires-what-it-may-not-be-given($c, self!its-name, self!what-it-may-be-given))
+            self!refuse(phrase('loading.the-command-requires-what-it-may-not-be-given',
+                :$c, agent => self!its-name, may-be-given => self!what-it-may-be-given))
                 unless is-in($c, @!optional);
             @!grants.push($c);
         }
@@ -97,7 +103,7 @@ my class PackageInTheMaking {
     method hold-the-grants-to-the-ceiling {
         my $ceiling = $!cfg.policy<capabilityCeiling> // return;
         for @!grants -> $c {
-            self!refuse(local-policy-does-not-allow($c, $!cfg.path))
+            self!refuse(phrase('loading.local-policy-does-not-allow', :$c, trust-file => $!cfg.path))
                 unless is-in($c, @$ceiling);
         }
     }
@@ -109,7 +115,7 @@ my class PackageInTheMaking {
         # it.  The person states it with --network, or local policy does;
         # otherwise the default provider_only stands.
         if $!g.network ne '' {
-            self!refuse(NETWORK-MUST-BE-ONE-OF-THREE)
+            self!refuse(phrase('loading.network-must-be-one-of-three'))
                 unless is-in($!g.network, [NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN]);
             %limits<network> = $!g.network;
         }
@@ -175,13 +181,13 @@ my class PackageInTheMaking {
         my ($name, $access) = $w.contains(':')
             ?? ($w.substr(0, $w.rindex(':')), $w.substr($w.rindex(':') + 1))
             !! ($w, ACCESS-READ);
-        self!refuse(a-resource-is-given-to-read-or-to-write($w, $name))
+        self!refuse(phrase('loading.a-resource-is-given-to-read-or-to-write', :$w, :$name))
             unless $access eq ACCESS-READ | ACCESS-WRITE;
         my $hit = @known.first({ .<name> eq $name });
-        self!refuse(no-resource-here-is-called($name)) without $hit;
-        self!refuse(it-is-granted-nothing-that-changes-files($name, self!its-name))
+        self!refuse(phrase('loading.no-resource-here-is-called', :$name)) without $hit;
+        self!refuse(phrase('loading.it-is-granted-nothing-that-changes-files', :$name, agent => self!its-name))
             if $access eq ACCESS-WRITE && !@!grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
-        self!refuse(the-resource-is-said-twice($name)) if @refs.first({ .<name> eq $name });
+        self!refuse(phrase('loading.the-resource-is-said-twice', :$name)) if @refs.first({ .<name> eq $name });
         doc('ResourceRef', :$name, :$access, |(($hit<url> // '') ne '' ?? (url => $hit<url>.Str) !! ()));
     }
 
@@ -219,7 +225,7 @@ my class PackageInTheMaking {
             @kept.push($id) if $why eq '';
             next unless $why ne '' && $id eq any($!g.skill);
             my $how = $why.contains('not granted')
-                ?? AN-AGENT-THAT-LISTS-IT-TAKES-IT-WITH-GRANT
+                ?? phrase('loading.an-agent-that-lists-it-takes-it-with-grant')
                 !! '';
             self!refuse("--skill $id: $why" ~ $how);
         }
@@ -292,11 +298,11 @@ my class PackageInTheMaking {
     # goes in as more of what is already known, and the run is asked to end
     # with a report.  It grants nothing and moves no limit.
     method tell-the-step {
-        self!refuse(RECALL-NEEDS-A-STEP) if $!g.step eq '' && $!g.recall;
+        self!refuse(phrase('loading.recall-needs-a-step')) if $!g.step eq '' && $!g.recall;
         return if $!g.step eq '';
         # an agent that touches no files acts on a step of the place it was asked in
         $!step-place = $!place || place-of(resolve-workspace($!g.workspace)[0]);
-        self!refuse(a-step-needs-a-repository($!g.step))
+        self!refuse(phrase('loading.a-step-needs-a-repository', step => $!g.step))
             if $!step-place eq '';
         %!dossier = compile-dossier($!step-place, $!g.step, named => $!g.recall.List);
         self!refuse("--step {$!g.step}: {%!dossier<error>}") if %!dossier<error>;

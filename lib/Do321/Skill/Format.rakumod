@@ -18,6 +18,7 @@ unit module Do321::Skill::Format;
 #| Lengths count code points, as Python's len() does.
 
 use Do321::Skill::Format::Words;
+use Do321::Words;
 
 constant MAX-NAME is export = 64;
 constant MAX-DESCRIPTION is export = 1024;
@@ -114,9 +115,9 @@ my sub codes(Str $s --> Int) { $s.NFC.codes }
 #| Split SKILL.md's text into (frontmatter, body), or fail with the reason,
 #| worded as skills-ref words it.
 sub split-skill-md(Str $text --> List) is export {
-    return (Nil, MUST-START-WITH-FRONTMATTER) unless $text.starts-with('---');
+    return (Nil, phrase('skills.format.must-start-with-frontmatter')) unless $text.starts-with('---');
     my $end = $text.index('---', 3);
-    return (Nil, FRONTMATTER-IS-NOT-CLOSED) without $end;
+    return (Nil, phrase('skills.format.frontmatter-is-not-closed')) without $end;
     ($text.substr(3, $end - 3).subst(/^ \N* \n/, ''), $text.substr($end + 3).trim);
 }
 
@@ -126,11 +127,11 @@ sub parse-frontmatter(Str $text --> List) is export {
     my ($fm, $why) = split-skill-md($text);
     return (Nil, $why) without $fm;
     my $m = Frontmatter.parse($fm);
-    return (Nil, FRONTMATTER-IS-NOT-STRICT-YAML) without $m;
+    return (Nil, phrase('skills.format.frontmatter-is-not-strict-yaml')) without $m;
     my %h;
     for $m<entry>.list -> $e {
         my $k = ~$e<key>;
-        return (Nil, frontmatter-key-is-given-twice($k)) if %h{$k}:exists;
+        return (Nil, phrase('skills.format.frontmatter-key-is-given-twice', key => $k)) if %h{$k}:exists;
         my ($value, $why) = entry-value($k, $e);
         return (Nil, $why) with $why;
         %h{$k} = $value;
@@ -145,7 +146,7 @@ my sub entry-value(Str $k, $e --> List) {
     my %n;
     for $e<nested><nested-entry>.list -> $n {
         my $nk = ~$n<key>;
-        return (Nil, frontmatter-key-is-given-twice("$k.$nk")) if %n{$nk}:exists;
+        return (Nil, phrase('skills.format.frontmatter-key-is-given-twice', key => "$k.$nk")) if %n{$nk}:exists;
         %n{$nk} = $n<value> ?? value-of($n<value>) !! '';
     }
     (%n, Nil);
@@ -169,45 +170,51 @@ sub skill-problems(Str $text, Str :$folder --> List) is export {
 
 #| What is wrong with the skill's name, in skills-ref's words.
 my sub name-problems(%h, $folder --> List) {
-    return (NAME-FIELD-IS-MISSING,) if %h<name>:!exists;
-    return (NAME-MUST-BE-A-NON-EMPTY-STRING,) if %h<name> !~~ Str || %h<name>.trim eq '';
+    return (phrase('skills.format.name-field-is-missing'),) if %h<name>:!exists;
+    return (phrase('skills.format.name-must-be-a-non-empty-string'),) if %h<name> !~~ Str || %h<name>.trim eq '';
     my $n = %h<name>.trim.NFKC.Str;
     my @e;
-    @e.push(skill-name-exceeds-its-limit($n, MAX-NAME, codes($n))) if codes($n) > MAX-NAME;
-    @e.push(skill-name-must-be-lowercase($n)) if $n ne $n.lc;
-    @e.push(NAME-CANNOT-START-OR-END-WITH-A-HYPHEN) if $n.starts-with('-') || $n.ends-with('-');
-    @e.push(NAME-CANNOT-CONTAIN-CONSECUTIVE-HYPHENS) if $n.contains('--');
-    @e.push(skill-name-contains-invalid-characters($n))
+    @e.push(phrase('skills.format.skill-name-exceeds-its-limit', :$n, limit => MAX-NAME, chars => codes($n)))
+        if codes($n) > MAX-NAME;
+    @e.push(phrase('skills.format.skill-name-must-be-lowercase', :$n)) if $n ne $n.lc;
+    @e.push(phrase('skills.format.name-cannot-start-or-end-with-a-hyphen')) if $n.starts-with('-') || $n.ends-with('-');
+    @e.push(phrase('skills.format.name-cannot-contain-consecutive-hyphens')) if $n.contains('--');
+    @e.push(phrase('skills.format.skill-name-contains-invalid-characters', :$n))
         unless $n ~~ / ^ [ <:L> | <:N> | '-' ]+ $ /;
-    @e.push(directory-must-match-skill-name($folder, $n)) if $folder.defined && $folder.NFKC.Str ne $n;
+    @e.push(phrase('skills.format.directory-must-match-skill-name', :$folder, :$n))
+        if $folder.defined && $folder.NFKC.Str ne $n;
     @e.List;
 }
 
 #| What is wrong with the skill's description, in skills-ref's words.
 my sub description-problems(%h --> List) {
-    return (DESCRIPTION-FIELD-IS-MISSING,) if %h<description>:!exists;
-    return (DESCRIPTION-MUST-BE-A-NON-EMPTY-STRING,)
+    return (phrase('skills.format.description-field-is-missing'),) if %h<description>:!exists;
+    return (phrase('skills.format.description-must-be-a-non-empty-string'),)
         if %h<description> !~~ Str || %h<description>.trim eq '';
-    return (description-exceeds-its-limit(MAX-DESCRIPTION, codes(%h<description>)),)
-        if codes(%h<description>) > MAX-DESCRIPTION;
+    if codes(%h<description>) > MAX-DESCRIPTION {
+        return (phrase('skills.format.description-exceeds-its-limit',
+            limit => MAX-DESCRIPTION, chars => codes(%h<description>)),);
+    }
     ();
 }
 
 #| What is wrong with the skill's compatibility, where it gives one.
 my sub compatibility-problems(%h --> List) {
     return () if %h<compatibility>:!exists;
-    return (COMPATIBILITY-MUST-BE-A-STRING,) if %h<compatibility> !~~ Str;
-    return (compatibility-exceeds-its-limit(MAX-COMPATIBILITY, codes(%h<compatibility>)),)
-        if codes(%h<compatibility>) > MAX-COMPATIBILITY;
+    return (phrase('skills.format.compatibility-must-be-a-string'),) if %h<compatibility> !~~ Str;
+    if codes(%h<compatibility>) > MAX-COMPATIBILITY {
+        return (phrase('skills.format.compatibility-exceeds-its-limit',
+            limit => MAX-COMPATIBILITY, chars => codes(%h<compatibility>)),);
+    }
     ();
 }
 
 #| Check a skill folder: SKILL.md (or skill.md) in it, valid, named as the
 #| folder.  Returns the problems; none means valid.
 sub folder-problems(IO::Path $dir --> List) is export {
-    return (skill-path-does-not-exist($dir),) unless $dir.e;
-    return (skill-path-is-not-a-directory($dir),) unless $dir.d;
+    return (phrase('skills.format.skill-path-does-not-exist', :$dir),) unless $dir.e;
+    return (phrase('skills.format.skill-path-is-not-a-directory', :$dir),) unless $dir.d;
     my $f = <SKILL.md skill.md>.map({ $dir.add($_) }).first(*.e);
-    return (MISSING-SKILL-MD,) without $f;
+    return (phrase('skills.format.missing-skill-md'),) without $f;
     skill-problems($f.slurp, folder => $dir.basename);
 }

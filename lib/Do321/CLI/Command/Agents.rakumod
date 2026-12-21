@@ -15,6 +15,7 @@ use Do321::CLI::Env;
 use Do321::CLI::AgentNamed;
 use Do321::CLI::Commands;
 use Do321::CLI::Command::Agents::Words;
+use Do321::Words;
 
 #| One agent, for a person deciding which one to ask: what it is for, what
 #| each skill it carries says it does, and what the package asks to be
@@ -27,8 +28,8 @@ use Do321::CLI::Command::Agents::Words;
 sub cmd-whois(Env $env, Global $g, @args --> Int) is export {
     unless @args == 1 && !@args[0].starts-with('-') {
         return usage-error($env, 'whois', @args
-            ?? it-takes-one-agents-name-not(@args)
-            !! SAY-WHICH-AGENT-OF-THOSE-LISTED);
+            ?? phrase('agents.it-takes-one-agents-name-not', words => @args.join(' '))
+            !! phrase('agents.say-which-agent-of-those-listed'));
     }
     cmd-agent-profile($env, $g, @args[0]);
 }
@@ -63,10 +64,12 @@ sub means-for(Str $cap, @needs, @adapters --> Hash) {
 #| Why one harness cannot lend an agent its own means for a capability
 #| here; '' when it can.
 sub why-not-here(Adapter $a, Str $cap, @needs --> Str) {
-    return the-harness-is-not-installed-here(harness-display($a.name)) unless $a.detect.available;
+    return phrase('agents.the-harness-is-not-installed-here', harness => harness-display($a.name))
+        unless $a.detect.available;
     my %e = $a.enforcement;
     my @lack = @needs.grep({ !%e{$_} });
-    return the-harness-cannot-enforce(harness-display($a.name), @lack) if @lack;
+    return phrase('agents.the-harness-cannot-enforce', harness => harness-display($a.name), lacking => @lack.join(', '))
+        if @lack;
     $a.native-here($cap).subst(/^ 'not found: ' /, '');
 }
 
@@ -119,7 +122,7 @@ my class AgentIntroduced {
         my @skills = (try $!agent.skill-notes) // ();
         return unless @skills;
         $!w.say('');
-        self.row('skills:', so-many-skills-as-the-package-describes(@skills.elems));
+        self.row('skills:', phrase('agents.so-many-skills-as-the-package-describes', n => @skills.elems));
         self.note(.<name>, .<what>) for @skills;
     }
 
@@ -128,17 +131,20 @@ my class AgentIntroduced {
         my @opt = @(%!m<capabilities><optional> // []);
         my @no  = @(%!m<capabilities><denied> // []);
         $!w.say('');
-        self.row('may:', WHAT-IT-ASKS-AND-WHAT-IT-REFUSES);
+        self.row('may:', phrase('agents.what-it-asks-and-what-it-refuses'));
         $!w.say("  {glyph('yes')} {capability-plain($_)}") for @req;
-        $!w.say("  {glyph('unknown')} {a-capability-if-you-grant-it(capability-plain($_))}") for @opt;
+        for @opt {
+            my $if-granted = phrase('agents.a-capability-if-you-grant-it', capability => capability-plain($_));
+            $!w.say("  {glyph('unknown')} $if-granted");
+        }
         $!w.say("  {glyph('no')} {capability-plain($_)}") for @no;
-        $!w.say('  ' ~ A-RUN-GETS-THAT-INTERSECTED);
+        $!w.say('  ' ~ phrase('agents.a-run-gets-that-intersected'));
     }
 
     method say-what-a-harness-here-has-for-it {
         return unless @!means;
         $!w.say('');
-        self.row('here:', WHAT-A-HARNESS-HERE-HAS-FOR-IT);
+        self.row('here:', phrase('agents.what-a-harness-here-has-for-it'));
         $!w.say('  ' ~ means-line($_)) for @!means;
     }
 
@@ -148,7 +154,7 @@ my class AgentIntroduced {
         self.row('note:', $_) for $!agent.warnings;
         $!w.say('');
         $!w.say(next-text(
-            ASK-IT-NOTHING-IS-COMMITTED,
+            phrase('agents.ask-it-nothing-is-committed'),
             "321 $!name <request...>",
         ));
     }
@@ -161,8 +167,8 @@ sub cmd-agent-profile(Env $env, Global $g, Str $name --> Int) {
     with $err {
         $env.stderr.say("321: $err");
         $env.stderr.say($cfg.configured.elems
-            ?? next-text(SEE-WHO-IS-CONFIGURED-HERE, '321 agents')
-            !! next-text(CONFIGURE-AN-AGENT-FIRST, '321 help trust'));
+            ?? next-text(phrase('agents.see-who-is-configured-here'), '321 agents')
+            !! next-text(phrase('agents.configure-an-agent-first'), '321 help trust'));
         return EXIT-DENIED;
     }
     my %m = $agent.manifest;
@@ -183,7 +189,8 @@ sub means-line(%m --> Str) {
 
 sub cmd-agents(Env $env, Global $g, @args --> Int) is export {
     return cmd-agent-profile($env, $g, @args[0]) if @args == 1 && !@args[0].starts-with('-');
-    return usage-error($env, 'agents', it-takes-one-agents-name-or-none-not(@args)) if @args;
+    return usage-error($env, 'agents', phrase('agents.it-takes-one-agents-name-or-none-not', words => @args.join(' ')))
+        if @args;
     my $cfg = try trust-of($env);
     if $! { $env.stderr.say("321: {$!.message}"); return EXIT-INTERNAL }
     my @list = $cfg.configured;
@@ -214,16 +221,16 @@ my sub say-the-agents-as-a-document(Env $env, $cfg, @list --> Int) {
 
 #| No agent is configured yet: say where one goes.
 my sub say-there-are-no-agents(Env $env, $cfg --> Int) {
-    $env.stdout.print(calm(no-agents-are-configured-in($cfg.path),
-        ADD-A-PACKAGE-OR-RUN-ONE-BY-PATH,
-        :next(['help trust' => HOW-A-PACKAGE-IS-PINNED])));
+    $env.stdout.print(calm(phrase('agents.no-agents-are-configured-in', trust-file => $cfg.path),
+        phrase('agents.add-a-package-or-run-one-by-path'),
+        :next(['help trust' => phrase('agents.how-a-package-is-pinned')])));
     0;
 }
 
 #| The agents configured here, a line each, and how to meet one.
 my sub say-the-agents-as-a-screen(Env $env, $cfg, @list --> Int) {
     $env.stdout.say(header('agents'));
-    $env.stdout.say(subtitle(so-many-agents-configured(@list.elems), $cfg.path.Str));
+    $env.stdout.say(subtitle(phrase('agents.so-many-agents-configured', n => @list.elems), $cfg.path.Str));
     $env.stdout.say('');
     for @list -> $r {
         my $alias = $r.alias ne '' ?? '  alias ' ~ $r.alias !! '';
@@ -232,8 +239,8 @@ my sub say-the-agents-as-a-screen(Env $env, $cfg, @list --> Int) {
     }
     my $first = @list[0].alias ne '' ?? @list[0].alias !! @list[0].id.Str;
     $env.stdout.say('');
-    $env.stdout.say(next-text(READ-WHAT-ONE-OF-THEM-IS-FOR, "321 agents $first"));
-    $env.stdout.say(THEN-ASK-ONE-OF-THEM);
+    $env.stdout.say(next-text(phrase('agents.read-what-one-of-them-is-for'), "321 agents $first"));
+    $env.stdout.say(phrase('agents.then-ask-one-of-them'));
     $env.stdout.say("       321 $first <request...>");
     0;
 }
@@ -312,7 +319,7 @@ sub builtin-packages(--> Hash) {
 #| Write a built-in package under $home/packages/<name> if it is not
 #| already there, word for word, with its DIGEST; returns the directory.
 sub materialise-builtin(Str $name, IO::Path $home --> IO::Path) is export {
-    my %files = builtin-packages(){$name} // die no-built-in-package-named($name);
+    my %files = builtin-packages(){$name} // die phrase('agents.no-built-in-package-named', :$name);
     my $dir = $home.add('packages').add($name);
     my $same = $dir.d && %files.kv.map(-> $rel, $text { $dir.add($rel).f && $dir.add($rel).slurp eq $text }).all.so;
     write-the-package(%files, $dir, $home) unless $same;

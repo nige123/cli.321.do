@@ -26,7 +26,7 @@ use Do321::Operations::Sweep;
 use Do321::Operations::NeedToKnow;
 use Do321::Operations::Dossier;
 use Do321::Settings;
-use Do321::Bench::Terrain::Words;
+use Do321::Words;
 
 constant SCHEMA-TERRAIN-BENCH is export = '321.terrain-bench.v1';
 constant ARMS is export = <A B C>;
@@ -233,7 +233,7 @@ my sub unrelated-share(Str $context, @f) {
 
 #| Build a scenario under $root, give it to each arm, score each.
 sub run-scenario(Str $name, IO::Path $root, Int :$budget = DOSSIER-BUDGET --> List) is export {
-    my &build = SCENARIOS{$name} // die no-scenario-is-called($name);
+    my &build = SCENARIOS{$name} // die phrase('bench.terrain.no-scenario-is-called', :$name);
     my $p = repo($root.add($name));
     my %sc = build($p);
     my @rows;
@@ -269,16 +269,16 @@ my sub cell($k --> Str) { $k ?? "{$k<told>}+{$k<reachable>}/{$k<of>}" !! '-' }
 
 #| The results as a table a person reads, and the words to read it by.
 sub terrain-report(@rows --> Str) is export {
-    my @out = WHAT-REACHED-THE-CONTEXT;
-    @out.push: tokens-are-an-estimate(TOKEN-BASIS);
+    my @out = phrase('bench.terrain.what-reached-the-context');
+    @out.push: phrase('bench.terrain.tokens-are-an-estimate', basis => TOKEN-BASIS);
     for @rows.map(*<scenario>).unique -> $s {
         my @r = @rows.grep(*<scenario> eq $s);
         @out.append(scenario-lines($s, @r));
     }
     @out.push: '';
     @out.push: "$_  " ~ ARM-WORDS{$_} for ARMS;
-    @out.push: WHAT-STALE-AND-CONTRA-COUNT;
-    @out.push: WHAT-UNRELATED-COUNTS;
+    @out.push: phrase('bench.terrain.what-stale-and-contra-count');
+    @out.push: phrase('bench.terrain.what-unrelated-counts');
     @out.join("\n") ~ "\n";
 }
 
@@ -286,7 +286,9 @@ sub terrain-report(@rows --> Str) is export {
 #| each arm.
 my sub scenario-lines($s, @r --> List) {
     my @out = '';
-    @out.push: a-scenario-and-its-size($s, SCENARIO-WORDS{$s}, @r[0]<all-tokens>, @r[0]<budget>);
+    @out.push: phrase('bench.terrain.a-scenario-and-its-size',
+        scenario => $s, what-it-is => SCENARIO-WORDS{$s},
+        all-tokens => @r[0]<all-tokens>, budget => @r[0]<budget>);
     @out.push: sprintf('  %-3s %7s %7s  %-9s %-9s %-9s %-9s %-6s %-8s %s',
         <arm tokens ms decision done open evidence stale contra unrelated>);
     for @r -> %r {

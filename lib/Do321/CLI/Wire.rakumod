@@ -38,7 +38,7 @@ use Do321::Learn;
 use Do321::Learn::Outcomes;
 use Do321::Operations::Dossier :hook;
 use Do321::Settings;
-use Do321::CLI::Wire::Words;
+use Do321::Words;
 
 constant EXIT-COMPLETED is export = 0;
 constant EXIT-BLOCKED   is export = 2;
@@ -137,11 +137,11 @@ sub load-package(WireOptions $opts --> List) is export {
     my $data = try parse-json-bytes($raw);
     return (Any, Any, protocol-error('malformed_json', $!.message, :$line)) if $!;
     my $schema = schema-named-in($data);
-    my $expected = expected-a-work-package(SCHEMA-WORK-PACKAGE, $schema);
+    my $expected = phrase('wire.expected-a-work-package', expected-schema => SCHEMA-WORK-PACKAGE, :$schema);
     return (Any, Any, protocol-error('not_a_work_package', $expected, :$line)) if $schema ne SCHEMA-WORK-PACKAGE;
     my $wp = try load('WorkPackage', $data);
     return (Any, Any, protocol-error('malformed_package', $!.message, :$line)) if $!;
-    return (Any, Any, protocol-error('unidentified_package', THE-PACKAGE-HAS-NO-ID, :$line))
+    return (Any, Any, protocol-error('unidentified_package', phrase('wire.the-package-has-no-id'), :$line))
         if $wp<packageId> eq '';
     ($wp, $raw, Any);
 }
@@ -160,7 +160,7 @@ my sub read-the-package-bytes(WireOptions $opts --> List) {
 my sub first-frame-of-stdin($stdin --> List) {
     loop {
         my $l = $stdin.next;
-        return (Any, 0, protocol-error('no_package', STDIN-CLOSED-BEFORE-A-PACKAGE)) unless $l.defined;
+        return (Any, 0, protocol-error('no_package', phrase('wire.stdin-closed-before-a-package'))) unless $l.defined;
         next if $l.trim eq '';
         return ($l.encode('utf-8'), $stdin.line, Any);
     }
@@ -249,7 +249,7 @@ sub read-receipt(Str $path --> Hash) {
 
 sub load-agent(WireOptions $opts, %wp --> Loaded) {
     return load-path($opts.package-dir.IO) if $opts.package-dir ne '';
-    die NO-TRUST-AND-NO-PACKAGE-DIR without $opts.trust;
+    die phrase('wire.no-trust-and-no-package-dir') without $opts.trust;
     load-resolved($opts.trust.resolve(%wp<agent><id>));
 }
 
@@ -275,7 +275,7 @@ my sub directive-from(Str $l, Int $line, Writer $out) {
     my $data = try parse-json($l);
     return refuse-the-line($out, 'malformed_directive', $!.message, $line) if $!;
     my $schema = schema-named-in($data);
-    my $expected = expected-a-directive(SCHEMA-WORK-DIRECTIVE, $schema);
+    my $expected = phrase('wire.expected-a-directive', expected-schema => SCHEMA-WORK-DIRECTIVE, :$schema);
     return refuse-the-line($out, 'unexpected_frame', $expected, $line) if $schema ne SCHEMA-WORK-DIRECTIVE;
     my $d = try load('WorkDirective', $data);
     return refuse-the-line($out, 'malformed_directive', $!.message, $line) if $!;
@@ -354,7 +354,7 @@ my sub hand-back-the-receipt(WireOptions $opts, Writer $out, $wp, %receipt is co
     write-the-receipt-file($opts, %receipt) if $opts.receipt-path ne '';
     trace('serve: draining');
     unless $out.drain(DRAIN-TIMEOUT) {
-        try $opts.stderr.say('321: ' ~ STDOUT-DID-NOT-DRAIN);
+        try $opts.stderr.say('321: ' ~ phrase('wire.stdout-did-not-drain'));
     }
     trace('serve: writing the receipt');
     $out.frame('RunReceipt', %receipt);
@@ -394,7 +394,8 @@ my sub read-what-it-rests-on(WireOptions $opts, %run-opts) {
     }
     if $opts.told-path ne '' {
         my $t = try parse-json($opts.told-path.IO.slurp);
-        return protocol-error('told_unreadable', not-what-a-linked-package-is-told($opts.told-path))
+        return protocol-error('told_unreadable',
+            phrase('wire.not-what-a-linked-package-is-told', path => $opts.told-path))
             if $! || $t !~~ Associative || ($t<schema> // '') ne 'dossier.v1';
         %run-opts<told> = $t;
     }
@@ -436,21 +437,23 @@ my sub find-its-resources(WireOptions $opts, $wp, %run-opts) {
 my sub receipt-of-the-run(WireOptions $opts, $wp, $run-ctx, %run-opts) {
     my $run-options = Options.new(|%run-opts);
     my $agent = try load-agent($opts, $wp);
-    return $opts.runner.deny($wp, THE-AGENT-COULD-NOT-BE-LOADED, [$!.message], $run-options) if $!;
+    return $opts.runner.deny($wp, phrase('wire.the-agent-could-not-be-loaded'), [$!.message], $run-options) if $!;
     return $opts.runner.run($run-ctx, $wp, $agent, $run-options) unless $agent.defined && $opts.home ne '';
 
     # what the project pins is checked first: a run on another version is refused, and told why
     my @differs = package-pin-problems($opts.home.IO, $agent, %$wp);
-    my $to-fix = TO-FIX-PIN-THAT-VERSION;
-    return $opts.runner.deny($wp, THE-RUN-COULD-NOT-BE-PLANNED, [@differs.join('; ') ~ $to-fix], $run-options)
-        if @differs;
+    my $to-fix = phrase('wire.to-fix-pin-that-version');
+    if @differs {
+        return $opts.runner.deny($wp,
+            phrase('wire.the-run-could-not-be-planned'), [@differs.join('; ') ~ $to-fix], $run-options);
+    }
     my $want = try want-for($opts.home.IO, $agent, %$wp, $opts.asked // Asked.new);
-    return $opts.runner.deny($wp, THE-RUN-COULD-NOT-BE-PLANNED, [$!.message], $run-options) if $!;
+    return $opts.runner.deny($wp, phrase('wire.the-run-could-not-be-planned'), [$!.message], $run-options) if $!;
     my $planned = Options.new(|%run-opts, :$want, :models(models-here($opts.home.IO)));
     $opts.runner.run($run-ctx, $wp, $agent, $planned);
 }
 
 my sub write-the-receipt-file(WireOptions $opts, %receipt) {
     try $opts.receipt-path.IO.spurt(to-pretty('RunReceipt', %receipt) ~ "\n");
-    with $! { try $opts.stderr.say("321: {the-receipt-file-was-not-written(.message)}") }
+    with $! { try $opts.stderr.say("321: {phrase('wire.the-receipt-file-was-not-written', why => .message)}") }
 }

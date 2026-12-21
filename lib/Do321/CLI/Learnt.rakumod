@@ -12,6 +12,7 @@ use Do321::Learn::Value;
 use Do321::CLI::Env;
 use Do321::CLI::Workspace;
 use Do321::CLI::Learnt::Words;
+use Do321::Words;
 
 sub learn-say(Env $env, @lines) is export { $env.stdout.say($_) for @lines }
 
@@ -23,35 +24,41 @@ sub place-here(Global $g --> Str) is export { place-of(resolve-workspace($g.work
 
 #| What to say, and the one thing to do, where there is no repository.
 sub no-place(Env $env, Str $what, Str $then --> Int) is export {
-    $env.stderr.say(this-directory-is-in-no-repository($what));
-    $env.stderr.say(next-text(WORK-FROM-INSIDE-THE-REPOSITORY, the-command-with-its-repository-named($then)));
+    $env.stderr.say(phrase('learning.learnt.this-directory-is-in-no-repository', so => $what));
+    $env.stderr.say(next-text(phrase('learning.learnt.work-from-inside-the-repository'),
+        phrase('learning.learnt.the-command-with-its-repository-named', command => $then)));
     EXIT-USAGE;
 }
 
-sub since-text(Int $days --> Str) is export { $days == 1 ?? THE-LAST-DAY !! the-last-days($days) }
+sub since-text(Int $days --> Str) is export {
+    $days == 1 ?? phrase('learning.learnt.the-last-day') !! phrase('learning.learnt.the-last-days', :$days)
+}
 
 #| What a set of runs came to, as rows a person reads.
 sub sum-rows(%s --> List) is export {
     my @r;
     my $spend = %s<priced-runs>
-        ?? spent-as-the-harness-reported(money(%s<usd>), %s<priced-runs>)
-        !! NO-SPEND-REPORTED;
-    $spend ~= some-reported-no-cost(%s<unpriced-runs>) if %s<unpriced-runs>;
-    $spend ~= some-used-no-model(%s<modelless-runs>) if %s<modelless-runs>;
+        ?? phrase('learning.learnt.spent-as-the-harness-reported', money => money(%s<usd>), n => %s<priced-runs>)
+        !! phrase('learning.learnt.no-spend-reported');
+    $spend ~= phrase('learning.learnt.some-reported-no-cost', n => %s<unpriced-runs>) if %s<unpriced-runs>;
+    $spend ~= phrase('learning.learnt.some-used-no-model', n => %s<modelless-runs>) if %s<modelless-runs>;
     @r.append: row-lines('spent:', $spend);
     my $tokens = %s<token-runs>
-        ?? tokens-over-the-runs-that-reported(count-text(%s<tokens>), %s<token-runs>)
-        !! A-FIGURE-NOT-REPORTED;
+        ?? phrase('learning.learnt.tokens-over-the-runs-that-reported',
+            tokens => count-text(%s<tokens>), n => %s<token-runs>)
+        !! phrase('learning.learnt.a-figure-not-reported');
     @r.append: row-lines('tokens:', $tokens);
-    my $retries = %s<retries> ?? retries-as-well(%s<retries>) !! '';
-    @r.append: row-lines('time:', agent-time-over-the-runs(duration(%s<seconds>), %s<runs>) ~ $retries);
+    my $retries = %s<retries> ?? phrase('learning.learnt.retries-as-well', n => %s<retries>) !! '';
+    @r.append: row-lines('time:',
+        phrase('learning.learnt.agent-time-over-the-runs', time => duration(%s<seconds>), n => %s<runs>) ~ $retries);
     my @said;
-    @said.push(runs-accepted(%s<accepted>)) if %s<accepted>;
-    @said.push(runs-corrected(%s<corrected>)) if %s<corrected>;
-    @said.push(runs-rejected(%s<rejected>)) if %s<rejected>;
-    @said.push(runs-not-yet-said(%s<unknown>)) if %s<unknown>;
-    my $outcomes = @said ?? @said.join(', ') !! NO-OUTCOMES-SAID;
-    @r.append: row-lines('outcomes:', finished-and-what-was-said(%s<finished>, %s<runs>, $outcomes));
+    @said.push(phrase('learning.learnt.runs-accepted', runs => %s<accepted>)) if %s<accepted>;
+    @said.push(phrase('learning.learnt.runs-corrected', runs => %s<corrected>)) if %s<corrected>;
+    @said.push(phrase('learning.learnt.runs-rejected', runs => %s<rejected>)) if %s<rejected>;
+    @said.push(phrase('learning.learnt.runs-not-yet-said', runs => %s<unknown>)) if %s<unknown>;
+    my $outcomes = @said ?? @said.join(', ') !! phrase('learning.learnt.no-outcomes-said');
+    @r.append: row-lines('outcomes:',
+        phrase('learning.learnt.finished-and-what-was-said', finished => %s<finished>, runs => %s<runs>, :$outcomes));
     # how often a person had to drive the work by hand, where a work
     # system said; the fewer the better, and only counted where known
     if %s<driven-runs> {

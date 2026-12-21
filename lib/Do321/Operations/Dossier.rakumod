@@ -14,6 +14,7 @@ use Do321::Run::Dir;
 use Do321::Clock;
 use Do321::Screen::Look;
 use Do321::Settings;
+use Do321::Words;
 
 #| The Action Compiler: a step's dossier, said in as few words as do the
 #| job, bound late, when the action is about to run.
@@ -79,8 +80,8 @@ my sub done-line(%d --> Str) {
 
 #| What was left out, and why: superseded is not the same as short of room.
 my sub left-out-lines(@omitted --> List) {
-    my @super = @omitted.grep({ (.<why> // '').starts-with(SUPERSEDED-BY) });
-    my @rest = @omitted.grep({ !(.<why> // '').starts-with(SUPERSEDED-BY) });
+    my @super = @omitted.grep({ (.<why> // '').starts-with(phrase('operations.need-to-know.superseded-by')) });
+    my @rest = @omitted.grep({ !(.<why> // '').starts-with(phrase('operations.need-to-know.superseded-by')) });
     my @lines;
     @lines.push(superseded-line(@super)) if @super;
     @lines.push(short-of-room-line(@rest)) if @rest;
@@ -93,13 +94,17 @@ my sub superseded-line(@super --> Str) {
     my @shown = @super.head(MAX-OMITTED-SHOWN).map({
         "{short-address(.<address>)} ({.<why>.subst(/'local/operation/'/, '', :g)})"
     });
-    left-out-as-superseded(@shown, and-more => @super > MAX-OMITTED-SHOWN);
+    phrase((@super > MAX-OMITTED-SHOWN)
+        ?? 'operations.dossier.left-out-as-superseded.and-more'
+        !! 'operations.dossier.left-out-as-superseded.not-and-more', shown => @shown.join('; '));
 }
 
 #| The reports left out to keep the dossier short, and how to read one.
 my sub short-of-room-line(@rest --> Str) {
     my @shown = @rest.head(MAX-OMITTED-SHOWN).map({ short-address(.<address>) });
-    left-out-to-keep-this-short(@rest.elems, @shown, and-more => @rest > MAX-OMITTED-SHOWN);
+    phrase((@rest > MAX-OMITTED-SHOWN)
+        ?? 'operations.dossier.left-out-to-keep-this-short.and-more'
+        !! 'operations.dossier.left-out-to-keep-this-short.not-and-more', n => @rest.elems, shown => @shown.join(', '));
 }
 
 #| The record of what was told and what was not, and under which IZ4.
@@ -189,12 +194,18 @@ sub join-linked(%wp, Str $workspace, IO::Path :$home, :%issuer, Str :$unsigned =
     my @s = steps($place, %j<operation>);
     my $objective = (%wp<objective> // '').Str.lines.head // '';
     $objective = $objective.substr(0, 199) ~ '…' if $objective.chars > 200;
-    my %s = (try new-step($place, %j<operation>, $objective || WORK-ISSUED-ELSEWHERE,
+    my %s = (try new-step($place, %j<operation>, $objective || phrase('operations.dossier.work-issued-elsewhere'),
                           |(@s ?? (after => [@s[*-1]<n>.Int]) !! ()))) // %();
-    return %( why => no-step-could-be-made-on(%j<operation>, $!.message) ) unless %s;
+    unless %s {
+        return %( why => phrase('operations.dossier.no-step-could-be-made-on',
+            operation => %j<operation>, why => $!.message) );
+    }
     my %c = compile-dossier($place, %s<address>);
-    return %( why => its-dossier-could-not-be-compiled(%s<address>, %c<error>), step => %s<address> )
-        if %c<error>;
+    if %c<error> {
+        return %(why => phrase('operations.dossier.its-dossier-could-not-be-compiled',
+            step => %s<address>, why => %c<error>),
+            step => %s<address>);
+    }
     stage-dossier($place, %wp<packageId>.Str, %c, :$home);
     %(
         step          => %s<address>,
@@ -285,7 +296,11 @@ sub settle-a-pending-action(%p, Str $place, IO::Path $home --> Str) {
     my %wp = (try parse-json($r.package-file.slurp)) // %( packageId => $id );
     if $r.receipt-file.e {
         my $at = leave-step-report($r.receipt, %wp, :$home);
-        return $at ne '' ?? its-run-had-ended(%p<step>, $id, $at) !! Str;
+        return $at ne ''
+            ?? phrase('operations.dossier.its-run-had-ended',
+                step => %p<step>, run-id => $id,
+                report => $at)
+            !! Str;
     }
     my ($status, $why) = how-its-run-is-over(%p, $r, $id);
     return Str without $status;
@@ -293,12 +308,12 @@ sub settle-a-pending-action(%p, Str $place, IO::Path $home --> Str) {
         runId     => $id,
         packageId => $id,
         status    => $status,
-        summary   => interrupted-and-nothing-known($why);
+        summary   => phrase('operations.dossier.interrupted-and-nothing-known', :$why);
     my $at = leave-step-report(%rc, %wp, :$home);
     # leave-step-report takes the pending entry; a run with no package file has no workspace path
     $at = record-it-on-its-step(%p, %rc, %wp, $place, $id)
         if $at eq '' && pending($place).first({ .<packageId> eq $id });
-    $at ne '' ?? recorded-on-its-step(%p<step>, $why, $at) !! Str;
+    $at ne '' ?? phrase('operations.dossier.recorded-on-its-step', step => %p<step>, :$why, report => $at) !! Str;
 }
 
 #| A run that left no receipt, as its status and why: abandoned when it
@@ -308,15 +323,15 @@ sub how-its-run-is-over(%p, RunDir $r, Str $id --> List) {
     my $age = do { my $t = try DateTime.new(%p<compiled> // ''); $t.defined ?? now - $t.Instant !! 0 };
     if !$r.dir.d {
         return () if $age < NEVER-STARTED;
-        return ('abandoned', no-run-started-for-it(($age / 60).Int));
+        return ('abandoned', phrase('operations.dossier.no-run-started-for-it', minutes => ($age / 60).Int));
     }
     if $r.hosted {
         my %l = liveness($r);
         return () unless %l<phase> eq 'lost' || (%l<phase> eq 'ended' && %l<outcome> eq 'lost');
-        return ('interrupted', its-run-is-lost($id, %l<why>));
+        return ('interrupted', phrase('operations.dossier.its-run-is-lost', run-id => $id, why => %l<why>));
     }
     return () if $age < FOREGROUND-GIVE-UP;
-    ('interrupted', its-run-left-no-receipt($id));
+    ('interrupted', phrase('operations.dossier.its-run-left-no-receipt', run-id => $id));
 }
 
 #| The report put on the step the action named, where no package said

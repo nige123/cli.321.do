@@ -13,6 +13,17 @@ unit module Do321::Run::Session::HoldsTheWorkToItsConditions;
 
 use Do321::Protocol;
 use Do321::Run::Session::Words;
+use Do321::Words;
+
+#| Why the run is not done, in one line: the conditions not met, then the
+#| checks that did not pass.
+my sub why-it-is-not-done(Int $wanted, Int $unmet, @named, @loose --> Str) {
+    my @why;
+    @why.push(phrase('session.done-conditions-not-met', :$unmet, :$wanted, named => @named.join('; '))) if $unmet;
+    @why.push(phrase('session.checks-did-not-pass', checks => @loose.map({ "{.<name>} {.<result>}" }).join('; ')))
+        if @loose;
+    @why.join('; ');
+}
 
 role HoldsTheWorkToItsConditions is export {
     #| The package's done conditions decide whether the work is done, not
@@ -41,28 +52,27 @@ role HoldsTheWorkToItsConditions is export {
         }
         my @unchecked = @want.keys.grep({ !ran($_) });
         if @unchecked == @want {
-            self!uncertain(THE-CONDITIONS-ANSWERS-ARE-THE-AGENTS-OWN)
+            self!uncertain(phrase('session.the-conditions-answers-are-the-agents-own'))
                 if @want;
         }
         elsif @unchecked {
             my $which = @unchecked.map({ "#{$_ + 1}" }).join(', ');
-            self!uncertain(the-answers-for-these-are-the-agents-own($which));
+            self!uncertain(phrase('session.the-answers-for-these-are-the-agents-own', conditions => $which));
         }
-        self!uncertain(the-check-was-not-run(.<name>, .<reason>)) for @checks.grep({ .<result> eq CHECK-NOT-RUN });
+        self!uncertain(phrase('session.the-check-was-not-run', name => .<name>, why => .<reason>))
+            for @checks.grep({ .<result> eq CHECK-NOT-RUN });
         return unless is-in(%r<status>, [STATUS-COMPLETED, STATUS-NO-CHANGE]);
         my sub short(Str $s) { my $l = $s.lines.head // ''; $l.chars > 80 ?? $l.substr(0, 80) ~ '…' !! $l }
         my @unmet = @want.keys.grep({ !met($_) });
         my @loose = @checks.grep({ !decides-a-condition($_) && .<result> eq CHECK-FAILED | CHECK-TAMPERED });
         return unless @unmet || @loose;
         my @named = @unmet.head(3).map({
-            "#{$_ + 1} {short(@want[$_].Str)}" ~ (ran($_) ?? WHERE-ITS-CHECK-DID-NOT-PASS !! '')
+            "#{$_ + 1} {short(@want[$_].Str)}" ~ (ran($_) ?? phrase('session.where-its-check-did-not-pass') !! '')
         });
         @named.push('…') if @unmet > 3;
-        my @why;
-        @why.push(done-conditions-not-met(+@unmet, +@want, @named.join('; '))) if @unmet;
-        @why.push(checks-did-not-pass(@loose.map({ "{.<name>} {.<result>}" }).join('; '))) if @loose;
         %r<status> = STATUS-BLOCKED;
-        %r<blockedOn> = @why.join('; ');
-        self.emit(EVENT-PROGRESS, %( text => so-the-run-is-blocked-not-completed(@why.join('; ')) ));
+        %r<blockedOn> = why-it-is-not-done(+@want, +@unmet, @named, @loose);
+        my $so-it-is-blocked = phrase('session.so-the-run-is-blocked-not-completed', why => %r<blockedOn>);
+        self.emit(EVENT-PROGRESS, %( text => $so-it-is-blocked ));
     }
 }

@@ -17,6 +17,7 @@ use Do321::Run::Curate;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
 use Do321::CLI::Command::Value::Words;
+use Do321::Words;
 
 #| What `321 value` was asked, read from its words: the period, whose
 #| runs, the form, and a baseline's figures; the exit code where a word
@@ -38,30 +39,30 @@ my sub value-options(Env $env, Global $g, @args) {
             when '--json'    { $json = True }
             when '--brief'   { $g.brief = True }
             when '--plain'   { }
-            when '--days'    { $days = (num('days') // return misused(DAYS-TAKES-A-NUMBER-OF-DAYS)).Int }
-            when '--minutes' { $minutes = num('minutes') // return misused(MINUTES-TAKES-A-NUMBER) }
-            when '--rate'    { $rate = num('rate') // return misused(RATE-TAKES-DOLLARS-AN-HOUR) }
-            when '--agent'   { $agent = (@rest.shift // '').Str; return misused(SAY-WHICH-AGENT) if $agent eq '' }
+            when '--days'    { $days = num('days') // return misused(phrase('value.days-takes-a-number-of-days')) }
+            when '--minutes' { $minutes = num('minutes') // return misused(phrase('value.minutes-takes-a-number')) }
+            when '--rate'    { $rate = num('rate') // return misused(phrase('value.rate-takes-dollars-an-hour')) }
+            when '--agent'   { $agent = (@rest.shift // '').Str || return misused(phrase('value.say-which-agent')) }
             when '--here'    { $here = True }
-            default { return misused(value-does-not-take($word)) }
+            default { return misused(phrase('value.value-does-not-take', :$word)) }
         }
     }
-    %( :$sub, :$days, :$agent, :$here, :$minutes, :$rate, :$json );
+    %( :$sub, days => $days.Int, :$agent, :$here, :$minutes, :$rate, :$json );
 }
 
 #| `321 value baseline`: a person's own estimate, which every savings figure rests on.
 my sub set-the-baseline(Env $env, Global $g, IO::Path $home, $minutes, $rate, Bool $json --> Int) {
     my $w = $env.stdout;
     unless $minutes.defined && $rate.defined {
-        return usage-error($env, 'value', WHAT-A-BASELINE-TAKES);
+        return usage-error($env, 'value', phrase('value.what-a-baseline-takes'));
     }
     my %b = set-baseline($home, $minutes, $rate);
     if $json { $w.say(encode-json(%( schema => SCHEMA-VALUE, baseline => %b ))); return 0 }
     if $g.brief { $w.say(brief-line('baseline', $minutes, $rate)); return 0 }
-    learn-say($env, [header('value baseline', THE-BASELINE-IS-SET), '',
-        |row-lines('baseline:', the-baseline-in-words($minutes, $rate)),
-        |row-lines('it is:', THE-BASELINE-IS-YOUR-OWN-ESTIMATE), '',
-        next-text(SEE-WHAT-THE-WORK-COST-AND-SAVED, '321 value')]);
+    learn-say($env, [header('value baseline', phrase('value.the-baseline-is-set')), '',
+        |row-lines('baseline:', phrase('value.the-baseline-in-words', :$minutes, :$rate)),
+        |row-lines('it is:', phrase('value.the-baseline-is-your-own-estimate')), '',
+        next-text(phrase('value.see-what-the-work-cost-and-saved'), '321 value')]);
     return 0;
 }
 
@@ -196,8 +197,8 @@ my class ValueReport {
         my $what = the-runs-added-up(since-text($!days), $!agent, place-name($!place), here => $!here);
         my @l = header('value', $what), '';
         unless @!work {
-            @l.append: NO-RUNS-WITH-A-RECEIPT, '',
-                next-text(ASK-AN-AGENT-FOR-SOMETHING, '321 agents');
+            @l.append: phrase('value.no-runs-with-a-receipt'), '',
+                next-text(phrase('value.ask-an-agent-for-something'), '321 agents');
             learn-say($!env, @l);
             return 0;
         }
@@ -217,22 +218,23 @@ my class ValueReport {
     #| outcomes still to say, then the whole calculation.
     method next-step(--> Str) {
         unless $!base.defined {
-            return next-text(SAY-WHAT-ACCEPTED-WORK-WOULD-HAVE-TAKEN,
+            return next-text(phrase('value.say-what-accepted-work-would-have-taken'),
                 '321 value baseline --minutes 30 --rate 60');
         }
         if %!total<unknown> {
-            return next-text(SAY-WHAT-CAME-OF-A-RUN, '321 outcome <run> accepted');
+            return next-text(phrase('value.say-what-came-of-a-run'), '321 outcome <run> accepted');
         }
-        next-text(THE-WHOLE-CALCULATION-FOR-A-PROGRAM, '321 value --json');
+        next-text(phrase('value.the-whole-calculation-for-a-program'), '321 value --json');
     }
 
     method rows-on-the-totals(--> Array) {
         my @l;
         @l.append: sum-rows(%!total);
         if %!total<finished> {
-            @l.append: row-lines('first try:', needed-one-attempt($!first-try, %!total<finished>));
+            @l.append: row-lines('first try:',
+                phrase('value.needed-one-attempt', first-try => $!first-try, finished => %!total<finished>));
         }
-        @l.append: row-lines('lessons:', runs-given-lessons($!taught));
+        @l.append: row-lines('lessons:', phrase('value.runs-given-lessons', n => $!taught));
         @l;
     }
 
@@ -241,10 +243,10 @@ my class ValueReport {
         if %!sv<known> {
             @l.append: row-lines('saved:', about-this-much-saved(money(%!sv<net>), %!sv<accepted>,
                 duration(%!sv<minutes> * 60), money(%!sv<worth>), money(%!sv<spend>), %!sv<spend-is-floor>));
-            @l.append: row-lines('rests on:', what-the-saving-rests-on(%!sv<assumption>));
+            @l.append: row-lines('rests on:', phrase('value.what-the-saving-rests-on', assumption => %!sv<assumption>));
         }
         else {
-            @l.append: row-lines('savings:', no-saving-estimated(%!sv<why>));
+            @l.append: row-lines('savings:', phrase('value.no-saving-estimated', why => %!sv<why>));
         }
         @l;
     }
@@ -252,9 +254,9 @@ my class ValueReport {
     #| This period against the one before, like with like, only where both have enough.
     method rows-against-the-period-before(--> Array) {
         my @l;
-        @l.append: '', compared-with-the-days-before($!days);
+        @l.append: '', phrase('value.compared-with-the-days-before', days => $!days);
         unless @!compared {
-            @l.push: nothing-comparable-yet(MIN-SAMPLE);
+            @l.push: phrase('value.nothing-comparable-yet', minimum-sample => MIN-SAMPLE);
             return @l;
         }
         my $was = '';
@@ -263,7 +265,7 @@ my class ValueReport {
             $was = %c<group>;
             @l.push: self.line-of-a-comparison(%c);
         }
-        @l.push: TIME-AND-COST-SAY-NOTHING;
+        @l.push: phrase('value.time-and-cost-say-nothing');
         @l;
     }
 
@@ -279,8 +281,10 @@ my class ValueReport {
         my $arrow = $same ?? '=' !! %c<now> < %c<before> ?? '↓' !! '↑';
         # shorter and cheaper say nothing of whether the work was right:
         # only acceptance and stepping in are called better or worse
+        my $is-better = (%c<now> < %c<before>) == (%c<better> eq 'lower');
         my $good = $same || !%c<rate> ?? ''
-            !! (%c<now> < %c<before>) == (%c<better> eq 'lower') ?? AND-THAT-IS-BETTER !! AND-THAT-IS-WORSE;
+                !! $is-better         ?? phrase('value.and-that-is-better')
+                !!                       phrase('value.and-that-is-worse');
         my $by = !$same && !%c<rate> && %c<change>.defined ?? ' ' ~ (abs(%c<change>) * 100).round ~ '%' !! '';
         a-measure-before-and-now(%c<measure>, $arrow, $by,
             fig(%c<before>), %c<runsBefore>, fig(%c<now>), %c<runsNow>, $good);
@@ -307,10 +311,14 @@ my class ValueReport {
     #| One group's line: its name, its runs, what they cost, how long they
     #| took, and what was said of them.
     method line-of-a-group($name, %x --> Str) {
-        my $cost = (%x<priced-runs> ?? money(%x<usd>) !! %x<unpriced-runs> ?? THE-COST-IS-UNKNOWN !! NO-MODEL-WAS-USED)
-            ~ (%x<priced-runs> && %x<unpriced-runs> ?? '+' !! '');
+        my $spent = %x<priced-runs>   ?? money(%x<usd>)
+                 !! %x<unpriced-runs> ?? phrase('value.the-cost-is-unknown')
+                 !!                      phrase('value.no-model-was-used');
+        my $cost = $spent ~ (%x<priced-runs> && %x<unpriced-runs> ?? '+' !! '');
         my $said = %x<accepted> + %x<rejected> + %x<corrected>;
-        my $outcomes = $said ?? accepted-of-those-said(%x<accepted>, $said) !! OUTCOMES-NOT-SAID;
+        my $outcomes = $said
+            ?? phrase('value.accepted-of-those-said', accepted => %x<accepted>, :$said)
+            !! phrase('value.outcomes-not-said');
         sprintf('  %-14s %-10s %-13s %-9s %s',
             $name, many-of(%x<runs>, 'run'), $cost, duration(%x<seconds>), $outcomes);
     }
@@ -329,7 +337,7 @@ sub cmd-value(Env $env, Global $g, @args --> Int) is export {
     my $here = %o<here>;
     # --here: the runs that worked in the repository this is typed in
     my $place = $here ?? place-here($g) !! '';
-    return no-place($env, NO-RUNS-HERE-TO-ADD-UP, 'value --here') if $here && $place eq '';
+    return no-place($env, phrase('value.no-runs-here-to-add-up'), 'value --here') if $here && $place eq '';
     ValueReport.new(
         :$env,
         :$g,
@@ -360,12 +368,13 @@ my sub outcome-options(Env $env, @a) {
     my @pos;
     my $i = 0;
     my sub value(Str $flag) {
-        usage-error($env, 'outcome', takes-as-one-value($flag, what-it-takes($flag))) if $i + 1 >= @a;
+        usage-error($env, 'outcome', phrase('value.takes-as-one-value', :$flag, what => what-it-takes($flag)))
+            if $i + 1 >= @a;
         $i + 1 < @a ?? @a[$i + 1] !! Str;
     }
     my sub count(Str $flag) {
         return @a[$i + 1].Int if $i + 1 < @a && @a[$i + 1] ~~ /^ \d+ $/;
-        usage-error($env, 'outcome', takes-a-whole-number($flag, what-it-takes($flag)));
+        usage-error($env, 'outcome', phrase('value.takes-a-whole-number', :$flag, what => what-it-takes($flag)));
         Int;
     }
     while $i < @a {
@@ -389,12 +398,12 @@ my sub what-it-takes(Str $flag --> Str) {
     given $flag {
         when '--cause'    { CAUSES.join('|') }
         when '--judge'    { JUDGES.join('|') }
-        when '--met'      { A-CONDITION-THAT-HELD }
-        when '--unmet'    { A-CONDITION-THAT-DID-NOT }
-        when '--rework'   { WHAT-IS-STILL-TO-DO }
-        when '--steer'    { WHAT-THE-PERSON-TOLD-THE-RUN }
-        when '--steered'  { HOW-MANY-TIMES-A-PERSON-STEERED-IT }
-        when '--answered' { HOW-MANY-QUESTIONS-A-PERSON-ANSWERED }
+        when '--met'      { phrase('value.a-condition-that-held') }
+        when '--unmet'    { phrase('value.a-condition-that-did-not') }
+        when '--rework'   { phrase('value.what-is-still-to-do') }
+        when '--steer'    { phrase('value.what-the-person-told-the-run') }
+        when '--steered'  { phrase('value.how-many-times-a-person-steered-it') }
+        when '--answered' { phrase('value.how-many-questions-a-person-answered') }
     }
 }
 
@@ -408,9 +417,9 @@ my sub run-called(Env $env, IO::Path $home, Str $ref) {
         !! ();
     if @m != 1 {
         $env.stderr.say(@m
-            ?? several-runs-end-in(@m.elems, $ref)
-            !! no-run-is-called($ref));
-        $env.stderr.say(next-text(SEE-YOUR-RUNS-AND-THEIR-IDS, '321 status'));
+            ?? phrase('value.several-runs-end-in', how-many => @m.elems, :$ref)
+            !! phrase('value.no-run-is-called', :$ref));
+        $env.stderr.say(next-text(phrase('value.see-your-runs-and-their-ids'), '321 status'));
         return EXIT-USAGE;
     }
     @m[0];
@@ -503,12 +512,13 @@ my class OutcomeSaid {
         my $kept-by = self.why-no-lesson-is-made-here;
         my @l;
         @l.append: row-lines('run:', $!run);
-        @l.append: row-lines('said:', said-by-whom($!word, $!by, $note));
+        @l.append: row-lines('said:', phrase('value.said-by-whom', word => $!word, by => $!by, :$note));
         @l.append: row-lines('receipt:', $had
-            ?? THE-RECEIPT-IS-UNCHANGED
-            !! NO-RECEIPT-YET-FOR-AN-OUTCOME);
+            ?? phrase('value.the-receipt-is-unchanged')
+            !! phrase('value.no-receipt-yet-for-an-outcome'));
         @l.append: row-lines('lessons:', $kept-by) if $kept-by ne '';
-        @l.append: row-lines('lessons:', no-lesson-from-what-was-said($!skipped)) if $!skipped ne '';
+        @l.append: row-lines('lessons:', phrase('value.no-lesson-from-what-was-said', why => $!skipped))
+            if $!skipped ne '';
         @l.append: self.rows-on-the-judge;
         @l.List;
     }
@@ -518,11 +528,11 @@ my class OutcomeSaid {
     method why-no-lesson-is-made-here(--> Str) {
         my $words = %!o<note> ne '' && $!word ne 'accepted' || @(%!o<steers> // []);
         if $!issuer ne '' && $!issuer ne ISSUER-LOCAL {
-            return THE-WORK-SYSTEM-KEEPS-ITS-LESSONS;
+            return phrase('value.the-work-system-keeps-its-lessons');
         }
         return '' if !$words || $!place ne '';
-        return NOTHING-SAYS-WHO-ISSUED-THE-RUN if $!issuer eq '';
-        NO-LESSON-MADE-WITH-NOWHERE-TO-KEEP-ONE;
+        return phrase('value.nothing-says-who-issued-the-run') if $!issuer eq '';
+        phrase('value.no-lesson-made-with-nowhere-to-keep-one');
     }
 
     #| What kind of judge said it, and the conditions it found not met.
@@ -543,8 +553,10 @@ my class OutcomeSaid {
         }
         for @!taught {
             @l.append: row-lines('steer:', .<existing>
-                ?? the-steer-is-already-a-lesson(.<id>, .<state>, .<text>)
-                !! the-steer-is-on-trial(.<id>, .<text>));
+                ?? phrase('value.the-steer-is-already-a-lesson',
+                    id => .<id>, state => .<state>,
+                    text => .<text>)
+                !! phrase('value.the-steer-is-on-trial', id => .<id>, text => .<text>));
         }
         @l.append: row-lines('not kept:', "{.<refused>}: {.<text>}") for @!refused;
         @l.append: row-lines('evidence:', "{.<id>} {.<was>} -> {.<state>}: {.<history>[*-1]<why>}") for @!moved;
@@ -554,17 +566,22 @@ my class OutcomeSaid {
     #| The lesson made of what was said: learnt before, or new and on trial.
     method rows-on-the-lesson(--> List) {
         if %!lesson<existing> {
-            return row-lines('lesson:', already-learnt-from-this-run(%!lesson<id>, %!lesson<state>));
+            return row-lines('lesson:',
+                phrase('value.already-learnt-from-this-run', id => %!lesson<id>, state => %!lesson<state>));
         }
-        row-lines('lesson:', the-lesson-is-on-trial(%!lesson<id>, place-name($!place), scope-text(%!lesson)));
+        row-lines('lesson:',
+            phrase('value.the-lesson-is-on-trial',
+                id => %!lesson<id>, place-name => place-name($!place),
+                who-is-told => scope-text(%!lesson)));
     }
 
     #| See a new lesson, to stop it if it is wrong; else see what the work
     #| has come to.
     method next-step(--> Str) {
-        return next-text(SEE-WHAT-THE-WORK-HAS-COME-TO, '321 value') unless %!lesson && !%!lesson<existing>;
+        return next-text(phrase('value.see-what-the-work-has-come-to'), '321 value')
+            unless %!lesson && !%!lesson<existing>;
         my $workspace = place-here($!g) eq $!place ?? '' !! "--workspace $!place ";
-        next-text(SEE-IT-AND-STOP-IT-IF-WRONG, '321 ' ~ $workspace ~ "lessons show {%!lesson<id>}");
+        next-text(phrase('value.see-it-and-stop-it-if-wrong'), '321 ' ~ $workspace ~ "lessons show {%!lesson<id>}");
     }
 }
 
@@ -583,18 +600,18 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) is export {
     my ($answered, $steered, $cause) = $said<answered steered cause>;
     my %judge = $said<judge>;
     @a = @($said<pos>);
-    return usage-error($env, 'outcome', SAY-WHICH-RUN-AND-WHAT-CAME-OF-IT) if @a < 2;
+    return usage-error($env, 'outcome', phrase('value.say-which-run-and-what-came-of-it')) if @a < 2;
     my ($ref, $word) = @a[0], @a[1];
     unless is-in($word, OUTCOMES-A-PERSON-SAYS) {
-        return usage-error($env, 'outcome', not-an-outcome($word));
+        return usage-error($env, 'outcome', phrase('value.not-an-outcome', :$word));
     }
     my $run = run-called($env, $home, $ref);
     return $run if $run ~~ Int;
     if $cause ne '' && !($cause (elem) CAUSES) {
-        return usage-error($env, 'outcome', a-cause-is-one-of(CAUSES));
+        return usage-error($env, 'outcome', phrase('value.a-cause-is-one-of', causes => CAUSES.join(', ')));
     }
     if %judge<kind> ne '' && !(%judge<kind> (elem) JUDGES) {
-        return usage-error($env, 'outcome', a-judge-is-one-of(JUDGES));
+        return usage-error($env, 'outcome', phrase('value.a-judge-is-one-of', judges => JUDGES.join(', ')));
     }
     my $by = (%*ENV<DO_321_OUTCOME_BY> // '').Str;
     # typed here, by the person this machine runs as: a person's judgement.

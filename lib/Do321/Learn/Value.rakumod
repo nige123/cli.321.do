@@ -8,6 +8,7 @@ use Do321::Run::Dir;
 use Do321::Learn :DEFAULT, :parts;
 use Do321::Learn::Words;
 use Do321::Clock;
+use Do321::Words;
 
 sub value-baseline-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add('baseline.json') }
 
@@ -83,11 +84,12 @@ sub set-baseline(IO::Path $home, Numeric $minutes, Numeric $rate, Str :$note = '
 #| only work a person accepted, sets the whole spend against it (failed
 #| runs and retries included), and says its assumptions.
 sub savings(%sum, $base --> Hash) is export {
-    return %( known => False, why => NO-BASELINE-STATED )
+    return %( known => False, why => phrase('learning.no-baseline-stated') )
         unless $base ~~ Associative;
     return %(
         known => False,
-        why   => not-enough-comparable-work-yet(%sum<accepted>, MIN-SAMPLE),
+        why   => phrase('learning.not-enough-comparable-work-yet',
+            accepted => %sum<accepted>, needed => MIN-SAMPLE),
     ) if %sum<accepted> < MIN-SAMPLE;
     my $minutes = %sum<accepted> * $base<minutes>;
     my $worth = $minutes / 60 * $base<rate>;
@@ -99,11 +101,12 @@ sub savings(%sum, $base --> Hash) is export {
         spend          => %sum<usd>,
         net            => $worth - %sum<usd>,
         spend-is-floor => (%sum<unpriced-runs> > 0),
-        assumption     => the-baseline-assumed($base<minutes>, $base<rate>),
+        assumption     => phrase('learning.the-baseline-assumed',
+            minutes => $base<minutes>, rate => $base<rate>),
     );
 }
 
-sub money($n --> Str) is export { $n.defined ?? sprintf('$%.2f', $n) !! THE-COST-WAS-NOT-REPORTED }
+sub money($n --> Str) is export { $n.defined ?? sprintf('$%.2f', $n) !! phrase('learning.the-cost-was-not-reported') }
 
 sub duration(Numeric $s --> Str) is export {
     my $t = $s.Int;

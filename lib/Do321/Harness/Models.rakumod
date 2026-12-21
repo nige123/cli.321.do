@@ -21,7 +21,7 @@ unit module Do321::Harness::Models;
 #| is used only to estimate; what a run cost is what its harness reported.
 
 use Do321::JSON;
-use Do321::Harness::Models::Words;
+use Do321::Words;
 
 constant SCHEMA-MODEL-CONNECTOR is export = 'model-connector.v1';
 constant ACCESS-HARNESS is export = 'harness';
@@ -131,35 +131,40 @@ sub secret-keys($doc --> List) { $doc.keys.grep({ .lc eq 'apikey' | 'key' | 'tok
 #| A connector document, checked.  Returns the problems, none when sound.
 sub connector-problems(%c --> List) is export {
     my @p;
-    @p.push(schema-must-be(SCHEMA-MODEL-CONNECTOR)) unless (%c<schema> // '') eq SCHEMA-MODEL-CONNECTOR;
-    @p.push(PROVIDER-MUST-BE-A-LOWER-CASE-NAME)
+    @p.push(phrase('models.schema-must-be', schema => SCHEMA-MODEL-CONNECTOR))
+        unless (%c<schema> // '') eq SCHEMA-MODEL-CONNECTOR;
+    @p.push(phrase('models.provider-must-be-a-lower-case-name'))
         unless (%c<provider> // '') ~~ Str && (%c<provider> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
-    @p.push(ACCESS-MUST-BE-HARNESS-OR-RUNTIME) unless (%c<access> // '') eq ACCESS-HARNESS | ACCESS-RUNTIME;
-    @p.push(AUTH-KIND-MUST-BE-STATED) unless (%c<auth> // {}) ~~ Associative && ((%c<auth> // {})<kind> // '') ne '';
+    @p.push(phrase('models.access-must-be-harness-or-runtime'))
+        unless (%c<access> // '') eq ACCESS-HARNESS | ACCESS-RUNTIME;
+    @p.push(phrase('models.auth-kind-must-be-stated'))
+        unless (%c<auth> // {}) ~~ Associative && ((%c<auth> // {})<kind> // '') ne '';
     my @m = @(%c<models> // []);
-    @p.push(MODELS-MUST-LIST-ONE) unless @m;
+    @p.push(phrase('models.models-must-list-one')) unless @m;
     for @m.kv -> $i, $m { @p.append(problems-of-a-model($m, $i)) }
-    @p.push(A-CONNECTOR-HOLDS-NO-CREDENTIAL)
+    @p.push(phrase('models.a-connector-holds-no-credential'))
         if (%c<auth> // {}) ~~ Associative && secret-keys(%c<auth> // {});
     @p.List;
 }
 
 #| What is wrong with the model at place $i of a connector's list.
 my sub problems-of-a-model($m, $i --> List) {
-    return (a-model-must-be-an-object($i),) unless $m ~~ Associative;
+    return (phrase('models.a-model-must-be-an-object', place => $i),) unless $m ~~ Associative;
     my @p;
-    @p.push(its-tier-must-be-one-of($i, tiers())) unless tier-rank(($m<tier> // '').Str) >= 0;
-    @p.push(a-model-needs-an-id-or-an-alias($i)) if ($m<id> // '') eq '' && ($m<alias> // '') eq '';
+    @p.push(phrase('models.its-tier-must-be-one-of', place => $i, tiers => tiers().join(', ')))
+        unless tier-rank(($m<tier> // '').Str) >= 0;
+    @p.push(phrase('models.a-model-needs-an-id-or-an-alias', place => $i))
+        if ($m<id> // '') eq '' && ($m<alias> // '') eq '';
     for @($m<efforts> // []) -> $e {
-        @p.push(is-not-an-effort-setting($i, $e)) unless effort-rank($e.Str) >= 0;
+        @p.push(phrase('models.is-not-an-effort-setting', place => $i, effort => $e)) unless effort-rank($e.Str) >= 0;
     }
     with $m<price> -> $pr {
         my $priced = $pr ~~ Associative && $pr<input> ~~ Numeric && $pr<output> ~~ Numeric;
-        @p.push(its-price-needs-input-and-output($i)) unless $priced;
+        @p.push(phrase('models.its-price-needs-input-and-output', place => $i)) unless $priced;
     }
     # A secret never belongs in a connector: it names where a credential
     # is, and holds none.
-    @p.push(a-model-must-not-carry-a-key($i)) if secret-keys($m);
+    @p.push(phrase('models.a-model-must-not-carry-a-key', place => $i)) if secret-keys($m);
     @p.List;
 }
 
@@ -201,7 +206,7 @@ sub catalogue(IO::Path $home --> List) is export {
     my @files = $dir.d ?? $dir.dir.grep({ .basename.ends-with('.json') }).sort(*.basename) !! ();
     for @files -> $f {
         my $c = try parse-json($f.slurp);
-        unless $c ~~ Associative { @skipped.push(is-not-a-json-object($f.basename)); next }
+        unless $c ~~ Associative { @skipped.push(phrase('models.is-not-a-json-object', file => $f.basename)); next }
         my @p = connector-problems($c);
         if @p { @skipped.push("{$f.basename}: {@p[0]}"); next }
         @order.push($c<provider>) unless %by{$c<provider>}:exists;

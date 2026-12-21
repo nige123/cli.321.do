@@ -25,6 +25,7 @@ use Do321::Deck::Help;
 use Do321::Deck::Choices;
 use Do321::Settings;
 use Do321::Deck::Words;
+use Do321::Words;
 
 #| One frame of the deck being drawn: the model, the canvas and its size,
 #| which layout this size and the person's choice give, and, as the
@@ -61,8 +62,8 @@ class DeckFrame is export {
         @!all = $!m.crew;
         @!crew = $!m.visible;
         $!empty = @!all
-            ?? none-of-these-right-now(filter-word($!m.filter))
-            !! NO-RUNS-YET;
+            ?? phrase('deck.none-of-these-right-now', view => filter-word($!m.filter))
+            !! phrase('deck.no-runs-yet');
         # a large screen has a panel at the right: the key to the shapes, and
         # the keys that act on the job under the cursor.  The work keeps the
         # rest, and is drawn as if the screen ended where the panel begins.
@@ -103,7 +104,7 @@ class DeckFrame is export {
         my $right = "{met($sc)} · {ago($sc.state.last-at)}";
         my $nc = $!cv.put($!row, 1, $sc.name, 'bold+' ~ $sc.accent);
         my $tag = $sc.tag ne '' ?? ' · ' ~ $sc.tag !! '';
-        my $from = $sc.origin ne '' ?? ' · ' ~ from-where($sc.origin) !! '';
+        my $from = $sc.origin ne '' ?? ' · ' ~ phrase('deck.from-where', origin => $sc.origin) !! '';
         my $room = $!cols - $nc - text-width($right) - 2;
         $!cv.put($!row, $nc, " {$sc.short}$tag$from · {$sc.request}", 'bold', :max($room));
         $!cv.put($!row, $!cols - text-width($right) - 1, $right, 'dim');
@@ -136,13 +137,13 @@ class DeckFrame is export {
         my $done = @!all.grep({ .phase eq 'ended' && .outcome eq 'done' | 'no_change' }).elems;
         my $usd = [+] @!all.map({ .state.cost-reported ?? .state.usd !! 0 });
         my $reported = @!all.first(*.state.cost-reported).defined;
-        my $sum = so-many-active($active);
-        $sum ~= ' · ' ~ so-many-wait-on-you($waiting) if $waiting;
-        $sum ~= ' · ' ~ so-many-need-a-look($bad) if $bad;
-        $sum ~= ' · ' ~ so-many-done($done) if $done && $!cols >= 100;
-        $sum ~= ' · ' ~ ($reported ?? cost-reported-in-all($usd) !! NO-COST-REPORTED) if $!cols >= 100;
-        $sum ~= ' · ' ~ showing-only(filter-word($!m.filter)) if $!m.filter ne 'all';
-        $sum ~= ' · ' ~ NOTHING-WAITS-ON-YOU if @!all && !$waiting && !$bad && $!m.filter eq 'all';
+        my $sum = phrase('deck.so-many-active', :$active);
+        $sum ~= ' · ' ~ phrase('deck.so-many-wait-on-you', n => $waiting) if $waiting;
+        $sum ~= ' · ' ~ phrase('deck.so-many-need-a-look', n => $bad) if $bad;
+        $sum ~= ' · ' ~ phrase('deck.so-many-done', :$done) if $done && $!cols >= 100;
+        $sum ~= ' · ' ~ ($reported ?? cost-reported-in-all($usd) !! phrase('deck.no-cost-reported')) if $!cols >= 100;
+        $sum ~= ' · ' ~ phrase('deck.showing-only', view => filter-word($!m.filter)) if $!m.filter ne 'all';
+        $sum ~= ' · ' ~ phrase('deck.nothing-waits-on-you') if @!all && !$waiting && !$bad && $!m.filter eq 'all';
         $sum;
     }
 
@@ -170,7 +171,7 @@ class DeckFrame is export {
             draw-comms($!cv, $!sc, $!row, $!foot, 0, $!w - 1, :narrow($!cols < 80));
         }
         elsif !$!sc.defined && $!foot - $!row > 2 && $!strip {
-            $!cv.put($!row + 1, 1, @!all ?? $!empty !! NO-RUNS-YET-ON-THE-STRIP, 'dim');
+            $!cv.put($!row + 1, 1, @!all ?? $!empty !! phrase('deck.no-runs-yet-on-the-strip'), 'dim');
         }
     }
 
@@ -223,7 +224,9 @@ class DeckFrame is export {
         my $c = $!cv.put($!row, $mid, $!sc.display, 'bold+' ~ $!sc.accent, :max($mw));
         $c = $!cv.put($!row, $c, ", {$!sc.byline}", '', :max($mid + $mw - $c)) if $!sc.byline ne '';
         if $!sc.harness ne '' {
-            $!cv.put($!row, $c, '  ' ~ on-the-harness(harness-name($!sc.harness)), 'dim', :max($mid + $mw - $c));
+            $!cv.put($!row,
+                $c, '  ' ~ phrase('deck.on-the-harness', harness => harness-name($!sc.harness)), 'dim',
+                :max($mid + $mw - $c));
         }
         draw-comms($!cv, $!sc, $!row + 1, $!foot, $mid, $mw);
         draw-evidence($!cv, $!sc, $!row, $!foot, $!cols - $ew + 1, $ew - 1);
@@ -288,11 +291,12 @@ class DeckFrame is export {
         for %!area<lines>.kv -> $i, $line { $!cv.put($!in + 1 + $i, %!area<left>, $line) }
         # an empty prompt says what it is for
         if $!sc.defined && $!m.input eq '' && $!m.mode eq 'input' | 'nav' | 'choice' && !$!strip {
-            my $ask = what-it-should-do-here($!sc.display, $!sc.short);
+            my $ask = phrase('deck.what-it-should-do-here', agent => $!sc.display, short => $!sc.short);
             $!cv.put($!in + 1, %!area<left>, $ask, 'dim', :max($!cols - %!area<left> - 1));
         }
         # rows scrolled out of the area are counted, never silently hidden
-        $!cv.put($!in, $!cols - 14, so-many-rows-above(%!area<above>), 'dim') if %!area<above> && $!cols > 30;
+        $!cv.put($!in, $!cols - 14, phrase('deck.so-many-rows-above', rows => %!area<above>), 'dim')
+            if %!area<above> && $!cols > 30;
     }
 
     #| The lens about what can be done, as 123 frames its NOW: heavy lines
@@ -333,7 +337,7 @@ class DeckFrame is export {
         my $last = $!rows - 1;
         if self.draw-who-could-be-named {
             $flash = '';
-            $hint = KEYS-WHILE-NAMING-AN-AGENT;
+            $hint = phrase('deck.keys-while-naming-an-agent');
         }
         my $rest = '';
         ($flash, $rest) = split-at-width($flash, $!cols - 6) if text-width($flash) > $!cols - 6;

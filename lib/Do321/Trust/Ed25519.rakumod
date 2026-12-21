@@ -12,6 +12,7 @@ unit module Do321::Trust::Ed25519;
 
 use Data::Native;
 use Do321::Trust::Words;
+use Do321::Words;
 
 my constant P = 2**255 - 19;
 my constant L = 2**252 + 27742317777372353535851937790883648493;
@@ -24,7 +25,7 @@ sub recover-x(Int $y, Int $sign --> Int) {
     my $xx = (($y * $y - 1) * expmod(D * $y * $y + 1, P - 2, P)) mod P;
     my $x = expmod($xx, (P + 3) div 8, P);
     $x = ($x * I) mod P if (($x * $x - $xx) mod P) != 0;
-    die POINT-IS-NOT-ON-THE-CURVE if (($x * $x - $xx) mod P) != 0;
+    die phrase('trust.point-is-not-on-the-curve') if (($x * $x - $xx) mod P) != 0;
     $x = P - $x if ($x +& 1) != $sign;
     $x;
 }
@@ -68,12 +69,12 @@ sub encode-point(@p --> Blob) {
 }
 
 sub decode-point(Blob $b --> List) {
-    die POINT-ENCODING-IS-THE-WRONG-LENGTH unless $b.elems == 32;
+    die phrase('trust.point-encoding-is-the-wrong-length') unless $b.elems == 32;
     my $n = 0;
     for (0..31).reverse -> $i { $n = ($n +< 8) +| $b[$i] }
     my $sign = ($n +> 255) +& 1;
     my $y = $n +& ((1 +< 255) - 1);
-    die POINT-IS-NOT-ON-THE-CURVE if $y >= P;
+    die phrase('trust.point-is-not-on-the-curve') if $y >= P;
     my $x = recover-x($y, $sign);
     to-extended($x, $y);
 }
@@ -105,7 +106,7 @@ sub generate-key(--> List) is export {
 }
 
 sub key-from-seed(Blob $seed --> List) is export {
-    die SEED-IS-THE-WRONG-LENGTH unless $seed.elems == 32;
+    die phrase('trust.seed-is-the-wrong-length') unless $seed.elems == 32;
     my $h = h512($seed);
     my $a = clamp($h);
     my $pub = encode-point(mul($a, BASE));
@@ -114,7 +115,7 @@ sub key-from-seed(Blob $seed --> List) is export {
 
 #| Sign a message with a private key (seed ++ public key).
 sub sign(Blob $priv, Blob $msg --> Blob) is export {
-    die PRIVATE-KEY-IS-THE-WRONG-LENGTH unless $priv.elems == 64;
+    die phrase('trust.private-key-is-the-wrong-length') unless $priv.elems == 64;
     my $seed = $priv.subbuf(0, 32);
     my $pub = $priv.subbuf(32, 32);
     my $h = h512($seed);

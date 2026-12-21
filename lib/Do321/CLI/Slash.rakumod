@@ -18,7 +18,7 @@ unit module Do321::CLI::Slash;
 
 use Do321::CLI::Commands;
 use Do321::Registry;
-use Do321::CLI::Slash::Words;
+use Do321::Words;
 
 #| Where a command came from, in the order one shadows another: a
 #| project's own word is nearest the work, then the person's, then what
@@ -113,20 +113,21 @@ my class FrontmatterReader {
     method take(Str $l --> Str) {
         return Str if $l.trim eq '' || $l.trim.starts-with('#');
         if $l ~~ /^ \s+ '-' \s+ (.+) $/ { return self!take-an-item(~$0) }
-        return this-line-is-not-key-value($l.trim) unless $l ~~ /^ (<[a..z]> <[a..z-]>*) ':' \s* (.*) $/;
+        return phrase('slash.this-line-is-not-key-value', line => $l.trim)
+            unless $l ~~ /^ (<[a..z]> <[a..z-]>*) ':' \s* (.*) $/;
         self!take-a-field(~$0, (~$1).trim);
     }
 
     #| '- item': one more of the list being gathered.
     method !take-an-item(Str $item --> Str) {
-        return the-item-belongs-to-no-key($item) if $!list eq '';
+        return phrase('slash.the-item-belongs-to-no-key', :$item) if $!list eq '';
         %!fields{$!list}.push(unquote($item));
         Str;
     }
 
     #| 'key: value'; a key with no value starts a list of '- item' lines.
     method !take-a-field(Str $k, Str $v --> Str) {
-        return the-key-is-given-twice($k) if %!fields{$k}:exists;
+        return phrase('slash.the-key-is-given-twice', key => $k) if %!fields{$k}:exists;
         if $v eq '' { %!fields{$k} = []; $!list = $k; return Str }
         $!list = '';
         %!fields{$k} = $v ~~ /^ '[' (.*) ']' $/
@@ -141,7 +142,7 @@ my class FrontmatterReader {
 sub parse-command(Str $text --> List) is export {
     return (%(), $text.trim) unless $text.starts-with('---');
     my $end = $text.index("\n---", 3);
-    return (Nil, THE-FRONTMATTER-IS-NOT-CLOSED) without $end;
+    return (Nil, phrase('slash.the-frontmatter-is-not-closed')) without $end;
     my $reader = FrontmatterReader.new;
     for $text.substr(3, $end - 3).lines -> $l {
         with $reader.take($l) -> $wrong { return (Nil, $wrong) }
@@ -159,31 +160,36 @@ sub command-problems(Str $text, Str :$file = '' --> List) is export {
     my %h = $h.Hash;
     my @p;
     my @extra = %h.keys.grep({ $_ ∉ FIELDS }).sort;
-    @p.push(not-fields-of-a-command(@extra, FIELDS)) if @extra;
+    @p.push(phrase('slash.not-fields-of-a-command', extra => @extra.join('\', \''), fields => FIELDS.join(', ')))
+        if @extra;
     my $name = (%h<name> // ($file ne '' ?? $file.IO.basename.subst(/ '.md' $/, '') !! '')).Str;
-    @p.push(the-name-is-not-a-command-name($name))
+    @p.push(phrase('slash.the-name-is-not-a-command-name', :$name))
         unless $name ~~ /^ <[a..z]> <[a..z0..9-]> ** 0..31 $/;
-    @p.push(IT-HAS-NO-DESCRIPTION) if (%h<description> // '').Str.trim eq '';
+    @p.push(phrase('slash.it-has-no-description')) if (%h<description> // '').Str.trim eq '';
     for <skills requires> -> $k {
-        @p.push(the-field-is-a-list($k)) if (%h{$k}:exists) && %h{$k} !~~ Positional;
+        @p.push(phrase('slash.the-field-is-a-list', key => $k)) if (%h{$k}:exists) && %h{$k} !~~ Positional;
     }
     for @(%h<requires> // []) -> $c {
-        @p.push(not-a-capability-here($c, CAPABILITIES)) unless $c ∈ CAPABILITIES;
+        @p.push(phrase('slash.not-a-capability-here', capability => $c, capabilities => CAPABILITIES.join(', ')))
+            unless $c ∈ CAPABILITIES;
     }
     for @(%h<skills> // []) -> $s {
-        @p.push(the-skill-is-not-publisher-name($s)) unless $s ~~ /^ <[\w.-]>+ '/' <[\w.-]>+ $/;
+        @p.push(phrase('slash.the-skill-is-not-publisher-name', skill => $s))
+            unless $s ~~ /^ <[\w.-]>+ '/' <[\w.-]>+ $/;
     }
-    with %h<invocation> { @p.push(invocation-is-not($_)) unless $_ ∈ <user agent both> }
-    with %h<context>    { @p.push(context-is-not($_)) unless $_ ∈ <current isolated> }
-    with %h<agent>      { @p.push(the-agent-is-not-a-name($_)) unless $_ ~~ /^ <[\w.-]>+ ['/' <[\w.-]>+]? $/ }
-    @p.push(IT-SAYS-NOTHING-FOR-THE-AGENT-TO-DO) if $body.trim eq '';
+    with %h<invocation> { @p.push(phrase('slash.invocation-is-not', invocation => $_)) unless $_ ∈ <user agent both> }
+    with %h<context>    { @p.push(phrase('slash.context-is-not', context => $_)) unless $_ ∈ <current isolated> }
+    with %h<agent>      {
+        @p.push(phrase('slash.the-agent-is-not-a-name', agent => $_)) unless $_ ~~ /^ <[\w.-]>+ ['/' <[\w.-]>+]? $/
+    }
+    @p.push(phrase('slash.it-says-nothing-for-the-agent-to-do')) if $body.trim eq '';
     @p.List;
 }
 
 #| One command from its file, or a reason.
 sub load-command(IO::Path $f, Str $scope --> List) is export {
     my $text = try $f.slurp;
-    return (SlashCommand, cannot-read-the-command($!.message)) if $!;
+    return (SlashCommand, phrase('slash.cannot-read-the-command', why => $!.message)) if $!;
     my @p = command-problems($text, file => $f.Str);
     return (SlashCommand, @p.join('; ')) if @p;
     my ($h, $body) = parse-command($text);
@@ -302,11 +308,11 @@ my sub command-for-skill(%s, IO::Path $home) {
         name        => $n,
         kind        => 'agent',
         scope       => 'skill',
-        description => (%s<description> // use-the-skill($id)).Str.lines.head // '',
-        hint        => WHAT-TO-DO-WITH-THE-SKILL,
+        description => (%s<description> // phrase('slash.use-the-skill', :$id)).Str.lines.head // '',
+        hint        => phrase('slash.what-to-do-with-the-skill'),
         skills      => [$id],
         requires    => @(%need<requires>),
-        body        => use-the-skill-for-this($id),
+        body        => phrase('slash.use-the-skill-for-this', :$id),
     );
 }
 
@@ -346,7 +352,7 @@ sub render-command(SlashCommand $c, Str $args --> Str) is export {
     my $b = $c.body;
     my @w = $args.words;
     my $placed = $b.contains('$ARGUMENTS') || $b ~~ / '$' <[1..9]> /;
-    $b = $b.subst('$ARGUMENTS', $args.trim eq '' ?? WHAT-IS-IN-FRONT-OF-YOU !! $args.trim, :g);
+    $b = $b.subst('$ARGUMENTS', $args.trim eq '' ?? phrase('slash.what-is-in-front-of-you') !! $args.trim, :g);
     $b = $b.subst(/ '$' (<[1..9]>) /, { @w[$0 - 1] // '' }, :g);
     $b ~= "\n\n" ~ $args.trim if !$placed && $args.trim ne '';
     $b;
@@ -375,8 +381,8 @@ sub agent-for(SlashCommand $c, Str $asked, Str $here, @agents --> List) is expor
     return ($c.agent, Nil) if $c.agent ne '';
     return ($here, Nil) if $here ne '';
     return (@agents[0], Nil) if @agents == 1;
-    return (Str, NO-AGENT-IS-CONFIGURED-HERE) unless @agents;
-    (Str, say-which-agent($c.name, @agents[0]));
+    return (Str, phrase('slash.no-agent-is-configured-here')) unless @agents;
+    (Str, phrase('slash.say-which-agent', command => $c.name, agent => @agents[0]));
 }
 
 #| The words of 321 a native command comes to, with what was typed after

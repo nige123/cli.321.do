@@ -24,6 +24,7 @@ use Do321::CLI::Package;
 use Do321::CLI::Steering;
 use Do321::CLI::Render;
 use Do321::CLI::Operator;
+use Do321::Words;
 
 #| A run asked for at the terminal, from the words typed to the receipt
 #| said: each method is a stage, and a stage that ends the command
@@ -76,7 +77,8 @@ my class RunAtTheTerminal {
     #| of that name, Hal is not refused out of hand: the demo has one.
     method hal-is-only-in-the-demo(Str $err --> Bool) {
         $!name eq 'hal' && $!g.package-dir eq ''
-            && $err eq no-agent-of-that-name-is-configured('hal', $!cfg.display-path);
+            && $err eq phrase('trust.no-agent-of-that-name-is-configured',
+                name => 'hal', trust-file => $!cfg.display-path);
     }
 
     #| A person at a terminal asked for Hal: the demo opens and Hal goes

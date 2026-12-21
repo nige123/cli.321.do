@@ -29,7 +29,7 @@ use Do321::JSON;
 use Do321::Run::Dir;
 use Do321::Operations;
 use Do321::Operations::Earlier;
-use Do321::Operations::Words;
+use Do321::Words;
 use Do321::Clock;
 use Data::Native;
 
@@ -47,7 +47,7 @@ my sub file-of(Str $place --> IO::Path) {
 #| A reference as a person writes it: KIND:ID, split at the first colon.
 sub parse-ref(Str $s --> Hash) is export {
     my ($kind, $id) = $s.split(':', 2);
-    return %( error => not-a-work-reference($s) )
+    return %( error => phrase('operations.not-a-work-reference', given => $s) )
         unless ($kind // '') ~~ /^ <[\w.-]>+ $/ && ($id // '').trim ne '';
     %( kind => ~$kind, id => ~$id );
 }
@@ -74,7 +74,8 @@ my sub save(Str $place, @links) {
 #| again moves it, and says what it was linked to before.
 sub link-work(Str $place, Str $operation, %ref,
               Str :$by = '', Str :$via = 'a person', Str :$issuer = '' --> Hash) is export {
-    return %( error => no-operation-called($operation) ) unless operation($place, $operation);
+    return %( error => phrase('operations.no-operation-called', name => $operation) )
+        unless operation($place, $operation);
     my @l = work-links($place);
     my %was = @l.first({ ours($_, %ref, $issuer) }) // %();
     @l = @l.grep({ !ours($_, %ref, $issuer) });
@@ -97,7 +98,7 @@ sub link-work(Str $place, Str $operation, %ref,
 sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
     my @l = work-links($place);
     my $k = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k)
-        // return %( error => the-reference-is-not-linked-here(ref-words(%ref)) );
+        // return %( error => phrase('operations.the-reference-is-not-linked-here', reference => ref-words(%ref)) );
     my %was = @l[$k];
     # an issuer's link is kept as unlinked, so its next package does not make it again
     if $issuer ne '' { @l[$k] = %( |%was, state => LINK-UNLINKED, at => now-to-the-second() ) }
@@ -108,10 +109,11 @@ sub unlink-work(Str $place, %ref, Str :$issuer = '' --> Hash) is export {
 
 #| Suspend or resume a link: a suspended one is kept, and joins nothing.
 sub set-link-state(Str $place, %ref, Str $state, Str :$issuer = '' --> Hash) is export {
-    return %( error => what-a-link-may-be(LINK-STATES) ) unless $state eq any(LINK-STATES);
+    return %( error => phrase('operations.what-a-link-may-be', states => LINK-STATES.join(' or ')) )
+        unless $state eq any(LINK-STATES);
     my @l = work-links($place);
     my $i = @l.first({ ours($_, %ref, $issuer) && .<state> ne LINK-UNLINKED }, :k)
-        // return %( error => the-reference-is-not-linked-here(ref-words(%ref)) );
+        // return %( error => phrase('operations.the-reference-is-not-linked-here', reference => ref-words(%ref)) );
     @l[$i] = %( |@l[$i], :$state, at => now-to-the-second() );
     save($place, @l);
     %( link => @l[$i] );
@@ -127,9 +129,9 @@ sub joined-operation(Str $place, *@refs, Str :$issuer = '' --> Hash) is export {
     my @hit = work-links($place).grep(-> %l { %l<state> eq 'active' && @refs.first({ ours(%l, $_, $issuer) }) });
     return %() unless @hit;
     my @operations = @hit.map(*<operation>).unique;
-    return %( error => linked-to-more-than-one-operation(@operations) )
+    return %( error => phrase('operations.linked-to-more-than-one-operation', operations => @operations.join(', ')) )
         if @operations > 1;
-    return %( error => linked-to-an-operation-no-longer-here(@operations[0]) )
+    return %( error => phrase('operations.linked-to-an-operation-no-longer-here', operation => @operations[0]) )
         unless operation($place, @operations[0]);
     %( operation => @operations[0], refs => @hit.map(*<ref>).Array );
 }
@@ -144,21 +146,24 @@ sub auto-link(Str $place, @refs, %issuer --> Hash) is export {
     my @mine = @refs.grep({ $_ ~~ Associative && (.<kind> // '') eq $kind && (.<id> // '') ne '' })
                     .unique(:as({ "{.<kind>}:{.<id>}" }));
     return %() unless @mine;
-    return %( why => too-many-references-to-choose-from(@mine.elems, $kind) )
+    return %( why => phrase('operations.too-many-references-to-choose-from', references => @mine.elems, :$kind) )
         if @mine > 1;
     my %ref = %( kind => @mine[0]<kind>.Str, id => @mine[0]<id>.Str );
     with work-links($place).first({ ours($_, %ref, %issuer<name>) }) {
-        return %( why => only-a-person-links-it-again(ref-words(%ref), %issuer<name>, .<state>) );
+        return %( why => phrase('operations.only-a-person-links-it-again',
+            reference => ref-words(%ref), issuer => %issuer<name>,
+            state => .<state>) );
     }
     # a name of its own, the same for the same reference from the same issuer, and nobody else's
     my $name = 'w-' ~ sha256-hex("{%issuer<name>}\n{%ref<kind>}\n{%ref<id>}".encode).substr(0, 10);
-    return %( why => the-name-it-would-take-is-in-use($name) )
+    return %( why => phrase('operations.the-name-it-would-take-is-in-use', :$name) )
         if operation($place, $name);
-    try new-operation($place, $name, :title(work-from-the-issuer(%issuer<name>)));
-    return %( why => no-operation-could-be-made-for-it($!.message) ) if $!;
+    try new-operation($place, $name, :title(phrase('operations.work-from-the-issuer', issuer => %issuer<name>)));
+    return %( why => phrase('operations.no-operation-could-be-made-for-it', why => $!.message) ) if $!;
     my %l = link-work($place, $name, %ref,
                       :by(%issuer<name>),
-                      :via(linked-by-a-trusted-issuer(%issuer<name>, %issuer<at>)),
+                      :via(phrase('operations.linked-by-a-trusted-issuer',
+                          issuer => %issuer<name>, trusted-at => %issuer<at>)),
                       :issuer(%issuer<name>));
     return %( why => %l<error> ) if %l<error>;
     %( link => %l<link>, operation => $name );

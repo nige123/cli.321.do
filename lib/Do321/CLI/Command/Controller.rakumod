@@ -15,6 +15,7 @@ use Do321::CLI::HarnessOptions;
 use Do321::CLI::Command::Hook;
 use Do321::CLI::Commands;
 use Do321::CLI::Command::Controller::Words;
+use Do321::Words;
 
 #| The harnesses a controller command acts on: the one named; with none
 #| named, the ones that are here; and if none is here, every harness 321
@@ -127,21 +128,24 @@ my class EnforcementSaid {
         my @live = @!statuses.grep({ .<applies> });
         my @weak = @live.grep({ !.<available> || .<headline> ne 'GUARDED' });
         my @legacy = @live.grep({ @(.<legacy> // []).elems });
-        return $!w.say(next-text(AN-IZ4-HERE-WOULD-SAY-WHAT-IT-IS-FOR, 'iz4 init'))
+        return $!w.say(next-text(phrase('controller.command.an-iz4-here-would-say-what-it-is-for'), 'iz4 init'))
             if !@live;
         return $!w.say(next-text(
-            make-it-drivable-then-install-again($!name),
+            phrase('controller.command.make-it-drivable-then-install-again', name => $!name),
             "321 $!name install",
         )) if @live.grep({ !.<available> });
-        return $!w.say(next-text(adopt-the-earlier-wiring($!name), "321 $!name install"))
-            if @legacy;
+        if @legacy {
+            return $!w.say(next-text(phrase('controller.command.adopt-the-earlier-wiring', name => $!name),
+                "321 $!name install"));
+        }
         return $!w.say(next-text(
-            some-checks-could-not-reach($!name),
+            phrase('controller.command.some-checks-could-not-reach', name => $!name),
             '321 doctor',
         )) if @live.grep({ self.unreached($_) });
-        return $!w.say(next-text(WIRE-IT-AS-STRONGLY-AS-ALLOWED, "321 $!name install"))
+        return $!w.say(next-text(phrase('controller.command.wire-it-as-strongly-as-allowed'), "321 $!name install"))
             if @weak && $!sub ne 'remove';
-        return $!w.say(next-text(WIRE-IT-AGAIN-WHEN-WANTED, "321 $!name install")) if $!sub eq 'remove';
+        return $!w.say(next-text(phrase('controller.command.wire-it-again-when-wanted'), "321 $!name install"))
+            if $!sub eq 'remove';
         self.say-it-is-wired(@live);
     }
 
@@ -158,21 +162,26 @@ my class EnforcementSaid {
 #| install | status | remove for one controller, in one harness or every
 #| harness detected here.
 sub cmd-controller(Env $env, Global $g, Str $name, @args --> Int) is export {
-    return usage-error($env, $name, @args ?? no-such-controller-word($name, @args[0]) !! SAY-WHAT-TO-DO-WITH-IT)
-        if !@args || !is-in(@args[0], <install status remove>);
+    if !@args || !is-in(@args[0], <install status remove>) {
+        return usage-error($env, $name, @args
+            ?? phrase('controller.command.no-such-controller-word', :$name, word => @args[0])
+            !! phrase('controller.command.say-what-to-do-with-it'));
+    }
     my $sub = @args[0];
     my ($workspace, $harness, $json, $advisory, $verbose)
         = try parse-harness-options($env, $g, @args[1 .. *], "$name $sub");
     if $! { return usage-error($env, "$name $sub", $!.message) }
     my $controller = controller-named($name);
-    without $controller { $env.stderr.say(no-controller-is-called($name)); return EXIT-USAGE }
+    without $controller {
+        $env.stderr.say(phrase('controller.command.no-controller-is-called', :$name)); return EXIT-USAGE
+    }
     my @adapters = harnesses-to-act-on($env, $harness);
     if $harness ne '' && !@adapters {
-        $env.stderr.say(no-harness-is-called($name, $harness));
+        $env.stderr.say(phrase('controller.command.no-harness-is-called', :$name, :$harness));
         return EXIT-USAGE;
     }
     unless @adapters {
-        $env.stderr.say(no-harness-to-wire-into($name));
+        $env.stderr.say(phrase('controller.command.no-harness-to-wire-into', :$name));
         return EXIT-FAILED;
     }
     my $ws = $workspace.IO;

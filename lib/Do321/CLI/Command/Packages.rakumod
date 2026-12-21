@@ -48,7 +48,9 @@ my sub validate-a-package(Env $env, Global $g, @args --> Int) {
     if $g.brief { $w.say(brief-line('valid', $m<id>, $m<version>, $d)); return 0 }
     $w.say(header('packages validate', @args[1]));
     $w.say('');
-    $w.say(phrase('packages.validate.valid', mark => glyph('yes'), id => $m<id>, version => $m<version>));
+    $w.say(phrase('packages.validate.valid',
+        mark => glyph('yes'), id => $m<id>,
+        version => $m<version>));
     $w.say('');
     $w.say($_) for flat row-lines('digest:', $d.Str);
     $w.say('');

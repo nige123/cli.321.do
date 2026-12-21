@@ -8,6 +8,7 @@ use Do321::Run::Dir;
 use Do321::Learn :DEFAULT, :parts;
 use Do321::Learn::Words;
 use Do321::Clock;
+use Do321::Words;
 
 sub outcomes-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add('outcomes.ndjson') }
 
@@ -55,8 +56,9 @@ sub run-issuer-kind(IO::Path $home, Str $run-id --> Str) is export {
 #| words stay with whoever reports them: counted, and never a lesson.
 sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '',
                    :@steers, :$answered, :$steered, Str :$cause = '', :%judge --> Hash) is export {
-    die not-a-cause-of-an-outcome(CAUSES, $cause) if $cause ne '' && !($cause (elem) CAUSES);
-    die not-a-kind-of-judge(JUDGES, %judge<kind>)
+    die phrase('learning.not-a-cause-of-an-outcome', causes => CAUSES.join(', '), :$cause)
+        if $cause ne '' && !($cause (elem) CAUSES);
+    die phrase('learning.not-a-kind-of-judge', judges => JUDGES.join(', '), kind => %judge<kind>)
         if (%judge<kind> // '') ne '' && !(%judge<kind> (elem) JUDGES);
     private-dir($home);
     private-dir($home.add('learn'));

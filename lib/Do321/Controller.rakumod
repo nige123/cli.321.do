@@ -20,7 +20,7 @@ unit module Do321::Controller;
 
 use Do321::JSON;
 use Do321::Protocol;
-use Do321::Controller::Words;
+use Do321::Words;
 
 constant RESULT-PASS        is export = 'pass';
 constant RESULT-WARN        is export = 'warn';
@@ -105,14 +105,14 @@ role Controller is export {
     #| adapter wires the ones its harness has.
     method wants(--> List) { () }
     method check-action(Str $workspace, Action $action --> Verdict) {
-        unavailable(POINT-ACTION, offers-no-action-check(self.name));
+        unavailable(POINT-ACTION, phrase('controller.offers-no-action-check', controller => self.name));
     }
     method check-change(Str $workspace --> Verdict) {
-        unavailable(POINT-CHANGE, offers-no-change-check(self.name));
+        unavailable(POINT-CHANGE, phrase('controller.offers-no-change-check', controller => self.name));
     }
     #| %run may carry summary: the agent's last words, as text.
     method verify(Str $workspace, %run --> Verdict) {
-        unavailable(POINT-VERIFY, offers-no-verification(self.name));
+        unavailable(POINT-VERIFY, phrase('controller.offers-no-verification', controller => self.name));
     }
 }
 
@@ -151,7 +151,7 @@ sub time-limited(Int $seconds --> List) {
 sub run-in(Str $dir, @argv, Str :$in, Int :$seconds = 30 --> List) {
     my @limit = time-limited($seconds);
     my $p = try run |@limit, |@argv, :cwd($dir), :in, :out, :err, :env(%*ENV);
-    return (-1, '', '', the-command-could-not-start($!.message.lines.head // '')) if $!;
+    return (-1, '', '', phrase('controller.the-command-could-not-start', why => $!.message.lines.head // '')) if $!;
     $p.in.print($in) with $in;
     # Raku++ returns the Proc from closing stdin; sinking an unsuccessful
     # one throws, and the exit code is what we want, read below.
@@ -159,9 +159,10 @@ sub run-in(Str $dir, @argv, Str :$in, Int :$seconds = 30 --> List) {
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close);
     my $signal = (try $p.signal) // 0;
-    return (-1, $out, $err, the-command-timed-out($seconds)) if @limit && ($p.exitcode == 124 || $signal == 14);
-    return (-1, $out, $err, the-command-was-killed($signal)) if $signal != 0;
-    return (-1, $out, $err, THE-COMMAND-WAS-NOT-FOUND) if $p.exitcode == 127 && $out eq '';
+    return (-1, $out, $err, phrase('controller.the-command-timed-out', :$seconds))
+        if @limit && ($p.exitcode == 124 || $signal == 14);
+    return (-1, $out, $err, phrase('controller.the-command-was-killed', :$signal)) if $signal != 0;
+    return (-1, $out, $err, phrase('controller.the-command-was-not-found')) if $p.exitcode == 127 && $out eq '';
     ($p.exitcode, $out, $err, '');
 }
 
@@ -199,7 +200,7 @@ class IZ4 does Controller is export {
         my $bin = self.binary;
         # Without iz4 only the file's presence can be seen; say that it
         # is there and cannot be driven.
-        return iz4-file-not-driven($workspace, IZ4-IS-NOT-INSTALLED) if $bin eq '';
+        return iz4-file-not-driven($workspace, phrase('controller.iz4-is-not-installed')) if $bin eq '';
         my ($code, $out, $err, $why) = run-in($workspace, [$bin, 'discover', '--json'],
             :seconds(controller-timeout(POINT-CONTEXT)));
         my $doc = try parse-json($out);
@@ -234,7 +235,7 @@ class IZ4 does Controller is export {
         return %(
             binary   => '',
             drivable => False,
-            reason   => IZ4-IS-NOT-INSTALLED,
+            reason   => phrase('controller.iz4-is-not-installed'),
             tool     => '',
         ) if $bin eq '';
         my ($code, $out, $err, $why) = run-in($*TMPDIR.Str, [$bin, 'discover', '--json'],
@@ -252,9 +253,9 @@ class IZ4 does Controller is export {
     method context(Str $workspace --> List) {
         my ($code, $out, $err, $why) = run-in($workspace, [self.binary, 'context', '--json'],
             :seconds(controller-timeout(POINT-CONTEXT)));
-        return ('', iz4-context-did-not-run($why)) if $why ne '';
+        return ('', phrase('controller.iz4-context-did-not-run', how => $why)) if $why ne '';
         my $doc = try parse-json($out);
-        return ('', ($err.trim || iz4-context-exited-with($code)))
+        return ('', ($err.trim || phrase('controller.iz4-context-exited-with', :$code)))
             unless $code == 0 && $doc ~~ Associative && ($doc<text> // '') ~~ Str;
         ($doc<text>, Str);
     }
@@ -299,18 +300,23 @@ class IZ4 does Controller is export {
 
     method !check(Str $point, Str $workspace, @args, Str :$in --> Verdict) {
         my $bin = self.binary;
-        return unavailable($point, IZ4-IS-NOT-INSTALLED) if $bin eq '';
+        return unavailable($point, phrase('controller.iz4-is-not-installed')) if $bin eq '';
         my $name = "iz4 {@args.head($point eq POINT-VERIFY ?? 1 !! 2).join(' ')}";
         my ($code, $out, $err, $why) = run-in($workspace, [$bin, |@args], :$in, :seconds(controller-timeout($point)));
         return unavailable($point, "$name $why") if $why ne '';
         # Exit 1 is iz4 saying the check could not run, whatever it printed.
-        return unavailable($point, the-check-could-not-run($name, $err.trim.lines.head // NO-REASON-WAS-GIVEN))
-            if $code == 1;
-        my $said = $err.trim.lines.head // NO-RESULT-DOCUMENT-CAME;
-        my $v = verdict-from($point, $out, the-check-gave-no-result($name, $code, $said));
+        if $code == 1 {
+            return unavailable($point,
+                phrase('controller.the-check-could-not-run',
+                    command => $name, it-said => $err.trim.lines.head // phrase('controller.no-reason-was-given')));
+        }
+        my $said = $err.trim.lines.head // phrase('controller.no-result-document-came');
+        my $v = verdict-from($point,
+            $out, phrase('controller.the-check-gave-no-result', command => $name, :$code, it-said => $said));
         # A result is believed only with the exit code that belongs to it: a
         # document saying pass beside a failing exit is not a pass.
-        my $disagreement = the-result-and-exit-do-not-agree($name, $v.result, $code);
+        my $disagreement = phrase('controller.the-result-and-exit-do-not-agree',
+            command => $name, result => $v.result, :$code);
         return unavailable($point, $disagreement) if $v.ran && $code != result-exit($v.result);
         $v;
     }
@@ -325,8 +331,8 @@ my sub is-discover-document($why, $code, $doc --> Bool) {
 #| Why iz4 cannot be driven: how discover failed, or that this iz4 is too
 #| old to have a machine interface.
 my sub why-not-drivable($why, $err, $code --> Str) {
-    return iz4-discover-did-not-run($why) if $why ne '';
-    this-iz4-offers-no-machine-interface($err.trim.lines.head // "exit $code");
+    return phrase('controller.iz4-discover-did-not-run', how => $why) if $why ne '';
+    phrase('controller.this-iz4-offers-no-machine-interface', it-said => $err.trim.lines.head // "exit $code");
 }
 
 #| Where iz4 cannot be asked, an IZ4 file above the workspace is still
@@ -397,7 +403,7 @@ sub identity-of($entry --> Str) {
 #| 'Invariant N' for a document that still gives a number.
 sub identity-label($entry --> Str) {
     $entry ~~ Associative && ($entry<id> // '').Str ne '' ?? $entry<id>.Str
-        !! an-invariant-by-its-number(identity-of($entry));
+        !! phrase('controller.an-invariant-by-its-number', number => identity-of($entry));
 }
 
 #| A Verdict from an iz4-check document.  Anything that is not one is
@@ -407,7 +413,7 @@ sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
     return unavailable($point, $otherwise)
         unless $doc ~~ Associative && ($doc<schema> // '') ~~ Str && $doc<schema>.starts-with('iz4-check/');
     my $result = ($doc<result> // '').Str;
-    return unavailable($point, iz4-answered-an-unknown-result($result))
+    return unavailable($point, phrase('controller.iz4-answered-an-unknown-result', :$result))
         unless is-in($result, [RESULT-PASS, RESULT-WARN, RESULT-BLOCK, RESULT-NEEDS-HUMAN]);
     my $reason = ($doc<reason> // '').Str;
     # what the agent said may be broken, in its own line: iz4 0.41 names
@@ -415,8 +421,10 @@ sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
     # goes on the receipt's uncertain list, never claimed settled
     my $rep = ($doc<evidence> // {})<report> // {};
     $rep = {} unless $rep ~~ Associative;
-    my @uncertain = (|@($rep<broken> // []), |@($rep<uncertain> // [])).grep(Str).map({ iz4-was-told($_) });
-    @uncertain.push(iz4-gives-as-its-reason($reason)) if $result eq RESULT-WARN || $result eq RESULT-BLOCK;
+    my @uncertain = (|@($rep<broken> // []),
+        |@($rep<uncertain> // [])).grep(Str).map({ phrase('controller.iz4-was-told', line => $_) });
+    @uncertain.push(phrase('controller.iz4-gives-as-its-reason', :$reason))
+        if $result eq RESULT-WARN || $result eq RESULT-BLOCK;
     my $proposal = proposal-from($doc<proposed_invariant_change>, $reason);
     my @parts = @((($doc<evidence> // {})<parts>) // []).grep(Associative).map({
         %(
@@ -442,15 +450,16 @@ sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
 #| or '' where it proposes nothing.
 my sub proposal-from($p, Str $reason --> Str) {
     return '' unless $p.defined && $p ~~ Associative;
-    my @lines = iz4-gives-as-its-reason($reason);
+    my @lines = phrase('controller.iz4-gives-as-its-reason', :$reason);
     @lines.push('  ' ~ $p<summary>) if ($p<summary> // '') ne '';
     for @($p<changes> // []) -> $c {
         next unless $c ~~ Associative;
         @lines.push('  - ' ~ ($c<kind> // 'change') ~ (identity-of($c) ne '' ?? ' ' ~ identity-label($c) !! '')
             ~ (($c<text> // $c<after> // '') ne '' ?? ": {($c<text> // $c<after>).Str.substr(0, 160)}" !! ''));
     }
-    @lines.push(to-agree-a-person-runs($p<agree_with>)) if ($p<agree_with> // '') ne '';
-    @lines.push(the-digest-of-the-proposal($p<proposal_digest>)) if ($p<proposal_digest> // '') ne '';
+    @lines.push(phrase('controller.to-agree-a-person-runs', command => $p<agree_with>)) if ($p<agree_with> // '') ne '';
+    @lines.push(phrase('controller.the-digest-of-the-proposal', digest => $p<proposal_digest>))
+        if ($p<proposal_digest> // '') ne '';
     @lines.join("\n");
 }
 
@@ -514,7 +523,7 @@ my sub iz4-line-in($git --> Str) {
     # a notice beside iz4's words, never in them, and never a hold
     my $unseen = ($doc<unseen> // 0).Str;
     return $line ne '' && $unseen ~~ / ^ \d+ $ / && $unseen.Int > 0
-        ?? with-results-nobody-has-seen($line, $unseen)
+        ?? phrase('controller.with-results-nobody-has-seen', :$line, :$unseen)
         !! $line;
 }
 

@@ -18,6 +18,7 @@ use Do321::CLI::Workspace;
 use Do321::CLI::Learnt;
 use Do321::CLI::AgentNamed;
 use Do321::CLI::Command::Trust::Words;
+use Do321::Words;
 
 #| `321 trust show`: what the trust file pins.
 my sub trust-show(Env $env, Global $g, Config $cfg, @args --> Int) {
@@ -29,7 +30,7 @@ my sub trust-show(Env $env, Global $g, Config $cfg, @args --> Int) {
     $env.stdout.say("local/$_ {$cfg.local{$_}<path>}") for $cfg.local.keys.sort;
     $env.stdout.say("alias $_ -> {$cfg.aliases{$_}}") for $cfg.aliases.keys.sort;
     $env.stdout.say('');
-    $env.stdout.say(next-text(CHECK-EVERY-AGENT-NAMED-LOADS, '321 trust check'));
+    $env.stdout.say(next-text(phrase('trust.command.check-every-agent-named-loads'), '321 trust check'));
     return 0;
 }
 
@@ -69,7 +70,7 @@ my sub say-a-publishers-pins-briefly(Env $env, $d, %p) {
 
 #| A publisher on the trust screen: its keys, then each package it pins and at what level.
 my sub say-a-publisher(Env $env, $d, %p) {
-    $env.stdout.say(a-publisher-and-its-keys($d, @(%p<keys> // []).elems));
+    $env.stdout.say(phrase('trust.command.a-publisher-and-its-keys', domain => $d, keys => @(%p<keys> // []).elems));
     $env.stdout.say("  key {$_<keyId>} {$_<note>}") for @(%p<keys> // []);
     for (%p<packages> // {}).keys.sort -> $n {
         my %pin = %p<packages>{$n};
@@ -80,7 +81,7 @@ my sub say-a-publisher(Env $env, $d, %p) {
 
 #| `321 trust project pin AGENT`: write the pin; the exit code, said, where it could not be.
 my sub pin-for-the-project(Env $env, Global $g, Config $cfg, Str $root, IO::Path $home, @rest) {
-    return usage-error($env, 'trust', NAME-THE-AGENT-TO-PIN) unless @rest[1].defined;
+    return usage-error($env, 'trust', phrase('trust.command.name-the-agent-to-pin')) unless @rest[1].defined;
     my ($agent, $err) = load-agent-named($cfg, $g, @rest[1]);
     with $err { $env.stderr.say("321: $err"); return EXIT-USAGE }
     my $done = try { write-project-pins($root, $home, $agent, @($g.skill)); True };
@@ -119,7 +120,7 @@ my sub project-pin-rows(Config $cfg, Global $g, IO::Path $home, %p --> Array) {
 
 my sub say-project-pins(Env $env, Str $root, @rows --> Int) {
     my @l = header('trust project', $root), '';
-    @l.push: NOTHING-IS-PINNED-YET unless @rows;
+    @l.push: phrase('trust.command.nothing-is-pinned-yet') unless @rows;
     for @rows -> %r {
         my $mark = %r<same> ?? glyph('yes') !! glyph('no');
         @l.push: sprintf('  %s %-6s %-26s %-8s %s', $mark, %r<kind>, %r<id>, %r<version>, how-the-pin-stands-here(%r));
@@ -132,26 +133,27 @@ my sub say-project-pins(Env $env, Str $root, @rows --> Int) {
 
 #| What a pin's row says of the copy here: the same, missing, or other content.
 my sub how-the-pin-stands-here(%r --> Str) {
-    return THE-PIN-IS-THE-SAME-HERE if %r<same>;
-    return THE-PINNED-THING-IS-NOT-HERE if %r<here> eq '';
-    here-it-is-other-content(%r<here>);
+    return phrase('trust.command.the-pin-is-the-same-here') if %r<same>;
+    return phrase('trust.command.the-pinned-thing-is-not-here') if %r<here> eq '';
+    phrase('trust.command.here-it-is-other-content', version-here => %r<here>);
 }
 
 #| The step after the pins: pin an agent, settle a pin that differs, or all is well.
 my sub after-the-project-pins(@rows) {
-    return next-text(PIN-THE-AGENT-OF-THIS-PROJECT, '321 trust project pin <agent>') unless @rows;
+    return next-text(phrase('trust.command.pin-the-agent-of-this-project'), '321 trust project pin <agent>')
+        unless @rows;
     return next-text(
-        GET-THE-PINNED-VERSION-OR-CHANGE-THE-PIN,
+        phrase('trust.command.get-the-pinned-version-or-change-the-pin'),
         '321 trust show',
     ) if @rows.first({ !.<same> }).defined;
-    all-the-pins-match(@rows.elems);
+    phrase('trust.command.all-the-pins-match', n => @rows.elems);
 }
 
 #| `321 trust project [pin AGENT]`: what this project pins (.321/pins.json), beside what is here.
 my sub trust-project(Env $env, Global $g, Config $cfg, @args --> Int) {
     my ($root, $kind) = resolve-workspace($g.workspace);
     if $root eq '' {
-        $env.stderr.say(NOT-INSIDE-A-PROJECT);
+        $env.stderr.say(phrase('trust.command.not-inside-a-project'));
         return EXIT-USAGE;
     }
     my $home = home-of($env);
@@ -161,7 +163,7 @@ my sub trust-project(Env $env, Global $g, Config $cfg, @args --> Int) {
         return $refused if $refused.defined;
     }
     elsif @rest {
-        return usage-error($env, 'trust', it-is-project-or-project-pin(@rest[0]));
+        return usage-error($env, 'trust', phrase('trust.command.it-is-project-or-project-pin', word => @rest[0]));
     }
     my @rows = project-pin-rows($cfg, $g, $home, read-project-pins($root));
     if $g.json-out || so @args.first('--json') {
@@ -198,16 +200,18 @@ my sub trust-check(Env $env, Global $g, Config $cfg, @args --> Int) {
     for @rows -> @r {
         my $loads = @r[0] eq 'loads';
         my $mark  = $loads ?? glyph('yes') !! glyph('no');
-        my $said  = $loads ?? IT-LOADS-AS-PINNED !! it-did-not-load(@r[3]);
+        my $said  = $loads
+            ?? phrase('trust.command.it-loads-as-pinned')
+            !! phrase('trust.command.it-did-not-load', why => @r[3]);
         $w.say(sprintf('%s %-*s  %-12s %s', $mark, $wide, @r[1], @r[2], $said));
     }
     $w.say('');
     if @failed {
-        my @fixes = @failed.map({ fix-the-pin-for($_, $cfg.path) });
+        my @fixes = @failed.map({ phrase('trust.command.fix-the-pin-for', agent => $_, trust-file => $cfg.path) });
         $w.print(say-next(@fixes, :then('321 trust check')));
         return EXIT-FAILED;
     }
-    $w.say(next-text(SEE-THE-AGENTS-AS-A-LIST, '321 agents'));
+    $w.say(next-text(phrase('trust.command.see-the-agents-as-a-list'), '321 agents'));
     $w.say('');
     $w.say(all-the-agents-load(@rows.elems)) if @rows;
     return 0;
@@ -224,7 +228,7 @@ sub cmd-trust(Env $env, Global $g, @args --> Int) is export {
         when 'network' { return trust-network($env, $g, $cfg, @args[1] // '') }
         when 'now'     { return trust-now($env, $g, $cfg, @args[1] // '') }
     }
-    usage-error($env, 'trust', there-is-no-such-trust-word($sub));
+    usage-error($env, 'trust', phrase('trust.command.there-is-no-such-trust-word', :$sub));
 }
 
 #| Write a trust document where the trust file is, whole or not at all,
@@ -241,13 +245,15 @@ my sub keep-trust-doc(Config $cfg, %doc --> IO::Path) {
     $path;
 }
 
-my sub network-standing(Str $n --> Str) { $n eq '' ?? the-network-by-default(NETWORK-PROVIDER-ONLY) !! $n }
+my sub network-standing(Str $n --> Str) {
+    $n eq '' ?? phrase('trust.command.the-network-by-default', network => NETWORK-PROVIDER-ONLY) !! $n
+}
 
 my sub network-meaning(Str $n --> Str) {
     given $n eq '' ?? NETWORK-PROVIDER-ONLY !! $n {
-        when NETWORK-OPEN { THE-NETWORK-IS-OPEN }
-        when NETWORK-NONE { THE-NETWORK-IS-NONE }
-        default           { THE-NETWORK-IS-PROVIDER-ONLY }
+        when NETWORK-OPEN { phrase('trust.command.the-network-is-open') }
+        when NETWORK-NONE { phrase('trust.command.the-network-is-none') }
+        default           { phrase('trust.command.the-network-is-provider-only') }
     }
 }
 
@@ -260,7 +266,7 @@ sub trust-network(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $w = $env.stdout;
     my $was = ((($cfg.policy // {})<limits> // {})<network> // '').Str;
     return say-the-network-standing($env, $g, $cfg, $was) if $want eq '';
-    return usage-error($env, 'trust', not-a-network($want))
+    return usage-error($env, 'trust', phrase('trust.command.not-a-network', :$want))
         unless is-in($want, [NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN]);
     return say-the-network-unchanged($env, $g, $cfg, $want) if $want eq $was;
     my %doc = $cfg.doc;
@@ -272,15 +278,16 @@ sub trust-network(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     if $! { $env.stderr.say("321 trust: {$!.message}"); return EXIT-FAILED }
     if $g.brief { $w.say(brief-line('network', $want, 'set', $path.Str)); return 0 }
     my $agent = $cfg.aliases.keys.sort.head // '<agent>';
-    $w.say(header('trust network', the-standing-and-what-it-was($want, network-standing($was))));
+    $w.say(header('trust network',
+        phrase('trust.command.the-standing-and-what-it-was', now => $want, was => network-standing($was))));
     $w.say('');
     $w.say($_) for flat row-lines('standing:', $want),
                         row-lines('means:', network-meaning($want)),
                         row-lines('file:', $path.Str);
     $w.say('');
-    $w.say(EVERY-RUN-STARTED-HERE-TAKES-IT);
+    $w.say(phrase('trust.command.every-run-started-here-takes-it'));
     $w.say('');
-    $w.say(next-text(ASK-AN-AGENT-AND-IT-HAS-THE-NETWORK, "321 $agent <request...>"));
+    $w.say(next-text(phrase('trust.command.ask-an-agent-and-it-has-the-network'), "321 $agent <request...>"));
     0;
 }
 
@@ -295,7 +302,7 @@ my sub say-the-network-standing(Env $env, Global $g, Config $cfg, Str $was --> I
                         row-lines('means:', network-meaning($was)),
                         row-lines('file:', $cfg.display-path);
     $w.say('');
-    $w.say(next-text(WIDEN-OR-NARROW-THE-NETWORK, '321 trust network open'));
+    $w.say(next-text(phrase('trust.command.widen-or-narrow-the-network'), '321 trust network open'));
     return 0;
 }
 
@@ -303,7 +310,7 @@ my sub say-the-network-standing(Env $env, Global $g, Config $cfg, Str $was --> I
 my sub say-the-network-unchanged(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $w = $env.stdout;
     if $g.brief { $w.say(brief-line('network', $want, 'unchanged', $cfg.display-path)); return 0 }
-    $w.say(header('trust network', the-standing-already($want)));
+    $w.say(header('trust network', phrase('trust.command.the-standing-already', standing => $want)));
     $w.say('');
     $w.say($_) for flat row-lines('standing:', $want),
                         row-lines('means:', network-meaning($want)),
@@ -311,11 +318,13 @@ my sub say-the-network-unchanged(Env $env, Global $g, Config $cfg, Str $want -->
     return 0;
 }
 
-my sub now-standing(Int $n --> Str) { $n > 0 ?? this-many-at-once($n) !! NO-LIMIT-BY-DEFAULT }
+my sub now-standing(Int $n --> Str) {
+    $n > 0 ?? phrase('trust.command.this-many-at-once', runs => $n) !! phrase('trust.command.no-limit-by-default')
+}
 
 my sub now-meaning(Int $n --> Str) {
-    return AN-AGENT-STARTS-EVERY-RUN-AT-ONCE unless $n > 0;
-    an-agent-works-on-this-many($n);
+    return phrase('trust.command.an-agent-starts-every-run-at-once') unless $n > 0;
+    phrase('trust.command.an-agent-works-on-this-many', :$n);
 }
 
 #| `321 trust now [N|none]`: how many runs of one agent work at once
@@ -325,7 +334,7 @@ sub trust-now(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $w = $env.stdout;
     my $was = ((($cfg.policy // {})<now>) // 0).Int;
     return say-how-many-at-once($env, $g, $cfg, $was) if $want eq '';
-    return usage-error($env, 'trust', not-a-number-of-runs($want))
+    return usage-error($env, 'trust', phrase('trust.command.not-a-number-of-runs', :$want))
         unless $want eq 'none' || ($want ~~ /^ \d+ $/ && $want.Int >= 1);
     my $n = $want eq 'none' ?? 0 !! $want.Int;
     return say-how-many-at-once-unchanged($env, $g, $cfg, $n) if $n == $was;
@@ -337,15 +346,16 @@ sub trust-now(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $path = try keep-trust-doc($cfg, %doc);
     if $! { $env.stderr.say("321 trust: {$!.message}"); return EXIT-FAILED }
     if $g.brief { $w.say(brief-line('now', $n > 0 ?? $n.Str !! 'none', 'set', $path.Str)); return 0 }
-    $w.say(header('trust now', the-standing-and-what-it-was(now-standing($n), now-standing($was))));
+    $w.say(header('trust now',
+        phrase('trust.command.the-standing-and-what-it-was', now => now-standing($n), was => now-standing($was))));
     $w.say('');
     $w.say($_) for flat row-lines('standing:', now-standing($n)),
                         row-lines('means:', now-meaning($n)),
                         row-lines('file:', $path.Str);
     $w.say('');
-    $w.say(IT-HOLDS-FOR-RUNS-STARTED-FROM-NOW-ON);
+    $w.say(phrase('trust.command.it-holds-for-runs-started-from-now-on'));
     $w.say('');
-    $w.say(next-text(SEE-WHO-IS-WORKING-AND-WHO-WAITS, '321 tui'));
+    $w.say(next-text(phrase('trust.command.see-who-is-working-and-who-waits'), '321 tui'));
     0;
 }
 
@@ -360,7 +370,7 @@ my sub say-how-many-at-once(Env $env, Global $g, Config $cfg, Int $was --> Int) 
                         row-lines('means:', now-meaning($was)),
                         row-lines('file:', $cfg.display-path);
     $w.say('');
-    $w.say(next-text(FINISH-ONE-THING-BEFORE-THE-NEXT, '321 trust now 1'));
+    $w.say(next-text(phrase('trust.command.finish-one-thing-before-the-next'), '321 trust now 1'));
     return 0;
 }
 
@@ -368,7 +378,7 @@ my sub say-how-many-at-once(Env $env, Global $g, Config $cfg, Int $was --> Int) 
 my sub say-how-many-at-once-unchanged(Env $env, Global $g, Config $cfg, Int $n --> Int) {
     my $w = $env.stdout;
     if $g.brief { $w.say(brief-line('now', $n > 0 ?? $n.Str !! 'none', 'unchanged', $cfg.display-path)); return 0 }
-    $w.say(header('trust now', the-standing-already(now-standing($n))));
+    $w.say(header('trust now', phrase('trust.command.the-standing-already', standing => now-standing($n))));
     $w.say('');
     $w.say($_) for flat row-lines('standing:', now-standing($n)),
                         row-lines('means:', now-meaning($n)),
@@ -381,17 +391,23 @@ my sub say-how-many-at-once-unchanged(Env $env, Global $g, Config $cfg, Int $n -
 sub policy-text(%policy --> Str) is export {
     my @parts;
     for @(%policy<standingApprovals> // []) -> %sa {
-        @parts.push(it-stands-approved(%sa<action>, @(%sa<targets> // []), %sa<approvedBy>));
+        @parts.push(phrase('trust.command.it-stands-approved',
+            action => %sa<action>, targets => (@(%sa<targets> // [])).join(', '),
+            approved-by => %sa<approvedBy>));
     }
-    @parts.push(NO-STANDING-APPROVALS) unless @parts;
+    @parts.push(phrase('trust.command.no-standing-approvals')) unless @parts;
     # a zero or an empty value is no limit, as the Limits shape reads it
     my @limits = (%policy<limits> // {}).pairs.grep({ .value.defined && .value ne '' && .value ne '0' }).sort(*.key);
-    @parts.push(@limits ?? the-limits-that-are-set(@limits.map({ "{.key} {.value}" }).List) !! NO-LIMITS-SET);
+    @parts.push(@limits
+        ?? phrase('trust.command.the-limits-that-are-set',
+            limits => (@limits.map({ "{.key} {.value}" }).List).join(', '))
+        !! phrase('trust.command.no-limits-set'));
     my @adapters = (%policy<adapters> // {}).keys.sort;
-    @parts.push(adapter-settings-for(@adapters)) if @adapters;
+    @parts.push(phrase('trust.command.adapter-settings-for', adapters => @adapters.join(', '))) if @adapters;
     my ($stores, $bad) = knowledge-stores(%policy);
-    my @knowledge = @$stores.map({ a-store-for-its-places(.<name>, @(.<places>).elems) });
-    @parts.push(the-knowledge-stores(@knowledge)) if @$stores;
-    @parts.push(knowledge-not-read(@$bad)) if @$bad;
+    my @knowledge = @$stores.map({ phrase('trust.command.a-store-for-its-places',
+        name => .<name>, n => @(.<places>).elems) });
+    @parts.push(phrase('trust.command.the-knowledge-stores', stores => @knowledge.join(', '))) if @$stores;
+    @parts.push(phrase('trust.command.knowledge-not-read', why => (@$bad).join('; '))) if @$bad;
     @parts.join('; ');
 }

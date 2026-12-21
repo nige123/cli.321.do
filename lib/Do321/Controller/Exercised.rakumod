@@ -27,7 +27,7 @@ use Do321::JSON;
 use Do321::Protocol;
 use Do321::Controller;
 use Do321::Settings;
-use Do321::Controller::Words;
+use Do321::Words;
 
 constant OUT-CHECKED    is export = 'checked';
 constant OUT-REFUSED    is export = 'refused';
@@ -139,28 +139,28 @@ sub ago-words(Str $iso --> Str) is export {
     my $t = try parse-time($iso);
     return '' without $t;
     my $s = (now - $t.Instant).Int max 0;
-    return ONLY-JUST-NOW if $s < 60;
+    return phrase('controller.only-just-now') if $s < 60;
     my ($n, $unit) = $s < 3600 ?? ($s div 60, 'minute') !! $s < 86400 ?? ($s div 3600, 'hour') !! ($s div 86400, 'day');
-    so-long-ago($n, $unit);
+    phrase('controller.so-long-ago', :$n, :$unit);
 }
 
 #| The clause a status row adds after what is wired: what really happened.
 #| Something to act on comes first; otherwise when the controller last
 #| answered; '' when there is nothing to say.
-sub exercised-words(%x, Str :$controller = THE-CONTROLLER-UNNAMED --> Str) is export {
+sub exercised-words(%x, Str :$controller = phrase('controller.the-controller-unnamed') --> Str) is export {
     return '' unless %x;
     my $u = %x<unansweredSince> // 0;
-    return but-checks-could-not-reach($u, $controller) if $u > 0;
+    return phrase('controller.but-checks-could-not-reach', n => $u, :$controller) if $u > 0;
     return '' if (%x<lastAnswered> // '') eq '';
-    last-checked-so-long-ago(ago-words(%x<lastAnswered>));
+    phrase('controller.last-checked-so-long-ago', ago => ago-words(%x<lastAnswered>));
 }
 
 #| The counts as one row, for --verbose.
 sub exercised-row(%x --> Str) is export {
     return '' unless %x;
-    my @p = so-many-checked(%x<checked>);
-    @p.push(so-many-kept-back(%x<refused>)) if %x<refused>;
-    @p.push(so-many-unanswered(%x<unanswered>)) if %x<unanswered>;
-    my $latest = (%x<latest> // '') ne '' ?? the-latest-was(ago-words(%x<latest>)) !! '';
-    counted-in-the-last-days(@p.join(', '), %x<days>) ~ $latest;
+    my @p = phrase('controller.so-many-checked', n => %x<checked>);
+    @p.push(phrase('controller.so-many-kept-back', n => %x<refused>)) if %x<refused>;
+    @p.push(phrase('controller.so-many-unanswered', n => %x<unanswered>)) if %x<unanswered>;
+    my $latest = (%x<latest> // '') ne '' ?? phrase('controller.the-latest-was', ago => ago-words(%x<latest>)) !! '';
+    phrase('controller.counted-in-the-last-days', counts => @p.join(', '), days => %x<days>) ~ $latest;
 }

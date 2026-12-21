@@ -12,7 +12,7 @@ use Do321::CLI::Wire;
 use Do321::Controller;
 use Do321::Learn;
 use Do321::CLI::Env;
-use Do321::CLI::Command::Hook::Words;
+use Do321::Words;
 
 #| One call of the glue: a harness, at one of its own events, asks a
 #| controller about the work, and is answered in its own terms.  What
@@ -88,12 +88,13 @@ my class HookCall {
         ));
         store-baseline($!env, $!harness, $session, $!workspace, tree-of($again)) if $again.ran && !$again.stops;
         $!said = $again;
-        my $why = LET-THROUGH-ALREADY-REFUSED-ONCE;
+        my $why = phrase('hook.let-through-already-refused-once');
         $!v = $again.ran && !$again.stops ?? $again !! unavailable(POINT-VERIFY, $why);
     }
 
     method where-it-cannot-be-driven {
-        $!v = unavailable('', the-controller-cannot-be-driven-here($!name, %!found<reason>));
+        $!v = unavailable('',
+            phrase('hook.the-controller-cannot-be-driven-here', name => $!name, why => %!found<reason>));
         self.tell-the-harness;
     }
 
@@ -102,7 +103,7 @@ my class HookCall {
         if $why.defined {
             # The context is told, never enforced: say, where the person will
             # see it, that it was not delivered.
-            $!v = unavailable(POINT-CONTEXT, the-context-could-not-be-read($why));
+            $!v = unavailable(POINT-CONTEXT, phrase('hook.the-context-could-not-be-read', :$why));
             ($!code, $!out, $!err) = $!adapter.answer($!control, $!v,
                 :headless($!headless),
                 :strength(STRENGTH-ADVISES),
@@ -110,7 +111,8 @@ my class HookCall {
             );
         }
         else {
-            $!v = Verdict.new(:point(POINT-CONTEXT), :result(RESULT-PASS), :reason(THE-CONTEXT-WAS-DELIVERED));
+            $!v = Verdict.new(:point(POINT-CONTEXT),
+                :result(RESULT-PASS), :reason(phrase('hook.the-context-was-delivered')));
             $!out = $text;
         }
         # The session starts here: the tree as it stands is the baseline
@@ -129,7 +131,7 @@ my class HookCall {
                 :point(POINT-VERIFY),
                 :result(RESULT-PASS),
                 :!asked,
-                :reason(NOT-ASKED-NOTHING-COULD-CHANGE-FILES),
+                :reason(phrase('hook.not-asked-nothing-could-change-files')),
             );
         }
         else {
@@ -146,7 +148,10 @@ my class HookCall {
     method before-an-action {
         my $action = $!adapter.translate-event($!control, %!native);
         if $action.defined { $!v = $!controller.check-action($!workspace, $action) }
-        else               { $!v = unavailable(POINT-ACTION, the-harness-gave-no-action($!harness, $!control)) }
+        else               {
+            $!v = unavailable(POINT-ACTION,
+                phrase('hook.the-harness-gave-no-action', harness => $!harness, control => $!control))
+        }
         self.tell-the-harness;
     }
 
@@ -161,10 +166,10 @@ my class HookCall {
         if $stops && $!code == 0 {
             $!code = 2;
             $!out = '';
-            $!err = enforcement-could-not-be-performed($!name.uc, $!v.reason);
+            $!err = phrase('hook.enforcement-could-not-be-performed', controller => $!name.uc, why => $!v.reason);
         }
         elsif !$stops && $!out eq '' && $!err eq '' {
-            $!err = it-did-not-check-this($!name.uc, $!v.reason);
+            $!err = phrase('hook.it-did-not-check-this', controller => $!name.uc, why => $!v.reason);
         }
     }
 
@@ -194,15 +199,17 @@ my class HookCall {
 #| in the harness's terms.  Each call is appended to DO_321_HOOK_LOG when
 #| that is set, which is how a run proves its hooks really fired.
 sub cmd-hook(Env $env, @args --> Int) is export {
-    return usage-error($env, 'hook', A-HOOK-IS-CALLED-BY-A-HARNESS)
+    return usage-error($env, 'hook', phrase('hook.a-hook-is-called-by-a-harness'))
         if @args != 3;
     my ($harness, $name, $control) = @args;
     return status-line($env) if $control eq STATUS-LINE && $name eq 'iz4';
     my $adapter = $env.adapters.get($harness);
     my $controller = controller-named($name);
-    without $adapter { $env.stderr.say(the-hook-knows-no-harness($harness)); return EXIT-USAGE }
-    without $controller { $env.stderr.say(the-hook-knows-no-controller($name)); return EXIT-USAGE }
-    unless is-in($control, controls()) { $env.stderr.say(the-hook-knows-no-control($control)); return EXIT-USAGE }
+    without $adapter { $env.stderr.say(phrase('hook.the-hook-knows-no-harness', :$harness)); return EXIT-USAGE }
+    without $controller { $env.stderr.say(phrase('hook.the-hook-knows-no-controller', :$name)); return EXIT-USAGE }
+    unless is-in($control, controls()) {
+        $env.stderr.say(phrase('hook.the-hook-knows-no-control', :$control)); return EXIT-USAGE
+    }
     HookCall.new(:$env, :$harness, :$name, :$control, :$adapter, :$controller).answer;
 }
 

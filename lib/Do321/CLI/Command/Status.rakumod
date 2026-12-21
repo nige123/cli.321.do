@@ -15,6 +15,7 @@ use Do321::CLI::Workspace;
 use Do321::CLI::AgentNamed;
 use Do321::CLI::HarnessOptions;
 use Do321::CLI::Command::Status::Words;
+use Do321::Words;
 
 #| One run's line on the status screen, from its directory under
 #| ~/.321/runs: when it started, which agent, what was asked, how it
@@ -45,16 +46,16 @@ sub when-text(Str $iso, DateTime :$now = DateTime.now --> Str) is export {
     my $d = try DateTime.new($iso);
     return '' without $d;
     my $s = ($now - $d).Int;
-    return JUST-NOW             if $s < 60;
+    return phrase('status.just-now')             if $s < 60;
     my $m = $s div 60;
-    return minutes-ago($m)      if $m < 60;
+    return phrase('status.minutes-ago', n => $m)      if $m < 60;
     my $h = $s div 3600;
-    return hours-ago($h)        if $h < 24;
+    return phrase('status.hours-ago', n => $h)        if $h < 24;
     my $days = $now.local.Date - $d.local.Date;
-    return YESTERDAY            if $days <= 1;
-    return days-ago($days)      if $days < 7;
+    return phrase('status.yesterday')            if $days <= 1;
+    return phrase('status.days-ago', :$days)      if $days < 7;
     my $l = $d.local;
-    my $md = sprintf('%d %s', $l.day, THE-MONTHS-IN-SHORT[$l.month - 1]);
+    my $md = sprintf('%d %s', $l.day, phrases('status.the-months-in-short')[$l.month - 1]);
     $l.year == $now.local.year ?? $md !! "$md {$l.year}";
 }
 
@@ -120,20 +121,22 @@ my class StatusSaid {
     }
 
     method where-this-is(--> Str) {
-        return NO-WORKSPACE-HERE if $!workspace eq '';
+        return phrase('status.no-workspace-here') if $!workspace eq '';
         "$!workspace ($!kind)" ~ self.how-its-iz4-is-held;
     }
 
     #| The workspace's IZ4, as a clause: absent, present, or how each
     #| harness here holds it.
     method how-its-iz4-is-held(--> Str) {
-        return AND-NO-IZ4 unless $!iz4.defined && $!iz4.f;
-        return AND-AN-IZ4-IS-PRESENT unless @!harnesses;
+        return phrase('status.and-no-iz4') unless $!iz4.defined && $!iz4.f;
+        return phrase('status.and-an-iz4-is-present') unless @!harnesses;
         and-how-its-iz4-is-held(@!harnesses);
     }
 
     method how-receipts-are-signed(--> Str) {
-        $!key.defined ?? signed-with-key(public-part(%$!key)<keyId>) !! UNSIGNED-NO-KEY;
+        $!key.defined
+            ?? phrase('status.signed-with-key', key-id => public-part(%$!key)<keyId>)
+            !! phrase('status.unsigned-no-key');
     }
 
     method answer(--> Int) {
@@ -199,28 +202,37 @@ my class StatusSaid {
     method say-the-runtime {
         self.row('here:', self.where-this-is);
         self.row('agents:', @!agents
-            ?? agents-configured(@!agents.elems, trim-to(@!agents.join(', '), 40), $!cfg.path)
-            !! (%!ctx<trust-exists> ?? no-agent-configured-in($!cfg.path) !! NO-TRUST-FILE-YET));
-        my $bound   = %!ctx<dp-bound> ?? dp-is-bound(%!ctx<dp-bin>) !! DP-IS-NOT-BOUND;
+            ?? phrase('status.agents-configured',
+                how-many => @!agents.elems, names => trim-to(@!agents.join(', '), 40),
+                trust-file => $!cfg.path)
+            !! (%!ctx<trust-exists>
+                ?? phrase('status.no-agent-configured-in', trust-file => $!cfg.path)
+                !! phrase('status.no-trust-file-yet')));
+        my $bound   = %!ctx<dp-bound>
+            ?? phrase('status.dp-is-bound', binary => %!ctx<dp-bin>)
+            !! phrase('status.dp-is-not-bound');
         my $execute = %!ctx<dp-execute> ne ''
-            ?? execute-is-enabled-for(%!ctx<dp-execute>)
-            !! EXECUTE-IS-NOT-ENABLED-HERE;
-        self.row('deploy:', the-deploy-binding($bound, $execute));
+            ?? phrase('status.execute-is-enabled-for', targets => %!ctx<dp-execute>)
+            !! phrase('status.execute-is-not-enabled-here');
+        self.row('deploy:', phrase('status.the-deploy-binding', :$bound, :$execute));
         self.row('receipts:', self.how-receipts-are-signed);
         $!w.say('');
     }
 
     method say-the-last-runs {
         if @!runs { self.say-each-of-the-last-runs }
-        else      { self.row('last runs:', NO-RUNS-TO-LIST-YET) }
+        else      { self.row('last runs:', phrase('status.no-runs-to-list-yet')) }
         $!w.say('');
     }
 
     method say-each-of-the-last-runs {
-        my $more = $!total > @!runs ?? RUNS-N-FOR-MORE !! '';
-        self.row('last runs:', the-last-runs-in-words(@!runs.elems, $!total, $!done, $more));
+        my $more = $!total > @!runs ?? phrase('status.runs-n-for-more') !! '';
+        self.row('last runs:',
+            phrase('status.the-last-runs-in-words',
+                shown => @!runs.elems, total => $!total,
+                done => $!done, :$more));
         $!w.say(self.line-of-a-run($_)) for @!runs;
-        $!w.say(A-RECEIPT-NEVER-SAYS-THE-WORK-IS-RIGHT);
+        $!w.say(phrase('status.a-receipt-never-says-the-work-is-right'));
     }
 
     #| One run in three columns: how long ago, what was asked as it was
@@ -243,7 +255,7 @@ my class StatusSaid {
         # run shown ended completed and nothing waits on the person
         if @!runs && $!done == @!runs && !$blocked && !$running && !$failed {
             $!w.say('');
-            $!w.say(all-clear-nothing-is-waiting(@!runs.elems));
+            $!w.say(phrase('status.all-clear-nothing-is-waiting', n => @!runs.elems));
         }
     }
 
@@ -251,20 +263,21 @@ my class StatusSaid {
     #| that has not ended, then the last run failing; else what to ask.
     method next-step-after($blocked, $running, $failed --> Str) {
         with $blocked {
-            return next-text(a-run-is-waiting-on-an-answer(.<blockedOn>), "321 {.<agent>} {.<objective>} <answer>");
+            return next-text(phrase('status.a-run-is-waiting-on-an-answer', question => .<blockedOn>),
+                "321 {.<agent>} {.<objective>} <answer>");
         }
         with $running {
-            return next-text(A-RUN-HAS-NOT-ENDED,
+            return next-text(phrase('status.a-run-has-not-ended'),
                 "ls {$!runs.add(.<packageId>)}");
         }
         with $failed {
-            return next-text(THE-LAST-RUN-FAILED,
+            return next-text(phrase('status.the-last-run-failed'),
                 "321 {.<agent>} {.<objective>}");
         }
         my $first = @!agents ?? @!agents[0] !! 'helper';
-        return next-text(NO-AGENT-IS-CONFIGURED-YET, '321 help trust') unless @!agents;
-        return next-text(MAKE-A-FIRST-RUN, "321 $first status") unless @!runs;
-        next-text(ASK-THE-NEXT-THING, "321 $first <request...>");
+        return next-text(phrase('status.no-agent-is-configured-yet'), '321 help trust') unless @!agents;
+        return next-text(phrase('status.make-a-first-run'), "321 $first status") unless @!runs;
+        next-text(phrase('status.ask-the-next-thing'), "321 $first <request...>");
     }
 }
 
@@ -278,11 +291,12 @@ sub cmd-status(Env $env, Global $g, @args --> Int) is export {
     my $want = 5;
     if @args && @args[0] eq '--runs' {
         my $said = (@args[1] // '5').Str;
-        return usage-error($env, 'status', runs-takes-a-number-of-runs($said)) unless $said ~~ / ^ \d+ $ /;
+        return usage-error($env, 'status', phrase('status.runs-takes-a-number-of-runs', :$said))
+            unless $said ~~ / ^ \d+ $ /;
         $want = $said.Int max 1;
     }
     elsif @args && @args[0] ne '--json' {
-        return usage-error($env, 'status', status-does-not-take(@args[0]));
+        return usage-error($env, 'status', phrase('status.status-does-not-take', word => @args[0]));
     }
     StatusSaid.new(:$env, :$g, :@args, :$want).answer;
 }

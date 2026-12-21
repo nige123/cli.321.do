@@ -4,6 +4,7 @@ unit module Do321::Harness::Recommend;
 use Do321::Learn;
 use Do321::Figures;
 use Do321::Harness::Recommend::Words;
+use Do321::Words;
 
 #| Which harness to run an agent on, as advice.
 #|
@@ -65,7 +66,7 @@ sub recommend-harness(@may, @work --> Hash) is export {
         pick      => '',
         basis     => 'none',
         why       => '';
-    return %( |%r, why => NO-HARNESS-MAY-HAVE-THIS-WORK ) unless @may;
+    return %( |%r, why => phrase('harness.recommend.no-harness-may-have-this-work') ) unless @may;
     my $first = @may[0];
     my @enough = @rows.grep(*<enough>);
     return %( |%r, pick => $first, basis => 'order', why => why-in-order(@may) ) if @enough.elems == 0;
@@ -75,7 +76,9 @@ sub recommend-harness(@may, @work --> Hash) is export {
 
 #| Why the order is the advice when no harness has enough judged runs.
 my sub why-in-order(@may --> Str) {
-    @may.elems == 1 ?? THE-ONLY-HARNESS-THAT-MAY !! nothing-to-tell-them-apart-yet(MIN-SAMPLE);
+    @may.elems == 1
+        ?? phrase('harness.recommend.the-only-harness-that-may')
+        !! phrase('harness.recommend.nothing-to-tell-them-apart-yet', enough-runs => MIN-SAMPLE);
 }
 
 #| Why the order is the advice when only one harness has enough judged
@@ -93,7 +96,7 @@ my sub weighed($first, @enough --> Hash) {
     my ($a, $b) = @best[0], @best[1];
     if share($a) == share($b) {
         my $said = @enough.map({ its-runs-accepted($_) }).join(', ');
-        my $why = nothing-between-them($said);
+        my $why = phrase('harness.recommend.nothing-between-them', their-records => $said);
         return %( pick => $first, basis => 'level', :$why );
     }
     my $thin = @enough.map(*<judged>).min < 10;

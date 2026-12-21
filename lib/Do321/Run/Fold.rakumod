@@ -11,6 +11,7 @@ unit module Do321::Run::Fold;
 use Do321::Run::Dir;
 use Do321::Settings;
 use Do321::Run::Fold::Words;
+use Do321::Words;
 
 #| One line of a run's conversation.
 class Line is export {
@@ -128,12 +129,15 @@ class RunState is export {
     method !on-host-started(%p) {
         $!phase = 'running';
         $!activity = 'starting';
-        self!add-line(:who<note>, :tone<dim>,
-            :text(a-new-run-of-the-request(%p<continues>)))
-            if (%p<continues> // '') ne '';
-        self!add-line(:who<note>, :tone<dim>,
-            :text(goes-on-from-its-conversation(%p<follows>.substr(*-3))))
-            if (%p<follows> // '') ne '';
+        if (%p<continues> // '') ne '' {
+            self!add-line(:who<note>,
+                :tone<dim>, :text(phrase('run.fold.a-new-run-of-the-request', earlier-run => %p<continues>)));
+        }
+        if (%p<follows> // '') ne '' {
+            self!add-line(:who<note>,
+                :tone<dim>,
+                :text(phrase('run.fold.goes-on-from-its-conversation', earlier-run => %p<follows>.substr(*-3))));
+        }
         self!add-line(:who<you>, :text(%p<request> // '')) if (%p<request> // '') ne '';
     }
 
@@ -141,30 +145,33 @@ class RunState is export {
         $!phase = 'queued';
         my @b = @(%p<behind> // []).map({ .Str.substr(*-3) });
         $!activity = 'queued' ~ (@b ?? " behind {@b.join(', ')}" !! '');
-        self!add-line(:who<note>, :text(it-waits-its-turn(%p<why> // '')), :tone<dim>);
+        self!add-line(:who<note>, :text(phrase('run.fold.it-waits-its-turn', why => %p<why> // '')), :tone<dim>);
     }
 
     method !on-dequeued(%p) {
         $!phase = 'running';
         $!activity = 'starting';
-        self!add-line(:who<note>, :text(it-starts-now(%p<why>)), :tone<dim>);
+        my $why = %p<why> // phrase('run.fold.it-starts-now.its-turn');
+        self!add-line(:who<note>, :text(phrase('run.fold.it-starts-now', :$why)), :tone<dim>);
     }
 
     method !on-directive-delivered(%p) {
         self!control(%p<directiveId> // '', :kind(%p<kind> // ''), :text(%p<text> // ''), :state<acknowledged>);
         return unless %p<kind> eq 'steer' | 'clarify';
-        self!add-line(:who<you>, :text(%p<text> // ''), :mark(DELIVERED-SO-FAR), :tone<dim>,
+        self!add-line(:who<you>, :text(%p<text> // ''), :mark(phrase('run.fold.delivered-so-far')), :tone<dim>,
             :directive(%p<directiveId> // ''));
     }
 
     method !on-directive-refused(%p) {
         self!control(%p<directiveId> // '', :state<refused>, :reason(%p<reason> // ''));
-        self!add-line(:who<note>, :text(not-delivered-because(%p<reason> // '')), :tone<bad>);
+        self!add-line(:who<note>,
+            :text(phrase('run.fold.not-delivered-because', reason => %p<reason> // '')), :tone<bad>);
     }
 
     method !on-directive-rejected(%p) {
         self!control(%p<directiveId> // '', :state<rejected>, :reason(%p<reason> // ''));
-        self!add-line(:who<note>, :text(could-not-apply-because(%p<reason> // '')), :tone<bad>);
+        self!add-line(:who<note>,
+            :text(phrase('run.fold.could-not-apply-because', reason => %p<reason> // '')), :tone<bad>);
     }
 
     method !on-swept(%p) {
@@ -172,17 +179,18 @@ class RunState is export {
         my $n = @(%p<processes> // []).elems;
         return unless $n;
         self!add-line(:who<note>, :tone<wait>,
-            :text(stopped-what-it-left-running($n)));
+            :text(phrase('run.fold.stopped-what-it-left-running', :$n)));
     }
 
     method !on-log-truncated(%p) {
         self!add-line(:who<note>, :tone<wait>,
-            :text(the-log-reached-its-limit((%p<bytes> // 0) div 1_048_576)));
+            :text(phrase('run.fold.the-log-reached-its-limit', megabytes => (%p<bytes> // 0) div 1_048_576)));
     }
 
     method !on-runtime-exited(%p) {
         return if %p<receipt>;
-        self!add-line(:who<note>, :text(the-runtime-left-no-receipt(%p<exitCode> // '?')), :tone<bad>);
+        self!add-line(:who<note>,
+            :text(phrase('run.fold.the-runtime-left-no-receipt', exit-code => %p<exitCode> // '?')), :tone<bad>);
     }
 
     method !on-receipt(%p) {
@@ -197,8 +205,12 @@ class RunState is export {
         self!add-line(:who<end>, :text("{$!outcome}: $said"), :$tone);
         # a refusal says why, a harness a line, and last the step that
         # puts it right, in the colour of a thing to do
-        for @!why.grep({ !.starts-with(TO-RUN-IT-HERE) }) { self!add-line(:who<note>, :text($_), :tone<dim>) }
-        for @!why.grep(*.starts-with(TO-RUN-IT-HERE)) { self!add-line(:who<note>, :text($_), :tone<now>) }
+        for @!why.grep({ !.starts-with(phrase('run.fold.to-run-it-here')) }) {
+            self!add-line(:who<note>, :text($_), :tone<dim>)
+        }
+        for @!why.grep(*.starts-with(phrase('run.fold.to-run-it-here'))) {
+            self!add-line(:who<note>, :text($_), :tone<now>)
+        }
         @!why = ();
         for %!controls.kv -> $id, %c { self!control($id, :state<confirmed>) if %c<kind> eq 'stop' }
     }
@@ -217,7 +229,8 @@ class RunState is export {
         $!model = %p<model>.Str if (%p<model> // '') ne '';
         $!effort = %p<effort>.Str if (%p<effort> // '') ne '';
         $!activity = 'thinking';
-        self!add-line(:who<note>, :text(this-is-attempt($!attempts)), :tone<dim>) if $!attempts > 1;
+        self!add-line(:who<note>, :text(phrase('run.fold.this-is-attempt', attempt => $!attempts)), :tone<dim>)
+            if $!attempts > 1;
     }
 
     method !on-tool-call(%p) {
@@ -230,7 +243,7 @@ class RunState is export {
     method !on-tool-result(%p) {
         return unless %p<ok>.defined && !%p<ok>;
         self!add-line(:who<tool>, :text("{(%p<tool> // '?').lc} {%p<op> // ''}".trim),
-            :mark(failed-with-exit(%p<exitCode> // '?')), :tone<bad>);
+            :mark(phrase('run.fold.failed-with-exit', code => %p<exitCode> // '?')), :tone<bad>);
     }
 
     method !on-progress(%p) {
@@ -251,13 +264,13 @@ class RunState is export {
         $!phase = 'held';
         $!activity = 'held';
         self!confirm-controls('hold');
-        self!add-line(:who<note>, :text(HELD-UNTIL-YOU-RESUME), :tone<wait>);
+        self!add-line(:who<note>, :text(phrase('run.fold.held-until-you-resume')), :tone<wait>);
     }
 
     method !on-resumed() {
         $!phase = 'running';
         self!confirm-controls('resume');
-        self!add-line(:who<note>, :text(RESUMED-AND-CONTINUING), :tone<dim>);
+        self!add-line(:who<note>, :text(phrase('run.fold.resumed-and-continuing')), :tone<dim>);
     }
 
     method !on-stopping(%p) {
@@ -272,10 +285,10 @@ class RunState is export {
         for @!lines.grep({ .who eq 'you' && .directive ne '' }) -> $l {
             my %c = %!controls{$l.directive} // next;
             given %c<state> {
-                when 'applied'   { $l.mark = it-was-taken-at(hhmm(%c<at>)); $l.tone = 'ok' }
-                when 'received'  { $l.mark = RECEIVED-SO-FAR; $l.tone = 'dim' }
-                when 'rejected' | 'refused' { $l.mark = IT-WAS-NOT-DELIVERED; $l.tone = 'bad' }
-                when 'duplicate' { $l.mark = IT-WAS-ALREADY-SENT; $l.tone = 'dim' }
+                when 'applied'   { $l.mark = phrase('run.fold.it-was-taken-at', hhmm => hhmm(%c<at>)); $l.tone = 'ok' }
+                when 'received'  { $l.mark = phrase('run.fold.received-so-far'); $l.tone = 'dim' }
+                when 'rejected' | 'refused' { $l.mark = phrase('run.fold.it-was-not-delivered'); $l.tone = 'bad' }
+                when 'duplicate' { $l.mark = phrase('run.fold.it-was-already-sent'); $l.tone = 'dim' }
             }
         }
     }
@@ -288,12 +301,14 @@ class RunState is export {
             return sprintf('%.0fk', $v / 1000) if $v >= 10_000;
             $v.Str;
         }
-        return tokens-in-all(n(%!usage<total>)) if %!usage<total>:exists;
+        return phrase('run.fold.tokens-in-all', count => n(%!usage<total>)) if %!usage<total>:exists;
         my @p;
-        @p.push(tokens-sent-in(n(%!usage<input>))) if %!usage<input>:exists;
-        @p.push(tokens-written-out(n(%!usage<output>))) if %!usage<output>:exists;
-        @p.push(tokens-read-from-cache(n(%!usage<cacheRead>))) if (%!usage<cacheRead> // 0) > 0;
-        @p.push(tokens-written-to-cache(n(%!usage<cacheWrite>))) if (%!usage<cacheWrite> // 0) > 0;
+        @p.push(phrase('run.fold.tokens-sent-in', count => n(%!usage<input>))) if %!usage<input>:exists;
+        @p.push(phrase('run.fold.tokens-written-out', count => n(%!usage<output>))) if %!usage<output>:exists;
+        @p.push(phrase('run.fold.tokens-read-from-cache', count => n(%!usage<cacheRead>)))
+            if (%!usage<cacheRead> // 0) > 0;
+        @p.push(phrase('run.fold.tokens-written-to-cache', count => n(%!usage<cacheWrite>)))
+            if (%!usage<cacheWrite> // 0) > 0;
         @p.join(', ');
     }
 
@@ -304,7 +319,7 @@ class RunState is export {
     }
 
     method cost-text(--> Str) {
-        return NO-COST-YET unless $!cost-reported;
+        return phrase('run.fold.no-cost-yet') unless $!cost-reported;
         sprintf('$%.2f', $!usd);
     }
 

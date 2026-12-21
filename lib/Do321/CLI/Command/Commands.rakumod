@@ -14,6 +14,7 @@ use Do321::CLI::Workspace;
 use Do321::CLI::Learnt;
 use Do321::CLI::Commands;
 use Do321::CLI::Command::Commands::Words;
+use Do321::Words;
 
 my sub commands-here(Env $env, Global $g --> List) {
     my ($ws) = resolve-workspace($g.workspace);
@@ -35,15 +36,15 @@ sub slash-to-words(Env $env, Global $g, Str $typed, Str $rest --> List) is expor
     my $c = command-named(@$all, $typed);
     without $c {
         my @near = find-commands(@$all, $typed).head(3).map({ '/' ~ .name });
-        my $did-you-mean = @near ?? did-you-mean-one-of(@near) !! '';
-        $env.stderr.say("{glyph('no')} 321: {no-command-is-called($typed)}" ~ $did-you-mean);
-        $env.stderr.say(next-text(SEE-THE-COMMANDS-HERE, '321 commands'));
+        my $did-you-mean = @near ?? phrase('commands.did-you-mean-one-of', near => @near.join(' or ')) !! '';
+        $env.stderr.say("{glyph('no')} 321: {phrase('commands.no-command-is-called', name => $typed)}" ~ $did-you-mean);
+        $env.stderr.say(next-text(phrase('commands.see-the-commands-here'), '321 commands'));
         return (EXIT-USAGE,);
     }
     if $c.kind eq 'native' {
         return (cmd-commands($env, $g, []),) if $c.name eq 'help';
         return (Nil, |native-argv($c, $rest)) if $c.argv;
-        $env.stderr.say("{glyph('no')} 321: {it-is-a-word-of-mission-control($c.name)}");
+        $env.stderr.say("{glyph('no')} 321: {phrase('commands.it-is-a-word-of-mission-control', name => $c.name)}");
         return (EXIT-USAGE,);
     }
     my %i = split-invocation($rest);
@@ -63,8 +64,8 @@ sub slash-to-words(Env $env, Global $g, Str $typed, Str $rest --> List) is expor
 my sub harness-named-by(Env $env, $c, $named) {
     my $h = $named.lc ~~ /^ 'claude' ['-'? 'code']? $/ ?? 'claude_code' !! $named.lc;
     return $h with $env.adapters.get($h);
-    $env.stderr.say("{glyph('no')} 321 /{$c.name}: {no-harness-is-called($named)}");
-    $env.stderr.say(next-text(SEE-THE-HARNESSES-HERE, '321 harness can'));
+    $env.stderr.say("{glyph('no')} 321 /{$c.name}: {phrase('commands.no-harness-is-called', :$named)}");
+    $env.stderr.say(next-text(phrase('commands.see-the-harnesses-here'), '321 harness can'));
     Nil;
 }
 
@@ -122,14 +123,15 @@ my class CommandsSaid {
     }
 
     method list-as-a-screen(@show --> Int) {
-        my @l = header('commands', so-many-here-type-slash(@show.grep(!*.shadowed).elems)), '';
+        my @l = header('commands',
+            phrase('commands.so-many-here-type-slash', count => @show.grep(!*.shadowed).elems)), '';
         for <native project personal builtin skill> -> $s {
             @l.append: self.lines-of-a-scope($s, @show.grep({ .scope eq $s }));
         }
         for @$!bad -> $b { @l.push("{glyph('no')} {$b[0]}: {$b[1]}") }
         @l.push('') if @$!bad;
         @l.push(next-text(
-            WRITE-ONE-FOR-THIS-REPOSITORY,
+            phrase('commands.write-one-for-this-repository'),
             '321 commands check',
         ));
         learn-say($!env, @l);
@@ -143,22 +145,30 @@ my class CommandsSaid {
         @l.push(where-these-commands-are-from($s));
         for @in -> $c {
             my $n = '/' ~ ($c.shadowed ?? $c.full !! $c.name);
-            @l.push(sprintf('  %-22s %s', $n, $c.description ~ ($c.shadowed ?? A-NEARER-ONE-HAS-THE-NAME !! '')));
+            @l.push(sprintf('  %-22s %s', $n, $c.description ~ ($c.shadowed
+                ?? phrase('commands.a-nearer-one-has-the-name')
+                !! '')));
         }
         @l.push('');
         @l.List;
     }
 
     method show(--> Int) {
-        return usage-error($!env, 'commands', SAY-WHICH-COMMAND-TO-SHOW) unless @!a > 1;
+        return usage-error($!env, 'commands', phrase('commands.say-which-command-to-show')) unless @!a > 1;
         my $c = command-named(@!all, @!a[1].subst(/^ '/'/, ''));
-        without $c { $!env.stderr.say("{glyph('no')} 321 commands: {no-command-is-called(@!a[1])}"); return EXIT-USAGE }
+        without $c {
+            my $no-such-command = phrase('commands.no-command-is-called', name => @!a[1]);
+            $!env.stderr.say("{glyph('no')} 321 commands: $no-such-command");
+            return EXIT-USAGE;
+        }
         return self.show-as-a-document($c) if $!json;
         my @l = header("/{$c.name}", $c.description), '';
         @l.append: row-lines('from', $c.scope ~ ($c.path ne '' ?? ", {$c.path}" !! ''));
         @l.append: self.rows-on-what-it-does($c);
         @l.push('');
-        @l.push(next-text(TRY-THE-COMMAND, "321 /{$c.name}" ~ ($c.hint ne '' ?? " {$c.hint}" !! '')));
+        @l.push(next-text(phrase('commands.try-the-command'), "321 /{$c.name}" ~ ($c.hint ne ''
+            ?? " {$c.hint}"
+            !! '')));
         learn-say($!env, @l);
         return 0;
     }
@@ -183,14 +193,16 @@ my class CommandsSaid {
 
     method rows-on-what-it-does($c --> List) {
         if $c.kind eq 'native' {
-            my $does = $c.argv ?? these-words-with-no-model($c.argv) !! A-WORD-OF-MISSION-CONTROL;
+            my $does = $c.argv
+                ?? phrase('commands.these-words-with-no-model', argv => $c.argv.join(' '))
+                !! phrase('commands.a-word-of-mission-control');
             return row-lines('does', $does).List;
         }
         my $asks-for = $c.requires
-            ?? asked-for-as-grants($c.requires)
-            !! NOTHING-BEYOND-THE-AGENTS-OWN;
+            ?? phrase('commands.asked-for-as-grants', requires => $c.requires.join(', '))
+            !! phrase('commands.nothing-beyond-the-agents-own');
         my @l;
-        @l.append: row-lines('agent', $c.agent ne '' ?? $c.agent !! THE-ONE-IN-FRONT-OF-YOU);
+        @l.append: row-lines('agent', $c.agent ne '' ?? $c.agent !! phrase('commands.the-one-in-front-of-you'));
         @l.append: row-lines('skills', $c.skills ?? $c.skills.join(', ') !! 'none');
         @l.append: row-lines('requires', $asks-for);
         @l.append: row-lines('asks', $c.body.lines.head // '');
@@ -202,7 +214,7 @@ my class CommandsSaid {
         my $fail = 0;
         for @files -> $f { $fail++ if self.check-a-file($f) }
         unless @files || $!g.brief {
-            $!w.say(NO-COMMAND-FILES-HERE);
+            $!w.say(phrase('commands.no-command-files-here'));
         }
         return $fail ?? 1 !! 0;
     }
@@ -217,10 +229,10 @@ my class CommandsSaid {
 
     #| Says what is wrong with one file, or that nothing is; True when it fails.
     method check-a-file($f --> Bool) {
-        my @p = $f.d ?? (IT-IS-A-FOLDER,) !! command-problems((try $f.slurp) // '', file => $f.Str);
+        my @p = $f.d ?? (phrase('commands.it-is-a-folder'),) !! command-problems((try $f.slurp) // '', file => $f.Str);
         my $native = NATIVE.first({ .<name> eq $f.basename.subst(/ '.md' $/, '') });
         if $native && !@p {
-            @p.push(the-name-is-one-of-its-own-words($native<name>));
+            @p.push(phrase('commands.the-name-is-one-of-its-own-words', name => $native<name>));
         }
         self.say-a-checked-file($f, @p);
         so @p && !$native;
@@ -251,6 +263,6 @@ sub cmd-commands(Env $env, Global $g, @args --> Int) is export {
         when 'list'  { return $said.list }
         when 'show'  { return $said.show }
         when 'check' { return $said.check }
-        default { return usage-error($env, 'commands', it-is-list-show-or-check-not($_)) }
+        default { return usage-error($env, 'commands', phrase('commands.it-is-list-show-or-check-not', word => $_)) }
     }
 }

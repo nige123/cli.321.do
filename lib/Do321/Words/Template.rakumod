@@ -27,6 +27,7 @@ sub slots-of(Str $template --> List) is export {
 
 #| The template with each slot filled from %with.
 sub fill(Str $template, %with, Str :$key = '' --> Str) is export {
+    return $template unless $template.contains('{');   # most sentences have no slot
     $template.subst(/<slot>/, -> $found { value-of(~$found<slot>[0], %with, $key) }, :g);
 }
 
