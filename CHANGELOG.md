@@ -19,6 +19,17 @@ calling program will notice. Why a choice was made is in
   sentence has a form for one and for many, and for none where none has
   words of its own. `docs/decisions/0011-words-by-key.md` has the design.
 
+### Changed
+
+- Inside, a run's session is modelled as the things a run keeps: its
+  receipt, grants, budget, placement, governance, pinned skills, given
+  resources, checks and attempts are each an object that owns its state,
+  where they were eight roles sharing one class's. A run does what it
+  did: every receipt, event and history line is the same. A program that
+  made a `Session` itself asks its parts by name now
+  (`$session.governance.apply` where it was `$session.apply-controllers`).
+  `docs/decisions/0012-the-session-is-modelled.md` has the design.
+
 ### Fixed
 
 - The README's build command works in a fresh clone. It writes to

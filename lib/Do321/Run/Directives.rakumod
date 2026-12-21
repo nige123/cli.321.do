@@ -27,7 +27,12 @@ constant BOUNDARY-PAUSE is export = 'pause';
 #| waiting on stdout, a full buffer or a slow adapter can hold it up,
 #| because stopping is a cancellation and not an event.
 class DirectiveState is export {
-    has $.session;
+    has @.boxes;                 # the boxes its directives and signals arrive in
+    has $.package-id;            # the package they must be for
+    has Str $.run-id = '';       # the run they may name
+    has $.telling;               # where each directive is told as it is received, applied or rejected
+    has $.history;               # the instruction history an applied directive joins
+    has &.now is required;
     has Lock $!mu = Lock.new;
     has %!seen-id;
     has %!seen-seq;
@@ -60,7 +65,7 @@ class DirectiveState is export {
     #| and either cancels, queues or forwards.
     method start(Cancel $ctx, Cancel $cancel-run) {
         $!cancel-run = $cancel-run;
-        for self!boxes -> $box {
+        for @!boxes -> $box {
             self!keep-reading($box, $ctx);
         }
     }
@@ -78,13 +83,11 @@ class DirectiveState is export {
         }
     }
 
-    method !boxes(--> List) { ($!session.opts.directives, $!session.opts.signals).grep(*.defined).List }
-
     #| Take every directive the caller has already delivered, so
     #| instructions handed over with the package apply at the first
     #| attempt rather than interrupting it a moment later.
     method drain-now() {
-        for self!boxes -> $box {
+        for @!boxes -> $box {
             self!take-what-waits-in($box);
         }
     }
@@ -113,13 +116,13 @@ class DirectiveState is export {
     method !what-is-wrong-with-it(%dir --> Str) {
         my $ps = validate-work-directive(%dir);
         return phrase('run.directives.it-is-no-directive', problems => $ps.Str) if $ps;
-        if %dir<packageId> ne $!session.wp<packageId> {
+        if %dir<packageId> ne $!package-id {
             return phrase('run.directives.it-names-another-package',
-                named => %dir<packageId>, this-package => $!session.wp<packageId>);
+                named => %dir<packageId>, this-package => $!package-id);
         }
-        if %dir<runRef> ne '' && %dir<runRef> ne $!session.receipt<runId> {
+        if %dir<runRef> ne '' && %dir<runRef> ne $!run-id {
             return phrase('run.directives.it-names-another-run',
-                named => %dir<runRef>, this-run => $!session.receipt<runId>);
+                named => %dir<runRef>, this-run => $!run-id);
         }
         Str;
     }
@@ -128,12 +131,12 @@ class DirectiveState is export {
     method !heard-already(%dir --> Bool) {
         if %!seen-id{%dir<directiveId>} {
             @!duplicates.push(%dir<directiveId>);
-            $!session.emit(EVENT-DIRECTIVE-DUPLICATE, %( directiveId => %dir<directiveId>, seq => %dir<seq> ));
+            $!telling.tell(EVENT-DIRECTIVE-DUPLICATE, %( directiveId => %dir<directiveId>, seq => %dir<seq> ));
             return True;
         }
         if %!seen-seq{%dir<seq>}:exists {
             @!duplicates.push(%dir<directiveId>);
-            $!session.emit(EVENT-DIRECTIVE-DUPLICATE, %(
+            $!telling.tell(EVENT-DIRECTIVE-DUPLICATE, %(
                 directiveId => %dir<directiveId>,
                 seq         => %dir<seq>,
                 sameSeqAs   => %!seen-seq{%dir<seq>}
@@ -148,7 +151,7 @@ class DirectiveState is export {
         %!seen-seq{%dir<seq>} = %dir<directiveId>;
         %!all{%dir<directiveId>} = %dir;
         @!received.push(%dir<directiveId>);
-        $!session.emit(EVENT-DIRECTIVE-RECEIVED, %(
+        $!telling.tell(EVENT-DIRECTIVE-RECEIVED, %(
             directiveId => %dir<directiveId>,
             seq         => %dir<seq>,
             kind        => %dir<kind>
@@ -171,12 +174,12 @@ class DirectiveState is export {
         }
         else {
             $!stop = %dir;
-            $!stop-at = $!session.now.();
+            $!stop-at = &!now();
             # Cancel first, then tell anyone listening: a full event
             # buffer must never delay the stop itself.
             $!cancel-run.cancel;
             if $!paused && $!resume-p.defined { $!resume-p.keep(True); $!resume-p = Promise }
-            $!session.emit(EVENT-STOPPING, %( directiveId => %dir<directiveId>, reason => %dir<payload><reason> ));
+            $!telling.tell(EVENT-STOPPING, %( directiveId => %dir<directiveId>, reason => %dir<payload><reason> ));
         }
     }
 
@@ -243,7 +246,7 @@ class DirectiveState is export {
 
     method !reject-locked(Str $id, Str $reason) {
         @!rejected-list.push(doc('RejectedDirective', directiveId => $id, reason => $reason));
-        $!session.emit(EVENT-DIRECTIVE-REJECTED, %( directiveId => $id, reason => $reason ));
+        $!telling.tell(EVENT-DIRECTIVE-REJECTED, %( directiveId => $id, reason => $reason ));
     }
 
     #| Acknowledge a directive as actually in effect.
@@ -252,9 +255,9 @@ class DirectiveState is export {
             return if %!applied-set{$id};
             %!applied-set{$id} = True;
             @!applied-list.push($id);
-            $!session.emit(EVENT-DIRECTIVE-APPLIED, %( directiveId => $id ));
+            $!telling.tell(EVENT-DIRECTIVE-APPLIED, %( directiveId => $id ));
             if %!all{$id}:exists {
-                $!session.append-history(doc('HistoryLine',
+                $!history.add(doc('HistoryLine',
                     kind        => 'directive',
                     directive   => %!all{$id},
                     disposition => 'applied'
@@ -367,7 +370,7 @@ class DirectiveState is export {
     method finish-run() {
         # Anything the caller has already handed over but the reader has not
         # yet taken is late: acknowledged as rejected rather than lost.
-        for self!boxes -> $box {
+        for @!boxes -> $box {
             self!reject-what-came-too-late-in($box);
         }
         my $stop = $!mu.protect({
@@ -425,9 +428,11 @@ class DirectiveState is export {
         });
     }
 
-    method summarise(%r) {
+    #| What the receipt says of the directives: each received, applied,
+    #| rejected or sent twice, and each gap in their order.
+    method summary(--> Hash) {
         $!mu.protect({
-            %r<directives> = doc('DirectiveSummary',
+            doc('DirectiveSummary',
                 received   => [ |@!received ],
                 applied    => [ |@!applied-list ],
                 rejected   => [ |@!rejected-list ],

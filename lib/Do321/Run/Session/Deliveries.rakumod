@@ -1,21 +1,21 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
-unit module Do321::Run::Session::KeepsWhatItWasGiven;
+unit module Do321::Run::Session::Deliveries;
 
 #| What 321 itself put before the harness in an attempt.  Each delivery is
 #| hashed, counted and logged as it is made, and at the attempt's end the
 #| receipt gets one salted digest of them all, with the gaps 321 knows of
 #| named.  The material is kept only where the person asked for it.
 #|
-#| A part of Session (Do321::Run): it reads the session's options, clock
-#| and adapter.  Deliveries come from more than one thread, so the list of
-#| them, the gaps and the attempt's number are touched only under this
-#| part's own lock.
+#| Deliveries come from more than one thread, so the list of them, the
+#| gaps and the attempt's number are touched only under a lock.
 
 use Data::Native;
 use Do321::JSON;
-use Do321::Harness::Adapter;
 
-role KeepsWhatItWasGiven is export {
+class Deliveries is export {
+    has Str $.history-dir = '';     # beside the run's history, where it keeps one
+    has &.now is required;
+
     # Harness-input provenance: what 321 itself put before the harness in
     # an attempt, as sha256 per delivery in order (the material is never
     # kept), logged to input-N.log beside the run's history, and a digest
@@ -34,7 +34,7 @@ role KeepsWhatItWasGiven is export {
     #| again from input-N.log, here and nowhere else.
     method !salt(--> Blob) {
         return $!input-salt if $!input-salt.defined;
-        my $dir = self.opts.history-dir;
+        my $dir = $!history-dir;
         my $f = $dir ne '' ?? $dir.IO.add('input.salt') !! IO::Path;
         if $f.defined && $f.e {
             my $hex = $f.slurp.trim;
@@ -44,7 +44,8 @@ role KeepsWhatItWasGiven is export {
         with $f { try { .spurt($!input-salt.list.map(*.fmt('%02x')).join ~ "\n"); .chmod(0o600) } }
         $!input-salt;
     }
-    method input-begin(Int $n) {
+    #| An attempt begins: what it is given is counted from nothing.
+    method begin(Int $n) {
         $!input-lock.protect({ @!inputs = (); @!input-gaps = (); $!input-n = $n });
     }
     #| One delivery: hashed, counted and logged.  The material itself is
@@ -53,7 +54,7 @@ role KeepsWhatItWasGiven is export {
     method deliver(Str $kind, $material) {
         my Blob $b = $material ~~ Blob ?? $material !! ($material // '').Str.encode;
         my $sha = sha256-hex($b);
-        my $dir = self.opts.history-dir;
+        my $dir = $!history-dir;
         my $kept = False;
         if ($dir ne '') && (%*ENV<DO_321_KEEP_INPUT> // '') eq '1' {
             $kept = so try self!keep-the-material($dir, $sha, $b);
@@ -79,7 +80,7 @@ role KeepsWhatItWasGiven is export {
     method deliver-hash(Str $kind, Str $sha, Int $bytes, Bool :$kept = False) {
         $!input-lock.protect({
             @!inputs.push($sha);
-            my $dir = self.opts.history-dir;
+            my $dir = $!history-dir;
             if $dir ne '' {
                 my $ok = try {
                     my $fh = $dir.IO.add("input-{$!input-n}.log").open(:a);
@@ -88,7 +89,7 @@ role KeepsWhatItWasGiven is export {
                         :$kind,
                         sha256 => $sha,
                         :$bytes,
-                        at     => self.now.(),
+                        at     => &!now(),
                         |($kept ?? (kept => "input/$sha") !! ())
                     )));
                     $fh.close;
@@ -98,13 +99,13 @@ role KeepsWhatItWasGiven is export {
             }
         });
     }
-    #| What the receipt says of this attempt's input.
-    method input-end(Spec $spec --> Hash) {
+    #| What the receipt says of this attempt's input.  Claude Code loading
+    #| the person's own settings runs their hooks too, and those put words
+    #| before the model that 321 never sees: where it kept its state, that
+    #| gap is named.
+    method end(Str :$harness = '', Bool :$no-state = False --> Hash) {
         my @gaps = @!input-gaps;
-        # Claude Code loading the person's own settings runs their hooks too,
-        # and those put words before the model that 321 never sees
-        @gaps.push('hook_bypasses_321')
-            if self.adapter.defined && self.adapter.name eq 'claude_code' && !$spec.no-state;
+        @gaps.push('hook_bypasses_321') if $harness eq 'claude_code' && !$no-state;
         my $joined = Blob.new(|self!salt.list, |@!inputs.map({ |.comb(2).map(*.parse-base(16)) }));
         %(
             digest     => 'sha256:' ~ sha256-hex($joined),
@@ -114,9 +115,8 @@ role KeepsWhatItWasGiven is export {
         );
     }
 
-    #| A hook's line that could not be read: the gap is named once.  The
-    #| part that hears the hooks calls this, since the gaps are kept here.
-    method !note-a-hook-went-unrecorded() {
+    #| A hook's line that could not be read: the gap is named once.
+    method a-hook-went-unrecorded() {
         $!input-lock.protect({ @!input-gaps.push('hook_unrecorded') unless 'hook_unrecorded' ∈ @!input-gaps });
     }
 }

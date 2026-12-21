@@ -20,7 +20,7 @@ use Do321::Words;
 #| job, bound late, when the action is about to run.
 #|
 #| It does not write a prompt of its own.  The runtime already composes
-#| what a run is told (render-prompt in Do321::Run: who the agent is, its
+#| what a run is told (render-prompt in Do321::Run::Prompt: who the agent is, its
 #| skills, its IZ4 and the project's, the work, the done conditions, its
 #| authority, what is already known).  The compiler adds the dossier to
 #| that, as lines of what is already known, and one closing instruction:

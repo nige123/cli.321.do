@@ -305,11 +305,12 @@ my %full = CTRL-AUTHORITATIVE-CONTEXT, STRENGTH-ENFORCES, CTRL-FILESYSTEM-GUARD,
     $f.chmod(0o755);
     temp %*ENV<DO_321_IZ4> = $f.Str;
     my $s = Session.make(runner(reg(Answering.new(:summary('x')))), git-pkg($ws, 'change it'), $agent, Options.new);
-    $s.adapter = Answering.new(:summary('x'), :has-controls(%full));
-    $s.apply-controllers;
-    ok $s.policy-text.contains('context read at 1'), 'the context is read when the run starts';
-    $s.refresh-controllers(2);
-    ok $s.policy-text.contains('context read at 2'), 'and read again when the IZ4 has changed between attempts' or diag $s.policy-text;
+    $s.placement.adapter = Answering.new(:summary('x'), :has-controls(%full));
+    $s.governance.apply;
+    ok $s.governance.policy-text.contains('context read at 1'), 'the context is read when the run starts';
+    $s.governance.refresh(2);
+    ok $s.governance.policy-text.contains('context read at 2'), 'and read again when the IZ4 has changed between attempts'
+        or diag $s.governance.policy-text;
 }
 
 done-testing;
