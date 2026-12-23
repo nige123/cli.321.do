@@ -127,7 +127,15 @@ One line each: the one idea it holds.
 | `lib/Do321/CLI/Interactions.rakumod` | 321's own record of how it is used |
 | `lib/Do321/CLI/Learnt.rakumod` | what the learning commands share: who, where, and the sums |
 | `lib/Do321/CLI/Learnt/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Learning.rakumod` |
-| `lib/Do321/CLI/Mission.rakumod` | the words of Mission Control: open it, start a run, orchestrate |
+| `lib/Do321/CLI/Mission.rakumod` | the front of Mission Control's words at the shell: what was asked is read and handed to its word; `tui` and the help |
+| `lib/Do321/CLI/Mission/Asked.rakumod` | what was asked of Mission Control at the shell: how the answer is wanted and the options before the word, read from the arguments |
+| `lib/Do321/CLI/Mission/Control.rakumod` | hold, resume, steer and attach: a word said to one run, and whether the run took it |
+| `lib/Do321/CLI/Mission/Orchestration.rakumod` | an agent that delegates, at the shell: starting an orchestration, following it, listing, showing, stopping and carrying on |
+| `lib/Do321/CLI/Mission/Runs.rakumod` | runs and harnesses: every run here with its phase, and the engines this machine has |
+| `lib/Do321/CLI/Mission/Saying.rakumod` | how Mission Control's words say what came of them: a title, a usage error, a record for a pipe, a live line, a result |
+| `lib/Do321/CLI/Mission/Screen.rakumod` | whether the full screen may open, and opening it |
+| `lib/Do321/CLI/Mission/Start.rakumod` | start and restart: a run that outlives the terminal, and saying what was started |
+| `lib/Do321/CLI/Mission/Stop.rakumod` | stop: asking a run to stop or stopping it by force, and what came of it from the run's own log |
 | `lib/Do321/CLI/Mission/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Mission.rakumod` |
 | `lib/Do321/CLI/Operator.rakumod` | the approval an operator command carries |
 | `lib/Do321/CLI/Package.rakumod` | how typed words become a work package |

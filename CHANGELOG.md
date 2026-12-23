@@ -35,6 +35,10 @@ calling program will notice. Why a choice was made is in
   attributes that ten modules set one by one. The keys of each mode are
   a class of their own. Every key does what it did.
   `docs/decisions/0013-mission-control-is-its-parts.md` has the design.
+- Inside, Mission Control's words at the shell (`start`, `stop`, `steer`,
+  `runs`, `harness can` and the rest) are a module each, where they were
+  one of 821 lines, and what was asked is an object with a name for each
+  option. Every word says what it said.
 
 ### Fixed
 
