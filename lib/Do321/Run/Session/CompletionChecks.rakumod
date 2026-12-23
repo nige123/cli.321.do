@@ -67,6 +67,7 @@ class CompletionChecks is export {
     has Int $.conditions = 0;   # how many done conditions the package has
     has Grants $.grants;
     has Telling $.telling;
+    has @!latest;               # what each last came to, while the work has not changed since
 
     #| A check the issuer bound to the work is part of what it asked: one
     #| 321 cannot run here is a refusal before anything starts, never a
@@ -100,6 +101,25 @@ class CompletionChecks is export {
     #| Run each check, in the package's order: what each came to.
     method run(--> List) {
         @!bound.map({ self!run-one($_) }).eager.List;
+    }
+
+    #| What each check comes to: run now, or as it was last run where the
+    #| work has not changed since.
+    method results(--> List) {
+        @!latest = self.run unless @!latest;
+        @!latest.List;
+    }
+
+    #| The work may have changed: what the checks came to no longer stands.
+    method forget() { @!latest = () }
+
+    #| The checks that decide whether the work is done and fail as it now
+    #| stands.  One that only observes, one that could not run and one
+    #| whose pinned files were changed send nothing back: those are for a
+    #| person.
+    method that-fail-now(--> List) {
+        self.forget;
+        self.results.grep({ .<result> eq CHECK-FAILED and not .<observe> }).List;
     }
 
     #| One check, come to its one result: not run, tampered, passed or failed.

@@ -20,6 +20,7 @@ use Do321::Harness::Adapter;
 use Do321::Run::Prompt;
 use Do321::Run::Directives;
 use Do321::Run::Session::Attempt;
+use Do321::Settings;
 use Do321::Words;
 
 class Attempts is export {
@@ -39,7 +40,9 @@ class Attempts is export {
     has $.receipt;
     has $.telling;
     has $.history;
+    has $.checks;               # the checks the package bound to its work
     has @!carry;                # what the next attempt is told of the one before it
+    has Int $!sent-back = 0;    # how many times a failed check has sent the work back
 
     #| Make attempts until the run ends: what the last one answered.
     method make-them-until-the-run-ends(Cancel $clock --> Outcome) {
@@ -85,6 +88,7 @@ class Attempts is export {
     method !make-one(Cancel $clock, Outcome $last --> Attempt) {
         my $n = $!earlier.number-of-the-attempt-after($!receipt.attempts);
         my $its-clock = $clock.child;
+        $!checks.forget;
         $!directives.attempt-started($its-clock, $!placement.enforcement);
         my ($told, $applying) = $!directives.take-instructions;
         my @instructions = |@!carry, |@$told;
@@ -219,6 +223,7 @@ class Attempts is export {
         return self!goes-on-in-the-session-if-it-can($outcome)
             if $!directives.has-instructions and $outcome.status ne STATUS-FAILED;
         return True if self!climbs-a-step($attempt);
+        return True if self!goes-back-for-a-failed-check($attempt);
         $!receipt.status = $outcome.status;
         False;
     }
@@ -265,5 +270,38 @@ class Attempts is export {
         $!telling.progress(phrase('runner.going-on-with-more', :$gap, :$climbed));
         @!carry.push(phrase('prompt.go-on-from-where-it-stopped', :$gap));
         self!goes-on-in-the-session-if-it-can($attempt.outcome);
+    }
+
+    #| The agent says the work is done and a check 321 ran itself says it
+    #| is not: the work goes back to the agent with what the check said,
+    #| while the budget and the bound allow.  Only after that does the run
+    #| end blocked, for a person to look at.
+    method !goes-back-for-a-failed-check(Attempt $attempt --> Bool) {
+        return False unless self!may-go-back-after($attempt.outcome);
+        my @failed = $!checks.that-fail-now;
+        return False unless @failed;
+        $!sent-back++;
+        $!telling.progress(phrase('runner.the-work-goes-back-for-a-check', names => @failed.map(*<name>).join(', ')));
+        @!carry.push(self!what-it-is-told-of($_)) for @failed;
+        self!goes-on-in-the-session-if-it-can($attempt.outcome);
+    }
+
+    #| True where a failed check may still send the work back: the agent
+    #| said it was done, and there is budget and a turn left for mending it.
+    method !may-go-back-after(Outcome $outcome --> Bool) {
+        return False unless $!checks.bound;
+        return False if $!placement.is-a-procedure;
+        return False unless is-in($outcome.status, [STATUS-COMPLETED, STATUS-NO-CHANGE]);
+        return False if $!sent-back >= MOST-TIMES-SENT-BACK;
+        $!budget.exhausted eq '';
+    }
+
+    #| What the agent is told of one check that failed: its name, what 321
+    #| saw, and the last of what it printed where it printed anything.
+    method !what-it-is-told-of(%check --> Str) {
+        my ($name, $reason) = %check<name>, %check<reason>;
+        my $output = (%check<output> // '').Str;
+        return phrase('prompt.a-check-of-the-work-failed.and-said-nothing', :$name, :$reason) if $output eq '';
+        phrase('prompt.a-check-of-the-work-failed', :$name, :$reason, :$output);
     }
 }

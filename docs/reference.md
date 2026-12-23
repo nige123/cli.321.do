@@ -537,6 +537,20 @@ could not be started at all is `not_run`, which is never a pass. A condition wit
 answered; any check that did not pass ends the run `blocked`. The checks
 travel in the package, so the receipt's `packageDigest` binds them too.
 
+**A failed check sends the work back first.** When the agent says the
+work is done and a check that decides a condition fails, 321 does not end
+the run there. It makes another attempt and tells the agent which check
+did not pass, what 321 saw (the exit code, or that it ran past its time)
+and the last of what the check printed, in the same harness session where
+the harness keeps one. It does this at most twice in a run, and only
+while the budget has something left; then the run ends `blocked` as
+before. Nothing is granted for it and the package does not change: each
+time is an attempt on the receipt, spending from the same budget, and a
+`progress` event says the work went back. A check marked `observe`, one
+that is `tampered` and one that is `not_run` send nothing back: those are
+for a person. `checks` on the receipt is what each check came to as the
+work was left.
+
 What a check does not do: it does not stop the agent changing a file
 while it works (a harness's own sandbox may, see `reach`), and it proves
 only what its command tests. A check that the agent could satisfy by

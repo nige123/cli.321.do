@@ -193,6 +193,10 @@ my %in-english =
     'runner.going-on-with-more' =>
         '{gap}; going on with more: {climbed}',
 
+    # Told as progress when the agent said it was done and a check 321 ran did not pass.
+    'runner.the-work-goes-back-for-a-check' =>
+        'a check did not pass ({names}): the work goes back to the agent',
+
     # ---- tool results that failed
 
     # A failing tool result that does not say which tool it was.

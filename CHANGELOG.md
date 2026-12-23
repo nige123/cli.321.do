@@ -9,6 +9,13 @@ calling program will notice. Why a choice was made is in
 
 ### Added
 
+- A run tries to finish its own work before it asks a person. When the
+  agent says it is done and a check 321 ran itself fails, the work goes
+  back to the agent with what the check said, at most twice and only
+  while the budget lasts. Only then does the run end blocked. A check
+  that only observes, one whose pinned file changed and one that could
+  not run still go straight to a person. Why:
+  `docs/decisions/0020-a-failed-check-sends-the-work-back.md`.
 - A dictionary for what 321 says to a person. A sentence is asked for by
   a dotted key, `phrase('packages.no-such-word', word => 'frob')`, and
   is a template with named slots in a catalogue, one for each part of

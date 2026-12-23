@@ -196,6 +196,18 @@ my %in-english =
         'The attempt before this one did not finish the work ({gap}). Go on from where it stopped. Do not'
             ~ ' repeat anything that is already done.',
 
+    # Said before an attempt that follows a check 321 ran and that did not pass.
+    'prompt.a-check-of-the-work-failed' =>
+        'You said the work is done, and a check of it did not pass: {name} ({reason}). The last of what it'
+            ~ " printed:\n\{output\}\nMend the work so that the check passes. Do not change the check or any"
+            ~ ' file it pins, and do not repeat anything that is already done.',
+
+    # The same, where the check printed nothing.
+    'prompt.a-check-of-the-work-failed.and-said-nothing' =>
+        'You said the work is done, and a check of it did not pass: {name} ({reason}). It printed nothing.'
+            ~ ' Mend the work so that the check passes. Do not change the check or any file it pins, and do'
+            ~ ' not repeat anything that is already done.',
+
     # ---- how to end
 
     # How to end in a git workspace: change, never commit, stop.

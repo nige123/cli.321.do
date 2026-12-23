@@ -1,0 +1,134 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# A check 321 ran itself fails after the agent said the work was done:
+# the work goes back to the agent with what the check said, while the
+# budget and the bound allow, and only then does the run end blocked for
+# a person.  Every agent here is a stand-in: no harness and no model runs.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Harness::Adapter;
+use Do321::Run;
+use Do321::Settings;
+use Do321::Skill::Bundle;
+
+use Do321RunTest;
+my $bg = Cancel.new;
+my $agent = helper();
+my $confined = so check-confinement(temp-dir().Str);
+
+#| An agent that says the work is done at every attempt, and before it
+#| answers does whatever the test gave it to do.
+class SaysDone is StubAdapter {
+    has &.work = -> $, $ {};
+    has @.seen;                 # what each attempt was handed
+    method run(Cancel $ctx, Spec $spec, Control $ctl --> Outcome) {
+        @!seen.push($spec);
+        my $n = @!seen.elems;
+        &!work($spec, $n);
+        my @conds = (^@($spec.package<completion><conditions>).elems).map({ %( met => True, proof => "attempt $n" ) });
+        Outcome.new(:status(STATUS-COMPLETED.Str), :end-reason(STATUS-COMPLETED.Str), :summary('done'),
+            :conditions(@conds), :session-ref("sess-$n"), :cost(load('Cost', self.cost)));
+    }
+}
+
+sub an-agent-that(&work, *%more --> SaysDone) {
+    my %e = (FEAT-TOOL-ALLOWLIST, FEAT-STRUCTURED-OUTPUT, FEAT-TURN-LIMIT, FEAT-SPEND-LIMIT, FEAT-TIMEOUT,
+             FEAT-EVENT-STREAM, FEAT-GRACEFUL-STOP, FEAT-SESSION-CONTINUE, FEAT-REPO-SCOPE, FEAT-NETWORK-DENY)
+        .map({ $_ => True });
+    SaysDone.new(:enf(%e), :&work, |%more);
+}
+
+sub workspace(--> IO::Path) {
+    my $ws = temp-dir();
+    run 'git', '-C', $ws.Str, 'init', '-q', :out, :err;
+    $ws.add('tests').mkdir;
+    $ws.add('tests/accept.sh').spurt("#!/bin/sh\ngrep -x 'nine of nine' state/job.txt || \{ echo 'the job is not finished'; exit 1; \}\n");
+    $ws.add('state').mkdir;
+    $ws.add('state/job.txt').spurt("four of nine\n");
+    $ws;
+}
+
+my sub pin(IO::Path $ws, Str $rel) { %( $rel => blob-digest($ws.add($rel).slurp(:bin)) ) }
+
+sub pkg(IO::Path $ws, *%check) {
+    my %wp = pkg-for($agent, 'finish the migration', 'all nine batches are migrated');
+    %wp<workspace> = load('Workspace', { kind => 'git', path => $ws.Str, ownership => 'caller' });
+    %wp<capabilities><granted> = [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN];
+    my %acceptance = name => 'acceptance', condition => 1, argv => ['sh', 'tests/accept.sh'],
+        files => pin($ws, 'tests/accept.sh'), |%check;
+    %wp<completion> = load('Completion', { conditions => %wp<completion><conditions>, checks => [ %acceptance, ] });
+    %wp;
+}
+
+my sub go(%wp, SaysDone $stub, Collector $col = Collector.new) {
+    runner(stub-registry($stub)).run($bg, %wp, $agent, Options.new(:adapter<stub>, :sink($col)));
+}
+
+my sub was-told-of-the-check(Spec $spec --> Bool) { $spec.prompt.contains('a check of it did not pass') }
+my sub finish-the-job(Spec $spec) { $spec.workspace.IO.add('state/job.txt').spurt("nine of nine\n") }
+
+plan :skip-all('no bwrap here to confine a check') unless $confined;
+
+subtest 'an agent that mends the work when it is told: the run ends completed, with nobody asked' => sub {
+    my $ws = workspace();
+    my $stub = an-agent-that(-> $spec, $n { finish-the-job($spec) if was-told-of-the-check($spec) });
+    my $col = Collector.new;
+    my %r = go(pkg($ws), $stub, $col);
+    check-receipt(%r);
+    is %r<status>, STATUS-COMPLETED, 'the run is completed';
+    is %r<attempts>.elems, 2, 'in two attempts';
+    is %r<checks>[0]<result>, CHECK-PASSED, 'and the check passed as the work was left';
+    nok was-told-of-the-check($stub.seen[0]), 'the first attempt is told of no check';
+    my $second = $stub.seen[1].prompt;
+    ok $second.contains('acceptance') && $second.contains('the job is not finished'),
+        'the second is told which check failed and what it printed' or diag $second;
+    ok $second.contains('Do not change the check'), 'and to leave the check alone';
+    ok $col.all.grep({ .<kind> eq EVENT-PROGRESS && (.<payload><text> // '').contains('goes back to the agent') }),
+        'whoever listens is told the work went back';
+}
+
+subtest 'an agent that never mends it: the work goes back the bounded number of times, then a person is asked' => sub {
+    my $ws = workspace();
+    my $stub = an-agent-that(-> $, $ {});
+    my %r = go(pkg($ws), $stub);
+    check-receipt(%r);
+    is %r<attempts>.elems, 1 + MOST-TIMES-SENT-BACK, 'one attempt, and one more each time it went back';
+    is %r<status>, STATUS-BLOCKED, 'then the run is blocked';
+    is %r<checks>[0]<result>, CHECK-FAILED, 'on the check that still fails';
+    is %r<blockedEvidence>, 'observed', 'which 321 saw itself';
+}
+
+subtest 'a check that only observes sends nothing back' => sub {
+    my $ws = workspace();
+    my $stub = an-agent-that(-> $, $ {});
+    my %r = go(pkg($ws, :observe), $stub);
+    is %r<attempts>.elems, 1, 'one attempt';
+    is %r<checks>[0]<result>, CHECK-FAILED, 'the failure is on the record';
+    is %r<status>, STATUS-COMPLETED, 'and decided nothing';
+}
+
+subtest 'an agent that rewrites the check is not given another go: that is for a person' => sub {
+    my $ws = workspace();
+    my $stub = an-agent-that(-> $spec, $ { $spec.workspace.IO.add('tests/accept.sh').spurt("#!/bin/sh\nexit 0\n") });
+    my %r = go(pkg($ws), $stub);
+    is %r<attempts>.elems, 1, 'one attempt';
+    is %r<checks>[0]<result>, CHECK-TAMPERED, 'the pinned test was changed';
+    is %r<status>, STATUS-BLOCKED, 'and the run is blocked';
+}
+
+subtest 'with the budget spent the work does not go back' => sub {
+    my $ws = workspace();
+    my $stub = an-agent-that(-> $, $ {}, :cost({ usd => 0.5 }));
+    my %wp = pkg($ws);
+    %wp<capabilities><limits> = load('Limits', { maxUsd => 0.5 });
+    my %r = go(%wp, $stub);
+    is %r<attempts>.elems, 1, 'one attempt';
+    is %r<status>, STATUS-BLOCKED, 'blocked on the check that failed';
+    is %r<checks>[0]<result>, CHECK-FAILED, 'which is on the record';
+}
+
+done-testing;

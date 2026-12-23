@@ -150,6 +150,7 @@ class Session is export {
             skills     => $!skills,
             resources  => $!resources,
             deliveries => $!deliveries,
+            checks     => $!checks,
             :$grants, :$receipt, :$telling, :$history);
     }
 
@@ -262,7 +263,7 @@ class Session is export {
         $!directives.finish-run;
         self!fill($last);
         $!governance.check-the-finished-work($!final-words);
-        $!receipt.checks-are($!checks.run) if $!checks.bound;
+        $!receipt.checks-are($!checks.results) if $!checks.bound;
         self!hold-the-work-to-its-conditions;
         my $on-the-agents-word = $last.status eq STATUS-BLOCKED && !$!placement.is-a-procedure;
         $!receipt.say-how-the-blocker-was-seen(:$on-the-agents-word);
