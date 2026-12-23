@@ -5,7 +5,8 @@ unit module Do321::Learn::Outcomes;
 #| gave it, and the place it was recorded in, kept beside the lessons.
 
 use Do321::Run::Dir;
-use Do321::Learn :DEFAULT, :parts;
+use Do321::Learn;
+use Do321::Learn::Files;
 use Do321::Learn::Words;
 use Do321::Clock;
 use Do321::Words;

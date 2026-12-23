@@ -4,7 +4,8 @@ unit module Do321::Learn::Measures;
 #| The work done here, read from the runs' receipts and summed: what it
 #| cost, how long it took, how often a person had to steer.
 
-use Do321::Learn :DEFAULT, :parts;
+use Do321::Learn;
+use Do321::Learn::Files;
 use Do321::Learn::Outcomes;
 use Do321::Figures;
 

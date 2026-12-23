@@ -3,8 +3,8 @@
 # sentences, a count, or a mark that depends on the terminal.  Each routine is
 # named for the moment it is said and asks the dictionary for its pieces by
 # key.  The words themselves, with every sentence that needs no choosing, are
-# in lib/Do321/Words/EN/Learning.rakumod.  lib/Do321/Learn.rakumod decides
-# when each is said.
+# in lib/Do321/Words/EN/Learning.rakumod.  The modules under lib/Do321/Learn
+# decide when each is said.
 unit module Do321::Learn::Words;
 
 use Do321::Words;

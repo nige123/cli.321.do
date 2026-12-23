@@ -47,7 +47,7 @@ Keyed by what someone wants to change. Open the first file named.
 | steps set to run later, and the wake | `lib/Do321/Operations/Schedule.rakumod` | `t/85-schedule.rakutest` | |
 | how an agent that delegates divides work | `lib/Do321/Orchestrate.rakumod` | `t/74-orchestrate.rakutest`, `t/84-orchestrate-steps.rakutest` | `docs/decisions/0006-orchestration.md` |
 | how work issued elsewhere joins an operation | `lib/Do321/Operations/WorkLinks.rakumod`, `lib/Do321/Trust/Issuers.rakumod` | `t/91-work-links.rakutest`, `t/94-issuers.rakutest`, `t/95-package-signature-vectors.rakutest` | `docs/decisions/0008-issuers-join-terrain.md` |
-| what is learnt from a run, and who is told it | `lib/Do321/Learn.rakumod` (the lessons), `lib/Do321/Learn/Proposals.rakumod` (proposed, on trial, judged), `lib/Do321/Learn/Outcomes.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
+| what is learnt from a run, and who is told it | `lib/Do321/Learn/Lesson.rakumod` (one lesson and its rules), `lib/Do321/Learn/Lessons.rakumod` (where a place keeps them), `lib/Do321/Learn/KnowledgeStore.rakumod` (a scope wider than a repository), `lib/Do321/Learn/Told.rakumod` (what a run is told), `lib/Do321/Learn/Proposals.rakumod` (proposed, on trial, judged), `lib/Do321/Learn/Outcomes.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
 | making a skill of kept lessons | `lib/Do321/Skill/Promote.rakumod` | `t/46-skills-from-lessons.rakutest` | |
 | how a skill folder is read, checked and carried | `lib/Do321/Skill/Bundle.rakumod`, `lib/Do321/Skill/Format.rakumod` | `t/62-skill-bundles.rakutest`, `t/47-skill-format.rakutest` | `docs/skill-bundles.md` |
 | which package an agent's name loads, and whether it is trusted | `lib/Do321/Trust.rakumod`, `lib/Do321/Trust/Digest.rakumod` | `t/03-trust.rakutest`, `t/02-digest.rakutest` | `schemas/trust-config.v1.json` |
@@ -216,13 +216,23 @@ One line each: the one idea it holds.
 | `lib/Do321/Harness/Versions.rakumod` | which version of a harness is trusted here |
 | `lib/Do321/Harness/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Harness.rakumod` |
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |
-| `lib/Do321/Learn.rakumod` | the lessons: where they are kept, whose they are, which a run is told |
+| `lib/Do321/Learn.rakumod` | the front of what is learnt: every name of it, each from the module under `Learn/` that owns it |
+| `lib/Do321/Learn/Applied.rakumod` | what a run was started knowing: its place, its lessons and its skills, a line for each run |
+| `lib/Do321/Learn/Files.rakumod` | how what is learnt is read and written: a document in a file, a line added to a file that only grows |
+| `lib/Do321/Learn/Guard.rakumod` | words that should not be written where others read them: a path, an address, a secret |
+| `lib/Do321/Learn/KnowledgeStore.rakumod` | a knowledge store: the places it serves, its lessons, where its knowledge may go, and who may be told a lesson |
+| `lib/Do321/Learn/Lesson.rakumod` | one lesson: whose it is, whether it applies to a piece of work, its changes of state |
+| `lib/Do321/Learn/Lessons.rakumod` | where a place keeps its lessons: reading them, and adding one on trial |
 | `lib/Do321/Learn/Measures.rakumod` | the work done, read from the runs' receipts and summed |
 | `lib/Do321/Learn/Outcomes.rakumod` | what came of a run: the outcome a person or a check gave it, kept beside the lessons |
+| `lib/Do321/Learn/Place.rakumod` | the place work is done in: the repository a directory is in |
 | `lib/Do321/Learn/Proposals.rakumod` | a lesson proposed from an outcome or a steer, put on trial, judged and kept or reverted |
 | `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
+| `lib/Do321/Learn/Terms.rakumod` | the fixed terms of what is learnt: schemas, a lesson's states and label, what may be said of a run |
+| `lib/Do321/Learn/Told.rakumod` | what a run is told of what is known: which lessons, in what order, and where they may go |
 | `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
 | `lib/Do321/Learn/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Learning.rakumod` |
+| `lib/Do321/Learn/Work.rakumod` | one run as the sums need it |
 | `lib/Do321/Operations.rakumod` | the front of the store of operations: every name of it, each from the module under `Operations/` that owns it |
 | `lib/Do321/Operations/Address.rakumod` | how an operation, a step and a report are named, and the parts an address can ask for |
 | `lib/Do321/Operations/Check.rakumod` | is everything a place keeps as it was written: each report where it says, each link, each digest |

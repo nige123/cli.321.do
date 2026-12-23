@@ -53,6 +53,15 @@ calling program will notice. Why a choice was made is in
   objects. `use Do321::Operations` gives every name it gave, and each
   does what it did. `docs/decisions/0014-the-store-of-operations.md` has
   the design.
+- Inside, what is learnt is a module for each idea, where it was one of
+  457 lines: the fixed terms, the place, one lesson and its rules, where
+  a place keeps its lessons, a knowledge store, what a run is told, the
+  guard on words, what was applied, and a run as the sums need it. A
+  lesson, a place's lesson folder and a knowledge store are objects.
+  `use Do321::Learn` gives every name it gave, and each does what it
+  did; the file helpers it gave under `:parts` are
+  `Do321::Learn::Files`. `docs/decisions/0015-a-lesson-is-an-object.md`
+  has the design.
 
 ### Fixed
 

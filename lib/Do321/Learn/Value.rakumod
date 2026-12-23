@@ -5,7 +5,8 @@ unit module Do321::Learn::Value;
 #| a person states, and savings said only with their basis.
 
 use Do321::Run::Dir;
-use Do321::Learn :DEFAULT, :parts;
+use Do321::Learn;
+use Do321::Learn::Files;
 use Do321::Learn::Words;
 use Do321::Clock;
 use Do321::Words;

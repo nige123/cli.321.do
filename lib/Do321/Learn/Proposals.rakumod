@@ -4,7 +4,8 @@ unit module Do321::Learn::Proposals;
 #| A lesson on trial: proposed from an outcome or from what a person said
 #| to a run, compared with the work before it, and judged.
 
-use Do321::Learn :DEFAULT, :parts;
+use Do321::Learn;
+use Do321::Learn::Files;
 use Do321::Learn::Measures;
 use Do321::Learn::Outcomes;
 use Do321::Learn::Words;
