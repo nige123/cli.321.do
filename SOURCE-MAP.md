@@ -46,7 +46,7 @@ Keyed by what someone wants to change. Open the first file named.
 | what a sweep consolidates | `lib/Do321/Operations/Sweep.rakumod` | `t/87-sweep.rakutest` | |
 | steps set to run later, and the wake | `lib/Do321/Operations/Schedule.rakumod` | `t/85-schedule.rakutest` | |
 | how an agent that delegates divides work | `lib/Do321/Orchestrate.rakumod` | `t/74-orchestrate.rakutest`, `t/84-orchestrate-steps.rakutest` | `docs/decisions/0006-orchestration.md` |
-| how work issued elsewhere joins an operation | `lib/Do321/Operations/WorkLinks.rakumod`, `lib/Do321/Trust/Issuers.rakumod` | `t/91-work-links.rakutest`, `t/94-issuers.rakutest`, `t/95-package-signature-vectors.rakutest` | `docs/decisions/0008-issuers-join-terrain.md` |
+| how work issued elsewhere joins an operation | `lib/Do321/Operations/WorkLinks.rakumod`, `lib/Do321/Trust/Issuers/Trusting.rakumod` (a person's word on an issuer), `lib/Do321/Trust/Issuers/KeyDocument.rakumod` (what the issuer says of its keys), `lib/Do321/Trust/Issuers/Signed.rakumod` (whether a signature holds) | `t/91-work-links.rakutest`, `t/94-issuers.rakutest`, `t/95-package-signature-vectors.rakutest` | `docs/decisions/0008-issuers-join-terrain.md` |
 | what is learnt from a run, and who is told it | `lib/Do321/Learn/Lesson.rakumod` (one lesson and its rules), `lib/Do321/Learn/Lessons.rakumod` (where a place keeps them), `lib/Do321/Learn/KnowledgeStore.rakumod` (a scope wider than a repository), `lib/Do321/Learn/Told.rakumod` (what a run is told), `lib/Do321/Learn/Proposals.rakumod` (proposed, on trial, judged), `lib/Do321/Learn/Outcomes.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
 | making a skill of kept lessons | `lib/Do321/Skill/Promote.rakumod` | `t/46-skills-from-lessons.rakutest` | |
 | how a skill folder is read, checked and carried | `lib/Do321/Skill/Bundle.rakumod`, `lib/Do321/Skill/Format.rakumod` | `t/62-skill-bundles.rakutest`, `t/47-skill-format.rakutest` | `docs/skill-bundles.md` |
@@ -333,7 +333,12 @@ One line each: the one idea it holds.
 | `lib/Do321/Trust.rakumod` | resolving an agent's name to a pinned package, and loading it |
 | `lib/Do321/Trust/Digest.rakumod` | a package directory's digest, and checking its signature |
 | `lib/Do321/Trust/Ed25519.rakumod` | Ed25519 signatures in plain Raku |
-| `lib/Do321/Trust/Issuers.rakumod` | issuers a person trusts, their keys, and whether a signature holds |
+| `lib/Do321/Trust/Issuers.rakumod` | the front of the issuers a person trusts: every name of them, each from the module under `Issuers/` that owns it |
+| `lib/Do321/Trust/Issuers/Kept.rakumod` | the issuers as they are kept in issuers.json, and the keys revoked here, which outlive them |
+| `lib/Do321/Trust/Issuers/KeyDocument.rakumod` | one reading of an issuer's key document against the keys held: revocations, the key list, endorsements offered |
+| `lib/Do321/Trust/Issuers/Messages.rakumod` | what an issuer signs, byte for byte: a package, a revocation, an endorsement |
+| `lib/Do321/Trust/Issuers/Signed.rakumod` | who signed a package, or why its signature is refused; whether an issuer wants signatures; where its work may join |
+| `lib/Do321/Trust/Issuers/Trusting.rakumod` | a person's word on an issuer: trusting it, adding, accepting and revoking its keys, suspending and forgetting it |
 | `lib/Do321/Trust/Keys.rakumod` | the runtime's own signing key |
 | `lib/Do321/Trust/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Trust.rakumod` |
 | `lib/Do321/Words.rakumod` | `phrase` and `phrases`: what 321 says to a person, asked for by dotted key and said in their language |

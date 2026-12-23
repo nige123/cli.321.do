@@ -71,6 +71,14 @@ calling program will notice. Why a choice was made is in
   it gave, and each does what it did.
   `docs/decisions/0016-the-registry-and-the-skills-kept-here.md` has the
   design.
+- Inside, the issuers a person trusts are a module for each idea, where
+  they were one of 443 lines: what an issuer signs, the issuers as they
+  are kept (`IssuersKept`), a person's word on an issuer and its keys,
+  one reading of the issuer's key document, and what a package's
+  signature shows. Each condition a key or a signature must meet is a
+  line that leaves early. `use Do321::Trust::Issuers` gives every name
+  it gave, and each does what it did.
+  `docs/decisions/0017-the-issuers-as-they-are-kept.md` has the design.
 
 ### Fixed
 
