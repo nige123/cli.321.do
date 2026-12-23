@@ -196,7 +196,7 @@ class ClaudeCode does Adapter is export {
         return 'not supported on Windows Subsystem for Linux' if (%e<WSL_DISTRO_NAME> // '') ne '';
         my $host = 'com.anthropic.claude_code_browser_extension.json';
         my @dirs = self!where-browsers-keep-messaging-hosts;
-        unless $*DISTRO.is-win || @dirs.first({ .add($host).f }) {
+        if not $*DISTRO.is-win and not @dirs.first({ .add($host).f }) {
             return 'not found: the Claude in Chrome extension is not registered with a browser here '
                 ~ '(run claude, then /chrome)';
         }
@@ -262,7 +262,9 @@ class ClaudeCode does Adapter is export {
     method sandbox-settings(Spec $spec, Str :$tmp = '' --> Hash) {
         my $shell = is-in(CAP-SHELL-RUN, $spec.grants);
         my $closed = effective-network($spec.package) ne NETWORK-OPEN;
-        return %() if not $spec.confined and not ($shell && $closed && self.sandbox-missing eq '');
+        my $has-a-shell-and-no-network = $shell && $closed;
+        return %() if not $spec.confined and not $has-a-shell-and-no-network;
+        return %() if not $spec.confined and self.sandbox-missing ne '';
         my %s;
         %s<sandbox> = self!its-sandbox($spec, $tmp) if $shell;
         if $spec.confined {

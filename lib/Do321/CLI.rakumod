@@ -74,7 +74,7 @@ sub interaction-of(Env $env, Int $code, Duration $took --> Hash) {
 my sub words-of-the-command(Str $word, @args --> List) {
     return ('(nothing)', '', 0, @args) if $word eq '';
     return words-of-a-run-word($word, @args) if $word eq 'start' | 'steer';
-    return ('agent', $word, @args.elems, ()) if !is-in($word, RESERVED) && $word !~~ /^ '-'/;
+    return ('agent', $word, @args.elems, ()) if not is-in($word, RESERVED) and not $word.starts-with('-');
     ($word, '', 0, @args);
 }
 
@@ -259,7 +259,8 @@ sub cli-run(Env $env is copy --> Int) {
     return cmd-mission($env, $g, ['tui']) if not @rest and screen-wanted($env, $g);
     unless @rest { $env.stdout.print(help-index(help-ctx($env))); return EXIT-USAGE }
     @rest = take-the-form-asked-for($g, @rest);
-    return two-forms-were-asked-for($env) if $g.brief and ($g.json-out || is-in('--json', @rest));
+    my $json-is-asked-for = $g.json-out || is-in('--json', @rest);
+    return two-forms-were-asked-for($env) if $g.brief and $json-is-asked-for;
     # '321 status --help' is '321 help status'
     return routine-for('help')($env, [@rest[0]]) if is-in(@rest[0], RESERVED) and @rest.grep('--help' | '-h');
     # '321 /review src/': a slash command, as Mission Control takes it

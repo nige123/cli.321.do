@@ -212,8 +212,8 @@ my class WordsBeingRead {
     }
 
     method !read-a-view(--> Hash) {
-        return self!err('view takes one of: ' ~ RUN-VIEWS.join(', '))
-            if @!a > 1 or (@!a && @!a[0] ne any(RUN-VIEWS));
+        my $is-no-view = so @!a && @!a[0] ne any(RUN-VIEWS);
+        return self!err('view takes one of: ' ~ RUN-VIEWS.join(', ')) if @!a > 1 or $is-no-view;
         %!r<view> = @!a ?? @!a[0] !! '';
         return %!r;
     }
@@ -232,8 +232,8 @@ my class WordsBeingRead {
             with self!take-an-option-of-a-run($x) { return $_ }
         }
         return self!err("say one run; its last three characters will do") if @runs > 1;
-        return self!err("say which run; its last three characters will do")
-            if not @runs and (!$!screen || $!verb eq 'attach');
+        my $must-say-which = !$!screen || $!verb eq 'attach';
+        return self!err("say which run; its last three characters will do") if not @runs and $must-say-which;
         %!r<run> = @runs ?? @runs[0] !! '';
         %!r;
     }

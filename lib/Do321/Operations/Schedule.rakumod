@@ -42,8 +42,8 @@ sub epoch-at(Str $date, Str $time, Str $tz = 'UTC' --> Int) is export {
     my $p = run 'date', '-d', "$date $time", '+%s', :out, :err, :env(%( |%*ENV, TZ => $tz ));
     my $o = $p.out.slurp(:close).trim;
     $p.err.slurp(:close);
-    die phrase('operations.schedule.the-time-could-not-be-read', :$date, :$time, zone => $tz)
-        unless $p.exitcode == 0 && $o ~~ /^ \d+ $/;
+    my $gave-a-number = $p.exitcode == 0 && $o ~~ /^ \d+ $/;
+    die phrase('operations.schedule.the-time-could-not-be-read', :$date, :$time, zone => $tz) unless $gave-a-number;
     $o.Int;
 }
 
@@ -67,12 +67,13 @@ sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 
     }
     return %() if $every eq '';
     return %( error => phrase('operations.schedule.every-is-day-for-now', :$every) ) unless $every eq 'day';
-    return %( error => phrase('operations.schedule.time-is-hours-and-minutes', :$time) )
-        unless $time ~~ /^ (\d\d) ':' (\d\d) $/ && $0 < 24 && $1 < 60;
+    my $is-a-time-of-day = $time ~~ /^ (\d\d) ':' (\d\d) $/ && $0 < 24 && $1 < 60;
+    return %( error => phrase('operations.schedule.time-is-hours-and-minutes', :$time) ) unless $is-a-time-of-day;
     # date(1) reads an unknown zone as UTC without a word: ask the zone files
     my $zones = (%*ENV<TZDIR> // '/usr/share/zoneinfo').IO;
+    my $is-a-zone-here = $tz ~~ /^ <[A..Za..z0..9_+-]>+ ['/' <[A..Za..z0..9_+-]>+]* $/ && $zones.add($tz).f;
     return %( error => phrase('operations.schedule.not-a-zone-this-system-knows', zone => $tz) )
-        if $tz ne 'UTC' and not ($tz ~~ /^ <[A..Za..z0..9_+-]>+ ['/' <[A..Za..z0..9_+-]>+]* $/ && $zones.add($tz).f);
+        if $tz ne 'UTC' and not $is-a-zone-here;
     %( every => 'day', :$time, :$tz );
 }
 
@@ -159,8 +160,9 @@ sub standing(Str $place, %operation, %step, Int $now = time --> Hash) is export 
     return standing-when-claimed(%o, %mine, $name, $n) if %mine;
     for @(%step<after> // []) -> $a {
         my @t = reports($place, $name, $a.Int);
+        my $has-completed = so @t && @t[*-1]<status> eq any(DONE-STATES);
         return stands('blocked', phrase('operations.schedule.it-waits-on-a-step-not-completed', step => "$name/$a"))
-            unless @t && @t[*-1]<status> eq any(DONE-STATES);
+            unless $has-completed;
     }
     return stands('running', phrase('operations.schedule.an-action-on-it-is-in-flight'))
         if pending($place).first({ .<step> eq %step<address> });

@@ -130,7 +130,8 @@ my sub change-issuer-key(Out $o, IO::Path $home, @a --> Int) {
     my $accept = take-opt(@a, '--accept') // '';
     my $until = take-opt(@a, '--valid-until') // '';
     my $name = @a[0] // '';
-    if $name eq '' or ($add eq '' && $revoke eq '' && $accept eq '') {
+    my $changes-no-key = $add eq '' && $revoke eq '' && $accept eq '';
+    if $name eq '' or $changes-no-key {
         return $o.fail('issuers key',
             phrase('issuers.command.say-the-issuer-and-the-key-change'), phrase('operations.command.for-example'),
             '321 issuers key api.123.do --revoke 0123456789abcdef');
@@ -196,8 +197,8 @@ my sub refresh-lines(Str $name, %r --> List) {
     @l.push(phrase('issuers.command.a-key-appears-unendorsed', key-id => $_, issuer => $name)) for @(%r<appears>);
     @l.push(phrase('issuers.command.a-key-now-ends-sooner', key-id => $_, issuer => $name)) for @(%r<shortened>);
     @l.push(phrase('issuers.command.its-signatures-did-not-hold', what => $_)) for @(%r<unverified>);
-    @l.push(the-keys-are-up-to-date())
-        if not %r<revoked> and not %r<offered> and not %r<appears> and not %r<unverified>;
+    my $has-news = %r<revoked> || %r<offered> || %r<appears> || %r<unverified>;
+    @l.push(the-keys-are-up-to-date()) unless $has-news;
     @l.push('');
     @l.push(%r<offered> ?? next-text(phrase('issuers.command.trust-the-key-it-offers'),
         "321 issuers key $name --accept {%r<offered>[0]}")

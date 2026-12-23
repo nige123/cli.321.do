@@ -328,8 +328,9 @@ class ProcedureAdapter does Adapter is export {
     method !drain-directives(Cancel $cancel, Control $ctl, Bool $block --> List) {
         my $box = $ctl.directives;
         without $box {
-            return (0, False) if $block and not $cancel.wait-for($cancel.promise) or $block;
-            return (0, True);
+            return (0, True) unless $block;
+            $cancel.wait-for($cancel.promise);      # nothing can arrive: it waits here until it is cancelled
+            return (0, False);
         }
         if $block {
             my $d = $box.receive(:$cancel);

@@ -47,8 +47,8 @@ my sub file-of(Str $place --> IO::Path) {
 #| A reference as a person writes it: KIND:ID, split at the first colon.
 sub parse-ref(Str $s --> Hash) is export {
     my ($kind, $id) = $s.split(':', 2);
-    return %( error => phrase('operations.not-a-work-reference', given => $s) )
-        unless ($kind // '') ~~ /^ <[\w.-]>+ $/ && ($id // '').trim ne '';
+    my $says-a-kind-and-an-id = ($kind // '') ~~ /^ <[\w.-]>+ $/ && ($id // '').trim ne '';
+    return %( error => phrase('operations.not-a-work-reference', given => $s) ) unless $says-a-kind-and-an-id;
     %( kind => ~$kind, id => ~$id );
 }
 sub ref-words(%r --> Str) is export { "%r<kind>:%r<id>" }

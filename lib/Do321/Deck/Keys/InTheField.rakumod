@@ -39,7 +39,7 @@ class InTheField is Pressed does MovesTheLens is export {
 
     #| On an empty prompt a digit chooses; once typed on, it is a character.
     method choose-or-type() {
-        if $.m.field.is-empty && self.digit() -> $n { do-choice($.m, $n); return }
+        if $.m.field.is-empty and self.digit() -> $n { do-choice($.m, $n); return }
         self.edit-the-field;
     }
 
@@ -47,7 +47,7 @@ class InTheField is Pressed does MovesTheLens is export {
     #| finished; otherwise Tab moves on.
     method finish-the-word-or-move-on() {
         my $typed = $.m.field.text;
-        if $.m.field.cursor == $typed.chars && mention($typed) -> ($begun, @names, $at) {
+        if $.m.field.cursor == $typed.chars and mention($typed) -> ($begun, @names, $at) {
             # the first of the names shown under it, the one in bold, as on 123
             self.put-in-the-field($typed.substr(0, $typed.chars - $begun.chars) ~ @names[0] ~ ' ') if @names;
             return;

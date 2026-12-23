@@ -52,7 +52,9 @@ sub pinned-binary(IO::Path $home, Str $harness --> Str) is export {
 sub versions-beside(Str $exe --> Hash) is export {
     return %() if $exe eq '';
     my $real = (try $exe.IO.resolve) // IO::Path;
-    return %() unless $real.defined && $real.f && $real.basename ~~ / ^ \d+ [ '.' \d+ ]+ /;
+    return %() unless $real.defined;
+    return %() unless $real.f;
+    return %() unless $real.basename ~~ / ^ \d+ [ '.' \d+ ]+ /;
     %( $real.parent.dir.grep({ .f && .basename ~~ / ^ \d+ [ '.' \d+ ]+ / }).map({ .basename => .Str }) );
 }
 

@@ -174,7 +174,8 @@ class RunBeingLaunched is export {
             %!wp<capabilities><limits><maxUsd> = $!max-usd.Num;
         }
         my $own = (%!wp<capabilities><limits><timeout> // '').Str;
-        if $!timeout ne '' and ($own eq '' || parse-duration($!timeout) < parse-duration($own)) {
+        return Str if $!timeout eq '';
+        if $own eq '' or parse-duration($!timeout) < parse-duration($own) {
             %!wp<capabilities><limits><timeout> = $!timeout;
         }
         Str;

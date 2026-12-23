@@ -251,8 +251,9 @@ my sub not-established-rows(%e, %r, @checks, @bound) {
     @open.push(('outcome', phrase('run.evidence.nobody-has-said-whether-it-did-it'), 'wait')) unless %e<outcome>;
     @open.push(('tests', phrase('run.evidence.no-test-result-is-recorded'), 'dim'))
         if not @checks.first({ .[0].contains('test') }) and not @bound.first({ (.<result> // '') ne 'not_run' });
+    my $a-check-was-run = @bound.first({ (.<condition> // 0) > 0 && (.<result> // '') ne 'not_run' }).defined;
     @open.push(('conditions', phrase('run.evidence.the-agents-answers-unchecked'), 'wait'))
-        if @(%r<conditions> // []) and not @bound.first({ (.<condition> // 0) > 0 && (.<result> // '') ne 'not_run' });
+        if @(%r<conditions> // []) and not $a-check-was-run;
     @open;
 }
 

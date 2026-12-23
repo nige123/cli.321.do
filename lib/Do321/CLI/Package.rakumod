@@ -308,10 +308,10 @@ my class PackageInTheMaking {
             if $!step-place eq '';
         %!dossier = compile-dossier($!step-place, $!g.step, named => $!g.recall.List);
         self!refuse("--step {$!g.step}: {%!dossier<error>}") if %!dossier<error>;
-        self!refuse("--recall: {%!dossier<manifest><problems>.join('; ')}")
-            if %!dossier<manifest><problems>.first({
-                !.contains('has left no report yet') && !.contains('over the budget')
-            });
+        my $a-problem-that-stops-it = %!dossier<manifest><problems>.first({
+            not .contains('has left no report yet') and not .contains('over the budget')
+        });
+        self!refuse("--recall: {%!dossier<manifest><problems>.join('; ')}") if $a-problem-that-stops-it;
         %!wp<context><lines> = [ |@(%!wp<context><lines> // []), |%!dossier<lines> ];
         my $told-before = (%!wp<instructions> // '') ne '' ?? "{%!wp<instructions>}\n\n" !! '';
         %!wp<instructions> = $told-before ~ %!dossier<instruction>;

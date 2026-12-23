@@ -245,7 +245,8 @@ sub on-path(Str $name --> IO::Path) is export {
 my sub executable-in(IO::Path $d, @names) {
     for @names -> $n {
         my $f = $d.add($n);
-        return $f if $f.f and ($*DISTRO.is-win || $f.x);
+        my $may-be-run = $*DISTRO.is-win || $f.x;
+        return $f if $f.f and $may-be-run;
     }
     Nil;
 }
@@ -320,8 +321,8 @@ class AgentID is export {
 #| shape only.  Naming policy belongs to the systems that seat packages.
 sub parse-agent-id(Str $s --> AgentID) is export {
     my $i = $s.rindex('/');
-    protocol-error(phrase('protocol.agent-id-must-be-domain-and-name', id => $s))
-        unless $i.defined && $i > 0 && $i < $s.chars - 1;
+    my $has-a-domain-and-a-name = $i.defined && $i > 0 && $i < $s.chars - 1;
+    protocol-error(phrase('protocol.agent-id-must-be-domain-and-name', id => $s)) unless $has-a-domain-and-a-name;
     my ($dom, $name) = $s.substr(0, $i), $s.substr($i + 1);
     protocol-error(phrase('protocol.agent-name-must-be-short-and-plain', :$name)) unless is-agent-name($name);
     protocol-error(phrase('protocol.the-publisher-is-no-domain-name', publisher => $dom))
@@ -452,7 +453,8 @@ class Problems is export {
 #| A path inside a package or workspace: relative, no backslashes, no "."
 #| or ".." segments, no absolute prefix.
 sub safe-rel-path(Str $p --> Bool) is export {
-    return False if $p eq '' or $p.starts-with('/') or $p.starts-with('\\') or $p.contains('\\');
+    return False if $p eq '' or $p.starts-with('/');
+    return False if $p.starts-with('\\') or $p.contains('\\');
     for $p.split('/') -> $seg {
         return False if $seg eq '' or $seg eq '.' or $seg eq '..';
     }

@@ -26,7 +26,8 @@ sub ahead-of(RunDir $r, IO::Path $home = home-dir() --> List) is export {
     my %me = $r.run;
     my %q = (%me<queue> // {}).Hash;
     my @mine = @(%q<leases> // []).map(*.Str);
-    return () unless %q<workspace> || (%q<limit> // 0) > 0 || @mine;
+    my $could-be-kept-waiting = %q<workspace> || (%q<limit> // 0) > 0 || @mine;
+    return () unless $could-be-kept-waiting;
     my $ws = (%me<workspace> // '').Str;
     my $agent = (%me<agent><id> // %me<agent><name> // '').Str;
     my (@ws, @agent, @leased);
@@ -190,7 +191,8 @@ class HostOfARun is export {
     #| and anything else said to it is kept, in order, for when it starts.
     method !wait-its-turn() {
         my $queue = %!run<queue> // {};
-        return unless $queue<workspace> || ($queue<limit> // 0) > 0 || $queue<leases>;
+        my $could-be-kept-waiting = $queue<workspace> || ($queue<limit> // 0) > 0 || $queue<leases>;
+        return unless $could-be-kept-waiting;
         try $!r.queued-file.spurt('');
         my %pkg = (read-json-file($!r.package-file) // {}).Hash;
         my $expires = (%pkg<expiresAt> // '') ne '' ?? (try DateTime.new(%pkg<expiresAt>.Str).Instant) !! Nil;

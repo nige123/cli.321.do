@@ -198,6 +198,14 @@ class Model is export {
         $!scanned = now.Num;
     }
 
+    #| A run is news once it has ended or been lost since the last look.
+    my sub is-news($was, Str $now --> Bool) {
+        return False without $was;          # the first look only remembers
+        return False if $was eq $now;       # nothing has changed
+        return True  if $now eq 'lost';
+        $now.starts-with('ended');
+    }
+
     #| Say once what has just changed for a person: a run that finished,
     #| one that now waits on them, one that did not finish.  The first
     #| look only remembers how things stand: what ended before the screen
@@ -208,7 +216,7 @@ class Model is export {
             my $now = $c.phase eq 'ended' ?? "ended {$c.outcome}" !! $c.phase;
             my $was = %!was{$c.id};
             %!was{$c.id} = $now;
-            next if not $was.defined or $was eq $now or not $now.starts-with('ended') and $now ne 'lost';
+            next unless is-news($was, $now);
             my $who = "{$c.display} {$c.short}";
             self.tell(do given $c.outcome {
                 when $c.phase eq 'lost'   { "✗ $who was lost   [tab] goes to it" }

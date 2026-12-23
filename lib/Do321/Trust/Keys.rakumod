@@ -49,8 +49,8 @@ sub load-key(IO::Path $home --> Hash) is export {
     return Nil unless $f.f;
     my $k = try parse-json($f.slurp);
     keys-error(phrase('trust.not-a-key-file-because', file => $f, why => $!.message)) if $!;
-    keys-error(phrase('trust.not-a-key-file', file => $f))
-        if $k !~~ Associative or not $k<privateKey> or not $k<publicKey> or not $k<keyId>;
+    my $is-a-key-file = $k ~~ Associative && $k<privateKey> && $k<publicKey> && $k<keyId>;
+    keys-error(phrase('trust.not-a-key-file', file => $f)) unless $is-a-key-file;
     keys-error(phrase('trust.key-algorithm-is-unsupported', file => $f, algorithm => $k<algorithm>))
         unless ($k<algorithm> // '') eq ALGORITHM-ED25519;
     %$k;

@@ -327,7 +327,8 @@ sub how-its-run-is-over(%p, RunDir $r, Str $id --> List) {
     }
     if $r.hosted {
         my %l = liveness($r);
-        return () if %l<phase> ne 'lost' and not (%l<phase> eq 'ended' && %l<outcome> eq 'lost');
+        my $ended-lost = %l<phase> eq 'ended' && %l<outcome> eq 'lost';
+        return () if %l<phase> ne 'lost' and not $ended-lost;
         return ('interrupted', phrase('operations.dossier.its-run-is-lost', run-id => $id, why => %l<why>));
     }
     return () if $age < FOREGROUND-GIVE-UP;

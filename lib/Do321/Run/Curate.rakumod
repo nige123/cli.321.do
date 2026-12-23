@@ -73,14 +73,15 @@ sub curation-problems(%c --> List) is export {
         unless %profiles{(%c<default> // '').Str}:exists;
     for @(%c<tasks> // []).kv -> $i, $t {
         unless $t ~~ Associative { @p.push(phrase('run.curate.a-task-must-be-an-object', :$i)); next }
-        @p.push(phrase('run.curate.a-tasks-type-must-be-a-short-name', :$i))
-            unless ($t<type> // '') ~~ Str && ($t<type> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
+        my $type-is-a-short-name = ($t<type> // '') ~~ Str && ($t<type> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
+        @p.push(phrase('run.curate.a-tasks-type-must-be-a-short-name', :$i)) unless $type-is-a-short-name;
         @p.push(phrase('run.curate.a-task-names-no-such-profile', :$i, profile => $t<profile> // ''))
             unless %profiles{($t<profile> // '').Str}:exists;
         @p.push(phrase('run.curate.a-task-must-list-its-words', :$i)) unless @($t<words> // []);
     }
     my $max = %c<maxEscalations> // 0;
-    @p.push(phrase('run.curate.max-escalations-must-be-up-to-three')) unless $max ~~ Int && 0 <= $max <= 3;
+    my $is-up-to-three = $max ~~ Int && 0 <= $max <= 3;
+    @p.push(phrase('run.curate.max-escalations-must-be-up-to-three')) unless $is-up-to-three;
     for @(%c<escalateOn> // []) -> $e {
         @p.push(phrase('run.curate.not-a-reason-to-escalate', reason => $e))
             unless $e eq 'harness_failure' | 'unmet_conditions';
@@ -99,7 +100,7 @@ my sub profile-problems($name, $v --> List) {
     @p.push(phrase('run.curate.a-profiles-tier-must-be-one-of', :$name, tiers => tiers().join(', ')))
         unless tier-rank(($v<tier> // '').Str) >= 0;
     @p.push(phrase('run.curate.a-profiles-effort-must-be-one-of', :$name, efforts => efforts().join(', ')))
-        unless ($v<effort> // '') eq '' || effort-rank(($v<effort> // '').Str) >= 0;
+        if ($v<effort> // '') ne '' and effort-rank(($v<effort> // '').Str) < 0;
     # A profile is a class and an effort and nothing else: a vendor's
     # model named here would tie the agent to it.
     @p.push(phrase('run.curate.a-profile-names-a-model', :$name)) if $v<model>:exists;

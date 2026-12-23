@@ -159,8 +159,8 @@ sub run-in(Str $dir, @argv, Str :$in, Int :$seconds = 30 --> List) {
     my $out = $p.out.slurp(:close);
     my $err = $p.err.slurp(:close);
     my $signal = (try $p.signal) // 0;
-    return (-1, $out, $err, phrase('controller.the-command-timed-out', :$seconds))
-        if @limit and ($p.exitcode == 124 || $signal == 14);
+    my $ran-out-of-time = $p.exitcode == 124 || $signal == 14;
+    return (-1, $out, $err, phrase('controller.the-command-timed-out', :$seconds)) if @limit and $ran-out-of-time;
     return (-1, $out, $err, phrase('controller.the-command-was-killed', :$signal)) if $signal != 0;
     return (-1, $out, $err, phrase('controller.the-command-was-not-found')) if $p.exitcode == 127 and $out eq '';
     ($p.exitcode, $out, $err, '');

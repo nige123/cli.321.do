@@ -360,7 +360,8 @@ my class MissionControlAtWork {
 
     #| At most thirty frames a second, and only when something changed.
     method !draw-when-it-is-due {
-        return unless $!dirty && now.Num - $!last-draw >= 1/30;
+        return unless $!dirty;
+        return unless now.Num - $!last-draw >= 1/30;
         my ($rows, $cols) = ($!t.rows, $!t.cols);
         $!m.now = 0e0;
         try {

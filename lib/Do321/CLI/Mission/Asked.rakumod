@@ -75,7 +75,8 @@ my sub read-the-options(%o, @args, @rest --> Str) {
 #| word's own options are its own (Do321::Run::Words), and a request or a
 #| steer is never searched for options at all
 my sub take-the-pipe-forms-after-the-word(%o, @rest) {
-    return unless @rest && @rest[0] ne 'start' | 'steer';
+    return unless @rest;
+    return if @rest[0] eq 'start' | 'steer';
     my @r = @rest[0];
     for @rest[1 .. *] -> $a {
         given $a {

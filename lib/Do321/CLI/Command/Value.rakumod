@@ -297,7 +297,8 @@ my class ValueReport {
         # a place is shown by its directory's name, and by its whole path
         # when two places here share that name
         my %named = %!by-place.keys.classify({ place-name($_) });
-        return @l unless %g.elems > 1 || ($title eq 'by place' && %g && !$!here);
+        my $is-a-place-seen-from-outside = $title eq 'by place' && %g && !$!here;
+        return @l if %g.elems <= 1 and not $is-a-place-seen-from-outside;
         @l.append: '', $title;
         for %g.sort({ -.value<runs> }) -> $p {
             my $name = $title ne 'by place' ?? $p.key.substr(0, 14)
@@ -373,7 +374,7 @@ my sub outcome-options(Env $env, @a) {
         $i + 1 < @a ?? @a[$i + 1] !! Str;
     }
     my sub count(Str $flag) {
-        return @a[$i + 1].Int if $i + 1 < @a && @a[$i + 1] ~~ /^ \d+ $/;
+        return @a[$i + 1].Int if $i + 1 < @a and @a[$i + 1] ~~ /^ \d+ $/;
         usage-error($env, 'outcome', phrase('value.takes-a-whole-number', :$flag, what => what-it-takes($flag)));
         Int;
     }

@@ -164,8 +164,9 @@ sub note-problems(%n, :@harnesses --> List) is export {
     }
     @why.push('it does not name the document, test or task it rests on') if (%s<ref> // '').trim eq '';
     my $seen = %n<seen> // {};
+    my $says-where-it-was-seen = $seen<version> && $seen<on>;
     @why.push('a probe or a benchmark says the version it was seen on, and when')
-        if $kind eq 'probe' | 'benchmark' and not ($seen<version> && $seen<on>);
+        if $kind eq 'probe' | 'benchmark' and not $says-where-it-was-seen;
     # somebody's machine or account showing through
     my $words = join ' ', (%n<text> // ''), (%s<ref> // ''), (%n<acted> // '');
     @why.push('it names a home directory') if $words ~~ / '/home/' | '/Users/' | <[A..Z]> ':\\' /;

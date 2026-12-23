@@ -166,7 +166,7 @@ my sub trust-project(Env $env, Global $g, Config $cfg, @args --> Int) {
         return usage-error($env, 'trust', phrase('trust.command.it-is-project-or-project-pin', word => @rest[0]));
     }
     my @rows = project-pin-rows($cfg, $g, $home, read-project-pins($root));
-    if $g.json-out || so @args.first('--json') {
+    if $g.json-out or @args.first('--json').defined {
         $env.stdout.say(encode-json-pretty(%(
             schema  => 'project-pins-status.v1',
             project => $root,
@@ -175,7 +175,7 @@ my sub trust-project(Env $env, Global $g, Config $cfg, @args --> Int) {
         )));
         return 0;
     }
-    if $g.brief || so @args.first('--brief') {
+    if $g.brief or @args.first('--brief').defined {
         $env.stdout.say(brief-line('pin', .<kind>, .<id>, .<version>, (.<same> ?? 'same' !! 'differs'), .<here>))
             for @rows;
         return 0;
@@ -334,8 +334,9 @@ sub trust-now(Env $env, Global $g, Config $cfg, Str $want --> Int) {
     my $w = $env.stdout;
     my $was = ((($cfg.policy // {})<now>) // 0).Int;
     return say-how-many-at-once($env, $g, $cfg, $was) if $want eq '';
+    my $is-a-count-of-runs = $want ~~ /^ \d+ $/ && $want.Int >= 1;
     return usage-error($env, 'trust', phrase('trust.command.not-a-number-of-runs', :$want))
-        unless $want eq 'none' || ($want ~~ /^ \d+ $/ && $want.Int >= 1);
+        if $want ne 'none' and not $is-a-count-of-runs;
     my $n = $want eq 'none' ?? 0 !! $want.Int;
     return say-how-many-at-once-unchanged($env, $g, $cfg, $n) if $n == $was;
     my %doc = $cfg.doc;

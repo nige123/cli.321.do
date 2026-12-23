@@ -667,7 +667,8 @@ sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
     centre($r, '321·do', 'brand');
     centre($r + 1, TAGLINE, 'dim') if $still or $t >= WELCOME-PROMISE;
     centre($r + 2, MISSIONS, 'dim') if $still or $t >= WELCOME-PROMISE + 150;
-    centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' and ($still || $t >= WELCOME-NAMED);
+    my $name-is-due = $still || $t >= WELCOME-NAMED;
+    centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' and $name-is-due;
 }
 
 #| The arrival: over Mission Control, already drawn, the mark goes from

@@ -145,8 +145,9 @@ my sub control-warnings(%row, Str $harness --> List) {
     my $strength = %row<harness>;
     my $wanted = %row<wanted>;
     my @w;
+    my $would-be-missed = $wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]);
     @w.push(phrase('harness.enforcement.is-not-available-in', control => $label, :$harness))
-        if $strength eq STRENGTH-NONE and ($wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]));
+        if $strength eq STRENGTH-NONE and $would-be-missed;
     @w.push(phrase('harness.enforcement.is-wired-the-old-way', control => $label, what-it-does => legacy-does($c)))
         if %row<state> eq 'legacy';
     # Telling is all a context ever is, in any harness, so that one needs

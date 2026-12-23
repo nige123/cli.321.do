@@ -90,8 +90,9 @@ my class RunAtTheTerminal {
 
     #| The one next step for a name nothing here answers to.
     method what-to-do-about-no-such-agent(Str $err --> Str) {
+        my $a-program-is-reading = $!g.brief || $!g.json-out;
         return next-text('see Hal in the demo, where no agent runs', '321 tui demo')
-            if self.hal-is-only-in-the-demo($err) and $*KERNEL.name eq 'linux' and not $!g.brief and not $!g.json-out;
+            if self.hal-is-only-in-the-demo($err) and $*KERNEL.name eq 'linux' and not $a-program-is-reading;
         $!cfg.configured.elems
             ?? next-text('see who is configured here', '321 agents')
             !! next-text('configure an agent first', '321 help trust');

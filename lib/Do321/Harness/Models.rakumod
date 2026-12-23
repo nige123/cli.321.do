@@ -133,8 +133,9 @@ sub connector-problems(%c --> List) is export {
     my @p;
     @p.push(phrase('models.schema-must-be', schema => SCHEMA-MODEL-CONNECTOR))
         unless (%c<schema> // '') eq SCHEMA-MODEL-CONNECTOR;
-    @p.push(phrase('models.provider-must-be-a-lower-case-name'))
-        unless (%c<provider> // '') ~~ Str && (%c<provider> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
+    my $provider-is-a-short-name = (%c<provider> // '') ~~ Str
+        && (%c<provider> // '') ~~ / ^ <[a..z 0..9 _ -]> ** 1..32 $ /;
+    @p.push(phrase('models.provider-must-be-a-lower-case-name')) unless $provider-is-a-short-name;
     @p.push(phrase('models.access-must-be-harness-or-runtime'))
         unless (%c<access> // '') eq ACCESS-HARNESS | ACCESS-RUNTIME;
     @p.push(phrase('models.auth-kind-must-be-stated'))

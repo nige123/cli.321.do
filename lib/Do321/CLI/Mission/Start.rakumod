@@ -134,8 +134,9 @@ sub cmd-restart(AskedOfMissionControl $asked, @args --> Int) is export {
     my @skill = @(%w<skill> // []);
     my $q = restart-question($old, :harness($h), :@grant, :@skill);
     unless $asked.yes {
+        my $at-a-terminal = $*IN.t && $*OUT.t;
         return usage(phrase('mission.add-yes-to-start-it', question => $q))
-            unless $*IN.t && $*OUT.t && not $asked.wants-a-record;
+            if $asked.wants-a-record or not $at-a-terminal;
         print phrase('mission.asked-yes-or-no', question => $q);
         my $a = $*IN.get // '';
         unless $a.trim.lc eq 'y' | 'yes' { say phrase('mission.nothing-was-started'); return EXIT-OK }

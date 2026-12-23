@@ -12,8 +12,8 @@ use Do321::Settings;
 #| The number of days after --days, taken from the words left.
 my sub days-said(@rest --> Int) {
     my $v = (@rest.shift // '').Str;
-    X::Do321::Usage.new(message => "--days takes a number of days, not '$v'").throw
-        unless $v ~~ / ^ \d+ $ / && $v.Int > 0;
+    my $is-a-count-of-days = $v ~~ / ^ \d+ $ / && $v.Int > 0;
+    X::Do321::Usage.new(message => "--days takes a number of days, not '$v'").throw unless $is-a-count-of-days;
     $v.Int;
 }
 

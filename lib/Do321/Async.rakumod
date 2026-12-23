@@ -115,7 +115,8 @@ class Mailbox is export {
     method try-send($item --> Bool) {
         my $ok = False;
         $!lock.protect({
-            if not $!closed and not ($!capacity && @!items >= $!capacity) {
+            my $is-full = $!capacity && @!items >= $!capacity;
+            if not $!closed and not $is-full {
                 @!items.push($item);
                 self!signal-arrived;
                 $ok = True;

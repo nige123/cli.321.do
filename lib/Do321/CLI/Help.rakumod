@@ -497,7 +497,8 @@ sub next-for-a-deployment(%r, Str $status, Str :$prefix, Str :$dp-execute --> St
     }
     my $at = (%p<observed> // {})<deployedRevision> // '';
     my $want = (%p<revision> // {})<sha> // '';
-    if $status eq 'no_change' and $service ne '' and $want ne '' and $at eq $want {
+    my $serves-it-already = $want ne '' && $at eq $want;
+    if $status eq 'no_change' and $service ne '' and $serves-it-already {
         return next-text("$service is serving $target at that revision already; see it for yourself",
             "$prefix status $service $target");
     }
@@ -527,7 +528,8 @@ sub next-after-it-is-blocked(%r, Str :$invocation --> Str) {
     my $n = (%r<evidence> // {})<needs> // {};
     my @g = @($n<capabilities> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
     my @s = @($n<skills> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
-    if (@g || @s) and $invocation.starts-with('321 ') {
+    my $said-what-it-needs = @g || @s;
+    if $said-what-it-needs and $invocation.starts-with('321 ') {
         my $flags = (|@g.map({ "--grant $_" }), |@s.map({ "--skill $_" })).join(' ');
         my $needs = (|@g, |@s).join(', ');
         return next-text("run it again with what it needs, if you grant it: $needs",

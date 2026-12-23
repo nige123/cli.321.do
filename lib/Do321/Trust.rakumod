@@ -115,8 +115,9 @@ class Config is export {
         trust-error(phrase('trust.pinned-digest-must-be-sha256', :$dom, :$name)) unless is-digest(%pin<digest>);
         trust-error(phrase('trust.pinned-trust-must-be-a-level', :$dom, :$name))
             unless is-in(%pin<trust>, ['', LEVEL-VERIFIED, LEVEL-DEVELOPMENT]);
+        my $is-to-be-verified = %pin<trust> eq '' || %pin<trust> eq LEVEL-VERIFIED;
         trust-error(phrase('trust.verified-pin-needs-publisher-keys', :$dom, :$name))
-            if (%pin<trust> eq '' || %pin<trust> eq LEVEL-VERIFIED) and not @(%p<keys> // []);
+            if $is-to-be-verified and not @(%p<keys> // []);
     }
 
     #| One standing approval: a deploy, by a person named, to targets each

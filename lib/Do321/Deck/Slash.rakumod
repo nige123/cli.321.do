@@ -140,7 +140,7 @@ sub slash-hint(Model $m --> Str) is export {
         my $hint = $p.hint ne '' ?? " {$p.hint}" !! '';
         return "/{$p.name}$hint" ~ phrase('deck.palette-keys');
     }
-    if !run-word($word) && $m.palette.has-read-them && $m.palette.named($word) -> $p {
+    if not run-word($word) and $m.palette.has-read-them and $m.palette.named($word) -> $p {
         return "/{$p.name}" ~ ($p.hint ne '' ?? " {$p.hint}" !! '')
             ~ "   {$p.description}   " ~ phrase('deck.enter-does-it');
     }

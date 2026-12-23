@@ -118,7 +118,8 @@ my class RegistryCommand {
         my @l = header("registry" ~ ($sub eq 'sync' ?? ' sync' !! ''), $read), '';
         @l.append: row-lines('registry:', registry-url($!home));
         @l.append: row-lines('you are:', $you-are);
-        @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' and ($failed || $sub eq 'status');
+        my $says-its-problem = $failed || $sub eq 'status';
+        @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' and $says-its-problem;
         @l.append: self.rows-on-the-copy-here(%s, $failed);
         @l.append: row-lines('your reports:', $told) if $told ne '';
         @l.append: row-lines('packages:', phrase('registry.command.packages-are-never-served-by-the-registry'));

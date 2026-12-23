@@ -272,7 +272,9 @@ my class SkillsCommand {
             return usage-error($!env, 'skills', phrase('skills.sharing-is-for-a-skill-of-lessons', :$sharing));
         }
         my %policy = (try trust-of($!env).policy) // %();
-        if @!a < 1 or ($from eq '' && @!a < 2) or ($from ne '' && @!a > 1) {
+        my $says-too-little = @!a < ($from eq '' ?? 2 !! 1);
+        my $says-too-much = $from ne '' && @!a > 1;
+        if $says-too-little or $says-too-much {
             return usage-error($!env, 'skills', phrase('skills.say-its-name-and-what-makes-it'));
         }
         my ($m, $what) = try {
@@ -355,7 +357,8 @@ my class SkillsCommand {
 
     method give-one-always(--> Int) {
         # a skill this person gives to every run they start, in any repository
-        if @!a != 1 and not (@!a == 2 && @!a[1] eq 'off') {
+        my $turns-it-off = @!a == 2 && @!a[1] eq 'off';
+        if @!a != 1 and not $turns-it-off {
             return usage-error($!env, 'skills', phrase('skills.say-which-skill-to-give-always'));
         }
         my $on = @!a == 1;

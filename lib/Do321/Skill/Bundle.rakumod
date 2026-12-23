@@ -68,9 +68,9 @@ sub bundle-path-problem(Str $p --> Str) is export {
     return phrase('skills.bundle.a-path-is-empty') if $p eq '';
     return phrase('skills.bundle.path-is-too-long', :$p, most => BUNDLE-MAX-PATH)
         if $p.encode('utf-8').elems > BUNDLE-MAX-PATH;
-    return phrase('skills.bundle.path-is-absolute', :$p) if $p.starts-with('/') || $p ~~ / ^ <[A..Za..z]> ':' /;
+    return phrase('skills.bundle.path-is-absolute', :$p) if $p.starts-with('/') or $p ~~ / ^ <[A..Za..z]> ':' /;
     return phrase('skills.bundle.path-has-a-backslash-or-control', :$p)
-        if $p.contains('\\') || $p ~~ / <[\x00..\x1f\x7f]> /;
+        if $p.contains('\\') or $p ~~ / <[\x00..\x1f\x7f]> /;
     my @seg = $p.split('/');
     return phrase('skills.bundle.path-is-too-deep', :$p, most => BUNDLE-MAX-DEPTH) if @seg > BUNDLE-MAX-DEPTH;
     for @seg -> $s {
@@ -141,7 +141,8 @@ sub bundle-canonical-text(%m --> Str) is export {
     my %p = %m<provenance> ~~ Associative ?? %m<provenance>.Hash !! %();
     for %p.keys.sort -> $k {
         my $v = %p{$k};
-        next if not $v.defined or ($v ~~ Str && $v eq '');
+        next unless $v.defined;
+        next if $v ~~ Str and $v eq '';
         @l.push("provenance $k=" ~ prov-text($v));
     }
     @l.join("\n") ~ "\n";
@@ -235,8 +236,8 @@ sub manifest-problems($doc --> List) is export {
     for @files -> $f {
         @e.push(phrase('skills.bundle.listed-file-has-no-digest', path => $f<path> // ''))
             unless ($f<digest> // '') ~~ / ^ 'sha256:' <[0..9a..f]> ** 64 $ /;
-        @e.push(phrase('skills.bundle.listed-file-has-no-size', path => $f<path> // ''))
-            unless $f<size> ~~ Int && $f<size> >= 0;
+        my $has-a-size = $f<size> ~~ Int && $f<size> >= 0;
+        @e.push(phrase('skills.bundle.listed-file-has-no-size', path => $f<path> // '')) unless $has-a-size;
     }
     @e.append(bundle-file-problems(@files));
     my $inv = ((%m<invocation> // {})<default> // '').Str;
@@ -320,8 +321,8 @@ sub read-bundle-folder(IO::Path $dir --> List) is export {
 #| machine: the manifest, and the files in a folder named for the skill, exactly as published.
 sub bundle-dir(IO::Path $home, Str $id, Str $version --> IO::Path) is export {
     my ($pub, $name) = $id.split('/', 2);
-    fail-with(phrase('skills.bundle.cannot-name-a-kept-version', :$version))
-        unless $version ~~ / ^ <[A..Za..z0..9._-]>+ $ / && $version ne '.' | '..';
+    my $is-a-version-name = $version ~~ / ^ <[A..Za..z0..9._-]>+ $ / && $version ne '.' | '..';
+    fail-with(phrase('skills.bundle.cannot-name-a-kept-version', :$version)) unless $is-a-version-name;
     $home.add('skills').add($pub).add($name).add('bundles').add($version);
 }
 
@@ -375,7 +376,7 @@ sub install-bundle(IO::Path $home, %manifest, %contents --> Str) is export {
     return 'unchanged' if is-kept-already($home, %manifest, $dir);
     private-dir($home);
     private-dir($home.add('skills'));
-    $dir.parent.mkdir unless $dir.parent.d || mkdir-all($dir.parent);
+    $dir.parent.mkdir if not $dir.parent.d and not mkdir-all($dir.parent);
     my $tmp = $dir.parent.add(".{$dir.basename}.{$*PID}.tmp");
     rm-tree($tmp);
     $tmp.mkdir;

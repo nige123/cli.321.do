@@ -303,7 +303,7 @@ sub runtime-argv(--> List) is export {
     my $exe = $*EXECUTABLE;
     my $prog = $PROGRAM-AT-START;
     # a compiled entry: 321 itself, or one beside it
-    if $exe.basename ne 'rakupp' and $exe.basename ne 'raku' and $exe.basename ne 'rakudo' {
+    if $exe.basename ne 'rakupp' | 'raku' | 'rakudo' {
         my $sib = $exe.parent.add('321');
         return ($sib.Str,) if $sib.x;
         # a downloaded file keeps the name it was published under
@@ -319,7 +319,7 @@ sub runtime-argv(--> List) is export {
 sub mission-argv(--> List) is export {
     return (%*ENV<DO_321_MC_BIN>,) if %*ENV<DO_321_MC_BIN>;
     my $exe = $*EXECUTABLE;
-    return ($exe.Str,) if $exe.basename ne 'rakupp' and $exe.basename ne 'raku' and $exe.basename ne 'rakudo';
+    return ($exe.Str,) if $exe.basename ne 'rakupp' | 'raku' | 'rakudo';
     my $prog = $PROGRAM-AT-START;
     my $root = $prog.parent.parent;
     ($exe.Str, '-I', $root.add('lib').Str, $root.add('bin/321').Str);

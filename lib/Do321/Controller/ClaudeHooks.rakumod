@@ -109,6 +109,14 @@ sub own-status-line(--> Bool) {
     });
 }
 
+#| May the status line be set here: where the line is 321's own already,
+#| or where none is set, here or in the person's own settings?
+my sub may-set-the-status-line(%settings --> Bool) {
+    return True if status-line-ours(%settings<statusLine>);
+    return False if %settings<statusLine>.defined;
+    not own-status-line();
+}
+
 #| Wire a controller into a project's settings for the given controls,
 #| keeping every other setting and every hook that is not 321's for this
 #| controller.  Returns 'installed', 'updated' or 'unchanged'; dies on a
@@ -130,9 +138,7 @@ sub claude-install(IO::Path $workspace, Str $self, Str $controller, @controls --
     # iz4's last result on the status line, where nothing labels it as a
     # warning.  Only where no status line is set, here or in the person's
     # own settings: a project's line would hide theirs.
-    %settings<statusLine> = status-line-entry($self)
-        if $controller eq 'iz4'
-            && (status-line-ours(%settings<statusLine>) || (!%settings<statusLine>.defined && !own-status-line()));
+    %settings<statusLine> = status-line-entry($self) if $controller eq 'iz4' and may-set-the-status-line(%settings);
     return 'unchanged' if $before ne '' and canonical(%settings) eq $before;
     mkdir-p($target.parent);
     $target.spurt(settings-text(%settings));

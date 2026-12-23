@@ -98,7 +98,7 @@ constant REDACTED is export = '<redacted>';
 sub gsub(Str $s, Str $pat, &replace --> Str) is export {
     my $out = '';
     my $rest = $s;
-    while $rest ne '' && $rest ~~ m:P5/$pat/ {
+    while $rest ne '' and $rest ~~ m:P5/$pat/ {
         my $m = $/;
         last if $m.to == 0 and $m.from == 0 and $m.chars == 0;
         $out ~= $rest.substr(0, $m.from) ~ replace($m);
@@ -327,11 +327,10 @@ class DP does Tool is export {
         }
         my ($service, $target, $revision) = %params<service> // '', %params<target> // '', %params<revision> // '';
         tool-error(phrase('tool.dp-wants-a-service-name', :$service))
-            if $service ne '' && $service !~~ m:P5/$SERVICE_RE/;
-        tool-error(phrase('tool.dp-wants-a-target-name', :$target))
-            if $target ne '' && $target !~~ m:P5/$TARGET_RE/;
+            if $service ne '' and $service !~~ m:P5/$SERVICE_RE/;
+        tool-error(phrase('tool.dp-wants-a-target-name', :$target)) if $target ne '' and $target !~~ m:P5/$TARGET_RE/;
         tool-error(phrase('tool.dp-wants-a-commit-sha', :$revision))
-            if $revision ne '' && $revision !~~ m:P5/$REVISION_RE/;
+            if $revision ne '' and $revision !~~ m:P5/$REVISION_RE/;
         given $op {
             when 'status' {
                 my @argv = 'status';
@@ -473,8 +472,8 @@ class EngineExecutor does Executor is export {
             tool-error(phrase('tool.execution-is-not-enabled-on',
                 target => $p<target>, allowed => @!allowed-targets.join(', ')));
         }
-        tool-error(phrase('tool.the-proposal-names-an-invalid-target'))
-            unless $p<service> ~~ m:P5/$SERVICE_RE/ && $p<target> ~~ m:P5/$TARGET_RE/;
+        my $names-a-valid-target = $p<service> ~~ m:P5/$SERVICE_RE/ && $p<target> ~~ m:P5/$TARGET_RE/;
+        tool-error(phrase('tool.the-proposal-names-an-invalid-target')) unless $names-a-valid-target;
         tool-error(phrase('tool.no-engine-is-configured')) if $!bin eq '';
         my $timeout = $!timeout > 0 ?? $!timeout !! 15 * 60;
         my @argv = 'go', $p<service>, $p<target>;

@@ -95,7 +95,8 @@ class Deliveries is export {
                     $fh.close;
                     True;
                 };
-                @!input-gaps.push('input_log_unwritten') unless $ok || 'input_log_unwritten' ∈ @!input-gaps;
+                my $is-noted-already = 'input_log_unwritten' ∈ @!input-gaps;
+                @!input-gaps.push('input_log_unwritten') if not $ok and not $is-noted-already;
             }
         });
     }

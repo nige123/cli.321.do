@@ -86,7 +86,8 @@ sub prune(IO::Path $f) {
     return without $first;
     my $oldest = at-of($first);
     my $since = now - EXERCISED-DAYS * 86400;
-    return if ($oldest.defined && $oldest >= $since) and $f.s < EXERCISED-BYTES;
+    my $none-is-old = $oldest.defined && $oldest >= $since;
+    return if $none-is-old and $f.s < EXERCISED-BYTES;
     my @keep = $f.lines.grep({ my $t = at-of($_); $t.defined && $t >= $since });
     @keep = @keep.tail(EXERCISED-KEEP) if @keep.elems > EXERCISED-KEEP;
     $f.spurt(@keep.join("\n") ~ (@keep ?? "\n" !! ''));

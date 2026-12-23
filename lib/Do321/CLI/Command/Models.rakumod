@@ -325,7 +325,8 @@ my sub say-the-choice(Env $env, Global $g, Str $name, Str $request, $agent, %p -
 my sub how-the-plan-climbs(%p --> Str) {
     my @ladder = @(%p<ladder> // []);
     my $max = %p<maxEscalations> // 0;
-    return phrase('models.command.it-does-not-climb') unless @ladder && $max > 0;
+    my $climbs = @ladder && $max > 0;
+    return phrase('models.command.it-does-not-climb') unless $climbs;
     my $on-an-unmet-condition = so @(%p<escalateOn> // []).first('unmet_conditions');
     it-climbs-one-step(@ladder[0]<profile>, $max, :$on-an-unmet-condition);
 }

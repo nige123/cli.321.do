@@ -508,8 +508,9 @@ my class Hosting {
         my $stop = $!o.stop-file.e ?? ((read-json-file($!o.stop-file) // {})<reason> // 'stopped') !! '';
         %!st<stoppedBy> = $stop if $stop ne '' and not %!st<stoppedBy>;
         $stop = phrase('orchestrate.the-time-allowed-ran-out') if $stop eq '' and now > $!deadline;
+        my $budget-is-spent = %!st<authority><maxUsd>.defined && $spent >= %!st<authority><maxUsd>;
         $stop = phrase('orchestrate.the-budget-is-spent', max-usd => %!st<authority><maxUsd>)
-            if $stop eq '' and %!st<authority><maxUsd>.defined and $spent >= %!st<authority><maxUsd>;
+            if $stop eq '' and $budget-is-spent;
         $stop;
     }
 

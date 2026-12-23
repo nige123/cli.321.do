@@ -134,7 +134,7 @@ sub file-sha256(IO::Path $f --> Str) is export {
         next without $p;
         my $out = $p.out.slurp(:close);
         $p.err.slurp(:close);
-        return ~$0 if $p.exitcode == 0 && $out.lc ~~ / ^ (<[0..9a..f]> ** 64) /;
+        return ~$0 if $p.exitcode == 0 and $out.lc ~~ / ^ (<[0..9a..f]> ** 64) /;
     }
     fail-with(phrase('upgrade.a-sha256-tool-is-needed'));
 }

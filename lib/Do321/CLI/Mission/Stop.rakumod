@@ -61,7 +61,8 @@ sub wait-for-it-to-stop(AskedOfMissionControl $asked, RunDir $r, Str $id --> Int
     loop {
         $acked = True if fold-the-new-events($tail, $state, $id);
         # confirmed only when the host has swept what was below it and gone
-        last if ($r.receipt-file.e || $r.ended-file.e) and not $r.live-file.e;
+        my $has-ended = $r.receipt-file.e || $r.ended-file.e;
+        last if $has-ended and not $r.live-file.e;
         with a-stop-that-is-taking-too-long($asked, $r, $acked, now - $t0, $live) { return $_ }
         my $stop = $acked ?? phrase('mission.stop-acknowledged') !! phrase('mission.stop-requested');
         say-live($*OUT, the-stop-so-far($stop)) if $live;

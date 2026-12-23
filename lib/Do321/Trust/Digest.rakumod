@@ -85,8 +85,8 @@ sub read-digest-file(IO() $root --> Str) is export {
     my $f = $root.add(DIGEST-FILE);
     digest-error(phrase('trust.digest.no-such-file-beside-the-package', file => $f.Str)) unless $f.f;
     my $s = $f.slurp.trim;
-    digest-error(phrase('trust.digest.digest-file-is-not-a-digest-line'))
-        unless $s.starts-with('sha256:') && $s.chars == 7 + 64;
+    my $is-a-digest-line = $s.starts-with('sha256:') && $s.chars == 7 + 64;
+    digest-error(phrase('trust.digest.digest-file-is-not-a-digest-line')) unless $is-a-digest-line;
     $s;
 }
 
@@ -128,7 +128,8 @@ sub base64-encode(Blob $b --> Str) is export {
 
 #| Standard base64 with padding; throws X::Do321::Trust::Digest on anything else.
 sub base64-decode(Str $s --> Blob) is export {
-    digest-error(phrase('trust.digest.not-base64')) unless $s ~~ m:P5/^[A-Za-z0-9+\/]*={0,2}$/ && $s.chars %% 4;
+    my $is-base64 = $s ~~ m:P5/^[A-Za-z0-9+\/]*={0,2}$/ && $s.chars %% 4;
+    digest-error(phrase('trust.digest.not-base64')) unless $is-base64;
     my @out;
     my $stripped = $s.subst(/'='+$/, '');
     my $pad = $s.chars - $stripped.chars;

@@ -197,7 +197,8 @@ sub resource-evidence(%r, %before --> Hash) is export {
     my @new = @(%after<changed> // []).grep({ !%was{$_} });
     %e<filesChanged> = [ |@new ] if @new;
     my $moved = (%before<commit> // '') ne '' && %before<commit> ne (%after<commit> // '');
-    %e<changedThoughReadOnly> = True if %r<access> ne ACCESS-WRITE and (@new || $moved);
+    my $was-changed = @new || $moved;
+    %e<changedThoughReadOnly> = True if %r<access> ne ACCESS-WRITE and $was-changed;
     %e;
 }
 

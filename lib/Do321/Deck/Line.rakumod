@@ -93,7 +93,7 @@ my sub note-for-fixing(Model $m, Str $line) {
 #| A line that begins by naming an agent here is work for that agent:
 #| the same as /start with its name.  Any other line is as it was said.
 my sub as-work-for-an-agent-named(Str $line --> Str) {
-    if $line.trim ~~ /^ '@' (\S+) \s+ \S / && agents-here().first({ .lc eq $0.Str.lc }) -> $name {
+    if $line.trim ~~ /^ '@' (\S+) \s+ \S / and agents-here().first({ .lc eq $0.Str.lc }) -> $name {
         return "/start $name " ~ $line.trim.split(/\s+/, 2)[1];
     }
     $line;

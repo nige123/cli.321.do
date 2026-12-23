@@ -93,6 +93,12 @@ calling program will notice. Why a choice was made is in
   early exit for each test. About 800 lines in 161 files, and nothing
   does anything it did not do: each rewritten condition was compared
   with the one it replaced over every answer its tests can give.
+- Inside, the conditions a rewrite could not safely touch were read one
+  by one: about eighty have a name for what they ask (`$is-a-time-of-day`,
+  `$could-be-kept-waiting`, `is-news`) or leave early a test at a time,
+  so no `unless` is negative or compound and no `&&` or `||` is left at
+  the top of a condition. `docs/decisions/0019-a-condition-reads-as-a-sentence.md`
+  says what was done, how it was proved, and what was left.
 
 ### Fixed
 

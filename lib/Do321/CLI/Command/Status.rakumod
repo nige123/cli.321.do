@@ -254,7 +254,9 @@ my class StatusSaid {
         $!w.say(self.next-step-after($blocked, $running, $failed));
         # a clean state is said last, plainly, and only when it is so: every
         # run shown ended completed and nothing waits on the person
-        if @!runs and $!done == @!runs and not $blocked and not $running and not $failed {
+        my $all-are-done = @!runs && $!done == @!runs;
+        my $one-needs-a-look = $blocked || $running || $failed;
+        if $all-are-done and not $one-needs-a-look {
             $!w.say('');
             $!w.say(phrase('status.all-clear-nothing-is-waiting', n => @!runs.elems));
         }
