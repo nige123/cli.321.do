@@ -50,8 +50,9 @@ Keyed by what someone wants to change. Open the first file named.
 | what is learnt from a run, and who is told it | `lib/Do321/Learn/Lesson.rakumod` (one lesson and its rules), `lib/Do321/Learn/Lessons.rakumod` (where a place keeps them), `lib/Do321/Learn/KnowledgeStore.rakumod` (a scope wider than a repository), `lib/Do321/Learn/Told.rakumod` (what a run is told), `lib/Do321/Learn/Proposals.rakumod` (proposed, on trial, judged), `lib/Do321/Learn/Outcomes.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
 | making a skill of kept lessons | `lib/Do321/Skill/Promote.rakumod` | `t/46-skills-from-lessons.rakutest` | |
 | how a skill folder is read, checked and carried | `lib/Do321/Skill/Bundle.rakumod`, `lib/Do321/Skill/Format.rakumod` | `t/62-skill-bundles.rakutest`, `t/47-skill-format.rakutest` | `docs/skill-bundles.md` |
+| a skill kept on this machine: installed, put back, removed, given to a run | `lib/Do321/Skill/Installed.rakumod` (one skill), `lib/Do321/Skill/Shelf.rakumod` (all of them), `lib/Do321/Skill/FromRegistry.rakumod` (fetched and installed), `lib/Do321/Skill/Needs.rakumod` (what it says it needs) | `t/37-registry.rakutest`, `t/62-skill-bundles.rakutest`, `t/59-skill-driven-harnesses.rakutest` | `docs/skill-bundles.md` |
 | which package an agent's name loads, and whether it is trusted | `lib/Do321/Trust.rakumod`, `lib/Do321/Trust/Digest.rakumod` | `t/03-trust.rakutest`, `t/02-digest.rakutest` | `schemas/trust-config.v1.json` |
-| talking to the agent registry, and an agent's record | `lib/Do321/Registry.rakumod`, `lib/Do321/Learn/Record.rakumod` | `t/37-registry.rakutest`, `t/38-record.rakutest` | |
+| talking to the agent registry, and an agent's record | `lib/Do321/Registry/Client.rakumod` (asking it), `lib/Do321/Registry/Copy.rakumod` (the copy kept here), `lib/Do321/Learn/Record.rakumod` | `t/37-registry.rakutest`, `t/38-record.rakutest` | |
 | how IZ4 is wired into a harness's hooks | `lib/Do321/Controller/ClaudeHooks.rakumod`, `lib/Do321/Controller/Hooks.rakumod` | `t/11-hooks.rakutest`, `t/12-iz4-policy.rakutest`, `t/32-exercised.rakutest` | |
 | what a calling program sends and reads (NDJSON) | `lib/Do321/CLI/Wire.rakumod` | `t/09-wire.rakutest` | `schemas/run-event.v1.json`, `schemas/work-directive.v1.json` |
 | `321 upgrade` | `lib/Do321/CLI/Upgrade.rakumod` | `t/48-upgrade.rakutest` | |
@@ -216,6 +217,7 @@ One line each: the one idea it holds.
 | `lib/Do321/Harness/Versions.rakumod` | which version of a harness is trusted here |
 | `lib/Do321/Harness/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Harness.rakumod` |
 | `lib/Do321/JSON.rakumod` | JSON for the runtime: reading, writing, the canonical form |
+| `lib/Do321/JSON/Document.rakumod` | a JSON document kept in a file of its own, read or not there |
 | `lib/Do321/Learn.rakumod` | the front of what is learnt: every name of it, each from the module under `Learn/` that owns it |
 | `lib/Do321/Learn/Applied.rakumod` | what a run was started knowing: its place, its lessons and its skills, a line for each run |
 | `lib/Do321/Learn/Files.rakumod` | how what is learnt is read and written: a document in a file, a line added to a file that only grows |
@@ -255,7 +257,10 @@ One line each: the one idea it holds.
 | `lib/Do321/Orchestrate.rakumod` | an orchestration: one objective, divided, run and brought back |
 | `lib/Do321/Protocol.rakumod` | the public protocols: schema names, vocabularies, identities |
 | `lib/Do321/Protocol/Shape.rakumod` | the protocol documents as field tables, in their order |
-| `lib/Do321/Registry.rakumod` | talking to the agent registry |
+| `lib/Do321/Registry.rakumod` | the front of the agent registry and the skills kept from it: every name of them, each from the module that owns it |
+| `lib/Do321/Registry/Client.rakumod` | the registry as it is asked: which one, as whom, and one question at a time through curl |
+| `lib/Do321/Registry/Copy.rakumod` | the copy of the registry kept here: syncing it, and the agents and skills it lists |
+| `lib/Do321/Registry/Refusal.rakumod` | what cannot be done with the registry or a skill kept from it, said and thrown |
 | `lib/Do321/Run.rakumod` | the front door of a run: the runner, which has the harnesses a run may be placed on, and the names a caller of a run needs |
 | `lib/Do321/Run/Choose.rakumod` | the one place a run's curation is asked for |
 | `lib/Do321/Run/Cost.rakumod` | what a run cost, as a receipt says it: a cost carries its basis, and two costs add as one |
@@ -318,8 +323,12 @@ One line each: the one idea it holds.
 | `lib/Do321/Skill/Bundle.rakumod` | a skill as a whole folder |
 | `lib/Do321/Skill/Format.rakumod` | the open Agent Skills format, checked |
 | `lib/Do321/Skill/Format/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Skills.rakumod` |
+| `lib/Do321/Skill/FromRegistry.rakumod` | a skill fetched from the registry and installed, each file checked; and whether the registry has a newer one |
+| `lib/Do321/Skill/Installed.rakumod` | one skill kept on this machine: its text, what it is a copy of, the versions kept before it; installed, put back, removed, marked for every run |
+| `lib/Do321/Skill/Needs.rakumod` | what a skill says it needs of a run, and why a run's grants do not meet it |
 | `lib/Do321/Skill/Promote.rakumod` | a person's own skills, made from kept lessons |
 | `lib/Do321/Skill/Promote/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Skills.rakumod` |
+| `lib/Do321/Skill/Shelf.rakumod` | the skills kept on this machine: all of them, the ones for every run, and their text as a run is given it |
 | `lib/Do321/Sys.rakumod` | the operating-system facts Mission Control rests on |
 | `lib/Do321/Trust.rakumod` | resolving an agent's name to a pinned package, and loading it |
 | `lib/Do321/Trust/Digest.rakumod` | a package directory's digest, and checking its signature |

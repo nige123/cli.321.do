@@ -62,6 +62,15 @@ calling program will notice. Why a choice was made is in
   did; the file helpers it gave under `:parts` are
   `Do321::Learn::Files`. `docs/decisions/0015-a-lesson-is-an-object.md`
   has the design.
+- Inside, the agent registry and the skills kept from it are a module
+  for each idea, where they were one of 527 lines whose thirty routines
+  each took this 321's home first. The registry as it is asked
+  (`RegistryClient`), the copy kept here (`RegistryCopy`), one skill
+  kept on this machine (`InstalledSkill`) and all of them (`SkillShelf`)
+  are objects made from the home. `use Do321::Registry` gives every name
+  it gave, and each does what it did.
+  `docs/decisions/0016-the-registry-and-the-skills-kept-here.md` has the
+  design.
 
 ### Fixed
 
