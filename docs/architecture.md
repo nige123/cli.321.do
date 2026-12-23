@@ -131,8 +131,9 @@ harness. `advisory`: the agent is told and nothing is stopped.
   cannot yet say a promise was enforced as the run went, because no
   promise names the rule that would enforce it.
 - **Memory** beyond lessons, reports and a continued session is not a
-  thing an agent carries. Reports are kept and recalled, but nothing yet
-  compiles them into what a run is told (0007, slices 3 and 4).
+  thing an agent carries. A step's reports are chosen by need to know and
+  compiled into the dossier its run is told; a run on no step is told
+  none.
 - **Lessons made from a run are not on that run's receipt.** The
   receipt is sealed first; the lesson's provenance names the run.
 - **Cross-harness learning** stops at the scoreboard a person reads.

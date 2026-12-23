@@ -16,7 +16,7 @@ use Do321::Screen::Look;
 use Do321::Settings;
 use Do321::Words;
 
-#| The Action Compiler: a step's dossier, said in as few words as do the
+#| The dossier compiler: a step's dossier, said in as few words as do the
 #| job, bound late, when the action is about to run.
 #|
 #| It does not write a prompt of its own.  The runtime already composes

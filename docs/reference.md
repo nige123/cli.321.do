@@ -125,12 +125,15 @@ owner of a domain inherits nothing in an existing installation.
 
 ### Not built in this release, deliberately
 
-Package downloading, `install` and `update` commands, online publisher
-enrolment (domain verification), a registry service, and receipt signing by
-a worker key. Their boundaries are: enrolment would add keys under
-`publishers.<domain>.keys` after a DNS or `.well-known` challenge;
-installation would add a pin and, only with an explicit flag, an alias. Both
-would write this same file and nothing else.
+Downloading an agent package, `install` and `update` commands for one, and
+online publisher enrolment (domain verification). Their boundaries are:
+enrolment would add keys under `publishers.<domain>.keys` after a DNS or
+`.well-known` challenge; installation would add a pin and, only with an
+explicit flag, an alias. Both would write this same file and nothing else.
+
+A skill is another matter: `321 skills install` fetches one from the
+registry, and where this 321 has a key (`321 key new`) every receipt it
+writes is signed. Both are described further on.
 
 ## Agent packages
 

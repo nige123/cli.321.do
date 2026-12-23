@@ -24,6 +24,10 @@ calling program will notice. Why a choice was made is in
 - `321 reports check` says a file that is numbered as a report or a
   digest and does not read as one, and goes on to the rest. It stopped
   there with an error about a hash.
+- The reference no longer lists a registry and receipt signing among what
+  is not built, and the architecture notes no longer say that nothing
+  compiles reports into what a run is told: all three are built, and the
+  pages said so further on.
 
 ### Changed
 
