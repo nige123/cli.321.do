@@ -672,9 +672,12 @@ my class LookOverTheStore {
             @!found.push(phrase('operations.a-write-was-left-half-done', file => $f.relative($!place)))
                 if $f.basename.starts-with('.tmp-');
             next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
-            my %tr = read-doc($f) // do { @!found.push(phrase('operations.not-a-report-file',
-                file => $f.relative($!place))); next };
-            self!look-over-report(%tr, $f, report-address($name, $n, $f.basename.substr(0, 6).Int));
+            my $report = read-doc($f);
+            without $report {
+                @!found.push(phrase('operations.not-a-report-file', file => $f.relative($!place)));
+                next;
+            }
+            self!look-over-report($report, $f, report-address($name, $n, $f.basename.substr(0, 6).Int));
         }
     }
 

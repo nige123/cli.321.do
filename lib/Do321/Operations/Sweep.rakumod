@@ -347,8 +347,12 @@ my sub digest-problems(Str $place, $name, %ids --> List) {
         my $file = $f.relative($place);
         @found.push(phrase('operations.a-write-was-left-half-done', :$file)) if $f.basename.starts-with('.tmp-');
         next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
-        my %g = (try parse-json($f.slurp))
-            // do { @found.push(phrase('operations.sweep.not-a-digest-file', :$file)); next };
+        my $digest = try parse-json($f.slurp);
+        unless $digest ~~ Associative {
+            @found.push(phrase('operations.sweep.not-a-digest-file', :$file));
+            next;
+        }
+        my %g = $digest;
         my $want = digest-address($name, $f.basename.substr(0, 6).Int);
         @found.push(phrase('operations.the-file-says-it-is-elsewhere', :$file, address => %g<address>))
             if %g<address> ne $want;

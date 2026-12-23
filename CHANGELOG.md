@@ -19,6 +19,12 @@ calling program will notice. Why a choice was made is in
   sentence has a form for one and for many, and for none where none has
   words of its own. `docs/decisions/0011-words-by-key.md` has the design.
 
+### Fixed
+
+- `321 reports check` says a file that is numbered as a report or a
+  digest and does not read as one, and goes on to the rest. It stopped
+  there with an error about a hash.
+
 ### Changed
 
 - Inside, a run's session is modelled as the things a run keeps: its

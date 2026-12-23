@@ -1,0 +1,43 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::Operations;
+use Do321::Operations::Sweep;
+
+# The checks of what a place keeps say what they find and go on.  A file
+# that is not what its name says is one more thing found, never the end
+# of the check.
+
+my $place = temp-dir().Str;
+new-operation($place, 'paydance');
+new-step($place, 'paydance', 'find the bug');
+add-report($place, 'paydance', 1, %( headline => 'Found it' ));
+sweep($place);
+
+subtest 'a file numbered as a report that is not one is said, and the check goes on' => {
+    is check-operations($place).elems, 0, 'nothing is wrong to begin with';
+    my $reports = $place.IO.add('.321/operations/paydance/steps/1/reports');
+    $reports.add('000007.json').spurt('not json');
+    $reports.add('000008.json').spurt('["a list, not a report"]');
+    $reports.add('.tmp-left').spurt('half');
+    my @found = check-operations($place);
+    ok @found.first(*.contains('not a report') && *.contains('000007.json')), 'the file that is not JSON is named';
+    ok @found.first(*.contains('not a report') && *.contains('000008.json')), 'and the one that is JSON but no report';
+    ok @found.first(*.contains('half done')), 'and what else is wrong there is still found';
+    is reports($place, 'paydance', 1).elems, 1, 'the report that is one is still read';
+};
+
+subtest 'a file numbered as a digest that is not one is said, and the check goes on' => {
+    is check-digests($place).elems, 0, 'nothing is wrong to begin with';
+    my $digests = digests-dir($place, 'paydance');
+    $digests.add('000007.json').spurt('not json');
+    $digests.add('000008.json').spurt('["a list, not a digest"]');
+    $digests.add('.tmp-left').spurt('half');
+    my @found = check-digests($place);
+    ok @found.first(*.contains('not a digest') && *.contains('000007.json')), 'the file that is not JSON is named';
+    ok @found.first(*.contains('not a digest') && *.contains('000008.json')), 'and the one that is JSON but no digest';
+    ok @found.first(*.contains('half done')), 'and what else is wrong there is still found';
+};
+
+done-testing;
