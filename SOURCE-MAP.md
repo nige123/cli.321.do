@@ -197,7 +197,14 @@ One line each: the one idea it holds.
 | `lib/Do321/Deck/Welcome.rakumod` | the welcome shown the first time Mission Control opens |
 | `lib/Do321/Deck/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Deck.rakumod` |
 | `lib/Do321/Figures.rakumod` | the sums 321 does on a list of figures: the median |
-| `lib/Do321/Harness/ACP.rakumod` | driving any agent that speaks the Agent Client Protocol |
+| `lib/Do321/Harness/ACP.rakumod` | the front of the harnesses driven through the Agent Client Protocol: what is enforced and how, and every name, each from the module under `ACP/` that owns it |
+| `lib/Do321/Harness/ACP/Copilot.rakumod` | GitHub Copilot CLI as an ACP agent: the grants it has tools for, and the flags that hold it to them |
+| `lib/Do321/Harness/ACP/Gemini.rakumod` | Gemini CLI as an ACP agent: the grants it has tools for, and the policy file that holds it to them |
+| `lib/Do321/Harness/ACP/Grants.rakumod` | which grants cover a kind of tool, as the protocol names kinds |
+| `lib/Do321/Harness/ACP/Harness.rakumod` | one harness driven through the protocol: detecting it, holding it for a run, running it and saying how it ended |
+| `lib/Do321/Harness/ACP/Harnesses.rakumod` | the three harnesses 321 drives through the protocol, each as it is started |
+| `lib/Do321/Harness/ACP/OpenCode.rakumod` | OpenCode as an ACP agent: the configuration that holds it, how it names a model, whose models it reaches |
+| `lib/Do321/Harness/ACP/Talk.rakumod` | one ACP conversation, as messages in and messages out, with no process: permission asked, tools seen, turns ended |
 | `lib/Do321/Harness/Adapter.rakumod` | the contract: what a harness adapter is, what it is handed and hands back, and what it may claim to enforce |
 | `lib/Do321/Harness/ClaudeCode.rakumod` | driving Claude Code: its command line, its permissions, and what it reports |
 | `lib/Do321/Harness/ClaudeCode/Stream.rakumod` | reading Claude Code's stream: each line into an event, the last into a summary |

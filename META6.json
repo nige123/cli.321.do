@@ -28,6 +28,13 @@
   "build-depends": [],
   "provides": {
     "Do321::Harness::ACP": "lib/Do321/Harness/ACP.rakumod",
+    "Do321::Harness::ACP::Copilot": "lib/Do321/Harness/ACP/Copilot.rakumod",
+    "Do321::Harness::ACP::Gemini": "lib/Do321/Harness/ACP/Gemini.rakumod",
+    "Do321::Harness::ACP::Grants": "lib/Do321/Harness/ACP/Grants.rakumod",
+    "Do321::Harness::ACP::Harness": "lib/Do321/Harness/ACP/Harness.rakumod",
+    "Do321::Harness::ACP::Harnesses": "lib/Do321/Harness/ACP/Harnesses.rakumod",
+    "Do321::Harness::ACP::OpenCode": "lib/Do321/Harness/ACP/OpenCode.rakumod",
+    "Do321::Harness::ACP::Talk": "lib/Do321/Harness/ACP/Talk.rakumod",
     "Do321::Harness::Adapter": "lib/Do321/Harness/Adapter.rakumod",
     "Do321::Harness::Procedure": "lib/Do321/Harness/Procedure.rakumod",
     "Do321::Harness::ClaudeCode::Stream": "lib/Do321/Harness/ClaudeCode/Stream.rakumod",

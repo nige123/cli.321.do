@@ -79,6 +79,14 @@ calling program will notice. Why a choice was made is in
   line that leaves early. `use Do321::Trust::Issuers` gives every name
   it gave, and each does what it did.
   `docs/decisions/0017-the-issuers-as-they-are-kept.md` has the design.
+- Inside, the harnesses driven through the Agent Client Protocol are a
+  module for each idea, where they were one of 891 lines: which grants
+  cover a kind of tool, one conversation, one harness, how Gemini CLI,
+  OpenCode and Copilot CLI are each held to their grants, and the three
+  as 321 drives them. The text moved as it was. `use Do321::Harness::ACP`
+  gives every name it gave.
+  `docs/decisions/0018-a-harness-through-the-protocol.md` has the design
+  and what was left.
 
 ### Fixed
 
