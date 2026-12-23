@@ -6,6 +6,7 @@ unit module Do321::Deck::Actions;
 #| the filter, finding a line, going to a run.
 
 use Do321::Deck::Model;
+use Do321::Deck::Question;
 use Do321::Run::Dir;
 use Do321::Run::Fold;
 use Do321::Run::Host;
@@ -98,7 +99,9 @@ sub send-control(Model $m, Str $kind) {
     $m.tell(control-requested($kind, $c) ~ cli-hint($kind, $c));
 }
 
-sub do-action(Model $m, Str $key) is export {
+#| Do what a key or a word asked for.  A yes to a question does what the
+#| question said it would, and is handed the question it answered.
+sub do-action(Model $m, Str $key, Question :$asked) is export {
     my $c = $m.selected;
     given $key {
         when 'hold'   { send-control($m, 'hold') if $c.defined && $c.phase eq 'running' }
@@ -109,9 +112,9 @@ sub do-action(Model $m, Str $key) is export {
         when 'stop-now'    { send-control($m, 'stop') }
         when 'force-now'   { force-it-now($m, $c) }
         when 'restart'     { ask-before-running-again($m, $c) }
-        when 'restart-now' { run-it-again-now($m, $c) }
+        when 'restart-now' { run-it-again-now($m, $c, $asked // Question.new(words => '', then => $key)) }
         when 'view' { cycle-filter($m) }
-        when 'new'    { $m.mode = 'input'; $m.input = '/start '; $m.cursor = $m.input.chars }
+        when 'new'    { $m.mode = 'input'; $m.field.put('/start ') }
         when 'follow' { .scroll = 0 with $c }
         when 'quit'   { $m.quit = True }
     }
@@ -121,14 +124,12 @@ sub do-action(Model $m, Str $key) is export {
 my sub ask-before-stopping(Model $m, $c) {
     return unless $c.defined && $c.active;
     my @others = $m.crew.grep({ .active && .id ne $c.id }).map({ "{.name} {.short}" });
-    $m.confirm = [stop-it-question($c, @others), 'stop-now'];
-    $m.mode = 'confirm';
+    $m.ask(stop-it-question($c, @others), then => 'stop-now');
 }
 
 my sub ask-before-forcing(Model $m, $c) {
     return unless $c.defined;
-    $m.confirm = [force-stop-question($c), 'force-now'];
-    $m.mode = 'confirm';
+    $m.ask(force-stop-question($c), then => 'force-now');
 }
 
 #| The killing is done off the screen's thread; what came of it is said
@@ -147,39 +148,31 @@ my sub force-it-now(Model $m, $c) {
 my sub ask-before-running-again(Model $m, $c) {
     return unless $c.defined;
     with restart-refusal($c.rd) { $m.tell(phrase('deck.not-now', why => $_)); return }
-    $m.pick-harness = '';
-    $m.pick-more = %();
-    $m.confirm = [restart-question($c.rd), 'restart-now'];
-    $m.mode = 'confirm';
+    $m.ask(restart-question($c.rd), then => 'restart-now');
 }
 
 #| The run again, with the harness and whatever more the question named;
 #| the lens goes to the new run.
-my sub run-it-again-now(Model $m, $c) {
+my sub run-it-again-now(Model $m, $c, Question $asked) {
     my ($rd, $err) = restart-run($c.rd,
-        :harness($m.pick-harness),
-        grant => @($m.pick-more<grant> // []),
-        skill => @($m.pick-more<skill> // []));
-    $m.pick-more = %();
+        :harness($asked.harness),
+        grant => @($asked.more<grant> // []),
+        skill => @($asked.more<skill> // []));
     with $err { $m.tell(phrase('deck.not-started', why => $_)); return }
-    $m.filter = 'all';
-    $m.scan;
-    $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
+    $m.show-the-new-run($rd.id);
     my ($new-short, $short) = $rd.short, $c.short;
-    $m.tell($m.pick-harness eq ''
+    $m.tell($asked.harness eq ''
         ?? phrase('deck.started-again', :$new-short, :$short)
-        !! phrase('deck.started-again.on-a-harness', :$new-short, :$short, harness => harness-name($m.pick-harness)));
+        !! phrase('deck.started-again.on-a-harness', :$new-short, :$short, harness => harness-name($asked.harness)));
 }
 
 #| The same runs as a line an agent, or as a table a run; the cursor
 #| stays on the run it was on.
 sub set-layout(Model $m, Str $layout) is export {
-    my $keep = $m.selected;
-    $m.zoom = False;
-    $m.on-agent = ''; $m.on-harness = '';
-    $m.only = '';
-    $m.layout = $layout;
-    $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
+    $m.keep-the-lens-on-its-run({
+        $m.lens.take-in-everything;
+        $m.layout = $layout;
+    });
     $m.tell(what-the-view-shows($layout));
 }
 
@@ -191,9 +184,7 @@ sub show-evidence(Model $m) is export {
 }
 
 sub cycle-filter(Model $m) is export {
-    my $keep = $m.selected;
-    $m.filter = %NEXT-FILTER{$m.filter};
-    $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
+    $m.keep-the-lens-on-its-run({ $m.filter = %NEXT-FILTER{$m.filter} });
     $m.tell(phrase('deck.showing-so-many',
         view => filter-word($m.filter), shown => +$m.visible,
         of => +$m.crew));
@@ -203,12 +194,12 @@ sub cycle-filter(Model $m) is export {
 #| oldest, start again from the newest.
 sub find-next(Model $m) is export {
     my $c = $m.selected // return;
-    my $q = $m.input.trim.lc;
+    my $q = $m.field.text.trim.lc;
     if $q eq '' { $m.tell(phrase('deck.type-what-to-look-for')); return }
     my @lines = $c.state.lines;
     my $d = $c.state.dropped;
     my @hits = @lines.grep({ .text.lc.contains($q) }, :k);
-    unless @hits { $m.tell(no-line-says($c, $m.input.trim)); return }
+    unless @hits { $m.tell(no-line-says($c, $m.field.text.trim)); return }
     my $from = $c.hit.defined ?? $c.hit - $d !! @lines.elems;
     my @older = @hits.grep(* < $from);
     my $i = @older ?? @older.tail !! @hits.tail;
@@ -227,6 +218,6 @@ sub pick-run(Model $m, Str $ref --> Crew) is export {
     my $c = $m.crew.first({ .id eq $want || .id.ends-with($want) });
     without $c { $m.tell(phrase('deck.no-run-ends-in', :$ref)); return Crew }
     unless $m.visible.first({ .id eq $c.id }) { $m.filter = 'all' }
-    $m.sel = $m.visible.first({ .id eq $c.id }, :k) // $m.sel;
+    $m.put-the-lens-on($c.id);
     $c;
 }

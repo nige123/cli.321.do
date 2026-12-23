@@ -96,7 +96,7 @@ my class Tracklines {
         my $max = ((($!rows * 2) div 5) - 4) max 3;
         $!fits = @!names <= $max ?? @!names.elems !! $max - 1;
         $!first = @!names <= $max ?? 0 !! ((($at - $!fits + 1) max 0) min (@!names - $!fits));
-        $!zoom = $!m.zoom && $!sc.defined && @!names.elems > 0;
+        $!zoom = $!m.lens.zoom && $!sc.defined && @!names.elems > 0;
         if $!zoom { $!first = $at; $!fits = 1 }
     }
 
@@ -267,7 +267,7 @@ sub draw-panel(Canvas $cv, Model $m, Int $top, Int $bottom, Int $at, Int $width)
     # what can be done to the job is the 3 2 1 over the prompt; here, how to move
     head('KEYS');
     my @move = $nav && $m.layout eq 'flow' ?? MOVES-IN-THE-FLOW
-            !! $nav && $m.zoom              ?? MOVES-ON-ONE-LINE
+            !! $nav && $m.lens.zoom              ?? MOVES-ON-ONE-LINE
             !! $nav                         ?? MOVES-ON-THE-LINES
             !! $m.mode eq 'choice'          ?? MOVES-AMONG-THE-CHOICES
             !!                                 MOVES-AT-THE-PROMPT;

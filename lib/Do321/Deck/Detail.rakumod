@@ -43,8 +43,8 @@ my class LensWindow {
     #| Says what the lens is on: a harness, an agent, or the job under the
     #| cursor.  Returns the next free row.
     method draw(--> Int) {
-        return self.draw-a-harness if $!m.on-harness ne '';
-        return self.draw-an-agent  if $!m.on-agent ne '';
+        return self.draw-a-harness if $!m.lens.is-on-a-harness;
+        return self.draw-an-agent  if $!m.lens.is-on-an-agent;
         self.draw-the-job if $!sc.defined;
         $!row;
     }
@@ -70,7 +70,7 @@ my class LensWindow {
 
     #| The lens on a harness: what it is here, what it can hold to, what is on it.
     method draw-a-harness(--> Int) {
-        my %h = $!m.harnesses.first({ .<display> eq $!m.on-harness }) // %( display => $!m.on-harness );
+        my %h = $!m.harnesses.first({ .<display> eq $!m.lens.harness }) // %( display => $!m.lens.harness );
         self.title(
             (%h<display>, 'bold'),
             (%h<version> ?? "  {%h<version>}" !! '', ''),
@@ -98,7 +98,7 @@ my class LensWindow {
     #| The lens on an agent: who it is, and what the record says of it,
     #| every figure from receipts and outcomes on this machine.
     method draw-an-agent(--> Int) {
-        my @its = $!m.crew.grep({ .name eq $!m.on-agent });
+        my @its = $!m.crew.grep({ .name eq $!m.lens.agent });
         my $who = @its.head;
         return $!row without $who;
         my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
@@ -124,7 +124,7 @@ my class LensWindow {
     #| What the record says of an agent: its last 30 days, how they ended,
     #| its lessons, how it compares with the 30 before, and its harnesses.
     method say-its-record($who, Str $id) {
-        my $lc = $who.run<agent><name> // $!m.on-agent.lc;
+        my $lc = $who.run<agent><name> // $!m.lens.agent.lc;
         my @w = $!m.work.grep({ .who eq $lc });
         self.line('30 days', work-words(@w));
         self.line('outcomes', outcome-words(@w));

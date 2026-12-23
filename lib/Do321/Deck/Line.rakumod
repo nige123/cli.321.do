@@ -44,14 +44,12 @@ sub run-line(Model $m, Str $line) is export {
         when 'restart' { ask-to-restart($m, %w) }
         when 'attach'  { attach-as-said($m, %w) }
         when 'find'    { find-as-said($m, %w<words>) }
-        when 'view'    { clear-the-field($m); view-as-said($m, %w<view>) }
+        when 'view'    { $m.field.clear; view-as-said($m, %w<view>) }
         when 'edit'    { edit-as-said($m, %w<words>) }
-        when 'help'    { clear-the-field($m); $m.help = True; .note(phrase('deck.log-help-shown')) with $m.log }
+        when 'help'    { $m.field.clear; $m.over.help = True; .note(phrase('deck.log-help-shown')) with $m.log }
         when 'quit' { $m.quit = True }
     }
 }
-
-my sub clear-the-field(Model $m) { $m.input = ''; $m.cursor = 0 }
 
 #| The command a '/word' names when the word is not one of this screen's
 #| run words, or Nil.  The commands are read the first time one is asked for.
@@ -59,28 +57,27 @@ my sub a-command-not-of-this-screen(Model $m, Str $said) {
     return Nil unless $said.starts-with('/') && !$said.starts-with('//');
     my $word = $said.substr(1).words.head // '';
     return Nil if run-word($word);
-    $m.commands = all-commands(home => $m.home, run-words => run-words())[0].List unless $m.commands;
-    command-named($m.commands, $word);
+    $m.palette.named($word);
 }
 
 my sub attach-as-said(Model $m, %w) {
     my $c = pick-run($m, %w<run>) // return;
-    clear-the-field($m);
+    $m.field.clear;
     $m.tell(now-on-the-run($c));
 }
 
 #| /find WORDS: the words looked for in the run under the lens.
 my sub find-as-said(Model $m, Str $words) {
     return $m.tell(phrase('deck.no-run-is-selected')) unless $m.selected.defined;
-    $m.draft = '';
-    $m.mode = 'find'; $m.input = $words; $m.cursor = $m.input.chars;
+    $m.mode = 'find';
+    $m.field.lend-to-a-find($words);
     find-next($m);
 }
 
 #| /edit WORDS: the words after it are the draft the editor opens on.
 my sub edit-as-said(Model $m, Str $words) {
-    $m.input = $words; $m.cursor = $m.input.chars;
-    $m.want-editor = True;
+    $m.field.put($words);
+    $m.field.wants-the-editor = True;
 }
 
 #| pft: please fix this.  A note for whoever mends 321, kept on this
@@ -88,7 +85,7 @@ my sub edit-as-said(Model $m, Str $words) {
 #| the run under the cursor, and nowhere else.
 my sub note-for-fixing(Model $m, Str $line) {
     $m.pft.push(%( words => $line.trim.subst(/:i ^ '/'? 'pft' <|w> \s*/, '').trim, said => $m.flash ));
-    clear-the-field($m);
+    $m.field.clear;
     return;
 }
 
@@ -110,12 +107,12 @@ my sub steer-as-said(Model $m, Str $words) {
         # the run is over, so the words begin the agent's next one:
         # same agent, same workspace, its conversation carried on
         return $m.tell(run-has-been-lost($c)) if $c.phase eq 'lost';
-        return follow-up($m, $c, $words, { clear-the-field($m) });
+        return follow-up($m, $c, $words, { $m.field.clear });
     }
     my $id = try send-directive($c.rd, 'steer', :text($words), :client('mission-control'));
     if $! { $m.tell(phrase('deck.not-sent', why => $!.message)); return }
     $c.sent{$id} = ['steer', now.Num, $words];
-    clear-the-field($m);
+    $m.field.clear;
     $c.scroll = 0;
     my $note = $c.phase eq 'queued' ?? phrase('deck.kept-for-its-turn') !! steer-note($c.harness);
     $m.tell($note ~ cli-hint('steer', $c, '<words>'));
@@ -131,13 +128,12 @@ my sub harness-as-said(Str $said --> List) {
 my sub start-as-said(Model $m, %w) {
     my ($harness, $why) = harness-as-said(%w<harness>);
     with $why { $m.tell($why); return }
-    clear-the-field($m);
+    $m.field.clear;
     $m.tell(phrase('deck.starting-the-agent', agent => %w<agent>));
     my ($rd, $err) = launch($m, %w<agent>, %w<words>, :via('mission-control'), :$harness,
         :workspace(%w<workspace>), :isolate(%w<isolate>));
     with $err { $m.tell(phrase('deck.not-started', why => $_)); return }
-    $m.filter = 'all'; $m.scan;
-    $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
+    $m.show-the-new-run($rd.id);
     $m.tell(phrase('deck.started-the-agent', agent => %w<agent>, short => $rd.short));
 }
 
@@ -145,7 +141,7 @@ my sub start-as-said(Model $m, %w) {
 #| of a run it does not fit, it says so and sends nothing.
 my sub control-as-said(Model $m, %w, Str $said) {
     my $c = pick-run($m, %w<run>) // return;
-    clear-the-field($m);
+    $m.field.clear;
     my $verb = %w<force> ?? 'force' !! $said;
     if $verb eq 'hold' && $c.phase ne 'running' {
         return $m.tell(nothing-to-hold($c));
@@ -160,14 +156,12 @@ my sub control-as-said(Model $m, %w, Str $said) {
 #| given, and the yes is the person's.
 my sub ask-to-restart(Model $m, %w) {
     my $c = pick-run($m, %w<run>) // return;
-    clear-the-field($m);
+    $m.field.clear;
     with restart-refusal($c.rd) { $m.tell(phrase('deck.not-now', why => $_)); return }
     my ($harness, $why) = harness-as-said(%w<harness>);
     with $why { $m.tell($why); return }
-    $m.pick-harness = $harness;
-    $m.pick-more = grant => [ |@(%w<grant> // []) ], skill => [ |@(%w<skill> // []) ];
-    $m.confirm = [restart-question($c.rd, :$harness, |$m.pick-more), 'restart-now'];
-    $m.mode = 'confirm';
+    my %more = grant => [ |@(%w<grant> // []) ], skill => [ |@(%w<skill> // []) ];
+    $m.ask(restart-question($c.rd, :$harness, |%more), then => 'restart-now', :$harness, :%more);
 }
 
 #| /view: the next filter, a layout, the evidence, or a filter by name.
@@ -178,9 +172,7 @@ my sub view-as-said(Model $m, Str $view) {
         when 'flow' | 'lines' | 'table' | 'terrain' | 'mind' { set-layout($m, $view eq 'mind' ?? 'terrain' !! $view) }
         when 'evidence' { show-evidence($m) }
         default {
-            my $keep = $m.selected;
-            $m.filter = $view;
-            $m.sel = $m.visible.first({ $keep.defined && .id eq $keep.id }, :k) // 0;
+            $m.keep-the-lens-on-its-run({ $m.filter = $view });
             $m.tell(phrase('deck.showing-so-many',
                 view => filter-word($m.filter), shown => +$m.visible,
                 of => +$m.crew));
@@ -202,8 +194,7 @@ sub follow-up(Model $m, Crew $c, Str $words, &clear) {
     my ($rd, $err) = launch($m, $name, $words, :via('mission-control'), :follows($c.rd),
         :workspace((%run<workspace> // '').Str), :harness(((%run<harness> // {})<requested> // '').Str));
     with $err { $m.tell(phrase('deck.not-asked', why => $_)); return }
-    $m.filter = 'all'; $m.scan;
-    $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // $m.sel;
+    $m.show-the-new-run($rd.id, :or-stay);
     $m.tell(phrase('deck.goes-on-from',
         agent => $c.display, new-short => $rd.short,
         short => $c.short));

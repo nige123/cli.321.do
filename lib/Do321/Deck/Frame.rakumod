@@ -76,8 +76,8 @@ class DeckFrame is export {
         self.measure-what-is-below;
         self.draw-the-work;
         draw-panel($!cv, $!m, 2, $!foot, $!w, $!pw) if $!pw;
-        draw-help($!cv, 2, $!foot, $!cols) if $!m.help;
-        draw-sheet($!cv, $!m, 2, $!foot, $!cols) if $!m.sheet;
+        draw-help($!cv, 2, $!foot, $!cols) if $!m.over.help;
+        draw-sheet($!cv, $!m, 2, $!foot, $!cols) if $!m.over.sheet;
         self.draw-the-field;
     }
 
@@ -86,9 +86,9 @@ class DeckFrame is export {
         my $c = $!cv.put(0, 0, "{icon()} 321 ", 'brand');
         for @!crew.kv -> $i, $cr {
             my ($mark, $, $tone) = crew-line($cr, $!m.tick, :narrow);
-            my $label = "{$cr.short} {$cr.name}{$i != $!m.sel && $cr.unread ?? '+' ~ $cr.unread !! ''} ";
+            my $label = "{$cr.short} {$cr.name}{$i != $!m.lens.at && $cr.unread ?? '+' ~ $cr.unread !! ''} ";
             if $c + text-width($label) + 4 > $!cols - 4 { $!cv.put(0, $c, "+{@!crew - $i}", 'dim'); last }
-            my $on = $i == $!m.sel;
+            my $on = $i == $!m.lens.at;
             $c = $!cv.put(0, $c, $label, ($on ?? 'bold+' !! '') ~ $cr.accent);
             # the lens about the run's own mark, its cells kept either way
             my $br = $!m.mode eq 'nav' ?? 'bold+now' !! 'dim';
@@ -192,7 +192,7 @@ class DeckFrame is export {
         for $!row ..^ $!foot -> $r { $!cv.put($r, $bw, '│', $!m.mode eq 'nav' ?? 'now' !! 'rule') }
         draw-flow($!cv, $!m, @!crew, $!row, $!foot, 0, $bw - 1);
         my $r = draw-detail($!cv, $!m, $!row, $!cols, :left($bw + 1), :bar);
-        return unless $!sc.defined && $!m.on-agent eq '' && $!m.on-harness eq '' && $!foot - $r > 2;
+        return unless $!sc.defined && $!m.lens.is-on-a-run && $!foot - $r > 2;
         if $!m.evidence { draw-receipt($!cv, $!m, $!sc, $r + 1, $!foot, $bw + 2, $!cols - $bw - 3) }
         else { draw-comms($!cv, $!sc, $r + 1, $!foot, $bw + 2, $!cols - $bw - 3) }
     }
@@ -206,7 +206,7 @@ class DeckFrame is export {
         draw-flow($!cv, $!m, @!crew, $!row, $!row + $board, 0, $!cols - 1);
         $!row += $board;
         $!row = draw-detail($!cv, $!m, $!row, $!cols, :bar);
-        return unless $!sc.defined && $!m.on-agent eq '' && $!m.on-harness eq '' && $!foot - $!row > 0;
+        return unless $!sc.defined && $!m.lens.is-on-a-run && $!foot - $!row > 0;
         if $!m.evidence { draw-receipt($!cv, $!m, $!sc, $!row, $!foot, 1, $!cols - 2) }
         else { draw-comms($!cv, $!sc, $!row, $!foot, 0, $!cols - 1, :narrow($!cols < 100)) }
     }
@@ -290,7 +290,7 @@ class DeckFrame is export {
     method draw-what-is-typed {
         for %!area<lines>.kv -> $i, $line { $!cv.put($!in + 1 + $i, %!area<left>, $line) }
         # an empty prompt says what it is for
-        if $!sc.defined && $!m.input eq '' && $!m.mode eq 'input' | 'nav' | 'choice' && !$!strip {
+        if $!sc.defined && $!m.field.text eq '' && $!m.mode eq 'input' | 'nav' | 'choice' && !$!strip {
             my $ask = phrase('deck.what-it-should-do-here', agent => $!sc.display, short => $!sc.short);
             $!cv.put($!in + 1, %!area<left>, $ask, 'dim', :max($!cols - %!area<left> - 1));
         }
@@ -352,7 +352,7 @@ class DeckFrame is export {
     #| lens's foot, on a clear stretch of it.  Says whether any were drawn.
     method draw-who-could-be-named(--> Bool) {
         return False unless $!m.mode eq 'input' && %!area<lines>.elems == 1;
-        my $mention = mention($!m.input);
+        my $mention = mention($!m.field.text);
         return False unless $mention;
         self.draw-the-names(|$mention);
     }
@@ -362,7 +362,7 @@ class DeckFrame is export {
         return False unless @names && !(@names == 1 && @names[0] eq $typed);
         my $last = $!rows - 1;
         my $p = $at ?? '@' !! '';
-        my $under = %!area<left> + text-width($!m.input) - text-width($typed) - $p.chars;
+        my $under = %!area<left> + text-width($!m.field.text) - text-width($typed) - $p.chars;
         my $wide = @names.map({ .chars + $p.chars + 2 }).sum;
         my $nc = $under + $wide < $!cols - 2 ?? $under !! 2;
         $!cv.put($last - 1, $nc - 1, ' ' x (($wide + 1) min ($!cols - $nc)));

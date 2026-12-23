@@ -26,7 +26,7 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
         $deck-max--;
     }
     my $first = 0;
-    $first = $m.sel - $deck-max + 2 if $m.sel >= $deck-max - 1 && @crew > $deck-max;
+    $first = $m.lens.at - $deck-max + 2 if $m.lens.at >= $deck-max - 1 && @crew > $deck-max;
     $first = 0 if $first < 0;
     my $shown = 0;
     for @crew.kv -> $i, $cr {
@@ -65,7 +65,7 @@ my sub deck-widths(Int $cols, Bool $wide --> List) {
 my sub draw-deck-row(Canvas $cv, Model $m, @crew, Int $i, Int $row, @w, Bool :$wide) {
     my $cr = @crew[$i];
     my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow(!$wide));
-    my $sel = $i == $m.sel;
+    my $sel = $i == $m.lens.at;
     $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
     my $c = $cv.put($row, 2, pad($cr.short, @w[0]), $sel ?? 'bold' !! '');
     # the agent first; the harness it runs on beside it, quieter
@@ -125,12 +125,12 @@ my sub draw-whose-run-it-is(Canvas $cv, $sc, Int $row, Int $cols) {
 #| The crew as a rail: two rows a run, its state then its request.
 sub draw-rail(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $w, Str $empty) is export {
     my $fits = ($bottom - $top) div 2;
-    my $first = $m.sel >= $fits ?? $m.sel - $fits + 1 !! 0;
+    my $first = $m.lens.at >= $fits ?? $m.lens.at - $fits + 1 !! 0;
     my $r = $top;
     for @crew.kv -> $i, $cr {
         next if $i < $first;
         if $r + 1 >= $bottom { $cv.put($bottom - 1, 2, "and {@crew - $i} more  ↑↓", 'dim'); last }
-        my $sel = $i == $m.sel;
+        my $sel = $i == $m.lens.at;
         my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow);
         $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
         my $c = $cv.put($r, 2, "{$cr.short} ", $sel ?? 'bold' !! '');

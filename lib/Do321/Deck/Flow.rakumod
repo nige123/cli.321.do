@@ -13,8 +13,8 @@ use Do321::Deck::Flow::Board;
 #| Where the lens is in the flow, as a place name: a run's id,
 #| 'agent:NAME' or 'harness:NAME'; '' where it is on nothing.
 sub flow-here(Model $m --> Str) is export {
-    return "agent:{$m.on-agent}"     if $m.on-agent ne '';
-    return "harness:{$m.on-harness}" if $m.on-harness ne '';
+    return "agent:{$m.lens.agent}"     if $m.lens.is-on-an-agent;
+    return "harness:{$m.lens.harness}" if $m.lens.is-on-a-harness;
     $m.selected.defined ?? $m.selected.id !! '';
 }
 
@@ -64,17 +64,17 @@ sub flow-part(Model $m, Int $d --> Str) is export {
 #| is then the one the field speaks to), or a harness.
 sub flow-go(Model $m, Str $to) is export {
     return if $to eq '';
-    $m.on-agent = '';
-    $m.on-harness = '';
-    if $to.starts-with('agent:') {
-        $m.on-agent = $to.substr(6);
-        my @v = $m.visible;
-        my $k = @v.grep({ .name eq $m.on-agent }).sort({ $^b.id cmp $^a.id }).head;
-        $m.sel = @v.first({ .id eq $k.id }, :k) // $m.sel with $k;
-        return;
-    }
-    if $to.starts-with('harness:') { $m.on-harness = $to.substr(8); return }
-    $m.sel = $m.visible.first({ .id eq $to }, :k) // $m.sel;
+    return put-the-lens-on-the-agent($m, $to.substr(6)) if $to.starts-with('agent:');
+    return $m.lens.on-the-harness($to.substr(8)) if $to.starts-with('harness:');
+    $m.lens.back-on-the-runs;
+    $m.put-the-lens-on($to);
+}
+
+#| On an agent, the lens is at its newest run: the one the field speaks to.
+my sub put-the-lens-on-the-agent(Model $m, Str $name) {
+    $m.lens.on-the-agent($name);
+    my $newest = $m.visible.grep({ .name eq $name }).sort({ $^b.id cmp $^a.id }).head;
+    $m.put-the-lens-on($newest.id) with $newest;
 }
 
 #| The flow being drawn into a board: where the board is, how the flow
@@ -141,7 +141,7 @@ my class FlowDrawing {
         my $who = $!m.crew.first({ .name eq %i<name> });
         my $hue = $who.accent eq 'wait' ?? 'now' !! $who.accent;
         my $on = $!here eq "agent:{%i<name>}";
-        my $quiet = $!m.only ne '' && $!m.only ne %i<name>;
+        my $quiet = $!m.lens.only ne '' && $!m.lens.only ne %i<name>;
         $!cv.put($y, $x, '■', $quiet ?? 'dim' !! $on ?? "bold+$hue" !! $hue);
         # the lens closes about the agent, its mark and its name
         self.lens($y, $x, 2 + %i<name>.chars) if $on;
@@ -176,7 +176,7 @@ my class FlowDrawing {
         $!cv.put($!top + %!l<pile> + 1, $!left, "↑ {$!skip * %!l<per>}", 'dim') if $!skip && $!room > 1;
         my $below = (%!l<done>.elems - ($!skip + $!room) * %!l<per>) max 0;
         $!cv.put($!top + %!l<pile> + $!room - 1, $!left, "↓ $below", 'dim') if $below && $!room > 1;
-        $!cv.put($!top + %!l<pile>, $!left + 5, " · {$!m.only}", 'dim') if $!m.only ne '';
+        $!cv.put($!top + %!l<pile>, $!left + 5, " · {$!m.lens.only}", 'dim') if $!m.lens.only ne '';
     }
 }
 

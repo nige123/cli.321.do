@@ -13,8 +13,8 @@ use Do321::Deck::Slash;
 sub input-area(Model $m, Int $rows, Int $cols --> Hash) is export {
     my ($prompt) = prompt-and-hint($m, $cols);
     my $pc = ($prompt eq FIELD ?? field-col($rows, $cols) !! prompt-col($rows, $cols)) + text-width($prompt) + 1;
-    my $t = $m.mode eq 'input' | 'find' ?? $m.input !! '';
-    my %l = input-layout($t, $m.cursor, $cols - $pc - 1, $m.mode eq 'input' ?? input-max($rows) !! 1);
+    my $t = $m.mode eq 'input' | 'find' ?? $m.field.text !! '';
+    my %l = input-layout($t, $m.field.cursor, $cols - $pc - 1, $m.mode eq 'input' ?? input-max($rows) !! 1);
     %( |%l, left => $pc, height => %l<lines>.elems );
 }
 
@@ -34,7 +34,7 @@ sub field-col(Int $rows, Int $cols --> Int) is export { (prompt-col($rows, $cols
 sub prompt-and-hint(Model $m, Int $cols --> List) is export {
     my $sc = $m.selected;
     given $m.mode {
-        when 'confirm' { return ($m.confirm[0], '[y] yes   any other key cancels') }
+        when 'confirm' { return ($m.question.words, '[y] yes   any other key cancels') }
         when 'find' {
             my $whose = $sc.defined ?? $sc.name ~ ' ' ~ $sc.short !! 'this run';
             return ('find ❯', "words in {$whose}'s conversation   [enter] older match   [esc] back");
@@ -62,8 +62,8 @@ my sub keys-on-the-runs(Model $m --> Str) {
     if $m.layout eq 'terrain' {
         return the-keys('[↑↓] steps', '[enter] why each was taken', '[o] its report', '[t] next view', '[h] more');
     }
-    return keys-in-the-flow($m) if $m.layout eq 'flow' && !$m.zoom;
-    my @k = $m.zoom ?? '[esc] every line' !! $m.layout eq 'lines' ?? '[←→↑] move' !! '[↑↓] move';
+    return keys-in-the-flow($m) if $m.layout eq 'flow' && !$m.lens.zoom;
+    my @k = $m.lens.zoom ?? '[esc] every line' !! $m.layout eq 'lines' ?? '[←→↑] move' !! '[↑↓] move';
     @k.append: '[3 2 1] choose', '[↓] say', '[h] more';
     the-keys(@k);
 }
@@ -71,11 +71,11 @@ my sub keys-on-the-runs(Model $m --> Str) {
 #| In the flow, what the lens is on says what can be done: an agent, a
 #| harness or a run.
 my sub keys-in-the-flow(Model $m --> Str) {
-    if $m.on-agent ne '' {
-        my $enter = '[enter] ' ~ ($m.only ne '' ?? 'every agent' !! 'only its runs');
+    if $m.lens.is-on-an-agent {
+        my $enter = '[enter] ' ~ ($m.lens.only ne '' ?? 'every agent' !! 'only its runs');
         return the-keys('[←→↑↓] move', $enter, '[tab] next part', '[h] more');
     }
-    return the-keys('[←→↑↓] move', '[tab] next part', '[h] more') if $m.on-harness ne '';
+    return the-keys('[←→↑↓] move', '[tab] next part', '[h] more') if $m.lens.is-on-a-harness;
     my $e = '[e] ' ~ ($m.evidence ?? 'conversation' !! 'receipt');
     the-keys('[←→↑↓] move', '[3 2 1] choose', $e, '[↓] say', '[h] more');
 }

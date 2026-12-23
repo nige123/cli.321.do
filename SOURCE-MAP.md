@@ -34,7 +34,7 @@ Keyed by what someone wants to change. Open the first file named.
 | which harness and model a run goes to | `lib/Do321/Run/Choose.rakumod`, `lib/Do321/Run/Curate.rakumod`, `lib/Do321/Run/Plan.rakumod`, `lib/Do321/Harness/Recommend.rakumod` | `t/41-choose.rakutest`, `t/40-plan.rakutest`, `t/54-recommend.rakutest` | |
 | a procedure that runs with no model | `lib/Do321/Run/Tool.rakumod` | `t/04-tool.rakutest`, `t/07-run-tool.rakutest` | `docs/decisions/0004-work-with-no-harness.md` |
 | how a run is hosted, stopped, restarted and recovered | `lib/Do321/Run/Host.rakumod` (the doors, and restart), `lib/Do321/Run/Host/HostOfARun.rakumod`, `lib/Do321/Run/Host/Stopping.rakumod`, `lib/Do321/Run/Dir.rakumod`, `lib/Do321/Run/Fold.rakumod` | `t/26-host.rakutest`, `t/24-rundir.rakutest`, `t/25-fold.rakutest`, `t/86-reliability.rakutest` | |
-| Mission Control: what is drawn, and what a key does | `lib/Do321/Deck/Frame.rakumod` (where each part goes), `lib/Do321/Deck/Keys.rakumod` (each key), `lib/Do321/Deck/Actions.rakumod`, `lib/Do321/Deck/Line.rakumod` (a typed line); `lib/Do321/Deck.rakumod` is the loop | `t/27-deck.rakutest`, `t/57-tui-help.rakutest` | `docs/mission-control.md` |
+| Mission Control: what is drawn, and what a key does | `lib/Do321/Deck/Frame.rakumod` (where each part goes), `lib/Do321/Deck/Keys.rakumod` and the class for each mode under `lib/Do321/Deck/Keys/` (each key), `lib/Do321/Deck/Actions.rakumod`, `lib/Do321/Deck/Line.rakumod` (a typed line); `lib/Do321/Deck.rakumod` is the loop | `t/27-deck.rakutest`, `t/57-tui-help.rakutest` | `docs/mission-control.md` |
 | Mission Control's Terrain view | `lib/Do321/Deck/Terrain.rakumod` | `t/88-terrain.rakutest` | |
 | the welcome a person sees first | `lib/Do321/Deck/Welcome.rakumod` | `t/67-welcome.rakutest` | |
 | the demo, `321 tui demo`, and its stories | `lib/Do321/Deck/Demo.rakumod` plays a story; each story is a module under `lib/Do321/Deck/Demo/` | `t/68-demo.rakutest` | a new story: a module that returns a `Story`, its word in `story-named`, in `not-a-story-of-the-demo` and in `docs/mission-control.md`; which story plays on which day is `story-for` |
@@ -156,17 +156,29 @@ One line each: the one idea it holds.
 | `lib/Do321/Deck/Demo/LaunchDay.rakumod` | the story told the rest of the year: a shop's release 2.4 going out, Cal waiting, Hal shipping it |
 | `lib/Do321/Deck/Detail.rakumod` | the few rows that say what the lens is on |
 | `lib/Do321/Deck/Evidence.rakumod` | a run's evidence and receipt as the screen shows them |
+| `lib/Do321/Deck/Field.rakumod` | the line a person types on: its words, the cursor, and each edit of it |
 | `lib/Do321/Deck/Flow.rakumod` | the flow view: how the lens walks it and how it is drawn |
 | `lib/Do321/Deck/Flow/Board.rakumod` | where each run, agent and harness sits on the flow's board |
 | `lib/Do321/Deck/Frame.rakumod` | one frame of the screen: where each part goes at this size, and its drawing |
 | `lib/Do321/Deck/Help.rakumod` | the screen's own help: its words and keys |
 | `lib/Do321/Deck/Input.rakumod` | the typed line laid out, and the agent a half-typed name means |
-| `lib/Do321/Deck/Keys.rakumod` | what each key does, by mode |
+| `lib/Do321/Deck/Keys.rakumod` | what a key does: the few keys that mean the same anywhere, then the keys of the mode the screen is in |
+| `lib/Do321/Deck/Keys/AnsweringAQuestion.rakumod` | a key while a question stands: y is a yes, anything else a no |
+| `lib/Do321/Deck/Keys/InTheField.rakumod` | a key while the person is on the field: typing, sending, finishing a word, the palette |
+| `lib/Do321/Deck/Keys/MovesTheLens.rakumod` | how the arrows and Tab move the lens over the runs, by the layout shown |
+| `lib/Do321/Deck/Keys/OnTheChoices.rakumod` | a key while the arrows walk the 3 2 1 |
+| `lib/Do321/Deck/Keys/OnTheRuns.rakumod` | a key while the person is on the runs: moving, choosing, changing the view |
+| `lib/Do321/Deck/Keys/Pressed.rakumod` | one key pressed, the model it is applied to and the run the lens was on; what a key can do in more than one mode |
+| `lib/Do321/Deck/Keys/WhileFinding.rakumod` | a key while a find has the field |
+| `lib/Do321/Deck/Lens.rakumod` | where a person is looking: a run, or in the flow an agent or a harness; one run or one agent alone |
 | `lib/Do321/Deck/Line.rakumod` | what a typed line does when Enter is pressed |
 | `lib/Do321/Deck/Log.rakumod` | Mission Control's own record of a session |
 | `lib/Do321/Deck/Marks.rakumod` | a run's state as a mark, a word, a tone and a light |
-| `lib/Do321/Deck/Model.rakumod` | what the screen knows between keys: the crew, the lens, the typed line, the layout |
+| `lib/Do321/Deck/Model.rakumod` | what the screen knows between keys: the crew, what is shown, and its parts (field, lens, palette, overlay, question); moving the lens and asking a question |
+| `lib/Do321/Deck/Overlay.rakumod` | what stands over the work until a key is pressed: the help, or a native command's answer |
+| `lib/Do321/Deck/Palette.rakumod` | the slash commands a person can say here, and which of those shown the lens is on |
 | `lib/Do321/Deck/Prompt.rakumod` | the prompt, its hint, and where the cursor is |
+| `lib/Do321/Deck/Question.rakumod` | what a person is asked before something is done: the words, and what a yes does |
 | `lib/Do321/Deck/Slash.rakumod` | the slash palette, running a slash command, and the sheet its answer is shown on |
 | `lib/Do321/Deck/Table.rakumod` | the table view (a row a run) and the rail |
 | `lib/Do321/Deck/Terminal.rakumod` | the terminal, owned for a full-screen session and given back |

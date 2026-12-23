@@ -29,6 +29,12 @@ calling program will notice. Why a choice was made is in
   made a `Session` itself asks its parts by name now
   (`$session.governance.apply` where it was `$session.apply-controllers`).
   `docs/decisions/0012-the-session-is-modelled.md` has the design.
+- Inside, Mission Control's model is its parts: the field a person
+  types on, the lens, the palette, what stands over the work, and the
+  question being asked are each an object, where they were some forty
+  attributes that ten modules set one by one. The keys of each mode are
+  a class of their own. Every key does what it did.
+  `docs/decisions/0013-mission-control-is-its-parts.md` has the design.
 
 ### Fixed
 

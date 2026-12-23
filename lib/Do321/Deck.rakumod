@@ -90,7 +90,7 @@ sub write-pft(Model $m, %note, Int $rows, Int $cols) is export {
 #| Where a person was when they asked for a fix: the screen's mode and
 #| view, the run the lens was on, and the size of the screen.
 my sub where-the-person-was(Model $m, $c, Int $rows, Int $cols --> Str) {
-    my $how = ($m.zoom ?? ' alone' !! '') ~ ($m.evidence ?? ' evidence' !! '');
+    my $how = ($m.lens.zoom ?? ' alone' !! '') ~ ($m.evidence ?? ' evidence' !! '');
     "where: mode={$m.mode} layout={$m.layout} view={$m.filter}" ~ $how ~ the-run-it-was-on($c) ~ " size={$cols}x$rows";
 }
 
@@ -114,11 +114,10 @@ sub edit-draft(Model $m, &open --> Str) is export {
     my $f = $m.draft-file;
     my $err = Str;
     {
-        $f.spurt($m.input);
+        $f.spurt($m.field.text);
         $f.chmod(0o600);
         open($f);
-        $m.input = $f.slurp.subst(/\n+ $/, '');
-        $m.cursor = $m.input.chars;
+        $m.field.put($f.slurp.subst(/\n+ $/, ''));
         $m.mode = 'input';
         CATCH { default { $err = .message } }
     }
@@ -172,8 +171,8 @@ sub the-model-it-opens-on(Str $focus --> Model) {
     $want = 'terrain' if $want eq 'mind';   # the view's first name, still read
     $m.layout = $want eq 'table' | 'lines' | 'terrain' ?? $want !! 'flow';
     # the cursor opens on work in hand, else on the newest thing
-    $m.sel = $m.visible.first(*.active, :k) // ($m.layout eq 'table' ?? 0 !! ($m.visible.end max 0));
-    if $focus ne '' { $m.sel = $m.visible.first({ .id eq $focus }, :k) // 0 }
+    $m.lens.at = $m.visible.first(*.active, :k) // ($m.layout eq 'table' ?? 0 !! ($m.visible.end max 0));
+    $m.put-the-lens-on($focus, :or-the-first) if $focus ne '';
     # the screen opens on the runs, as 123 opens on its line; with none
     # yet, on the prompt, where the first is started
     $m.mode = $m.visible ?? 'nav' !! 'input';
@@ -240,7 +239,7 @@ my class MissionControlAtWork {
             # keys first: input never waits for a draw
             self!take-the-keys-waiting;
             last if $!m.quit;
-            self!hand-the-screen-to-the-editor if $!m.want-editor;
+            self!hand-the-screen-to-the-editor if $!m.field.wants-the-editor;
             self!notice-what-changed;
             self!draw-when-it-is-due;
             sleep 0.03;
@@ -258,7 +257,7 @@ my class MissionControlAtWork {
     #| What the person sees change after a key: the mode, the run, the view, a question.
     method !seen(--> Str) {
         my $c = $!m.selected;
-        my $asking = $!m.confirm ?? " asking: {$!m.confirm[0]}" !! '';
+        my $asking = $!m.question.defined ?? " asking: {$!m.question.words}" !! '';
         "mode={$!m.mode} run={$c.defined ?? $c.short !! '-'} view={$!m.filter}" ~ $asking;
     }
 
@@ -301,7 +300,7 @@ my class MissionControlAtWork {
 
     #| The screen and the keys go to the editor, and come back after.
     method !hand-the-screen-to-the-editor {
-        $!m.want-editor = False;
+        $!m.field.wants-the-editor = False;
         my $ed = editor-command();
         $!log.note(phrase('deck.log-editor', editor => $ed));
         $!t.leave;
@@ -315,7 +314,7 @@ my class MissionControlAtWork {
         $!t.key-reader($!keys);
         $!t.invalidate;
         $!m.tell($why.defined     ?? phrase('deck.editor-did-not-finish', :$why)
-              !! $!m.input eq '' ?? phrase('deck.nothing-was-written')
+              !! $!m.field.text eq '' ?? phrase('deck.nothing-was-written')
               !!                    phrase('deck.written-enter-sends-it'));
         $!dirty = True;
     }

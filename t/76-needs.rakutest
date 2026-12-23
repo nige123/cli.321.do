@@ -79,7 +79,7 @@ subtest 'restart with what it needs' => {
     ok $rd.receipt-file.e, 'and ends';
     my $m = Model.new(:$home);
     $m.scan;
-    $m.sel = $m.visible.first({ .id eq $rd.id }, :k) // 0;
+    $m.lens.at = $m.visible.first({ .id eq $rd.id }, :k) // 0;
     my @c = choices-for($m);
     is @c[0]<label>, 'Run it again with shell.run, acme/review', 'Mission Control offers it first' or diag @c.raku;
     is @c[0]<word>, '/restart --grant shell.run --skill acme/review', 'as the restart a person would type';

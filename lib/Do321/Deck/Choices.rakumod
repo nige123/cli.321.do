@@ -46,7 +46,7 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) is export
 #| something that only shows (act).  What a word sends is as careful as
 #| when it is typed: a stop or a run again still asks first.
 sub choices-for(Model $m --> List) is export {
-    return choices-for-an-agent($m) if $m.layout eq 'flow' && $m.on-agent ne '';
+    return choices-for-an-agent($m) if $m.layout eq 'flow' && $m.lens.is-on-an-agent;
     my $c = $m.selected;
     return (%( label => phrase('deck.start-an-agent-on-something'), type => '/start ' ),).List unless $c.defined;
     RunChoices.new(:$m, :$c).three;
@@ -55,15 +55,15 @@ sub choices-for(Model $m --> List) is export {
 #| In the flow, with the lens on an agent: its runs alone or everyone's,
 #| and something new for it.
 my sub choices-for-an-agent(Model $m --> List) {
-    my $who = $m.crew.first({ .name eq $m.on-agent });
-    my $n = $who.defined ?? $who.display !! $m.on-agent;
+    my $who = $m.crew.first({ .name eq $m.lens.agent });
+    my $n = $who.defined ?? $who.display !! $m.lens.agent;
     (
-        $m.only eq $m.on-agent
+        $m.lens.only eq $m.lens.agent
             ?? %( label => phrase('deck.every-agents-runs'), act => 'all' )
             !! %(label => phrase('deck.only-their-runs', agent => $n),
                 act => 'only'),
         %(label => phrase('deck.start-them-on-something', agent => $n),
-            type => "/start {$m.on-agent.lc} "),
+            type => "/start {$m.lens.agent.lc} "),
     ).List;
 }
 
@@ -74,7 +74,7 @@ my class RunChoices {
     has Crew $.c;
 
     method watch {
-        return %( label => phrase('deck.back-to-every-line'), act => 'unzoom' ) if $!m.zoom;
+        return %( label => phrase('deck.back-to-every-line'), act => 'unzoom' ) if $!m.lens.zoom;
         %(label => phrase('deck.watch-them-alone', agent => $!c.display),
             act => 'zoom');
     }
@@ -156,24 +156,24 @@ sub do-choice(Model $m, Int $n --> Bool) is export {
     .note(phrase('deck.log-choice', :$n, label => %c<label>)) with $m.log;
     with %c<type> {
         $m.mode = 'input';
-        $m.input = $_; $m.cursor = $_.chars;
+        $m.field.put($_);
         $m.tell($_ eq '' ?? phrase('deck.say-it-to', agent => $c.display) !! phrase('deck.say-what-it-should-do'));
         return True;
     }
     $m.mode = $back;
     with %c<word> { run-line($m, $_); return True }
     given %c<act> {
-        when 'zoom'     { $m.zoom = True; $m.tell(watching-it-alone($c)) }
-        when 'unzoom'   { $m.zoom = False }
+        when 'zoom'     { $m.lens.zoom = True; $m.tell(watching-it-alone($c)) }
+        when 'unzoom'   { $m.lens.zoom = False }
         when 'evidence' { show-evidence($m) }
         when 'force'    { do-action($m, 'force') }
         when 'only' {
-            $m.only = $m.on-agent;
-            flow-go($m, "agent:{$m.on-agent}");
-            $m.tell(phrase('deck.their-runs-alone', agent => $m.only));
+            $m.lens.only = $m.lens.agent;
+            flow-go($m, "agent:{$m.lens.agent}");
+            $m.tell(phrase('deck.their-runs-alone', agent => $m.lens.only));
         }
         when 'all'      {
-            $m.only = ''; flow-go($m, "agent:{$m.on-agent}"); $m.tell(phrase('deck.every-agents-runs-again'))
+            $m.lens.only = ''; flow-go($m, "agent:{$m.lens.agent}"); $m.tell(phrase('deck.every-agents-runs-again'))
         }
     }
     True;

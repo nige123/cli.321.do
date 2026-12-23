@@ -79,8 +79,8 @@ subtest 'the arrows walk the steps; the keys say what they do' => {
     ok $t.contains('for   find why duplicates'), 'and the dossier follows it';
     ok $t.contains('[enter] why each was taken') && $t.contains('[o] its report'), 'the footer says what the keys do here';
     handle-key($m, Key.new(name => 'enter'));
-    ok $m.sheet-job.defined, 'enter asks for why, as 321 operations dossier says it';
-    is $m.sheet-job[1], "--workspace $p operations dossier invoices/1", 'for the step under the lens';
+    ok $m.over.reading.defined, 'enter asks for why, as 321 operations dossier says it';
+    is $m.over.reading[1], "--workspace $p operations dossier invoices/1", 'for the step under the lens';
 };
 
 subtest 'a narrow screen, and a place with no operations' => {
