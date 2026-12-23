@@ -96,7 +96,7 @@ sub proc-cmdline(Int $pid --> Str) is export {
 #| process.  A recycled pid fails the start time; a reboot fails the boot.
 sub same-process(Int $pid, Int $start, Str $boot --> Bool) is export {
     return False if $pid <= 1;
-    return False if $boot ne '' && $boot ne boot-id();
+    return False if $boot ne '' and $boot ne boot-id();
     my %s = proc-stat($pid) // return False;
     %s<start> == $start && %s<state> ne 'Z';
 }
@@ -126,7 +126,7 @@ sub descendants(Int $root --> List) is export {
 my sub steps-below(Int $root, $pid, %parent) {
     my ($cur, $d) = ($pid, 0);
     my %seen;
-    while %parent{$cur}:exists && !%seen{$cur}++ {
+    while %parent{$cur}:exists and !%seen{$cur}++ {
         $d++;
         return $d if %parent{$cur} == $root;
         $cur = %parent{$cur};
@@ -248,7 +248,7 @@ sub read-owned(Str $path, Int :$max = 1_048_576, Bool :$private = True, Bool :$g
     my ($mode, $owner, $size) = stat-fields($st);
     return (Str, phrase('sys.it-is-not-a-regular-file')) if ($mode +& S-IFMT) != S-IFREG;
     return (Str, phrase('sys.it-is-owned-by-another-user')) if $owner != getuid();
-    return (Str, phrase('sys.others-may-read-or-write-it')) if $private && $mode +& 0o077;
+    return (Str, phrase('sys.others-may-read-or-write-it')) if $private and $mode +& 0o077;
     return (Str, phrase('sys.others-may-write-it')) if $mode +& ($group-ok ?? 0o002 !! 0o022);
     return (Str, phrase('sys.it-is-too-large')) if $size > $max;
     my $buf = Buf.new;
@@ -303,12 +303,12 @@ sub runtime-argv(--> List) is export {
     my $exe = $*EXECUTABLE;
     my $prog = $PROGRAM-AT-START;
     # a compiled entry: 321 itself, or one beside it
-    if $exe.basename ne 'rakupp' && $exe.basename ne 'raku' && $exe.basename ne 'rakudo' {
+    if $exe.basename ne 'rakupp' and $exe.basename ne 'raku' and $exe.basename ne 'rakudo' {
         my $sib = $exe.parent.add('321');
         return ($sib.Str,) if $sib.x;
         # a downloaded file keeps the name it was published under
         # (321-linux-x86_64): it is 321, wherever it is and whatever it is called
-        return ($exe.absolute,) if $exe.basename.starts-with('321') && $exe.absolute.IO.x;
+        return ($exe.absolute,) if $exe.basename.starts-with('321') and $exe.absolute.IO.x;
         return ('321',);
     }
     my $root = $prog.parent.parent;
@@ -319,7 +319,7 @@ sub runtime-argv(--> List) is export {
 sub mission-argv(--> List) is export {
     return (%*ENV<DO_321_MC_BIN>,) if %*ENV<DO_321_MC_BIN>;
     my $exe = $*EXECUTABLE;
-    return ($exe.Str,) if $exe.basename ne 'rakupp' && $exe.basename ne 'raku' && $exe.basename ne 'rakudo';
+    return ($exe.Str,) if $exe.basename ne 'rakupp' and $exe.basename ne 'raku' and $exe.basename ne 'rakudo';
     my $prog = $PROGRAM-AT-START;
     my $root = $prog.parent.parent;
     ($exe.Str, '-I', $root.add('lib').Str, $root.add('bin/321').Str);

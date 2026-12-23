@@ -21,7 +21,7 @@ sub handle-key(Model $m, Key $key, Int :$page = 10) is export {
     # the help, or an answer, is over the work until a key is pressed; that key does nothing else
     return if $m.over.put-one-away;
     # a long thought is written in the person's own editor
-    if $key.name eq 'ctrl-g' && $m.mode eq 'input' { $m.field.wants-the-editor = True; return }
+    if $key.name eq 'ctrl-g' and $m.mode eq 'input' { $m.field.wants-the-editor = True; return }
     return page-the-conversation($m.selected, $key, $page) if $key.name eq 'pgup' | 'pgdn';
     the-keys-of($m.mode).new(:$m, :$key, :$page).apply;
 }

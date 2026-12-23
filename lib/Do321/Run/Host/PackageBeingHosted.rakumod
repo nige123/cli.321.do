@@ -94,9 +94,9 @@ class PackageBeingHosted is export {
         # as issued, so the caller's word is filled in before the package is
         # judged, as the runtime does
         $!ws = $!workspace ne '' ?? $!workspace !! ((%!wp<workspace> // {})<path> // '').Str;
-        return phrase('host.no-such-workspace-directory', directory => $!ws) if $!ws ne '' && !$!ws.IO.d;
+        return phrase('host.no-such-workspace-directory', directory => $!ws) if $!ws ne '' and not $!ws.IO.d;
         $!ws = $!ws.IO.absolute.Str if $!ws ne '';
-        %!wp<workspace><path> = $!ws if $!ws ne '' && ((%!wp<workspace> // {})<path> // '') eq '';
+        %!wp<workspace><path> = $!ws if $!ws ne '' and ((%!wp<workspace> // {})<path> // '') eq '';
         my $problems = validate-work-package(%!wp);
         return phrase('host.it-is-not-a-work-package', file => $!file, why => $problems.Str) if $problems;
         $!id = %!wp<packageId>.Str;
@@ -122,7 +122,7 @@ class PackageBeingHosted is export {
         return phrase('host.it-could-not-be-read', file => $!continue, why => $!.message) if $!;
         my $p = try parse-json($!prev-bytes.decode);
         return phrase('host.it-is-not-a-run-receipt', file => $!continue)
-            unless $p ~~ Associative && ($p<schema> // '') eq SCHEMA-RUN-RECEIPT;
+            if $p !~~ Associative or ($p<schema> // '') ne SCHEMA-RUN-RECEIPT;
         if ($p<packageId> // '') ne $!id {
             return phrase('host.it-is-the-receipt-of-another-package',
                 file => $!continue, its-package => $p<packageId> // '',
@@ -137,14 +137,14 @@ class PackageBeingHosted is export {
     #| and, on the same harness, takes its session on.  Its budget is its own.
     method !read-the-receipt-it-follows(--> Str) {
         return phrase('host.give-continue-or-follows')
-            if $!continue ne '' && $!follows ne '';
+            if $!continue ne '' and $!follows ne '';
         return Str if $!follows eq '';
         return phrase('host.no-such-receipt-file', file => $!follows) unless $!follows.IO.f;
         $!after-bytes = try $!follows.IO.slurp(:bin);
         return phrase('host.it-could-not-be-read', file => $!follows, why => $!.message) if $!;
         my $p = try parse-json($!after-bytes.decode);
         return phrase('host.it-is-not-a-run-receipt', file => $!follows)
-            unless $p ~~ Associative && ($p<schema> // '') eq SCHEMA-RUN-RECEIPT;
+            if $p !~~ Associative or ($p<schema> // '') ne SCHEMA-RUN-RECEIPT;
         return phrase('host.it-is-the-receipt-of-this-same-package', file => $!follows)
             if ($p<packageId> // '') eq $!id;
         Str;
@@ -207,7 +207,7 @@ class PackageBeingHosted is export {
         %!told = $!ws ne ''
             ?? join-linked(%!wp, $!ws, :home($!home), :issuer(%!issuer), :unsigned($!unsigned // ''))
             !! %();
-        if %!told<step> && %!told<lines> {
+        if %!told<step> and %!told<lines> {
             write-atomic(dossier-file($!rd), encode-json-pretty(%( schema => 'dossier.v1', |%!told )) ~ "\n", :durable);
         }
         write-atomic(continued-file($!rd), $!prev-bytes.decode, :durable) if %!prev;

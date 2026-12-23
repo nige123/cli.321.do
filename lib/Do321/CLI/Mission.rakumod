@@ -54,7 +54,9 @@ sub is-a-form-of-tui(@rest --> Bool) {
 
 #| The words Hal goes out on in 'tui demo hal <request...>', or none.
 sub words-for-hal(@rest --> Str) {
-    return '' unless @rest > 3 && @rest[1] eq 'demo' && @rest[2] eq 'hal';
+    return '' unless @rest > 3;
+    return '' unless @rest[1] eq 'demo';
+    return '' unless @rest[2] eq 'hal';
     @rest[3 .. *].join(' ');
 }
 
@@ -77,7 +79,7 @@ sub cmd-tui(AskedOfMissionControl $asked, @rest, @argv --> Int) {
     my $demo = (@rest[1] // '') eq 'demo';
     my $hal = words-for-hal(@rest);
     my $story = $demo && !$hal ?? (@rest[2] // '') !! '';
-    return usage(phrase('mission.not-a-story-of-the-demo', word => $story)) if $story && !the-demo-tells($story);
+    return usage(phrase('mission.not-a-story-of-the-demo', word => $story)) if $story and not the-demo-tells($story);
     return cmd-runs($asked) if $asked.wants-a-record;
     return usage(phrase('mission.the-screen-runs-on-linux-for-now')) unless screen-supported();
     return open-the-screen(:$welcome, :$demo, :$story, :$hal) if screen-allowed(@argv);
@@ -94,7 +96,7 @@ sub mc-main(@argv --> Int) is export {
 
     return mc-with-no-word($asked, @argv) unless @rest;
     return usage(phrase('mission.hosted-runs-are-on-linux-for-now'))
-        if @rest[0] eq 'start' | 'restart' | 'host' && !screen-supported();
+        if @rest[0] eq 'start' | 'restart' | 'host' and not screen-supported();
     given @rest[0] {
         when 'help' | '-h' | '--help' { print help-text(); return EXIT-OK }
         when 'tui'    { return cmd-tui($asked, @rest, @argv) }

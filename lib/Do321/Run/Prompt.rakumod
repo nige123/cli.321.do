@@ -20,7 +20,8 @@ use Do321::Words;
 sub with-needs(Str $schema --> Str) is export {
     return $schema if $schema eq '';
     my $d = try parse-json($schema);
-    return $schema unless $d ~~ Associative && ($d<type> // '') eq 'object';
+    return $schema unless $d ~~ Associative;
+    return $schema unless ($d<type> // '') eq 'object';
     return $schema unless $d<properties> ~~ Associative;
     return $schema if $d<properties><needs>:exists;
     my %list = type => 'array', items => %( type => 'string' );
@@ -168,7 +169,7 @@ my sub what-the-task-allows(%a --> Str) {
     my @may = @(%a<may> // []);
     my @may-not = @(%a<mayNot> // []);
     my @approval = @(%a<approvalRequired> // []);
-    return '' unless @may || @may-not || @approval;
+    return '' if not @may and not @may-not and not @approval;
     my $b = phrase('prompt.authority-for-this-task');
     for @may -> %g {
         $b ~= the-task-may(%g<capability>, %g<scope>);

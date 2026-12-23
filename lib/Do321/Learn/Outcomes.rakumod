@@ -17,7 +17,7 @@ sub outcomes-file(IO::Path $home --> IO::Path) is export { $home.add('learn').ad
 #| more, since what it was told is the issuer's to know.  A run already
 #| noted is left as it was.
 sub record-place(IO::Path $home, Str $run-id, Str :$agent = '', Str :$workspace = '') is export {
-    return if $run-id eq '' || (runs-applied($home){$run-id}:exists);
+    return if $run-id eq '' or (runs-applied($home){$run-id}:exists);
     my $place = place-of($workspace);
     return if $place eq '';
     private-dir($home);
@@ -58,9 +58,9 @@ sub run-issuer-kind(IO::Path $home, Str $run-id --> Str) is export {
 sub record-outcome(IO::Path $home, Str $run-id, Str $outcome, Str :$note = '', Str :$by = '',
                    :@steers, :$answered, :$steered, Str :$cause = '', :%judge --> Hash) is export {
     die phrase('learning.not-a-cause-of-an-outcome', causes => CAUSES.join(', '), :$cause)
-        if $cause ne '' && !($cause (elem) CAUSES);
+        if $cause ne '' and not ($cause (elem) CAUSES);
     die phrase('learning.not-a-kind-of-judge', judges => JUDGES.join(', '), kind => %judge<kind>)
-        if (%judge<kind> // '') ne '' && !(%judge<kind> (elem) JUDGES);
+        if (%judge<kind> // '') ne '' and not (%judge<kind> (elem) JUDGES);
     private-dir($home);
     private-dir($home.add('learn'));
     my %o =

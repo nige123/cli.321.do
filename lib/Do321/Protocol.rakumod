@@ -245,7 +245,7 @@ sub on-path(Str $name --> IO::Path) is export {
 my sub executable-in(IO::Path $d, @names) {
     for @names -> $n {
         my $f = $d.add($n);
-        return $f if $f.f && ($*DISTRO.is-win || $f.x);
+        return $f if $f.f and ($*DISTRO.is-win || $f.x);
     }
     Nil;
 }
@@ -270,7 +270,7 @@ sub within(IO::Path $inner, IO::Path $outer --> Bool) is export {
 sub mkdir-p(IO::Path $dir, Bool :$win = $*DISTRO.is-win --> IO::Path) is export {
     return $dir if $dir.d;
     my $parent = $dir.parent;
-    mkdir-p($parent, :$win) unless $parent.d || $parent.Str eq $dir.Str;
+    mkdir-p($parent, :$win) if not $parent.d and $parent.Str ne $dir.Str;
     my $one = $win ?? $dir.absolute.trans('/' => '\\').IO !! $dir;
     $one.mkdir unless $dir.d;
     $dir;
@@ -282,7 +282,7 @@ sub mkdir-p(IO::Path $dir, Bool :$win = $*DISTRO.is-win --> IO::Path) is export 
 sub mkdir-private(IO::Path $dir --> IO::Path) is export {
     return $dir if $dir.d;
     my $parent = $dir.parent;
-    mkdir-private($parent) unless $parent.d || $parent.Str eq $dir.Str;
+    mkdir-private($parent) if not $parent.d and $parent.Str ne $dir.Str;
     mkdir-p($dir);
     try $dir.chmod(0o700);
     $dir;
@@ -325,7 +325,7 @@ sub parse-agent-id(Str $s --> AgentID) is export {
     my ($dom, $name) = $s.substr(0, $i), $s.substr($i + 1);
     protocol-error(phrase('protocol.agent-name-must-be-short-and-plain', :$name)) unless is-agent-name($name);
     protocol-error(phrase('protocol.the-publisher-is-no-domain-name', publisher => $dom))
-        unless $dom eq LOCAL-DOMAIN || is-domain($dom);
+        if $dom ne LOCAL-DOMAIN and not is-domain($dom);
     AgentID.new(:domain($dom), :$name);
 }
 
@@ -374,7 +374,7 @@ sub parse-duration(Str $s --> Numeric) is export {
         $rest ~~ m:P5/^([0-9]*(?:\.[0-9]*)?)(ns|us|µs|μs|ms|s|m|h)/
             or protocol-error(phrase('protocol.invalid-duration', duration => $s));
         my ($num, $unit) = $0.Str, $1.Str;
-        protocol-error(phrase('protocol.invalid-duration', duration => $s)) if $num eq '' || $num eq '.';
+        protocol-error(phrase('protocol.invalid-duration', duration => $s)) if $num eq '' or $num eq '.';
         $total += $num.Numeric * %unit{$unit};
         $rest = $rest.substr($/.chars);
     }
@@ -424,7 +424,7 @@ class Problems is export {
     #| A field that must be there, as words.  Whatever arrived is taken:
     #| a field missing, empty or not words is a finding, never a crash.
     method require(Str $path, $value --> Bool) {
-        return True if $value ~~ Str && $value.defined && $value.trim ne '';
+        return True if $value ~~ Str and $value.defined and $value.trim ne '';
         self.add($path, $value.defined && $value !~~ Str
             ?? phrase('protocol.must-be-a-string')
             !! phrase('protocol.is-required'));
@@ -452,9 +452,9 @@ class Problems is export {
 #| A path inside a package or workspace: relative, no backslashes, no "."
 #| or ".." segments, no absolute prefix.
 sub safe-rel-path(Str $p --> Bool) is export {
-    return False if $p eq '' || $p.starts-with('/') || $p.starts-with('\\') || $p.contains('\\');
+    return False if $p eq '' or $p.starts-with('/') or $p.starts-with('\\') or $p.contains('\\');
     for $p.split('/') -> $seg {
-        return False if $seg eq '' || $seg eq '.' || $seg eq '..';
+        return False if $seg eq '' or $seg eq '.' or $seg eq '..';
     }
     True;
 }
@@ -518,18 +518,18 @@ sub validate-agent-manifest(%m --> Problems) is export {
 my sub check-manifest-identity(Problems $c, %m) {
     my $id = try parse-agent-id(%m<id>);
     $c.add('id', $!.message) if $!;
-    if $c.require('name', %m<name>) && !is-agent-name(%m<name>) {
+    if $c.require('name', %m<name>) and not is-agent-name(%m<name>) {
         $c.add('name', phrase('protocol.must-be-a-short-plain-name'));
     }
-    if $id && $id.name ne %m<name> {
+    if $id and $id.name ne %m<name> {
         $c.add('name', phrase('protocol.must-equal-the-name-in-the-id', name => $id.name));
     }
     $c.require('displayName', %m<displayName>);
-    if $c.require('version', %m<version>) && !is-version(%m<version>) {
+    if $c.require('version', %m<version>) and not is-version(%m<version>) {
         $c.add('version', phrase('protocol.must-be-a-semantic-version'));
     }
     check-manifest-publisher($c, %m, $id) if $id;
-    $c.add('licence', phrase('protocol.needs-spdx-or-url')) if %m<licence><spdx> eq '' && %m<licence><url> eq '';
+    $c.add('licence', phrase('protocol.needs-spdx-or-url')) if %m<licence><spdx> eq '' and %m<licence><url> eq '';
     $c.require('identity.role', %m<identity><role>);
 }
 
@@ -537,7 +537,7 @@ my sub check-manifest-identity(Problems $c, %m) {
 my sub check-manifest-publisher(Problems $c, %m, $id) {
     if $id.is-local {
         $c.add('publisher.domain', phrase('protocol.a-local-package-claims-no-publisher'))
-            if %m<publisher><domain> ne '' && %m<publisher><domain> ne LOCAL-DOMAIN;
+            if %m<publisher><domain> ne '' and %m<publisher><domain> ne LOCAL-DOMAIN;
     }
     elsif %m<publisher><domain> ne $id.domain {
         $c.add('publisher.domain', phrase('protocol.must-equal-the-publisher-in-the-id', domain => $id.domain));
@@ -586,14 +586,15 @@ my sub check-manifest-delegates(Problems $c, %d) {
         $c.add("delegates.$k", phrase('protocol.must-be-at-least-one')) if %d{$k}.defined && %d{$k} < 1
     }
     $c.add('delegates.maxRetries', phrase('protocol.must-not-be-negative'))
-        if %d<maxRetries>.defined && %d<maxRetries> < 0;
+        if %d<maxRetries>.defined and %d<maxRetries> < 0;
 }
 
 my sub check-manifest-placement-and-output(Problems $c, %m) {
     my @allowed = @(%m<placement><allowed> // []);
     $c.add('placement.allowed', phrase('protocol.at-least-one-placement')) unless @allowed;
     $c.vocab('placement.allowed', @allowed, (PLACEMENT-CLIENT, PLACEMENT-SERVER));
-    if $c.require('outputSchemas.default', %m<outputSchemas><default>) && !safe-rel-path(%m<outputSchemas><default>) {
+    my $default-schema = %m<outputSchemas><default>;
+    if $c.require('outputSchemas.default', $default-schema) and not safe-rel-path($default-schema) {
         $c.add('outputSchemas.default', phrase('protocol.must-be-a-safe-relative-path'));
     }
     for (%m<outputSchemas><byProcedure> // {}).kv -> $name, $file {
@@ -610,7 +611,7 @@ my sub check-manifest-procedures(Problems $c, %m) {
     for @(%m<procedures> // []).kv -> $i, %p {
         my $path = "procedures[$i]";
         $c.add("$path.name", phrase('protocol.duplicate-procedure-name', name => %p<name>))
-            if $c.require("$path.name", %p<name>) && %seen{%p<name>}++;
+            if $c.require("$path.name", %p<name>) and %seen{%p<name>}++;
         check-manifest-procedure($c, $path, %p, @caps);
     }
 }
@@ -619,7 +620,7 @@ my sub check-manifest-procedure(Problems $c, Str $path, %p, @caps) {
     if %p<matches><objectiveRegex> eq '' {
         $c.add("$path.matches", phrase('protocol.objective-regex-is-required'));
     }
-    elsif !regex-compiles(%p<matches><objectiveRegex>) {
+    elsif not regex-compiles(%p<matches><objectiveRegex>) {
         $c.add("$path.matches.objectiveRegex", phrase('protocol.does-not-compile'));
     }
     $c.vocab("$path.requires", @(%p<requires> // []), @caps);
@@ -646,13 +647,13 @@ sub validate-work-package(%w --> Problems) is export {
 #| Which package this is, who issued it and when, and what it refers to.
 my sub check-package-envelope(Problems $c, %w) {
     $c.add('packageId', phrase('protocol.must-be-a-ulid'))
-        if $c.require('packageId', %w<packageId>) && !is-ulid(%w<packageId>);
+        if $c.require('packageId', %w<packageId>) and not is-ulid(%w<packageId>);
     $c.require('issuer.kind', %w<issuer><kind>);
     $c.require('issuer.id', %w<issuer><id>);
     $c.timestamp('issuedAt', %w<issuedAt>, True);
     $c.timestamp('expiresAt', %w<expiresAt>, False);
     $c.add('supersedesPackageId', phrase('protocol.must-be-a-ulid'))
-        if %w<supersedesPackageId> ne '' && !is-ulid(%w<supersedesPackageId>);
+        if %w<supersedesPackageId> ne '' and not is-ulid(%w<supersedesPackageId>);
     for @(%w<correlation><refs> // []).kv -> $i, %r {
         $c.require("correlation.refs[$i].kind", %r<kind>);
         $c.require("correlation.refs[$i].id", %r<id>);
@@ -666,14 +667,14 @@ my sub check-package-agent-and-workspace(Problems $c, %w) {
         $c.add('agent.id', $!.message) if $!;
     }
     $c.add('agent.version', phrase('protocol.must-be-a-semantic-version'))
-        if %w<agent><version> ne '' && !is-version(%w<agent><version>);
+        if %w<agent><version> ne '' and not is-version(%w<agent><version>);
     $c.add('agent.digest', phrase('protocol.must-be-a-sha256-digest'))
-        if %w<agent><digest> ne '' && !is-digest(%w<agent><digest>);
+        if %w<agent><digest> ne '' and not is-digest(%w<agent><digest>);
     $c.one-of('placement', %w<placement>, PLACEMENT-CLIENT, PLACEMENT-SERVER, PLACEMENT-EITHER);
     $c.one-of('workspace.kind', %w<workspace><kind>, 'git', 'none');
     $c.one-of('workspace.ownership', %w<workspace><ownership>, 'caller', 'runtime');
     $c.add('workspace.path', phrase('protocol.is-required-for-a-git-workspace'))
-        if %w<workspace><kind> eq 'git' && %w<workspace><path> eq '';
+        if %w<workspace><kind> eq 'git' and %w<workspace><path> eq '';
     $c.require('objective', %w<objective>);
 }
 
@@ -701,7 +702,7 @@ my sub carries-credentials($url --> Bool) {
 
 my sub check-package-context-and-completion(Problems $c, %w) {
     for @(%w<context><attachments> // []).kv -> $i, %a { $c.require("context.attachments[$i].name", %a<name>) }
-    if !%w<completion><conditions>.defined {
+    unless %w<completion><conditions>.defined {
         $c.add('completion.conditions', phrase('protocol.is-required-though-it-may-be-empty'));
     }
     for @(%w<completion><conditions> // []).kv -> $i, $cond { $c.require("completion.conditions[$i]", $cond) }
@@ -710,7 +711,7 @@ my sub check-package-context-and-completion(Problems $c, %w) {
 
 #| What is granted, what may be passed on, and to whom.
 my sub check-package-capabilities(Problems $c, %w) {
-    if !%w<capabilities><granted>.defined {
+    unless %w<capabilities><granted>.defined {
         $c.add('capabilities.granted', phrase('protocol.is-required-though-it-may-be-empty'));
     }
     $c.vocab('capabilities.granted', @(%w<capabilities><granted> // []), capabilities());
@@ -722,7 +723,7 @@ my sub check-package-limits(Problems $c, %l) {
     $c.add('capabilities.limits.maxUsd', phrase('protocol.must-not-be-negative')) if (%l<maxUsd> // 0) < 0;
     $c.add('capabilities.limits.maxTurns', phrase('protocol.must-not-be-negative')) if (%l<maxTurns> // 0) < 0;
     $c.add('capabilities.limits.timeout', phrase('protocol.must-be-a-go-duration'))
-        if (%l<timeout> // '') ne '' && !is-duration(%l<timeout>);
+        if (%l<timeout> // '') ne '' and not is-duration(%l<timeout>);
     $c.one-of('capabilities.limits.network', %l<network>, NETWORK-NONE, NETWORK-PROVIDER-ONLY, NETWORK-OPEN)
         if (%l<network> // '') ne '';
 }
@@ -741,7 +742,7 @@ my sub check-package-approval(Problems $c, %a) {
 #| The hash an approval carries is a digest, and the canonical hash of
 #| the parameters it carries.
 my sub check-params-hash(Problems $c, %a) {
-    if !is-digest(%a<paramsHash>) {
+    if not is-digest(%a<paramsHash>) {
         $c.add('approval.paramsHash', phrase('protocol.must-be-a-sha256-digest'));
     }
     elsif params-hash(%a<params>) ne %a<paramsHash> {
@@ -755,7 +756,7 @@ my sub check-approved-proposal(Problems $c, %a, %p) {
         $c.add('approval.proposal.' ~ $pr.path, $pr.message);
     }
     my $want = (%a<params> // {})<proposalDigest>;
-    if $want ~~ Str && $want ne '' && $want ne %p<proposalDigest> {
+    if $want ~~ Str and $want ne '' and $want ne %p<proposalDigest> {
         $c.add('approval.proposal.proposalDigest', phrase('protocol.not-the-digest-the-approval-names'));
     }
 }
@@ -767,7 +768,7 @@ sub validate-work-directive(%d --> Problems) is export {
     $c.schema('schema', %d<schema>, SCHEMA-WORK-DIRECTIVE);
     $c.require('directiveId', %d<directiveId>);
     $c.add('packageId', phrase('protocol.must-be-a-ulid'))
-        if $c.require('packageId', %d<packageId>) && !is-ulid(%d<packageId>);
+        if $c.require('packageId', %d<packageId>) and not is-ulid(%d<packageId>);
     $c.add('seq', phrase('protocol.must-be-a-positive-integer')) if %d<seq> < 1;
     $c.require('issuer.kind', %d<issuer><kind>);
     $c.require('issuer.id', %d<issuer><id>);
@@ -800,39 +801,46 @@ sub validate-run-receipt(%r --> Problems) is export {
     $c.schema('schema', %r<schema>, SCHEMA-RUN-RECEIPT);
     $c.require('receiptId', %r<receiptId>);
     $c.add('packageId', phrase('protocol.must-be-a-ulid'))
-        if $c.require('packageId', %r<packageId>) && !is-ulid(%r<packageId>);
+        if $c.require('packageId', %r<packageId>) and not is-ulid(%r<packageId>);
     $c.require('runId', %r<runId>);
     if $c.require('agent.id', %r<agent><id>) {
         try parse-agent-id(%r<agent><id>);
         $c.add('agent.id', $!.message) if $!;
     }
     my $not-a-digest = phrase('protocol.must-be-a-sha256-digest');
-    $c.add('agent.digest', $not-a-digest) if %r<agent><digest> ne '' && !is-digest(%r<agent><digest>);
+    $c.add('agent.digest', $not-a-digest) if %r<agent><digest> ne '' and not is-digest(%r<agent><digest>);
     $c.require('harness.adapter', %r<harness><adapter>);
     $c.add('packageDigest', $not-a-digest)
-        if $c.require('packageDigest', %r<packageDigest>) && !is-digest(%r<packageDigest>);
+        if $c.require('packageDigest', %r<packageDigest>) and not is-digest(%r<packageDigest>);
     $c.add('conditionsDigest', $not-a-digest)
-        if $c.require('conditionsDigest', %r<conditionsDigest>) && !is-digest(%r<conditionsDigest>);
+        if $c.require('conditionsDigest', %r<conditionsDigest>) and not is-digest(%r<conditionsDigest>);
     with %r<continues> -> %cn {
         $c.require('continues.runId', %cn<runId>);
         $c.require('continues.receiptId', %cn<receiptId>);
         $c.add('continues.receiptDigest', $not-a-digest)
-            if $c.require('continues.receiptDigest', %cn<receiptDigest>) && !is-digest(%cn<receiptDigest>);
+            if $c.require('continues.receiptDigest', %cn<receiptDigest>) and not is-digest(%cn<receiptDigest>);
     }
     $c.timestamp('startedAt', %r<startedAt>, True);
     $c.timestamp('endedAt', %r<endedAt>, True);
     $c.one-of('status', %r<status>,
         STATUS-COMPLETED, STATUS-NO-CHANGE, STATUS-BLOCKED, STATUS-FAILED, STATUS-STOPPED, STATUS-DENIED);
     $c.add('conditions', phrase('protocol.is-required-though-it-may-be-empty')) unless %r<conditions>.defined;
-    $c.add('directives', phrase('protocol.the-three-directive-lists-are-required'))
-        unless %r<directives><received>.defined && %r<directives><applied>.defined && %r<directives><rejected>.defined;
-    $c.add('denied', phrase('protocol.is-required-when-denied')) if %r<status> eq STATUS-DENIED && !%r<denied>.defined;
-    $c.add('stop', phrase('protocol.is-required-when-stopped')) if %r<status> eq STATUS-STOPPED && !%r<stop>.defined;
+    my @lists-missing = <received applied rejected>.grep({ not %r<directives>{$_}.defined });
+    $c.add('directives', phrase('protocol.the-three-directive-lists-are-required')) if @lists-missing;
+    check-receipt-ending($c, %r);
     $c.add('receiptDigest', phrase('protocol.not-the-digest-of-the-receipt'))
-        if $c.require('receiptDigest', %r<receiptDigest>) && receipt-digest(%r) ne %r<receiptDigest>;
+        if $c.require('receiptDigest', %r<receiptDigest>) and receipt-digest(%r) ne %r<receiptDigest>;
     check-receipt-plan($c, $_) with %r<plan>;
     check-receipt-signature($c, $_) with %r<signature>;
     $c;
+}
+
+#| A run that was denied says what denied it, and one that was stopped says what stopped it.
+my sub check-receipt-ending(Problems $c, %r) {
+    $c.add('denied', phrase('protocol.is-required-when-denied'))
+        if %r<status> eq STATUS-DENIED and not %r<denied>.defined;
+    $c.add('stop', phrase('protocol.is-required-when-stopped'))
+        if %r<status> eq STATUS-STOPPED and not %r<stop>.defined;
 }
 
 #| A plan, when the run was pinned to one, names its harness and is under its own digest.
@@ -840,11 +848,11 @@ my sub check-receipt-plan(Problems $c, %p) {
     $c.schema('plan.schema', %p<schema>, 'execution-plan.v1');
     $c.require('plan.harness', %p<harness>);
     $c.add('plan.planDigest', phrase('protocol.must-be-a-sha256-digest'))
-        if $c.require('plan.planDigest', %p<planDigest>) && !is-digest(%p<planDigest>);
+        if $c.require('plan.planDigest', %p<planDigest>) and not is-digest(%p<planDigest>);
     $c.add('plan.effort', phrase('protocol.must-be-an-effort'))
-        if (%p<effort> // '') ne '' && (%p<effort> // '') ne 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+        if (%p<effort> // '') ne '' and (%p<effort> // '') ne 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     $c.add('plan.tier', phrase('protocol.must-be-a-tier'))
-        if (%p<tier> // '') ne '' && (%p<tier> // '') ne 'small' | 'medium' | 'large';
+        if (%p<tier> // '') ne '' and (%p<tier> // '') ne 'small' | 'medium' | 'large';
 }
 
 #| A signature, when there is one, has a shape; whether it verifies needs a
@@ -852,7 +860,7 @@ my sub check-receipt-plan(Problems $c, %p) {
 my sub check-receipt-signature(Problems $c, %s) {
     $c.require('signature.keyId', %s<keyId>);
     $c.add('signature.algorithm', phrase('protocol.must-be-ed25519'))
-        if $c.require('signature.algorithm', %s<algorithm>) && %s<algorithm> ne 'ed25519';
+        if $c.require('signature.algorithm', %s<algorithm>) and %s<algorithm> ne 'ed25519';
     $c.require('signature.value', %s<value>);
 }
 
@@ -861,7 +869,7 @@ sub validate-deployment-proposal(%p --> Problems) is export {
     my $c = Problems.new;
     $c.schema('schema', %p<schema>, SCHEMA-DEPLOYMENT-PROPOSAL);
     $c.add('proposalId', phrase('protocol.must-be-a-ulid'))
-        if $c.require('proposalId', %p<proposalId>) && !is-ulid(%p<proposalId>);
+        if $c.require('proposalId', %p<proposalId>) and not is-ulid(%p<proposalId>);
     $c.require('packageId', %p<packageId>);
     $c.require('agent.id', %p<agent><id>);
     $c.require('operation', %p<operation>);
@@ -871,10 +879,10 @@ sub validate-deployment-proposal(%p --> Problems) is export {
         $c.require('service', %p<service>);
         $c.require('target', %p<target>);
         my $sha = (%p<revision> // {})<sha>;
-        $c.add('revision.sha', phrase('protocol.a-planned-proposal-binds-a-revision')) unless $sha ~~ Str && $sha ne '';
+        $c.add('revision.sha', phrase('protocol.a-planned-proposal-binds-a-revision')) if $sha !~~ Str or $sha eq '';
         my $d = (%p<manifest> // {})<digest>;
         $c.add('manifest.digest', phrase('protocol.a-planned-proposal-binds-the-manifest'))
-            unless $d ~~ Str && $d ne '';
+            if $d !~~ Str or $d eq '';
     }
     $c.add('unperformed', phrase('protocol.is-required-empty-when-all-was-checked')) unless %p<unperformed>.defined;
     $c.add('blockers', phrase('protocol.is-required')) unless %p<blockers>.defined;

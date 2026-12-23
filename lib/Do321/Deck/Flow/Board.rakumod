@@ -71,7 +71,8 @@ my class Board {
 
     #| A group that would run past the right edge starts a new row.
     method wrap-before(Int $c, Int $wide --> Int) {
-        return $c unless $c + $wide > $!right && $c > $!x0 + 1;
+        return $c unless $c + $wide > $!right;
+        return $c unless $c > $!x0 + 1;
         $!r++;
         $!x0 + 1;
     }

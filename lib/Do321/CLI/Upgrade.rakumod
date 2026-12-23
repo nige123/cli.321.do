@@ -203,7 +203,7 @@ my sub move-the-link(IO::Path $tmp, Str :$version, Str :$current, IO::Path :$com
     my $ln = run 'ln', '-s', ($command.parent.Str eq $dir.Str ?? $now.basename !! $now.Str), $link.Str, :err;
     $ln.err.slurp(:close);
     fail-with(phrase('upgrade.the-link-could-not-be-moved', :$command, :$now, :$current))
-        unless $ln.exitcode == 0 && $link.rename($command);
+        if $ln.exitcode != 0 or not $link.rename($command);
     ($now, $file);
 }
 

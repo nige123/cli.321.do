@@ -127,7 +127,7 @@ my sub receipt-verify(Env $env, Global $g, @rest --> Int) {
     with $not-taken { return usage-error($env, 'receipt', $_) }
     without $file { return usage-error($env, 'receipt', phrase('receipt.which-file-to-verify')) }
     my $r = try parse-json($file.IO.slurp);
-    if $! || $r !~~ Associative {
+    if $! or $r !~~ Associative {
         $env.stderr.say(phrase('receipt.it-is-not-a-receipt',
             :$file, why => $!.message // phrase('receipt.not-a-json-object')));
         $env.stderr.say(next-text(phrase('receipt.the-last-runs-are-listed-under'), '321 status'));

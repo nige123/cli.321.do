@@ -33,7 +33,7 @@ sub operations-command($env, Str $place, @args, Bool :$json = False, Bool :$brie
                 word => $sub), phrase('operations.command.see-what-each-does'),
             '321 help operations');
     }
-    if $place eq '' && $sub ne 'list' | 'wake' {
+    if $place eq '' and $sub ne 'list' | 'wake' {
         return $o.fail('operations', phrase('operations.command.no-repository-for-an-operation'),
             phrase('operations.command.work-from-inside-or-name-it'), '321 --workspace <repo> operations');
     }
@@ -145,7 +145,7 @@ my sub use-cmd(Out $o, Str $place, @a --> Int) {
     return $o.fail('operations use', phrase('operations.command.a-report-is-not-put-in-use', address => %r<address>))
         if %r<kind> eq 'report';
     set-current($place, %r<operation><name>, %r<step> ?? %r<step><n>.Int !! 0);
-    if $o.brief || $o.json { $o.say(%r<address>); return 0 }
+    if $o.brief or $o.json { $o.say(%r<address>); return 0 }
     my $rel = %r<kind> eq 'step'
         ?? phrase('operations.command.a-report-on-it')
         !! phrase('operations.command.a-step-on-it');

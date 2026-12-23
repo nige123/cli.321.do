@@ -54,8 +54,8 @@ sub colour-sgr(Str $name --> Str) is export {
             !! '7';
     }
     my @s = %SHADE{$name} // return '';
-    return rgb(@s[0], 38) if $depth == 24 && @s[0] ne '';
-    return "38;5;{@s[1]}" if $depth >= 8 && @s[1] ne '';
+    return rgb(@s[0], 38) if $depth == 24 and @s[0] ne '';
+    return "38;5;{@s[1]}" if $depth >= 8 and @s[1] ne '';
     @s[2];
 }
 

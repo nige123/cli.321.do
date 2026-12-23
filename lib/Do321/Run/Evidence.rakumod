@@ -29,7 +29,7 @@ constant SCHEMA-RUN-EVIDENCE is export = '321.run-evidence.v1';
 #| judge that says what it is (`kind`) is taken at its word, and an
 #| outcome that does not say is said not to.
 sub judge-kind(%o --> Str) is export {
-    return %o<judge><kind>.Str if %o<judge> ~~ Associative && (%o<judge><kind> // '') ne '';
+    return %o<judge><kind>.Str if %o<judge> ~~ Associative and (%o<judge><kind> // '') ne '';
     return 'evidence' if (%o<by> // '') eq 'EVIDENCE';
     # a name alone says nothing of who is behind it: never read as a person
     'judge not said';
@@ -77,10 +77,10 @@ my sub lessons-proposed-by($rd, Str $place --> List) {
 sub signature-state(%r, IO::Path $home --> Hash) is export {
     return %( state => 'none' ) unless %r;
     my $sig = %r<signature>;
-    return %( state => 'unsigned' ) unless $sig ~~ Associative && ($sig<value> // '') ne '';
+    return %( state => 'unsigned' ) if $sig !~~ Associative or ($sig<value> // '') eq '';
     my $k = try load-key($home);
     return %( state => 'signed-elsewhere', keyId => ($sig<keyId> // '').Str )
-        unless $k && ($k<keyId> // '') eq ($sig<keyId> // '');
+        if not $k or ($k<keyId> // '') ne ($sig<keyId> // '');
     my $ok = try verify-receipt(%r, $k<publicKey>);
     return %( state => 'verified', keyId => $ok.Str ) if $ok.defined;
     %(
@@ -250,9 +250,9 @@ my sub not-established-rows(%e, %r, @checks, @bound) {
     my @open;
     @open.push(('outcome', phrase('run.evidence.nobody-has-said-whether-it-did-it'), 'wait')) unless %e<outcome>;
     @open.push(('tests', phrase('run.evidence.no-test-result-is-recorded'), 'dim'))
-        unless @checks.first({ .[0].contains('test') }) || @bound.first({ (.<result> // '') ne 'not_run' });
+        if not @checks.first({ .[0].contains('test') }) and not @bound.first({ (.<result> // '') ne 'not_run' });
     @open.push(('conditions', phrase('run.evidence.the-agents-answers-unchecked'), 'wait'))
-        if @(%r<conditions> // []) && !@bound.first({ (.<condition> // 0) > 0 && (.<result> // '') ne 'not_run' });
+        if @(%r<conditions> // []) and not @bound.first({ (.<condition> // 0) > 0 && (.<result> // '') ne 'not_run' });
     @open;
 }
 

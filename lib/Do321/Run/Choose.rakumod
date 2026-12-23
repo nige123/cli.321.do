@@ -93,7 +93,8 @@ sub read-project-pins(Str $root --> Hash) is export {
     return %() if $root eq '';
     my $f = project-pins-file($root);
     my $d = $f.f ?? (try parse-json($f.slurp)) !! Any;
-    return %() unless $d ~~ Associative && ($d<schema> // '') eq SCHEMA-PROJECT-PINS;
+    return %() unless $d ~~ Associative;
+    return %() unless ($d<schema> // '') eq SCHEMA-PROJECT-PINS;
     %(
         agents => %(($d<agents> // {}) ~~ Associative ?? $d<agents> !! {}),
         skills => %(($d<skills> // {}) ~~ Associative ?? $d<skills> !! {})

@@ -41,7 +41,8 @@ my constant OFF   = "\e[0m";
 #| The one place ink is applied.  Without colour the text is returned as
 #| it stands, so the words are identical on both sides of the switch.
 sub ink(Str $text, Str $with, Bool :$colour --> Str) is export {
-    return $text unless $colour && $text ne '';
+    return $text unless $colour;
+    return $text if $text eq '';
     my $code = do given $with {
         when 'brand' { colour-code('blue') }
         when 'bold'  { BOLD }
@@ -313,7 +314,7 @@ my class Columns {
     method lay-cell($cell, Int $i, Bool :$head --> Str) {
         my $text = $head ?? ($cell // '').Str !! cell-text($cell, :$!utf8);
         my $fits = @!span[$i] - (self.is-last($i) ?? 0 !! 2);
-        $text = $text.substr(0, $fits - 1) ~ ($!utf8 ?? '…' !! '.') if $text.chars > $fits && $fits > 1;
+        $text = $text.substr(0, $fits - 1) ~ ($!utf8 ?? '…' !! '.') if $text.chars > $fits and $fits > 1;
         my $shown = $head ?? ink($text, 'dim', :$!colour) !! ink($text, cell-ink($cell), :$!colour);
         $shown ~ ' ' x max(0, @!span[$i] - $text.chars);
     }
@@ -390,7 +391,7 @@ sub screen-lines(Screen $s,
         @out.append(block-lines($b, $width, :$colour, :$utf8));
     }
 
-    if $s.next || $s.then {
+    if $s.next or $s.then {
         @out.push('');
         @out.append(step-lines('next:', $_, $width, :$colour)) for $s.next;
         @out.append(step-lines('then:', $_, $width, :$colour)) with $s.then;
@@ -453,7 +454,7 @@ sub bar-line(Str $stage, Int $done, Int $total, Duration $elapsed,
     my $line = "  $stage  " ~ ink($bar, 'brand', :$colour) ~ "  $done/$total  {took($elapsed)}";
     # the detail is the first thing to go: a name cut in half says less
     # than no name at all
-    $line ~= "  $detail" if $detail ne '' && $plain.chars + 2 + $detail.chars <= $width;
+    $line ~= "  $detail" if $detail ne '' and $plain.chars + 2 + $detail.chars <= $width;
     $line;
 }
 
@@ -498,11 +499,12 @@ class Live is export {
         elsif $!record { $!handle.say($line.subst(/<[\t\n]>/, ' ', :g)) }
     }
     method record-line(*@fields) {
-        return unless $!record && !$!live;
+        return unless $!record;
+        return if $!live;
         $!handle.say(@fields.map({ .Str.subst(/<[\t\n]>/, ' ', :g) }).join("\t"));
     }
     method wipe() {
-        return if $!wiped || !$!live;
+        return if $!wiped or not $!live;
         $!handle.print("\r\e[2K");
         $!handle.flush;
         $!wiped = True;

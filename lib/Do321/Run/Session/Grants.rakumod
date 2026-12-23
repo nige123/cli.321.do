@@ -43,7 +43,7 @@ class Grants is export {
         return Refusal.because(phrase('session.required-capabilities-are-not-granted'),
             [phrase('session.the-capabilities-missing', capabilities => @missing.join(', '))]) if @missing;
         return Refusal.because(phrase('session.net-fetch-needs-an-open-network'))
-            if %granted{CAP-NET-FETCH} && effective-network(%!wp) ne NETWORK-OPEN;
+            if %granted{CAP-NET-FETCH} and effective-network(%!wp) ne NETWORK-OPEN;
         with self!why-a-browser-is-not-given(%granted) { return Refusal.because($_) }
         @!held = %granted.keys.sort;
         Refusal;
@@ -57,7 +57,7 @@ class Grants is export {
         # Acting on a page is granted apart from reading it, and never
         # without it: a run cannot act on a page it may not open.
         return phrase('session.browser-act-needs-browser-read')
-            if %granted{CAP-BROWSER-ACT} && !%granted{CAP-BROWSER-READ};
+            if %granted{CAP-BROWSER-ACT} and not %granted{CAP-BROWSER-READ};
         return Str unless %granted{CAP-BROWSER-READ};
         return phrase('session.a-browser-needs-an-open-network')
             if effective-network(%!wp) ne NETWORK-OPEN;
@@ -86,11 +86,11 @@ class Grants is export {
         my @accepts = (|@(%caps<required> // []), |@(%caps<optional> // []));
         my $ceiling = %!policy<capabilityCeiling>;
         my ($path, $why) = do {
-            if $c ∉ capabilities()                { 'refused', phrase('session.not-a-capability-known-here') }
-            elsif $c ∈ @!held                     { 'held', phrase('session.the-run-was-granted-it') }
-            elsif $c ∈ @(%caps<denied> // [])     { 'refused', phrase('session.the-package-denies-it') }
-            elsif $c ∉ @accepts                   { 'refused', phrase('session.the-package-does-not-accept-it') }
-            elsif $ceiling.defined && $c ∉ @$ceiling { 'refused', phrase('session.local-policy-does-not-allow-it') }
+            if $c ∉ capabilities() { 'refused', phrase('session.not-a-capability-known-here') }
+            elsif $c ∈ @!held { 'held', phrase('session.the-run-was-granted-it') }
+            elsif $c ∈ @(%caps<denied> // []) { 'refused', phrase('session.the-package-denies-it') }
+            elsif $c ∉ @accepts { 'refused', phrase('session.the-package-does-not-accept-it') }
+            elsif $ceiling.defined and $c ∉ @$ceiling { 'refused', phrase('session.local-policy-does-not-allow-it') }
             else                                  {
                 'ask', phrase('session.a-person-may-grant-it-again', capability => $c)
             }
@@ -127,11 +127,11 @@ class Grants is export {
         my $want = canonical($a<params> // {});
         my $got = canonical($params // {});
         %check<operationMatched> = $action eq $a<action> && $target eq ($a<target> // '') && $want eq $got;
-        if !%check<paramsHashMatched> {
+        unless %check<paramsHashMatched> {
             %check<detail> = phrase('session.the-params-hash-does-not-match');
             return (%check, phrase('session.the-approval-does-not-hold', detail => %check<detail>));
         }
-        if !%check<operationMatched> {
+        unless %check<operationMatched> {
             %check<detail> = phrase('session.the-operation-is-not-the-one-approved',
                 :$action, :$target, approved-action => $a<action>, approved-target => $a<target>);
             return (%check, phrase('session.the-approval-does-not-hold', detail => %check<detail>));

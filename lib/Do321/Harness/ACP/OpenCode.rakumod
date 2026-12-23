@@ -75,7 +75,7 @@ sub opencode-model(Str $model --> Str) {
 #| name already written so is left as it is.
 sub held-model($spec --> Str) is export {
     my $model = $spec.model;
-    return $model if $model eq '' || $model.contains('/') || $spec.model-provider eq '';
+    return $model if $model eq '' or $model.contains('/') or $spec.model-provider eq '';
     (%OPENCODE-PROVIDER-ID{$spec.model-provider} // $spec.model-provider) ~ '/' ~ $model;
 }
 

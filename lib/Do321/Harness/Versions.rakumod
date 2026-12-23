@@ -61,7 +61,7 @@ sub versions-beside(Str $exe --> Hash) is export {
 sub promote(IO::Path $home, Str $harness, Str $version, Str $binary, :@undocumented --> Hash) is export {
     my %all = read-versions($home);
     my %was = %(%all{$harness} // {});
-    return %was if (%was<version> // '') eq $version && (%was<binary> // '') eq $binary;
+    return %was if (%was<version> // '') eq $version and (%was<binary> // '') eq $binary;
     # The flags its help did not name when it was promoted are kept: a
     # later check reports only what has changed since.
     my %now =
@@ -120,7 +120,7 @@ sub contract-check(Adapter $a --> Hash) is export {
         undocumented => [];
     my $exe = $a.executable;
     my @argv = $a.help-argv;
-    if $exe ne '' && @argv {
+    if $exe ne '' and @argv {
         my $text = help-text($exe, @argv);
         check-the-flags(%r, $a.flags-used, $text);
         %r<helpRead> = $text ne '';

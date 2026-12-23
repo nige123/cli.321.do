@@ -46,9 +46,9 @@ class Door is export {
             if %wanted<id> ne $!agent.id;
         return a-different(phrase('session.the-pinned-version-does-not-match'),
             %wanted<version>, $!agent.manifest<version>)
-            if %wanted<version> ne '' && %wanted<version> ne $!agent.manifest<version>;
+            if %wanted<version> ne '' and %wanted<version> ne $!agent.manifest<version>;
         return a-different(phrase('session.the-pinned-digest-does-not-match'), %wanted<digest>, $!agent.digest)
-            if %wanted<digest> ne '' && %wanted<digest> ne $!agent.digest;
+            if %wanted<digest> ne '' and %wanted<digest> ne $!agent.digest;
         Refusal;
     }
 
@@ -63,9 +63,9 @@ class Door is export {
         return Refusal.because(phrase('session.the-placement-is-not-allowed'),
             [phrase('session.the-placement-and-what-the-agent-allows',
                 placement => %!wp<placement>, allowed => @allowed.join(', '))])
-            if %!wp<placement> ne PLACEMENT-EITHER && !is-in(%!wp<placement>, @allowed);
+            if %!wp<placement> ne PLACEMENT-EITHER and not is-in(%!wp<placement>, @allowed);
         return Refusal.because(phrase('session.runtime-owned-workspaces-are-not-supported'))
-            if %!wp<workspace><kind> eq 'git' && %!wp<workspace><ownership> ne 'caller';
+            if %!wp<workspace><kind> eq 'git' and %!wp<workspace><ownership> ne 'caller';
         Refusal;
     }
 
@@ -85,13 +85,13 @@ class Door is export {
             ?? $iz4.discover($!agent.root)
             !! %( reason => phrase('session.no-iz4-controller-drives-this-run') );
         my $is-this-file = (%read<subject> // '') ne '' && %read<subject>.IO.resolve.Str eq $file.resolve.Str;
-        if $is-this-file && %read<available> {
+        if $is-this-file and %read<available> {
             $receipt.agents-own-iz4-is(doc('AgentIZ4', namespace => (%read<namespace> // '').Str, :$sha256,
                 promises => [ @(%read<promises> // []).map(*.Str) ], read => True));
             return Refusal;
         }
         return Refusal.because(phrase('runner.the-agents-own-iz4-is-not-valid'), [%read<reason>.Str])
-            if $is-this-file && (%read<reason> // '').starts-with('the IZ4 is invalid');
+            if $is-this-file and (%read<reason> // '').starts-with('the IZ4 is invalid');
         $receipt.agents-own-iz4-is(doc('AgentIZ4', :$sha256, promises => [], read => False));
         $receipt.uncertain(phrase('session.the-agents-own-iz4-was-not-read',
             why => (%read<reason> // '') || phrase('session.iz4-read-another-file')));

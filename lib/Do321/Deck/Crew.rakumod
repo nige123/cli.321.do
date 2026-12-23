@@ -21,7 +21,7 @@ sub control-note($c --> Str) is export {
         my $st = %ctl<state> // 'requested';
         next if $st eq 'confirmed' | 'applied' | 'duplicate';
         return "$kind not delivered" if $st eq 'refused' | 'rejected';
-        return "$kind unconfirmed" if $st eq 'requested' && now.Num - $at > ACK-TIMEOUT;
+        return "$kind unconfirmed" if $st eq 'requested' and now.Num - $at > ACK-TIMEOUT;
         return "$kind {$st eq 'acknowledged' | 'received' ?? 'acknowledged' !! $st}";
     }
     '';
@@ -84,7 +84,7 @@ class Crew is export {
             return "orchestration {%o<id>.substr(*-3)}, " ~ (%o<unit> eq 'plan' ?? 'its plan' !! "unit {%o<unit>}");
         }
         my %i = %!run<issuer> ~~ Associative ?? %!run<issuer>.Hash !! {};
-        return '' if (%i<kind> // 'local') eq 'local' || (%i<id> // '') eq '';
+        return '' if (%i<kind> // 'local') eq 'local' or (%i<id> // '') eq '';
         my @refs = @(%!run<refs> // []).grep(Associative).grep({ (.<kind> // '') ne '' && (.<id> // '') ne '' })
             .map({ "{.<kind>} {.<id>}" });
         %i<id> ~ (@refs ?? ': ' ~ @refs.join(', ') !! '');
@@ -120,7 +120,7 @@ class Crew is export {
         my @e = $!tail.poll;
         fold-event($!state, $_) for @e;
         my $changed = @e.elems > 0;
-        if now.Num - $!checked > 2 || @e.first({ .<kind> eq 'receipt' | 'host_ended' }) {
+        if now.Num - $!checked > 2 or @e.first({ .<kind> eq 'receipt' | 'host_ended' }) {
             my %l = liveness($!rd);
             $changed ||= (%l<phase> // '') ne (%!live<phase> // '');
             %!live = %l;

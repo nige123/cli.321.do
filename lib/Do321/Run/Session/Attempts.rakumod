@@ -217,7 +217,7 @@ class Attempts is export {
         # attempt are not dropped: they start a continuation, unless the
         # run failed, in which case they are rejected when the run ends.
         return self!goes-on-in-the-session-if-it-can($outcome)
-            if $!directives.has-instructions && $outcome.status ne STATUS-FAILED;
+            if $!directives.has-instructions and $outcome.status ne STATUS-FAILED;
         return True if self!climbs-a-step($attempt);
         $!receipt.status = $outcome.status;
         False;
@@ -258,7 +258,8 @@ class Attempts is export {
     #| the harness session carries over where the harness keeps one.
     method !climbs-a-step(Attempt $attempt --> Bool) {
         my $gap = $!placement.gap-after($attempt.outcome);
-        return False unless $gap ne '' && $!budget.exhausted eq '';
+        return False if $gap eq '';
+        return False unless $!budget.exhausted eq '';
         my $climbed = $!placement.climb($attempt.n, $gap);
         return False if $climbed eq '';
         $!telling.progress(phrase('runner.going-on-with-more', :$gap, :$climbed));

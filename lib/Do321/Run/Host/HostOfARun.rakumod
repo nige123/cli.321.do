@@ -31,18 +31,18 @@ sub ahead-of(RunDir $r, IO::Path $home = home-dir() --> List) is export {
     my $agent = (%me<agent><id> // %me<agent><name> // '').Str;
     my (@ws, @agent, @leased);
     for all-runs($home) -> $o {
-        next if $o.id eq $r.id || !$o.hosted;
+        next if $o.id eq $r.id or not $o.hosted;
         my $phase = liveness($o)<phase>;
         next unless $phase eq 'starting' | 'running' | 'held' | 'stopping' | 'blocked' | 'queued';
         # a run still waiting counts only when it was launched first
-        next if $phase eq 'queued' && $o.id gt $r.id;
+        next if $phase eq 'queued' and $o.id gt $r.id;
         my %o = $o.run;
-        @ws.push($o) if %q<workspace> && $ws ne '' && (%o<workspace> // '') eq $ws;
+        @ws.push($o) if %q<workspace> and $ws ne '' and (%o<workspace> // '') eq $ws;
         @agent.push($o) if (%o<agent><id> // %o<agent><name> // '') eq $agent;
-        @leased.push($o) if @mine && @(%o<queue><leases> // []).first({ $_ eq any(@mine) });
+        @leased.push($o) if @mine and @(%o<queue><leases> // []).first({ $_ eq any(@mine) });
     }
     my @behind = (|@ws, |@leased);
-    @behind.append(@agent) if (%q<limit> // 0) > 0 && @agent >= %q<limit>;
+    @behind.append(@agent) if (%q<limit> // 0) > 0 and @agent >= %q<limit>;
     @behind.unique(:as(*.id)).sort(*.id).List;
 }
 
@@ -56,7 +56,7 @@ sub queue-reason(RunDir $r, @behind --> Str) is export {
     my $names = @behind.map({
         "{.run<agent><displayName> // .run<agent><name> // phrase('host.a-run-with-no-name')} {.short}"
     }).join(', ');
-    return they-hold-what-it-needs($names, +@behind, @held.join(', ')) if @held && !@in-ws;
+    return they-hold-what-it-needs($names, +@behind, @held.join(', ')) if @held and not @in-ws;
     return they-are-ahead-of-it-in($names, +@behind, $ws) if @in-ws;
     the-agent-works-on-so-many-at-once(%me<agent><displayName> // phrase('host.the-agent-with-no-name'),
         (%me<queue> // {})<limit>, $names, +@behind);
@@ -111,7 +111,9 @@ class HostOfARun is export {
                 remedy => remedy($!r.dir, $_));
             return 70;
         }
-        return 64 unless valid-run-id($!r.id) && $!r.run-file.e && $!r.package-file.e;
+        return 64 unless valid-run-id($!r.id);
+        return 64 unless $!r.run-file.e;
+        return 64 unless $!r.package-file.e;
         # one host per run: the live marker is taken exclusively
         unless create-exclusive($!r.live-file.Str, '') {
             note phrase('host.the-run-already-has-a-host', run-id => $!r.id);
@@ -159,7 +161,7 @@ class HostOfARun is export {
     #| One line of the run's log, folded into what is known of the run.
     method record(Str $src, Str $kind, %payload, Str :$at = now-iso()) {
         $!mu.protect({
-            if $kind eq 'progress' && (%payload<text> // '') ne '' && $!r.events-file.s > $!cap {
+            if $kind eq 'progress' and (%payload<text> // '') ne '' and $!r.events-file.s > $!cap {
                 fold-event($!state, $!log.append('host', 'log_truncated',
                     %( bytes => $!cap, dropping => 'progress text' ))) unless $!capped++;
             }
@@ -201,7 +203,7 @@ class HostOfARun is export {
             self.write-status();
             my $go = self!take-what-was-said-while-it-waits;
             # a package that expires while it waits is put to the runtime, which says so on the receipt
-            $go = phrase('host.its-package-expired-while-it-waited') if $expires.defined && now > $expires;
+            $go = phrase('host.its-package-expired-while-it-waited') if $expires.defined and now > $expires;
             if $go.defined { $why = $go; last }
             sleep 0.5;
         }
@@ -277,7 +279,7 @@ class HostOfARun is export {
         # package's own, and the receipt a continuation goes on from
         my %wp = (read-json-file($!r.package-file) // {}).Hash;
         my $ws = (%!run<workspace> // '').Str;
-        @argv.append('--workspace', $ws) if $ws ne '' && $ws ne ((%wp<workspace> // {})<path> // '').Str;
+        @argv.append('--workspace', $ws) if $ws ne '' and $ws ne ((%wp<workspace> // {})<path> // '').Str;
         @argv.append('--continue', continued-file($!r).Str) if continued-file($!r).e;
         @argv.append('--follows', follows-file($!r).Str) if follows-file($!r).e;
         @argv.append('--stop-first') if $!stop-first;
@@ -385,7 +387,10 @@ class HostOfARun is export {
 
     #| A stop that the runtime has not honoured in time: signal it, and then harder.
     method !press-a-stop-not-honoured() {
-        return unless $!stop-at.defined && !$!escalated && !$!ended && now - $!stop-at > STOP-GRACE;
+        return unless $!stop-at.defined;
+        return if $!escalated;
+        return if $!ended;
+        return unless now - $!stop-at > STOP-GRACE;
         $!escalated = True;
         with $!child {
             self.record('host', 'escalated', %(
@@ -456,7 +461,7 @@ class HostOfARun is export {
     method !say-how-it-ended(Int $exit) {
         my @swept = sweep(my-pid());
         self.record('host', 'swept', %( processes => @swept ));
-        if !$!r.receipt-file.e {
+        if not $!r.receipt-file.e {
             self.record('host', 'runtime_exited', %( exitCode => $exit, receipt => False ));
             record-ended($!r, %(
                 summary    => phrase('host.the-runtime-exited-without-a-receipt', exit-code => $exit),
@@ -465,7 +470,7 @@ class HostOfARun is export {
                 observedBy => 'host'
             ));
         }
-        elsif !$!receipt-seen {
+        elsif not $!receipt-seen {
             my %rc = $!r.receipt;
             self.record('host', 'receipt', %(
                 status  => %rc<status> // '',
@@ -507,7 +512,7 @@ sub snapshot-tree(RunDir $r) is export {
     my %now = @t.map({ .<pid> => True });
     my $before = (read-json-file($r.dir.add('tree.json')) // {})<processes>;
     for @($before // []).grep(Associative) -> %p {
-        next if %now{%p<pid>} || !same-process((%p<pid> // 0).Int, (%p<start> // 0).Int, '');
+        next if %now{%p<pid>} or not same-process((%p<pid> // 0).Int, (%p<start> // 0).Int, '');
         @t.push(%p);
     }
     my %tree =

@@ -60,7 +60,7 @@ class Placement is export {
         for @($!agent.manifest<procedures> // []) -> %p {
             my $pattern = %p<matches><objectiveRegex>;
             my $m = try { %!wp<objective> ~~ m:P5/$pattern/ };
-            next if $! || !$m;
+            next if $! or not $m;
             my %captures;
             for $m.hash.kv -> $k, $v { %captures{$k} = $v.Str if $v.defined }
             return (%p, %captures);
@@ -105,7 +105,7 @@ class Placement is export {
         # the network shut needs a harness none installed is
         my $network-must-be-shut = so @requirements.first(*.feature eq FEAT-NETWORK-DENY);
         @details.push(phrase('runner.open-the-network-to-run-it-here'))
-            if $network-must-be-shut && @rejections.first({ .Str.contains(FEAT-NETWORK-DENY) });
+            if $network-must-be-shut and @rejections.first({ .Str.contains(FEAT-NETWORK-DENY) });
         Refusal.because(phrase('runner.no-adapter-can-enforce-it'), @details);
     }
 
@@ -173,8 +173,9 @@ class Placement is export {
     #| is never followed by another on its account, and a blocked attempt
     #| is a question for a person, not for a larger model.
     method gap-after(Outcome $out --> Str) {
-        return '' unless %!plan && @(%!plan<ladder> // []);
-        return '' if self.is-a-procedure || $out.external-action.defined || $out.denials;
+        return '' unless %!plan;
+        return '' unless @(%!plan<ladder> // []);
+        return '' if self.is-a-procedure or $out.external-action.defined or $out.denials;
         # What a climb may answer is the plan's own list.  A harness that
         # failed is the default and the only one: an unmet condition is as
         # often something missing on the machine as a model too small, and a
@@ -182,13 +183,15 @@ class Placement is export {
         my %on = @(%!plan<escalateOn> // ['harness_failure']).map({ $_ => True });
         if $out.status eq STATUS-FAILED {
             return phrase('runner.the-harness-stopped-before-a-result')
-                if %on<harness_failure> && $out.end-reason eq 'harness_error' | 'no_result';
+                if %on<harness_failure> and $out.end-reason eq 'harness_error' | 'no_result';
             return '';
         }
-        return '' unless %on<unmet_conditions> && is-in($out.status, [STATUS-COMPLETED, STATUS-NO-CHANGE]);
+        return '' unless %on<unmet_conditions>;
+        return '' unless is-in($out.status, [STATUS-COMPLETED, STATUS-NO-CHANGE]);
         my @wanted = @(%!wp<completion><conditions> // []);
         my @unmet = @wanted.keys.grep({ !(($out.conditions[$_] // {})<met>) });
-        return '' unless @wanted && @unmet;
+        return '' unless @wanted;
+        return '' unless @unmet;
         phrase('runner.conditions-were-not-met', unmet => +@unmet, conditions => +@wanted);
     }
 

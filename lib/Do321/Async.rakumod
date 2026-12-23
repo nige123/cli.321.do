@@ -101,7 +101,7 @@ class Mailbox is export {
         my ($ok, $wait);
         $!lock.protect({
             if $!closed { $ok = False }
-            elsif $!capacity == 0 || @!items < $!capacity {
+            elsif $!capacity == 0 or @!items < $!capacity {
                 @!items.push($item);
                 self!signal-arrived;
                 $ok = True;
@@ -115,7 +115,7 @@ class Mailbox is export {
     method try-send($item --> Bool) {
         my $ok = False;
         $!lock.protect({
-            if !$!closed && !($!capacity && @!items >= $!capacity) {
+            if not $!closed and not ($!capacity && @!items >= $!capacity) {
                 @!items.push($item);
                 self!signal-arrived;
                 $ok = True;

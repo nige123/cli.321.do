@@ -73,9 +73,9 @@ my class ResourcesCommand {
             return usage-error($!env, 'resources', phrase('terrain.say-its-name-and-where-it-is'));
         }
         # a checkout says what it is known by; asked only when not told
-        if $url eq '' && kind-at(@p[1]) eq 'git' {
+        if $url eq '' and kind-at(@p[1]) eq 'git' {
             my $o = self.origin-of-the-checkout(@p[1]);
-            $url = $o if $o ~~ Str && $o ne '' && address-problem($o) eq '';
+            $url = $o if $o ~~ Str and $o ne '' and address-problem($o) eq '';
         }
         my ($r, $why) = add-resource($!home, @p[0], @p[1], :$url);
         with $why { $!env.stderr.say("321: $why"); return 3 }

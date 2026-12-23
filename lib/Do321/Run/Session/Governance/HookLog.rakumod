@@ -36,7 +36,7 @@ class HookLog is export {
     #| What the hooks reported since the last look, a record for each
     #| line; a line that cannot be read is no record, and is given as it is.
     method new-records(--> List) {
-        return () if $!path eq '' || !$!path.IO.f;
+        return () if $!path eq '' or not $!path.IO.f;
         my @lines = $!path.IO.lines;
         my @records = @lines[$!heard ..^ @lines.elems].map({ (try parse-json($_)) // $_ });
         $!heard = @lines.elems;

@@ -50,7 +50,7 @@ use Do321::Words;
 #| the conversation in the middle and the run's evidence at the right.
 sub render(Model $m, Int $rows, Int $cols --> Canvas) is export {
     my $cv = Canvas.new(:$rows, :$cols);
-    return $cv if $rows < 6 || $cols < 30;
+    return $cv if $rows < 6 or $cols < 30;
     DeckFrame.new(:$m, :$rows, :$cols, :$cv).draw;
     $cv;
 }
@@ -182,7 +182,7 @@ sub the-model-it-opens-on(Str $focus --> Model) {
 #| The first time Mission Control opens on a machine, or when asked
 #| for, the welcome plays first; then the screen is the person's.
 sub the-welcome-if-owed(Model $m, $log, Bool $welcome --> WelcomeShow) {
-    return WelcomeShow unless $welcome || welcome-owed();
+    return WelcomeShow if not $welcome and not welcome-owed();
     my $show = WelcomeShow.new(name => welcome-name(), agents => welcome-agents($m.home));
     welcome-given();
     $log.note(log-welcome($show.still));
@@ -235,7 +235,7 @@ my class MissionControlAtWork {
 
     method until-the-person-leaves {
         until $!m.quit {
-            if !$!m.harnesses && $!found.status ~~ Kept { $!m.harnesses = $!found.result.List; $!dirty = True }
+            if not $!m.harnesses and $!found.status ~~ Kept { $!m.harnesses = $!found.result.List; $!dirty = True }
             # keys first: input never waits for a draw
             self!take-the-keys-waiting;
             last if $!m.quit;
@@ -284,7 +284,7 @@ my class MissionControlAtWork {
         my $key = $changed
             ?? phrase('deck.log-key.now-seen', :$name, now-seen => $after)
             !! phrase('deck.log-key', :$name);
-        $!log.note($key) if $name ne 'typed' || $changed;
+        $!log.note($key) if $name ne 'typed' or $changed;
         $!dirty = True;
     }
 
@@ -322,7 +322,7 @@ my class MissionControlAtWork {
     #| Whatever changed since the last look marks the screen to be drawn again.
     method !notice-what-changed {
         self!take-the-new-size if $!resized;
-        $!dirty = True if $!m.demo && $!m.demo.play(tell => -> $words { $!m.tell($words) });
+        $!dirty = True if $!m.demo and $!m.demo.play(tell => -> $words { $!m.tell($words) });
         for $!m.crew -> $c { $!dirty = True if $c.refresh }
         $!dirty = True if $!m.notice;
         $!dirty = True if sheet-ready($!m);
@@ -335,9 +335,9 @@ my class MissionControlAtWork {
             # the beat moves while a run works; otherwise only the clock,
             # the flash and the 'ago' words change, once a second at most.
             # An idle screen is not redrawn more often than that
-            $!dirty = True if $!m.crew.first(*.active) || $!last-tick.Int != $!last-draw.Int;
+            $!dirty = True if $!m.crew.first(*.active) or $!last-tick.Int != $!last-draw.Int;
         }
-        if $!show.defined && $!show.over {
+        if $!show.defined and $!show.over {
             $!log.note(phrase('deck.log-welcome-played-out'));
             $!show = WelcomeShow;
             $!t.invalidate;

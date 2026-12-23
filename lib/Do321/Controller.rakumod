@@ -160,9 +160,9 @@ sub run-in(Str $dir, @argv, Str :$in, Int :$seconds = 30 --> List) {
     my $err = $p.err.slurp(:close);
     my $signal = (try $p.signal) // 0;
     return (-1, $out, $err, phrase('controller.the-command-timed-out', :$seconds))
-        if @limit && ($p.exitcode == 124 || $signal == 14);
+        if @limit and ($p.exitcode == 124 || $signal == 14);
     return (-1, $out, $err, phrase('controller.the-command-was-killed', :$signal)) if $signal != 0;
-    return (-1, $out, $err, phrase('controller.the-command-was-not-found')) if $p.exitcode == 127 && $out eq '';
+    return (-1, $out, $err, phrase('controller.the-command-was-not-found')) if $p.exitcode == 127 and $out eq '';
     ($p.exitcode, $out, $err, '');
 }
 
@@ -196,7 +196,7 @@ class IZ4 does Controller is export {
     method wants(--> List) { (CTRL-AUTHORITATIVE-CONTEXT, CTRL-FILESYSTEM-GUARD, CTRL-SHELL-GUARD, CTRL-POST-RUN) }
 
     method discover(Str $workspace --> Hash) {
-        return %() if $workspace eq '' || !$workspace.IO.d;
+        return %() if $workspace eq '' or not $workspace.IO.d;
         my $bin = self.binary;
         # Without iz4 only the file's presence can be seen; say that it
         # is there and cannot be driven.
@@ -256,7 +256,7 @@ class IZ4 does Controller is export {
         return ('', phrase('controller.iz4-context-did-not-run', how => $why)) if $why ne '';
         my $doc = try parse-json($out);
         return ('', ($err.trim || phrase('controller.iz4-context-exited-with', :$code)))
-            unless $code == 0 && $doc ~~ Associative && ($doc<text> // '') ~~ Str;
+            if $code != 0 or $doc !~~ Associative or ($doc<text> // '') !~~ Str;
         ($doc<text>, Str);
     }
 
@@ -317,7 +317,7 @@ class IZ4 does Controller is export {
         # document saying pass beside a failing exit is not a pass.
         my $disagreement = phrase('controller.the-result-and-exit-do-not-agree',
             command => $name, result => $v.result, :$code);
-        return unavailable($point, $disagreement) if $v.ran && $code != result-exit($v.result);
+        return unavailable($point, $disagreement) if $v.ran and $code != result-exit($v.result);
         $v;
     }
 }
@@ -411,7 +411,7 @@ sub identity-label($entry --> Str) {
 sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
     my $doc = try parse-json($out);
     return unavailable($point, $otherwise)
-        unless $doc ~~ Associative && ($doc<schema> // '') ~~ Str && $doc<schema>.starts-with('iz4-check/');
+        if $doc !~~ Associative or ($doc<schema> // '') !~~ Str or not $doc<schema>.starts-with('iz4-check/');
     my $result = ($doc<result> // '').Str;
     return unavailable($point, phrase('controller.iz4-answered-an-unknown-result', :$result))
         unless is-in($result, [RESULT-PASS, RESULT-WARN, RESULT-BLOCK, RESULT-NEEDS-HUMAN]);
@@ -424,7 +424,7 @@ sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
     my @uncertain = (|@($rep<broken> // []),
         |@($rep<uncertain> // [])).grep(Str).map({ phrase('controller.iz4-was-told', line => $_) });
     @uncertain.push(phrase('controller.iz4-gives-as-its-reason', :$reason))
-        if $result eq RESULT-WARN || $result eq RESULT-BLOCK;
+        if $result eq RESULT-WARN or $result eq RESULT-BLOCK;
     my $proposal = proposal-from($doc<proposed_invariant_change>, $reason);
     my @parts = @((($doc<evidence> // {})<parts>) // []).grep(Associative).map({
         %(
@@ -449,7 +449,8 @@ sub verdict-from(Str $point, Str $out, Str $otherwise --> Verdict) is export {
 #| What a person is asked to agree to, from iz4's proposed_invariant_change,
 #| or '' where it proposes nothing.
 my sub proposal-from($p, Str $reason --> Str) {
-    return '' unless $p.defined && $p ~~ Associative;
+    return '' unless $p.defined;
+    return '' unless $p ~~ Associative;
     my @lines = phrase('controller.iz4-gives-as-its-reason', :$reason);
     @lines.push('  ' ~ $p<summary>) if ($p<summary> // '') ne '';
     for @($p<changes> // []) -> $c {
@@ -474,7 +475,7 @@ sub find-iz4-file(Str $workspace --> IO::Path) is export {
     loop {
         my $f = $dir.add('IZ4');
         return $f if $f.f;
-        last if $dir.add('.git').e || $dir.parent.Str eq $dir.Str;
+        last if $dir.add('.git').e or $dir.parent.Str eq $dir.Str;
         $dir = $dir.parent;
     }
     IO::Path;
@@ -495,7 +496,7 @@ sub iz4-last-line(Str $workspace --> Str) is export {
     my $dir = $workspace.IO;
     loop {
         my $g = $dir.add('.git');
-        return iz4-line-in(git-directory($g, $dir)) if $g.d || $g.f;
+        return iz4-line-in(git-directory($g, $dir)) if $g.d or $g.f;
         last if $dir.parent.Str eq $dir.Str;
         $dir = $dir.parent;
     }
@@ -518,7 +519,9 @@ my sub git-directory(IO::Path $g, IO::Path $dir) {
 my sub iz4-line-in($git --> Str) {
     return '' without $git;
     my $doc = try parse-json($git.add('iz4').add('last.json').slurp);
-    return '' unless $doc ~~ Associative && ($doc<schema> // '') eq 'iz4-last/1' && ($doc<line> // '') ~~ Str;
+    return '' unless $doc ~~ Associative;
+    return '' unless ($doc<schema> // '') eq 'iz4-last/1';
+    return '' unless ($doc<line> // '') ~~ Str;
     my $line = $doc<line>.lines.head // '';
     # a notice beside iz4's words, never in them, and never a hold
     my $unseen = ($doc<unseen> // 0).Str;

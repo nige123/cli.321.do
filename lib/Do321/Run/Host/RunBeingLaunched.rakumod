@@ -123,7 +123,7 @@ class RunBeingLaunched is export {
         ($!ws, $!kind) = ('', 'none') unless needs-workspace($!agent.manifest);
         # Two runs that write never share a workspace: the second is refused,
         # or given a worktree of its own.
-        if $!ws ne '' && $!isolate {
+        if $!ws ne '' and $!isolate {
             return phrase('host.no-worktree-of-what-is-not-a-repository', workspace => $!ws) unless $!kind eq 'git';
             my ($path, $base, $why) = make-worktree($!ws, $!home);
             return $why with $why;
@@ -170,11 +170,11 @@ class RunBeingLaunched is export {
             return phrase('host.it-would-be-granted-what-may-not-be-handed-on',
                 agent => $!agent-name, capabilities => @over.join(', '));
         }
-        if $!max-usd.defined && ((%!wp<capabilities><limits><maxUsd> // Inf) > $!max-usd) {
+        if $!max-usd.defined and ((%!wp<capabilities><limits><maxUsd> // Inf) > $!max-usd) {
             %!wp<capabilities><limits><maxUsd> = $!max-usd.Num;
         }
         my $own = (%!wp<capabilities><limits><timeout> // '').Str;
-        if $!timeout ne '' && ($own eq '' || parse-duration($!timeout) < parse-duration($own)) {
+        if $!timeout ne '' and ($own eq '' || parse-duration($!timeout) < parse-duration($own)) {
             %!wp<capabilities><limits><timeout> = $!timeout;
         }
         Str;
@@ -215,7 +215,7 @@ class RunBeingLaunched is export {
         return Str without $!follows;
         my %was = followed-package($!follows, $!home);
         %!wp<capabilities> = %was<capabilities>
-            if %was<capabilities> ~~ Associative && (%was<capabilities><granted>:exists);
+            if %was<capabilities> ~~ Associative and (%was<capabilities><granted>:exists);
         %!wp<placement> = %was<placement> if (%was<placement> // '') ne '';
         with self!what-local-policy-does-not-allow -> $why {
             unstage-dossier(%!wp, :home($!home));
@@ -332,9 +332,9 @@ sub followed-package(RunDir $r, IO::Path $home --> Hash) {
     for ^32 {
         my %rc = $at.receipt;
         my %pk = (read-json-file($at.package-file) // {}).Hash;
-        return %pk if (%rc<status> // '') ne STATUS-DENIED && %pk<capabilities> ~~ Associative;
+        return %pk if (%rc<status> // '') ne STATUS-DENIED and %pk<capabilities> ~~ Associative;
         my $prev = ((($at.run<follows> // {}) ~~ Associative ?? $at.run<follows> !! {})<runId> // '').Str;
-        return {} if $prev eq '' || !valid-run-id($prev);
+        return {} if $prev eq '' or not valid-run-id($prev);
         $at = run-dir($prev, $home);
         return {} unless $at.dir.e;
     }

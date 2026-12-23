@@ -85,11 +85,11 @@ my sub words-of-a-run-word(Str $word, @typed --> List) {
     my $free = 0;
     my $agent = '';
     my %r = parse-run-words($word, @args);
-    if !%r<error> && %r<words> ne '' {
+    if not %r<error> and %r<words> ne '' {
         $free = %r<words>.words.elems;
         @args = @args.head(* - $free);
     }
-    if $word eq 'start' && (%r<agent> // '') ne '' {
+    if $word eq 'start' and (%r<agent> // '') ne '' {
         $agent = %r<agent>;
         @args = @args.head(* - 1);
     }
@@ -142,9 +142,9 @@ my sub take-the-form-asked-for(Global $g, @words --> List) {
     $g.brief = True if brief-on();
     # a request after 'start', or a steer, is the person's own, word for word
     @rest = (@rest[0], |take-pipe-flags($g, @rest[1 .. *]))
-        if is-in(@rest[0], RESERVED) && @rest[0] ne 'start' | 'steer';
+        if is-in(@rest[0], RESERVED) and @rest[0] ne 'start' | 'steer';
     # these read no --json of their own: after the command it means what it means before
-    if is-in(@rest[0], <agents key trust version>) && is-in('--json', @rest[1 .. *]) {
+    if is-in(@rest[0], <agents key trust version>) and is-in('--json', @rest[1 .. *]) {
         $g.json-out = True;
         @rest = @rest.grep({ $_ ne '--json' }).List;
     }
@@ -256,14 +256,14 @@ sub cli-run(Env $env is copy --> Int) {
     my @rest = @$rest;
     $env = trusting($env, $g.trust-path) if $g.trust-path ne '';
     # 321 alone at a terminal is Mission Control; anywhere else, the help it always was
-    return cmd-mission($env, $g, ['tui']) if !@rest && screen-wanted($env, $g);
+    return cmd-mission($env, $g, ['tui']) if not @rest and screen-wanted($env, $g);
     unless @rest { $env.stdout.print(help-index(help-ctx($env))); return EXIT-USAGE }
     @rest = take-the-form-asked-for($g, @rest);
-    return two-forms-were-asked-for($env) if $g.brief && ($g.json-out || is-in('--json', @rest));
+    return two-forms-were-asked-for($env) if $g.brief and ($g.json-out || is-in('--json', @rest));
     # '321 status --help' is '321 help status'
-    return routine-for('help')($env, [@rest[0]]) if is-in(@rest[0], RESERVED) && @rest.grep('--help' | '-h');
+    return routine-for('help')($env, [@rest[0]]) if is-in(@rest[0], RESERVED) and @rest.grep('--help' | '-h');
     # '321 /review src/': a slash command, as Mission Control takes it
-    if @rest[0].starts-with('/') && @rest[0].chars > 1 {
+    if @rest[0].starts-with('/') and @rest[0].chars > 1 {
         my ($code, @to) = words-of-the-slash-command($env, $g, @rest);
         return $code if $code.defined;
         @rest = @to;

@@ -114,7 +114,7 @@ sub plan-problems(@units, :@team, :@delegable, :%limits --> List) is export {
     for @units -> %u {
         @why.append(problems-of-unit(%u, :@team, :@delegable, :%seen));
     }
-    @why.push(phrase('orchestrate.the-units-wait-in-a-circle')) if !@why && cyclic(@units);
+    @why.push(phrase('orchestrate.the-units-wait-in-a-circle')) if not @why and cyclic(@units);
     @why.List;
 }
 
@@ -170,7 +170,7 @@ sub cyclic(@units --> Bool) {
 sub start-orchestration(Str $agent, Str $objective, Str :$workspace = '', Str :$trust-path = '',
                         IO::Path :$home = home-dir(), Str :$via = '321', Str :$package = '',
                         Str :$step = '' --> List) is export {
-    return (Orch, phrase('orchestrate.say-what-should-be-done')) if $objective.trim eq '' && $package eq '';
+    return (Orch, phrase('orchestrate.say-what-should-be-done')) if $objective.trim eq '' and $package eq '';
     # On a step, the plan is made knowing the step's dossier, each unit is
     # a step of its own on the same operation, and the end is a report on it.
     my ($on-step, $step-error) = step-to-work-on($step, $workspace);
@@ -332,7 +332,7 @@ my class Hosting {
         $!planner = run-dir(%!st<planner>, $!home);
         my $asked = False;
         until $!planner.receipt-file.e {
-            $asked = self!ask-the-planner-to-stop if $!o.stop-file.e && !$asked;
+            $asked = self!ask-the-planner-to-stop if $!o.stop-file.e and not $asked;
             return self.end-with('failed', phrase('orchestrate.the-plan-was-never-made'))
                 if liveness($!planner)<phase> eq 'lost';
             sleep ORCHESTRATE-POLL;
@@ -376,7 +376,7 @@ my class Hosting {
         with plan-problems(@units, :@team, :@delegable, :%limits) -> @why {
             return self.refuse-the-plan(@units, @why) if @why;
         }
-        self.begin-the-work-on(@units) unless %!st<units> && %!st<units>.elems;
+        self.begin-the-work-on(@units) if not %!st<units> or not %!st<units>.elems;
         Nil;
     }
 
@@ -404,7 +404,8 @@ my class Hosting {
     #| units it waits for, made once, in an order that lets each name the
     #| steps before it.
     method make-each-unit-a-step {
-        return unless (%!rec<step> // '') ne '' && !%!st<unitSteps>;
+        return if (%!rec<step> // '') eq '';
+        return if %!st<unitSteps>;
         my $place = place-of(%!rec<workspace> // '');
         my %parent = resolve($place, %!rec<step>, current => %());
         my %made;
@@ -505,10 +506,10 @@ my class Hosting {
     #| allowed ran out, or the budget is spent.
     method why-stop-now($spent) {
         my $stop = $!o.stop-file.e ?? ((read-json-file($!o.stop-file) // {})<reason> // 'stopped') !! '';
-        %!st<stoppedBy> = $stop if $stop ne '' && !%!st<stoppedBy>;
-        $stop = phrase('orchestrate.the-time-allowed-ran-out') if $stop eq '' && now > $!deadline;
+        %!st<stoppedBy> = $stop if $stop ne '' and not %!st<stoppedBy>;
+        $stop = phrase('orchestrate.the-time-allowed-ran-out') if $stop eq '' and now > $!deadline;
         $stop = phrase('orchestrate.the-budget-is-spent', max-usd => %!st<authority><maxUsd>)
-            if $stop eq '' && %!st<authority><maxUsd>.defined && $spent >= %!st<authority><maxUsd>;
+            if $stop eq '' and %!st<authority><maxUsd>.defined and $spent >= %!st<authority><maxUsd>;
         $stop;
     }
 
@@ -733,7 +734,7 @@ my class ReceiptBeingMade {
             @!not.push(phrase('orchestrate.what-some-runs-cost', unreported => $!unreported, runs => $!runs));
         }
         @!not.push(phrase('orchestrate.whether-the-units-work-fits-together'))
-            if $units > 1 && $status eq 'completed';
+            if $units > 1 and $status eq 'completed';
     }
 }
 
@@ -792,7 +793,7 @@ sub leave-orchestration-report(%rec, %st, %r) {
     return if (%rec<step> // '') eq '';
     my $place = place-of(%rec<workspace> // '');
     my %at = resolve($place, %rec<step>, current => %());
-    return if %at<error> || %at<kind> ne 'step';
+    return if %at<error> or %at<kind> ne 'step';
     my @links;
     my @lines;
     for @(%r<units>) -> %u {

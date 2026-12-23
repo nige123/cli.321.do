@@ -206,7 +206,7 @@ sub log-json(@runs, %tally, Int :$days = 7, Str :$agent = '', Str :$dir = '' -->
 #| What a run ran on, where it said: a run that named neither a model nor
 #| an effort carries no ranOn at all.
 my sub ran-on($r --> List) {
-    return () unless $r.model ne '' || $r.effort ne '';
+    return () if $r.model eq '' and $r.effort eq '';
     my %ran-on = (
         model   => $r.model,
         effort  => $r.effort,

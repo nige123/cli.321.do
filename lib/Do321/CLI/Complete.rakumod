@@ -123,10 +123,12 @@ my class Typing {
 
     #| A value for the flag just typed, where that flag takes one.
     method values-of-the-flag-just-typed {
-        return Nil unless @!before && @!before.tail.starts-with('--');
+        return Nil unless @!before;
+        return Nil unless @!before.tail.starts-with('--');
         my @its-own = @!before[0].defined && command(@!before[0]) ?? command(@!before[0]).flags !! ();
         my $flag = (|global-flags(), |@its-own).first({ .name eq @!before.tail });
-        return Nil unless $flag.defined && $flag.takes;
+        return Nil unless $flag.defined;
+        return Nil unless $flag.takes;
         self.values-of($flag.values);
     }
 
@@ -134,7 +136,7 @@ my class Typing {
     method flags(--> List) {
         my $cmd = @!before.first({ !.starts-with('-') });
         my @flags = global-flags().map(*.name);
-        @flags.append(command($cmd).flags.map(*.name)) if $cmd.defined && command($cmd);
+        @flags.append(command($cmd).flags.map(*.name)) if $cmd.defined and command($cmd);
         @flags.unique.grep({ .starts-with($!current) }).sort.List;
     }
 
@@ -153,7 +155,7 @@ my class Typing {
 
     method first-word-of($cmd --> List) {
         # a command whose one argument is a thing, not a word of its own
-        return self.values-of($cmd.values) if !$cmd.subs && $cmd.values ne '';
+        return self.values-of($cmd.values) if not $cmd.subs and $cmd.values ne '';
         $cmd.subs.map(*.name).grep({ .starts-with($!current) }).sort.List;
     }
 

@@ -39,7 +39,7 @@ sub input-layout(Str $text, Int $cursor, Int $w, Int $max --> Hash) is export {
     }
     if $cursor >= $i { ($cr, $cc) = (@lines.end, $col) }
     # a cursor past a full row waits at the start of the next
-    if $cc >= $width && $cr == @lines.end { @lines.push(''); $cr++; $cc = 0 }
+    if $cc >= $width and $cr == @lines.end { @lines.push(''); $cr++; $cc = 0 }
     my $top = @lines > $max ?? (($cr - $max + 1) max 0) min (@lines - $max) !! 0;
     %(
         lines => @lines[$top ..^ (($top + $max) min @lines.elems)].List,
@@ -55,7 +55,7 @@ sub input-layout(Str $text, Int $cursor, Int $w, Int $max --> Hash) is export {
 sub split-at-width(Str $t, Int $w --> List) is export {
     my @words = $t.split(' ');
     my $first = '';
-    while @words && text-width($first ~ ($first ne '' ?? ' ' !! '') ~ @words[0]) <= $w {
+    while @words and text-width($first ~ ($first ne '' ?? ' ' !! '') ~ @words[0]) <= $w {
         $first ~= ($first ne '' ?? ' ' !! '') ~ @words.shift;
     }
     # a single word longer than the row is cut, never lost
@@ -77,7 +77,7 @@ sub agents-here(--> List) is export {
 #| the word after /start.  Returns (what is typed of it, the names that
 #| begin so, whether it wears an @), or () when no agent is being named.
 sub mention(Str $t --> List) is export {
-    return () if $t eq '' || $t.ends-with(' ');
+    return () if $t eq '' or $t.ends-with(' ');
     my @w = $t.words;
     return () unless @w;        # new lines alone name nobody
     my $last = @w.tail;
@@ -86,7 +86,7 @@ sub mention(Str $t --> List) is export {
         && (run-word(@w[0].substr(1)) // run-words-starting(@w[0].substr(1)).head // RunWord).?name eq 'start'
         && (@w[1 ..^ @w.end].grep({ !.starts-with('--') }).elems == 0)
         && !$last.starts-with('-') && !(@w > 2 && @w[*-2] eq '--harness' | '--workspace');
-    return () unless $at || $start;
+    return () if not $at and not $start;
     my $typed = $at ?? $last.substr(1) !! $last;
     ($typed, agents-here().grep({ .lc.starts-with($typed.lc) }).List, $at);
 }

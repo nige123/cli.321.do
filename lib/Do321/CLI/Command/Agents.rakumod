@@ -26,7 +26,7 @@ use Do321::Words;
 #| `321 whois <agent>`: an introduction to one agent, for a person about
 #| to address it.  The same screen answers `321 agents <agent>`.
 sub cmd-whois(Env $env, Global $g, @args --> Int) is export {
-    unless @args == 1 && !@args[0].starts-with('-') {
+    if @args != 1 or @args[0].starts-with('-') {
         return usage-error($env, 'whois', @args
             ?? phrase('agents.it-takes-one-agents-name-not', words => @args.join(' '))
             !! phrase('agents.say-which-agent-of-those-listed'));
@@ -188,7 +188,7 @@ sub means-line(%m --> Str) {
 }
 
 sub cmd-agents(Env $env, Global $g, @args --> Int) is export {
-    return cmd-agent-profile($env, $g, @args[0]) if @args == 1 && !@args[0].starts-with('-');
+    return cmd-agent-profile($env, $g, @args[0]) if @args == 1 and not @args[0].starts-with('-');
     return usage-error($env, 'agents', phrase('agents.it-takes-one-agents-name-or-none-not', words => @args.join(' ')))
         if @args;
     my $cfg = try trust-of($env);

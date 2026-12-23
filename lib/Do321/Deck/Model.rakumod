@@ -186,11 +186,11 @@ class Model is export {
         my $keep = self.selected;
         my %have = @!crew.map({ .id => True });
         for all-runs($!home) -> $rd {
-            next if %have{$rd.id} || !$rd.hosted;
+            next if %have{$rd.id} or not $rd.hosted;
             my $c = Crew.new(:$rd, :tail(EventTail.new(:path($rd.events-file))), :run($rd.run));
             $c.refresh;
             $c.seen = $c.total;      # what was said before this screen opened is not news
-            next if !$c.active && run-older-than($c.run<launchedAt> // '', 86400);
+            next if not $c.active and run-older-than($c.run<launchedAt> // '', 86400);
             @!crew.push($c);
         }
         @!crew = @!crew.sort({ ($^a.active ?? 0 !! 1) <=> ($^b.active ?? 0 !! 1) || $^b.id cmp $^a.id });
@@ -208,7 +208,7 @@ class Model is export {
             my $now = $c.phase eq 'ended' ?? "ended {$c.outcome}" !! $c.phase;
             my $was = %!was{$c.id};
             %!was{$c.id} = $now;
-            next if !$was.defined || $was eq $now || !$now.starts-with('ended') && $now ne 'lost';
+            next if not $was.defined or $was eq $now or not $now.starts-with('ended') and $now ne 'lost';
             my $who = "{$c.display} {$c.short}";
             self.tell(do given $c.outcome {
                 when $c.phase eq 'lost'   { "✗ $who was lost   [tab] goes to it" }

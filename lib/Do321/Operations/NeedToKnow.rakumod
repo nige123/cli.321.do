@@ -90,7 +90,7 @@ sub report-text(%t, Str $level --> Str) is export {
     my $st = (%t<status> // 'completed').Str;
     my $s = ($st eq any(<completed no_change>) ?? '' !! "($st) ") ~ "%t<headline>";
     if $level ne 'headline' {
-        $s ~= ". %t<summary>" if %t<summary> ne '' && %t<summary> ne %t<headline>;
+        $s ~= ". %t<summary>" if %t<summary> ne '' and %t<summary> ne %t<headline>;
         # a finding with its basis, and where its evidence is, so it can be checked
         my $findings = @(%t<findings> // []).map({ finding-text($_) }).join('; ');
         $s ~= phrase('operations.need-to-know.and-what-it-found', :$findings) if %t<findings>;
@@ -224,7 +224,7 @@ my class Wanted {
     method !want-digest-again(%digest, Str $why, Bool :$mandatory) {
         with @!candidates.first({ .<digest> && .<digest><id> eq %digest<id> }) {
             .<mandatory> ||= $mandatory;
-            .<why> = $why if $mandatory && .<why> eq 'digest';
+            .<why> = $why if $mandatory and .<why> eq 'digest';
         }
     }
 
@@ -235,7 +235,7 @@ my class Wanted {
     #| One digest a report names, or the problem with the name.
     method !want-digest-named-by(%report, $address, Bool $mandatory) {
         my %found = resolve($!place, $address);
-        return self.want-digest(%found<digest>, 'named-by', :$mandatory) if %found<kind> && %found<kind> eq 'digest';
+        return self.want-digest(%found<digest>, 'named-by', :$mandatory) if %found<kind> and %found<kind> eq 'digest';
         my $why = %found<error> // phrase('operations.need-to-know.the-report-names-no-digest.not-a-digest');
         @!problems.push(phrase('operations.need-to-know.the-report-names-no-digest',
             report => %report<address>, named => $address, :$why));
@@ -250,8 +250,8 @@ my class Wanted {
     #| One name: a digest, a report, or a problem said.
     method !take-one-named($n) {
         my %found = resolve($!place, ~$n, current => %( operation => %!operation<name> ));
-        return self.want-digest(%found<digest>, 'named', :mandatory) if %found<kind> && %found<kind> eq 'digest';
-        if %found<error> || %found<kind> ne 'report' {
+        return self.want-digest(%found<digest>, 'named', :mandatory) if %found<kind> and %found<kind> eq 'digest';
+        if %found<error> or %found<kind> ne 'report' {
             @!problems.push(what-was-named-is-neither($n, %found<error>, %found<kind>));
             return;
         }
@@ -272,7 +272,7 @@ my class Wanted {
     #| report of it that decided, found or asked something, or did not
     #| complete.  A routine report is ranked after the digest that covers it.
     method !take-left-by-waited-step(%report, Bool :$latest) {
-        return self.want(%report, 'waits-on') if $latest || substantive(%report);
+        return self.want(%report, 'waits-on') if $latest or substantive(%report);
         @!routine.push(%report);
     }
 
@@ -328,7 +328,9 @@ my class Wanted {
 
     method !place(%candidate) {
         @!placed.push(%candidate);
-        return unless %candidate<report> && %!superseded-by{%candidate<report><id>} && %candidate<why> ne 'named';
+        return unless %candidate<report>;
+        return unless %!superseded-by{%candidate<report><id>};
+        return if %candidate<why> eq 'named';
         my $must = %candidate<why> eq any(MANDATORY) || so %candidate<mandatory>;
         self!place-newer($_, $must) for @(%!superseded-by{%candidate<report><id>});
     }
@@ -378,10 +380,10 @@ my class Fitting {
         # the operation's own digest, when every report it covers is taken itself, adds nothing
         my $adds-nothing = %c<why> eq 'digest' && !@(%d<covers> // []).first({ !%!taken{$_} });
         return self!leave-out(%d, phrase('operations.need-to-know.every-report-it-covers-is-taken'))
-            if !$mandatory && $adds-nothing;
+            if not $mandatory and $adds-nothing;
         # whole when it fits: the digest is the entry point to everything before
         my ($level, $text) = self!fullest-that-fits(%c);
-        if !$mandatory && self!over-budget(%c, $text) {
+        if not $mandatory and self!over-budget(%c, $text) {
             return self!leave-out(%d,
                 phrase('operations.need-to-know.over-the-budget', budget => $!budget, wanted-because => WHY{%c<why>}));
         }
@@ -413,7 +415,7 @@ my class Fitting {
     method !fit-report(%c) {
         my %t = %c<report>;
         my @superseded-by = @($!wanted.superseded-by{%t<id>} // []);
-        if @superseded-by && %c<why> ne 'named' {
+        if @superseded-by and %c<why> ne 'named' {
             return self!leave-out(%t,
                 phrase('operations.need-to-know.superseded-by-the-reports', addresses => @superseded-by.join(', ')));
         }
@@ -422,7 +424,7 @@ my class Fitting {
         my $level = %c<why> eq 'waited-routine' ?? 'headline' !! 'summary';
         $level = 'headline' if self!over-budget(%c, report-text(%t, $level));
         my $text = report-text(%t, $level);
-        if !$mandatory && self!over-budget(%c, $text) {
+        if not $mandatory and self!over-budget(%c, $text) {
             return self!leave-out(%t,
                 phrase('operations.need-to-know.over-the-budget', budget => $!budget, wanted-because => WHY{%c<why>}));
         }

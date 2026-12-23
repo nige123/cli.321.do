@@ -47,7 +47,7 @@ my sub rewrite-in-todays-words(IO::Path $file) {
 }
 
 my sub rename-if-there(IO::Path $from, IO::Path $to) {
-    $from.rename($to) if $from.e && !$to.e;
+    $from.rename($to) if $from.e and not $to.e;
 }
 
 #| track.json becomes operation.json, and each step's trails its reports.

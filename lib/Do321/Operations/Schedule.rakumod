@@ -72,7 +72,7 @@ sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 
     # date(1) reads an unknown zone as UTC without a word: ask the zone files
     my $zones = (%*ENV<TZDIR> // '/usr/share/zoneinfo').IO;
     return %( error => phrase('operations.schedule.not-a-zone-this-system-knows', zone => $tz) )
-        unless $tz eq 'UTC' || ($tz ~~ /^ <[A..Za..z0..9_+-]>+ ['/' <[A..Za..z0..9_+-]>+]* $/ && $zones.add($tz).f);
+        if $tz ne 'UTC' and not ($tz ~~ /^ <[A..Za..z0..9_+-]>+ ['/' <[A..Za..z0..9_+-]>+]* $/ && $zones.add($tz).f);
     %( every => 'day', :$time, :$tz );
 }
 
@@ -166,7 +166,7 @@ sub standing(Str $place, %operation, %step, Int $now = time --> Hash) is export 
         if pending($place).first({ .<step> eq %step<address> });
     # a step to run once that someone has since done (a person, or a run
     # started by hand) is done: the wake does not do it again
-    if %o<slot> eq 'once' && !%mine {
+    if %o<slot> eq 'once' and not %mine {
         my %done = done-since-it-was-set($place, $name, $n, %step);
         return stands('done', phrase('operations.schedule.done-since-it-was-set-to-run', report => %done<address>))
             if %done;
@@ -219,7 +219,9 @@ my sub done-since-it-was-set(Str $place, $name, $n, %step) {
 
 #| Claim one occurrence.  True for the one waker that made the claim.
 sub claim(Str $place, Str $name, Int $n, %st --> Bool) is export {
-    return False unless (%st<state> // '') eq 'due' && %st<slot> && %st<at>.defined;
+    return False unless (%st<state> // '') eq 'due';
+    return False unless %st<slot>;
+    return False unless %st<at>.defined;
     my $d = claims-dir($place, $name, $n);
     $d.mkdir;
     my $f = $d.add("%st<slot>.json");

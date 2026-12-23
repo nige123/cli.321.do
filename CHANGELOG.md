@@ -87,6 +87,12 @@ calling program will notice. Why a choice was made is in
   gives every name it gave.
   `docs/decisions/0018-a-harness-through-the-protocol.md` has the design
   and what was left.
+- Inside, a condition reads as a sentence: `and`, `or` and `not` where
+  `&&`, `||` and `!` stood at the top of an `if`, an `unless` or a
+  `while`; an `unless` of several tests is the `if` it means, or an
+  early exit for each test. About 800 lines in 161 files, and nothing
+  does anything it did not do: each rewritten condition was compared
+  with the one it replaced over every answer its tests can give.
 
 ### Fixed
 

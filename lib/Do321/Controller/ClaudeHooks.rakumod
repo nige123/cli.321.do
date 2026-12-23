@@ -133,7 +133,7 @@ sub claude-install(IO::Path $workspace, Str $self, Str $controller, @controls --
     %settings<statusLine> = status-line-entry($self)
         if $controller eq 'iz4'
             && (status-line-ours(%settings<statusLine>) || (!%settings<statusLine>.defined && !own-status-line()));
-    return 'unchanged' if $before ne '' && canonical(%settings) eq $before;
+    return 'unchanged' if $before ne '' and canonical(%settings) eq $before;
     mkdir-p($target.parent);
     $target.spurt(settings-text(%settings));
     $had ?? 'updated' !! 'installed';
@@ -154,7 +154,10 @@ sub claude-remove(IO::Path $workspace, Str $controller --> Str) is export {
         if @kept { %hooks{$event} = [ |@kept ] }
         else { %hooks{$event}:delete }
     }
-    if $controller eq 'iz4' && status-line-ours(%settings<statusLine>) { %settings<statusLine>:delete; $removed = True }
+    if $controller eq 'iz4' and status-line-ours(%settings<statusLine>) {
+        %settings<statusLine>:delete;
+        $removed = True;
+    }
     return 'unchanged' unless $removed;
     if %hooks { %settings<hooks> = %hooks }
     else { %settings<hooks>:delete }
@@ -170,7 +173,8 @@ sub claude-verify(IO::Path $workspace, Str $controller, @controls --> Hash) is e
     my $target = $workspace.add(CLAUDE-SETTINGS);
     return %state unless $target.e;
     my $parsed = try parse-json($target.slurp);
-    return %state unless $parsed ~~ Associative && $parsed<hooks> ~~ Associative;
+    return %state unless $parsed ~~ Associative;
+    return %state unless $parsed<hooks> ~~ Associative;
     my %hooks = %($parsed<hooks>);
     for @controls -> $control {
         my ($event, $matcher) = claude-event($control);
@@ -187,12 +191,13 @@ my sub wiring-of(Str $control, Str $controller, @entries, Str $was --> Str) {
     my %legacy = CTRL-AUTHORITATIVE-CONTEXT, 'session-start', CTRL-FILESYSTEM-GUARD, 'pre-edit', CTRL-POST-RUN, 'stop';
     my $state = $was;
     for @entries.grep(Associative).map({ |@(.<hooks> // []) }) -> $h {
-        next unless $h ~~ Associative && ($h<command> // '') ~~ Str;
+        next unless $h ~~ Associative;
+        next unless ($h<command> // '') ~~ Str;
         my $is-ours = $h<command>.ends-with(" hook {CLAUDE-HARNESS} $controller $control");
         my $is-legacy = $controller eq 'iz4' && (%legacy{$control} // '') ne ''
             && $h<command>.ends-with("iz4 hook {%legacy{$control}}");
         $state = 'installed' if $is-ours;
-        $state = 'legacy' if !$is-ours && $state eq 'missing' && $is-legacy;
+        $state = 'legacy' if not $is-ours and $state eq 'missing' and $is-legacy;
     }
     $state;
 }
@@ -226,7 +231,8 @@ sub turn-record-uses-tool($rec --> Bool) {
 #| prompt) used any tool that can change files.  No transcript, or one
 #| that cannot be read, is taken as yes: the controller is then asked.
 sub claude-turn-may-have-changed(Str $path --> Bool) is export {
-    return True unless $path ne '' && $path.IO.f;
+    return True if $path eq '';
+    return True unless $path.IO.f;
     my @turn;
     for $path.IO.lines -> $line {
         my $rec = try parse-json($line);
@@ -251,8 +257,8 @@ sub claude-turn-may-have-changed(Str $path --> Bool) is export {
 #| assistant's records are the turn's work.
 my sub record-kind($rec --> Str) {
     my $type = ($rec<type> // '').Str;
-    return 'prompt'    if $type eq 'user' && is-a-persons-prompt($rec);
-    return 'queued'    if $type eq 'attachment' && (($rec<attachment> // {})<type> // '') eq 'queued_command';
+    return 'prompt'    if $type eq 'user' and is-a-persons-prompt($rec);
+    return 'queued'    if $type eq 'attachment' and (($rec<attachment> // {})<type> // '') eq 'queued_command';
     return 'assistant' if $type eq 'assistant';
     '';
 }
@@ -260,7 +266,7 @@ my sub record-kind($rec --> Str) {
 #| Whether a record typed 'user' is the person's own prompt, and not a
 #| tool's result or a note the harness added.
 my sub is-a-persons-prompt($rec --> Bool) {
-    return False if $rec<toolUseResult> || $rec<isMeta>;
+    return False if $rec<toolUseResult> or $rec<isMeta>;
     my $content = ($rec<message> // {})<content> // $rec<content>;
     so $content ~~ Str
         || ($content ~~ Positional && !@$content.grep({ $_ ~~ Associative && ($_<type> // '') eq 'tool_result' }));
@@ -279,11 +285,13 @@ my sub uses-a-changing-tool($rec --> Bool) {
 #| The last thing the assistant said, from a Claude Code transcript (JSON
 #| lines): the text a controller needs to look for a report in.
 sub claude-last-words(Str $path --> Str) is export {
-    return '' unless $path ne '' && $path.IO.f;
+    return '' if $path eq '';
+    return '' unless $path.IO.f;
     my $text = '';
     for $path.IO.lines -> $line {
         my $rec = try parse-json($line);
-        next unless $rec ~~ Associative && ($rec<type> // '') eq 'assistant';
+        next unless $rec ~~ Associative;
+        next unless ($rec<type> // '') eq 'assistant';
         my @parts = text-parts(($rec<message> // {})<content> // $rec<content>);
         $text = @parts.join("\n") if @parts.join.trim ne '';
     }

@@ -93,7 +93,7 @@ class Demo is export {
         my @now = @!due.grep({ .<at> <= $now });
         @!due = @!due.grep({ .<at> > $now });
         self!happen(%$_) for @now.sort(*.<at>);
-        if &tell && !$!told && $now >= $!shows {
+        if &tell and not $!told and $now >= $!shows {
             $!told = True;
             tell($!opening || $!story.first-line);
         }
@@ -265,6 +265,6 @@ my sub iso(Num() $at --> Str) {
 }
 
 my sub remove-tree(IO::Path $p) {
-    if $p.d && !$p.l { remove-tree($_) for $p.dir; $p.rmdir }
+    if $p.d and not $p.l { remove-tree($_) for $p.dir; $p.rmdir }
     else { $p.unlink }
 }

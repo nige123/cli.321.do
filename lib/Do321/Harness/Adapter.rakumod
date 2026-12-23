@@ -284,7 +284,7 @@ sub requirements(%m, %wp, @grants --> List) is export {
     my $network = effective-network(%wp);
     add(FEAT-NETWORK-DENY, "shell.run is granted but agent network access is $network, "
             ~ "so an unrestricted shell would bypass it")
-        if $network ne NETWORK-OPEN && holds(CAP-SHELL-RUN);
+        if $network ne NETWORK-OPEN and holds(CAP-SHELL-RUN);
     @reqs.List;
 }
 
@@ -314,7 +314,8 @@ class Rejection is export {
 #| policy does not allow is not let in by a package naming it.
 sub package-policy(%policy, %wp --> Hash) is export {
     my $ctx = %wp<context>;
-    return %policy unless $ctx ~~ Associative && ($ctx<providers>:exists);
+    return %policy unless $ctx ~~ Associative;
+    return %policy unless ($ctx<providers>:exists);
     my @theirs = @($ctx<providers> // []).map(*.Str);
     my $both = %policy<providers>:exists;
     my @allowed = $both ?? @theirs.grep({ is-in($_, @(%policy<providers> // [])) }) !! @theirs;
@@ -336,7 +337,7 @@ sub provider-refusal($a, %policy --> Str) is export {
     my @allowed = @(%policy<providers> // []);
     my @never = @(%policy<deniedProviders> // []);
     my $whose = (%policy<providersOf> // '') ne '' ?? %policy<providersOf> !! 'policy';
-    return '' unless (%policy<providers>:exists) || @never;
+    return '' if not (%policy<providers>:exists) and not @never;
     return '' if $a.sends-nowhere;
     my %m = $a.manifest;
     my @reaches = @(%m<providers> // []);
@@ -396,7 +397,7 @@ sub state-none(%policy --> Bool) is export { state-word(%policy) eq STATE-NONE }
 #| is not a permission.
 sub state-refusal($a, %policy --> Str) is export {
     my $state = state-word(%policy);
-    return '' if $state eq STATE-KEPT || $a.sends-nowhere;
+    return '' if $state eq STATE-KEPT or $a.sends-nowhere;
     unless $state eq STATE-NONE {
         return "policy.adapters.state is '$state', which is not a word 321 knows ({STATE-KEPT}, {STATE-NONE})";
     }
@@ -424,7 +425,7 @@ sub launch-argv(Str $bin, @argv, %replace, %extra, :@unset --> List) is export {
         return spawn-argv($bin, @argv, %env);
     }
     my @drop = @unset.grep({ %*ENV{$_}:exists }).sort;
-    return ($bin, |@argv) unless %extra.elems || @drop;
+    return ($bin, |@argv) if not %extra.elems and not @drop;
     my $env-bin = on-path('env') // '/usr/bin/env'.IO;
     ($env-bin.Str, |@drop.map({ |('-u', $_) }), |%extra.keys.sort.map({ "$_={%extra{$_}}" }), $bin, |@argv);
 }
@@ -453,12 +454,14 @@ sub result-problem(Str $text, Str $schema --> Str) is export {
     for @($s<required> // []) -> $k { return "the document has no '$k'" unless $doc{$k}:exists }
     my %p = ($s<properties> // {}) ~~ Associative ?? %($s<properties>) !! %();
     for %p.kv -> $k, $def {
-        next unless ($doc{$k}:exists) && $def ~~ Associative && $def<type> ~~ Str;
+        next unless ($doc{$k}:exists);
+        next unless $def ~~ Associative;
+        next unless $def<type> ~~ Str;
         my $v = $doc{$k};
         my $ok = is-of-schema-type($v, $def<type>);
         return "'$k' is not {$def<type> eq 'array' | 'object' | 'integer' ?? 'an' !! 'a'} {$def<type>}" unless $ok;
         return "'$k' is none of the values the schema allows"
-            if $def<enum> ~~ Positional && !is-among($v, $def<enum>);
+            if $def<enum> ~~ Positional and not is-among($v, $def<enum>);
     }
     '';
 }
@@ -567,7 +570,8 @@ sub limit-hit(Str $said --> Str) is export {
 #| names of capabilities and of skills.  Asking grants nothing: the
 #| runtime says, on the receipt, what a person may do about each.
 sub needs-of($doc --> Hash) is export {
-    return %() unless $doc ~~ Associative && $doc<needs> ~~ Associative;
+    return %() unless $doc ~~ Associative;
+    return %() unless $doc<needs> ~~ Associative;
     my sub names($v) {
         return () unless $v ~~ Positional;
         @($v).grep(Str).map(*.trim).grep(/^ <[\w./-]> ** 1..80 $/).unique.List;

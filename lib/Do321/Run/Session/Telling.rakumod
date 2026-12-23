@@ -55,7 +55,8 @@ class Telling is export {
     #| A tool result that says it failed.  A few are kept, in words; the
     #| rest are counted.
     method !note-a-tool-that-failed(%p) {
-        return unless (%p<ok>:exists) && !%p<ok>;
+        return unless (%p<ok>:exists);
+        return if %p<ok>;
         my sub s($v) { $v ~~ Str ?? $v !! '' }
         my $what = (s(%p<tool>), s(%p<op>)).grep(* ne '').join(' ') || phrase('runner.a-tool-that-was-not-named');
         my $why = s(%p<unavailable>) || s(%p<error>)

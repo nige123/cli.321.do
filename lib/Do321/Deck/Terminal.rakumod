@@ -169,7 +169,7 @@ class Canvas is export {
     #| Write text at (row, col) in a style, no further than $max columns.
     #| Returns the column after the last one written.
     method put(Int $r, Int $c is copy, Str $text, Str $style = '', Int :$max = $!cols - $c --> Int) {
-        return $c if $r < 0 || $r >= $!rows;
+        return $c if $r < 0 or $r >= $!rows;
         my $end = ($c + $max) min $!cols;
         for $text.comb -> $ch {
             next if $ch eq "\n" | "\r" | "\t";
@@ -185,7 +185,7 @@ class Canvas is export {
 
     #| Paint a style over a span (for a selected row's tint).
     method tint(Int $r, Int $from, Int $to, Str $style) {
-        return if $r < 0 || $r >= $!rows;
+        return if $r < 0 or $r >= $!rows;
         for $from ..^ ($to min $!cols) -> $c {
             my $s = @!grid[$r][$c][1];
             @!grid[$r][$c][1] = $s eq '' ?? $style !! "$s+$style";
@@ -202,7 +202,7 @@ class Canvas is export {
         my $cur = Str;
         for @!grid[$r] -> ($ch, $st) {
             next if $ch eq '';
-            if !$cur.defined || $st ne $cur { $out ~= sgr($st, $colour); $cur = $st }
+            if not $cur.defined or $st ne $cur { $out ~= sgr($st, $colour); $cur = $st }
             $out ~= $ch;
         }
         $out ~ "\e[0m";
@@ -264,9 +264,9 @@ my class KeyReading {
     method take-one {
         my $x = $!b[$!i];
         return self.take-escape                        if $x == 0x1b;
-        return self.key('enter', 1)                    if $x == 0x0d || $x == 0x0a;
+        return self.key('enter', 1)                    if $x == 0x0d or $x == 0x0a;
         return self.key('tab', 1)                      if $x == 0x09;
-        return self.key('backspace', 1)                if $x == 0x7f || $x == 0x08;
+        return self.key('backspace', 1)                if $x == 0x7f or $x == 0x08;
         return self.key('ctrl-' ~ (0x60 + $x).chr, 1)  if $x < 0x20;
         self.take-character;
     }
@@ -283,11 +283,11 @@ my class KeyReading {
     #| Escape: the start of a paste, of a control sequence, alt-enter, or the key itself.
     method take-escape {
         my $n = $!b.elems;
-        return self.take-paste          if $!i + 5 < $n && $!b.subbuf($!i, 6).decode('latin1') eq "\e[200~";
+        return self.take-paste          if $!i + 5 < $n and $!b.subbuf($!i, 6).decode('latin1') eq "\e[200~";
         return self.key('esc', 1)       if $!i + 1 >= $n;
         my $y = $!b[$!i + 1];
-        return self.take-sequence       if $y == 0x5b || $y == 0x4f;     # CSI or SS3
-        return self.key('alt-enter', 2) if $y == 0x0d || $y == 0x0a;
+        return self.take-sequence       if $y == 0x5b or $y == 0x4f;     # CSI or SS3
+        return self.key('alt-enter', 2) if $y == 0x0d or $y == 0x0a;
         self.key('esc', 1);
     }
 
@@ -328,7 +328,7 @@ class Terminal is export {
 
     method size(--> List) {
         my $ws = Buf.allocate(8);
-        if ioctl(1, TIOCGWINSZ, $ws) == 0 && $ws.read-uint16(2) > 0 {
+        if ioctl(1, TIOCGWINSZ, $ws) == 0 and $ws.read-uint16(2) > 0 {
             ($!rows, $!cols) = ($ws.read-uint16(0), $ws.read-uint16(2));
         }
         ($!rows, $!cols);
@@ -401,7 +401,7 @@ class Terminal is export {
                 my $b = Buf.new($pending.list, $buf.subbuf(0, $n).list);
                 my ($keys, $rest) = decode-keys($b);
                 # a lone ESC at the end of a read is the Esc key, not a prefix
-                if $rest.elems == 1 && $rest[0] == 0x1b { $ch.send(Key.new(:name<esc>)); $rest = Buf.new }
+                if $rest.elems == 1 and $rest[0] == 0x1b { $ch.send(Key.new(:name<esc>)); $rest = Buf.new }
                 $ch.send($_) for @$keys;
                 $pending = Buf.new($rest.list);
             }

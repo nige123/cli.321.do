@@ -184,13 +184,13 @@ sub show-report(Out $o, Str $place, %r --> Int) is export {
         !! "%t<by><kind>" ~ (%t<by><name> ?? " %t<by><name>" !! '');
     $o.say(header('reports show', %t<address>), '', "{status-glyph(%t<status>)} %t<headline>", '');
     $o.say(row-lines('written by', "$who, %t<recorded>").join("\n"));
-    $o.say(row-lines('asked', %t<intention><objective>).join("\n")) if %t<intention> && %t<intention><objective>;
-    if %t<run> && %t<run><runId> {
+    $o.say(row-lines('asked', %t<intention><objective>).join("\n")) if %t<intention> and %t<intention><objective>;
+    if %t<run> and %t<run><runId> {
         $o.say(row-lines('run',
             phrase('reports.the-run-and-its-receipt',
                 run-id => %t<run><runId>, receipt => %t<run><receiptDigest>.substr(0, 19))).join("\n"));
     }
-    $o.say('', wrap-at(%t<summary>, 76).map({ "  $_" })) if %t<summary> ne '' && %t<summary> ne %t<headline>;
+    $o.say('', wrap-at(%t<summary>, 76).map({ "  $_" })) if %t<summary> ne '' and %t<summary> ne %t<headline>;
     my @chunks = ('found',    %t<findings>.map({ "$_<text> ($_<basis>)" })),
                  ('decided',  %t<decisions>),
                  ('open',     %t<unresolved>),
@@ -267,7 +267,7 @@ my sub add-cmd(Out $o, Str $place, $env, @a --> Int) {
     return $o.fail('reports add', phrase('reports.say-which-step-it-goes-on'),
         phrase('reports.name-the-step-it-goes-on'), "321 reports add $src --step OPERATION/STEP") without $step;
     return $o.fail('reports add', phrase('reports.there-is-no-such-file', file => $src))
-        unless $src eq '-' || $src.IO.f;
+        if $src ne '-' and not $src.IO.f;
     my $text = $src eq '-' ?? read-all($env.stdin) !! $src.IO.slurp;
     my $doc = try parse-json($text);
     return $o.fail('reports add', phrase('reports.the-shape-of-a-report')) unless $doc ~~ Associative;

@@ -205,7 +205,7 @@ my class LessonsCommand {
     method options-of-add {
         my (%scope, $from);
         my ($when, $because, $to, $expires) = '', '', '', '';
-        while @!a && @!a[0].starts-with('--') {
+        while @!a and @!a[0].starts-with('--') {
             my $f = @!a.shift;
             my $v = (@!a.shift // '').Str;
             return usage-error($!env, 'lessons', phrase('lessons.the-option-needs-a-value', option => $f)) if $v eq '';

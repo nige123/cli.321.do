@@ -105,7 +105,7 @@ my class Tracklines {
     method draw(--> Int) {
         self.draw-the-headings;
         self.draw-the-line-of($_) for @!names[$!first ..^ ($!first + $!fits)];
-        if @!names > $!fits && !$!zoom {
+        if @!names > $!fits and not $!zoom {
             my ($above, $below) = $!first, @!names - $!first - $!fits;
             my $counted = ($above ?? "↑ $above above" !! '')
                 ~ ($above && $below ?? '   ' !! '')

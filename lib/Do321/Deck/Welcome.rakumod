@@ -183,7 +183,7 @@ my class MarkAtAHeight {
             $mask +|= 1 +< $q; $lit += $hits / 16; $on++;
         }
         # a cell the shape leaves empty but the glow fills is drawn only as the heart beats
-        $what = 'G' if !$mask && $glow >= 32;
+        $what = 'G' if not $mask and $glow >= 32;
         (QUARTERS[$mask], $on ?? ($lit / $on).Num !! 0e0, $what);
     }
 
@@ -371,7 +371,7 @@ my class LaunchScene {
 
     #| A cell's style: its glyph's colour on a ground, where the terminal has the colours.
     method !on(Str $glyph-hex, Str $ground-hex, Str $more = '' --> Str) {
-        return $more if !$!deep;
+        return $more unless $!deep;
         ($more ne '' ?? "$more+" !! '') ~ self!tone($glyph-hex) ~ '+on' ~ self!tone($ground-hex);
     }
 
@@ -414,7 +414,7 @@ my class LaunchScene {
     #| of the screen ($gone); out of sight while the sky is empty; then down
     #| again, slowing as it comes, until it stands on its pad.
     method !height-above-the-pad(%r, Int $gone --> Int) {
-        return 0 if $!t < %r<lights> || $!t >= %r<returns> + ROCKET-LAND;
+        return 0 if $!t < %r<lights> or $!t >= %r<returns> + ROCKET-LAND;
         return ($gone * part($!t, %r<lights>, %r<lights> + ROCKET-RISE) ** 2).round.Int if $!t < %r<lights> + ROCKET-RISE;
         return $gone if $!t < %r<returns>;
         ($gone * (1e0 - part($!t, %r<returns>, %r<returns> + ROCKET-LAND)) ** 2).round.Int;
@@ -438,7 +438,7 @@ my class LaunchScene {
         my %w = self!where(%r);
         &!put(%w<pad>, %w<x> - 3, '▀' x 7, self!tone('#5a6478'));
         # a name that would not fit down its side is written on the water under its pad
-        return if %w<named> || %w<pad> + 1 >= $!rows;
+        return if %w<named> or %w<pad> + 1 >= $!rows;
         &!put(%w<pad> + 1, %w<x> - %r<harness>.chars div 2, %r<harness>, self!tone('#c9d3e0', 0.8e0));
     }
 
@@ -518,10 +518,10 @@ my class LaunchScene {
     method !write-down-its-side(@letters, Int $body, Int $x, Int $half, Int $under) {
         my $style = self!on('#101014', self!body-at(0, $half), 'bold');
         for @letters.kv -> $i, $ch {
-            next if $ch eq ' ' && $!deep;
+            next if $ch eq ' ' and $!deep;
             &!put($body + $i, $x, $ch, $style);
         }
-        return if $!deep || !@letters;
+        return if $!deep or not @letters;
         &!put($_, $x, ' ') for $body + @letters.elems ..^ $under;
     }
 
@@ -657,16 +657,17 @@ sub draw-a-row-of-the-mark($y, $left, $up, @cells, Bool $at-full, $beat, &put) {
 
 #| The glow about the core: shaded, and only near the height of a beat.
 my sub draw-the-glow($y, $x, $up, $beat, &put) {
-    return unless $beat > 0.4e0 && colour-depth() >= 8;
+    return unless $beat > 0.4e0;
+    return unless colour-depth() >= 8;
     put($y, $x, '░', lit-blue(1e0, $up, 0.2e0 + 0.25e0 * $beat));
 }
 
 #| Under the mark: its name, then its promise and what it learns, then the person welcomed by name.
 sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
     centre($r, '321·do', 'brand');
-    centre($r + 1, TAGLINE, 'dim') if $still || $t >= WELCOME-PROMISE;
-    centre($r + 2, MISSIONS, 'dim') if $still || $t >= WELCOME-PROMISE + 150;
-    centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' && ($still || $t >= WELCOME-NAMED);
+    centre($r + 1, TAGLINE, 'dim') if $still or $t >= WELCOME-PROMISE;
+    centre($r + 2, MISSIONS, 'dim') if $still or $t >= WELCOME-PROMISE + 150;
+    centre($r + 3, "Welcome, $name.", 'ok') if $name ne '' and ($still || $t >= WELCOME-NAMED);
 }
 
 #| The arrival: over Mission Control, already drawn, the mark goes from
@@ -675,13 +676,13 @@ sub say-the-brand-words($r, Str $name, $t, Bool $still, &centre) {
 sub welcome-arrive(Canvas $cv, Int $ms --> Canvas) is export {
     return $cv if $ms >= WELCOME-END;
     my ($ty, $tx) = where-the-lens-is($cv);
-    ($ty, $tx) = (0, 0) if $ty < 0 && $cv.line(0).starts-with('❮▣❯');
+    ($ty, $tx) = (0, 0) if $ty < 0 and $cv.line(0).starts-with('❮▣❯');
     return $cv if $ty < 0;
     my $mid = $cv.grid[$ty][$tx + 1];
     my ($mark, $tone) = $ty == 0 ?? ('▣', 'brand') !! ($mid[0], $mid[1]);
     my $p = ease(part($ms, WELCOME-ARRIVE, WELCOME-END));
     my ($y, $x) = (lerp($cv.rows div 2, $ty, $p), lerp($cv.cols div 2 - 1, $tx, $p));
-    $cv.put($ty, $tx, '   ') unless $y == $ty && $x == $tx;     # one mark on the screen, the one on its way
+    $cv.put($ty, $tx, '   ') if $y != $ty or $x != $tx;     # one mark on the screen, the one on its way
     $cv.put($y, $x, '❮', 'now+bold');
     $cv.put($y, $x + 1, $mark, $tone);
     $cv.put($y, $x + 2, '❯', 'now+bold');

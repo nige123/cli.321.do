@@ -14,7 +14,7 @@ sub screen-allowed(@args --> Bool) is export {
     return False unless screen-supported();
     return False if @args.first('--json' | '--brief' | '--plain').defined;
     return False if records-asked();
-    return False if (%*ENV<TERM> // '') eq 'dumb' || (%*ENV<TERM> // '') eq '';
+    return False if (%*ENV<TERM> // '') eq 'dumb' or (%*ENV<TERM> // '') eq '';
     $*IN.t && $*OUT.t;
 }
 

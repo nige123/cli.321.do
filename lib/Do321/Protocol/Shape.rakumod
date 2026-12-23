@@ -271,14 +271,14 @@ sub load(Str $type, Any $data, Str :$path = $type --> Hash) is export {
     shape-error(phrase('protocol.no-shape-named', :$type)) unless %TYPES{$type}:exists;
     my @fields = %TYPES{$type}.List;
     shape-error(phrase('protocol.cannot-unmarshal-into', found => json-type($data), where => $path))
-        unless $data ~~ Associative || !$data.defined;
+        if $data !~~ Associative and $data.defined;
     my %in = $data.defined ?? %($data) !! %();
     my %out;
     for @fields -> $field {
         my ($name, $spec) = $field.key, $field.value;
         my ($kind, $sub, $) = parse-spec($spec);
         my $v = %in{$name};
-        next if !$v.defined && $kind (elem) THERE-ONLY-WHEN-GIVEN;
+        next if not $v.defined and $kind (elem) THERE-ONLY-WHEN-GIVEN;
         %out{$name} = a-field-of-its-kind($kind, $sub, $v, "$path.$name", $spec);
     }
     %out;
@@ -334,7 +334,7 @@ sub a-string($v, Str $here) {
 sub an-int($v, Str $here) {
     return 0 unless $v.defined;
     return $v if $v ~~ Int;
-    return $v.Int if $v ~~ Numeric && $v == $v.Int;
+    return $v.Int if $v ~~ Numeric and $v == $v.Int;
     shape-error(phrase('protocol.cannot-unmarshal-as',
         found => json-type($v), where => $here,
         go-type => 'int'));
@@ -342,7 +342,7 @@ sub an-int($v, Str $here) {
 
 sub a-number($v, Str $here) {
     return 0 unless $v.defined;
-    return $v if $v ~~ Numeric && $v !~~ Bool;
+    return $v if $v ~~ Numeric and $v !~~ Bool;
     shape-error(phrase('protocol.cannot-unmarshal-as',
         found => json-type($v), where => $here,
         go-type => 'float64'));

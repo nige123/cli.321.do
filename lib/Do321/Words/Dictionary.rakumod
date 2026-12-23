@@ -87,7 +87,7 @@ class Dictionary is export {
     # A 'zero' form, where a sentence has one, is what is said of none.
     method !form-for(%forms, %with, Str $key --> Str) {
         X::Do321::Words::Unfilled.new(:$key, slot => 'n').throw unless %with<n>:exists;
-        return %forms<zero>.Str if %with<n> == 0 && (%forms<zero>:exists);
+        return %forms<zero>.Str if %with<n> == 0 and (%forms<zero>:exists);
         (%forms{counted-as($!locale, %with<n>)} // %forms<other>).Str;
     }
 }

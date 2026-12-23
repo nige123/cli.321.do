@@ -45,7 +45,7 @@ use Do321::Words;
 #| runtime never commits.
 my sub git-changed-files(Str $workspace --> List) {
     my $p = try run 'git', '-C', $workspace, 'status', '--porcelain', '--untracked-files=all', :out, :err;
-    return () if $! || !$p.defined;
+    return () if $! or not $p.defined;
     my $out = $p.out.slurp(:close); $p.err.slurp(:close);
     return () unless $p.exitcode == 0;
     my @files;
@@ -305,7 +305,8 @@ class Session is export {
 
     #| The files changed in a git workspace.
     method !the-files-changed(--> List) {
-        return () unless %!wp<workspace><kind> eq 'git' && %!wp<workspace><path> ne '';
+        return () unless %!wp<workspace><kind> eq 'git';
+        return () if %!wp<workspace><path> eq '';
         ($!opts.list-changed-files // &git-changed-files)(%!wp<workspace><path>).List;
     }
 

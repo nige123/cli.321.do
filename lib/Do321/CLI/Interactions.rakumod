@@ -44,7 +44,7 @@ sub record-interaction(IO::Path $home, %rec) is export {
     try {
         mkdir-private($home);
         mkdir-private($f.parent);
-        if $f.e && $f.s > LOG-MAX { $f.rename($f.Str ~ '.1') }
+        if $f.e and $f.s > LOG-MAX { $f.rename($f.Str ~ '.1') }
         my $fh = $f.open(:a);
         $fh.print(encode-json(%( at => now-stamp(), |%rec )) ~ "\n");
         $fh.close;

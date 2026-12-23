@@ -22,7 +22,7 @@ sub resolve-workspace(Str $flag --> List) is export {
     my $p = $abs;
     loop {
         my $git = $p.add('.git');
-        return ($p.Str, 'git') if $git.d || $git.f;
+        return ($p.Str, 'git') if $git.d or $git.f;
         last if $p.parent.Str eq $p.Str;
         $p = $p.parent;
     }

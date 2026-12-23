@@ -50,9 +50,9 @@ sub new-step-cmd(Out $o, Str $place, @a, IO::Path $home --> Int) is export {
 
 #| What is wrong with how the step was asked for: the words to refuse it with, or none.
 my sub what-is-wrong-with-the-asking(%sched, $agent, $sweep --> List) {
-    return (phrase('operations.command.steps.a-sweep-runs-no-agent'),) if $sweep.defined && $agent.defined;
+    return (phrase('operations.command.steps.a-sweep-runs-no-agent'),) if $sweep.defined and $agent.defined;
     return (%sched<error>,) if %sched<error>;
-    return () if !%sched || $agent.defined || $sweep.defined;
+    return () if not %sched or $agent.defined or $sweep.defined;
     (phrase('operations.command.steps.a-time-needs-someone-to-run-it'), phrase('operations.command.for-example'),
         '321 operations step n1on "sweep" --sweep all --every day --time 02:00');
 }

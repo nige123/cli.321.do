@@ -112,7 +112,7 @@ my class WordsBeingRead {
     method read(--> Hash) {
         my $w = run-word($!verb);
         return self!err("'$!verb' is not a run word") without $w;
-        return self!err("'$!verb' is for Mission Control's screen") if $w.screen-only && !$!screen;
+        return self!err("'$!verb' is for Mission Control's screen") if $w.screen-only and not $!screen;
         # the request or the steer is the person's own, word for word: options
         # come before it, never inside it
         given $!verb {
@@ -128,7 +128,7 @@ my class WordsBeingRead {
     }
 
     method !read-a-start(--> Hash) {
-        while @!a && @!a[0].starts-with('--') {
+        while @!a and @!a[0].starts-with('--') {
             with self!take-an-option-of-start(@!a.shift) { return $_ }
         }
         return self!read-a-package-start if %!r<package> ne '';
@@ -190,7 +190,7 @@ my class WordsBeingRead {
         return self!err('--package takes the package file alone, not an agent and a request') if @!a;
         return self!err('--isolate is for a run 321 builds; a package names its own workspace') if %!r<isolate>;
         return self!err('--continue goes on with the same package, --follows comes after another: give one')
-            if %!r<continue> ne '' && %!r<follows> ne '';
+            if %!r<continue> ne '' and %!r<follows> ne '';
         %!r;
     }
 
@@ -213,7 +213,7 @@ my class WordsBeingRead {
 
     method !read-a-view(--> Hash) {
         return self!err('view takes one of: ' ~ RUN-VIEWS.join(', '))
-            if @!a > 1 || (@!a && @!a[0] ne any(RUN-VIEWS));
+            if @!a > 1 or (@!a && @!a[0] ne any(RUN-VIEWS));
         %!r<view> = @!a ?? @!a[0] !! '';
         return %!r;
     }
@@ -233,7 +233,7 @@ my class WordsBeingRead {
         }
         return self!err("say one run; its last three characters will do") if @runs > 1;
         return self!err("say which run; its last three characters will do")
-            if !@runs && (!$!screen || $!verb eq 'attach');
+            if not @runs and (!$!screen || $!verb eq 'attach');
         %!r<run> = @runs ?? @runs[0] !! '';
         %!r;
     }

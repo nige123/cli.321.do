@@ -194,7 +194,7 @@ sub sweep-operation(Str $place, Str $name --> Hash) is export {
     my @ids = @reports.map(*<id>).sort;
     my $covers-digest = 'sha256:' ~ sha256-hex(@ids.join("\n").encode);
     my %last = latest-digest($place, $name) // %();
-    if %last && %last<coversDigest> eq $covers-digest {
+    if %last and %last<coversDigest> eq $covers-digest {
         my $why = phrase('operations.sweep.a-digest-already-covers-them',
             address => digest-address($name, %last<seq>.Int), reports => @ids.elems);
         return %( unchanged => True, :$why, digest => %last );

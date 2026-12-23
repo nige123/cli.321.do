@@ -171,18 +171,18 @@ sub skill-problems(Str $text, Str :$folder --> List) is export {
 #| What is wrong with the skill's name, in skills-ref's words.
 my sub name-problems(%h, $folder --> List) {
     return (phrase('skills.format.name-field-is-missing'),) if %h<name>:!exists;
-    return (phrase('skills.format.name-must-be-a-non-empty-string'),) if %h<name> !~~ Str || %h<name>.trim eq '';
+    return (phrase('skills.format.name-must-be-a-non-empty-string'),) if %h<name> !~~ Str or %h<name>.trim eq '';
     my $n = %h<name>.trim.NFKC.Str;
     my @e;
     @e.push(phrase('skills.format.skill-name-exceeds-its-limit', :$n, limit => MAX-NAME, chars => codes($n)))
         if codes($n) > MAX-NAME;
     @e.push(phrase('skills.format.skill-name-must-be-lowercase', :$n)) if $n ne $n.lc;
-    @e.push(phrase('skills.format.name-cannot-start-or-end-with-a-hyphen')) if $n.starts-with('-') || $n.ends-with('-');
+    @e.push(phrase('skills.format.name-cannot-start-or-end-with-a-hyphen')) if $n.starts-with('-') or $n.ends-with('-');
     @e.push(phrase('skills.format.name-cannot-contain-consecutive-hyphens')) if $n.contains('--');
     @e.push(phrase('skills.format.skill-name-contains-invalid-characters', :$n))
         unless $n ~~ / ^ [ <:L> | <:N> | '-' ]+ $ /;
     @e.push(phrase('skills.format.directory-must-match-skill-name', :$folder, :$n))
-        if $folder.defined && $folder.NFKC.Str ne $n;
+        if $folder.defined and $folder.NFKC.Str ne $n;
     @e.List;
 }
 
@@ -190,7 +190,7 @@ my sub name-problems(%h, $folder --> List) {
 my sub description-problems(%h --> List) {
     return (phrase('skills.format.description-field-is-missing'),) if %h<description>:!exists;
     return (phrase('skills.format.description-must-be-a-non-empty-string'),)
-        if %h<description> !~~ Str || %h<description>.trim eq '';
+        if %h<description> !~~ Str or %h<description>.trim eq '';
     if codes(%h<description>) > MAX-DESCRIPTION {
         return (phrase('skills.format.description-exceeds-its-limit',
             limit => MAX-DESCRIPTION, chars => codes(%h<description>)),);

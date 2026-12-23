@@ -68,7 +68,7 @@ my sub work-of-receipt(Str $id, $doc, DateTime $started, %applied, %outcome --> 
 #| How many times a person stepped in on a run, as its outcome says:
 #| each steer and each answer.  Undefined when the outcome said nothing of it.
 sub driven-of(%o) is export {
-    return Any unless (%o<steers>:exists) || (%o<answered>:exists);
+    return Any if not (%o<steers>:exists) and not (%o<answered>:exists);
     steers-of(%o) + (%o<answered> // 0).Int;
 }
 

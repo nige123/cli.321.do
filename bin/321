@@ -24,7 +24,7 @@ hand-runs-to(&mission-control);
 # A relative DO_321_HOME would mean another place to every process that
 # starts somewhere else, and nothing in a sandbox: it is made absolute once,
 # here, for this process and every one it starts.
-%*ENV<DO_321_HOME> = %*ENV<DO_321_HOME>.IO.absolute if %*ENV<DO_321_HOME> && !%*ENV<DO_321_HOME>.IO.is-absolute;
+%*ENV<DO_321_HOME> = %*ENV<DO_321_HOME>.IO.absolute if %*ENV<DO_321_HOME> and !%*ENV<DO_321_HOME>.IO.is-absolute;
 
 # DO_321_INTERACTIVE=1 is a test seam: it treats stdin as a terminal so the
 # suite can exercise the interactive operator path without one.

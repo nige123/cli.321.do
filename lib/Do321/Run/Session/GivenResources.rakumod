@@ -31,13 +31,13 @@ class GivenResources is export {
         my @absent = @!asked.grep({ !%here{.<name>} }).map({ phrase('runner.a-resource-was-not-found',
             name => .<name>) });
         my @why = flat-of(@!problems) || @absent.List;
-        return Refusal.because(phrase('runner.a-resource-is-not-available-here'), @why) if @why || @absent;
+        return Refusal.because(phrase('runner.a-resource-is-not-available-here'), @why) if @why or @absent;
         # to change a resource is to change files: the package must be
         # granted that, as for its own workspace
         my @unbacked = @!asked.grep({ (.<access> // '') eq 'write' }).map({ phrase('runner.a-resource-is-to-be-changed',
             name => .<name>) });
         return Refusal.because(phrase('runner.nothing-granted-changes-files'), @unbacked)
-            if @unbacked && !$!grants.may-change-files;
+            if @unbacked and not $!grants.may-change-files;
         @!found = @!asked.map({ %here{.<name>} });
         %!before = %( @!found.map({ .<name> => resource-state($_) }) );
         Refusal;

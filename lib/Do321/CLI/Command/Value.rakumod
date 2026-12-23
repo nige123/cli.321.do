@@ -53,7 +53,7 @@ my sub value-options(Env $env, Global $g, @args) {
 #| `321 value baseline`: a person's own estimate, which every savings figure rests on.
 my sub set-the-baseline(Env $env, Global $g, IO::Path $home, $minutes, $rate, Bool $json --> Int) {
     my $w = $env.stdout;
-    unless $minutes.defined && $rate.defined {
+    if not $minutes.defined or not $rate.defined {
         return usage-error($env, 'value', phrase('value.what-a-baseline-takes'));
     }
     my %b = set-baseline($home, $minutes, $rate);
@@ -337,7 +337,7 @@ sub cmd-value(Env $env, Global $g, @args --> Int) is export {
     my $here = %o<here>;
     # --here: the runs that worked in the repository this is typed in
     my $place = $here ?? place-here($g) !! '';
-    return no-place($env, phrase('value.no-runs-here-to-add-up'), 'value --here') if $here && $place eq '';
+    return no-place($env, phrase('value.no-runs-here-to-add-up'), 'value --here') if $here and $place eq '';
     ValueReport.new(
         :$env,
         :$g,
@@ -460,7 +460,7 @@ my class OutcomeSaid {
         # and the row that says so must still say why
         @!refused = (%!lesson.clone, |@!steered).grep({ .<refused>:exists });
         $!skipped = (%!lesson<skipped> // '').Str;
-        %!lesson = %() if (%!lesson<refused>:exists) || (%!lesson<skipped>:exists);
+        %!lesson = %() if (%!lesson<refused>:exists) or (%!lesson<skipped>:exists);
         @!taught = @!steered.grep({ !(.<refused>:exists) });
     }
 
@@ -527,10 +527,10 @@ my class OutcomeSaid {
     #| have been; '' where there is nothing to explain.
     method why-no-lesson-is-made-here(--> Str) {
         my $words = %!o<note> ne '' && $!word ne 'accepted' || @(%!o<steers> // []);
-        if $!issuer ne '' && $!issuer ne ISSUER-LOCAL {
+        if $!issuer ne '' and $!issuer ne ISSUER-LOCAL {
             return phrase('value.the-work-system-keeps-its-lessons');
         }
-        return '' if !$words || $!place ne '';
+        return '' if not $words or $!place ne '';
         return phrase('value.nothing-says-who-issued-the-run') if $!issuer eq '';
         phrase('value.no-lesson-made-with-nowhere-to-keep-one');
     }
@@ -579,7 +579,7 @@ my class OutcomeSaid {
     #| has come to.
     method next-step(--> Str) {
         return next-text(phrase('value.see-what-the-work-has-come-to'), '321 value')
-            unless %!lesson && !%!lesson<existing>;
+            if not %!lesson or %!lesson<existing>;
         my $workspace = place-here($!g) eq $!place ?? '' !! "--workspace $!place ";
         next-text(phrase('value.see-it-and-stop-it-if-wrong'), '321 ' ~ $workspace ~ "lessons show {%!lesson<id>}");
     }
@@ -607,10 +607,10 @@ sub cmd-outcome(Env $env, Global $g, @args --> Int) is export {
     }
     my $run = run-called($env, $home, $ref);
     return $run if $run ~~ Int;
-    if $cause ne '' && !($cause (elem) CAUSES) {
+    if $cause ne '' and not ($cause (elem) CAUSES) {
         return usage-error($env, 'outcome', phrase('value.a-cause-is-one-of', causes => CAUSES.join(', ')));
     }
-    if %judge<kind> ne '' && !(%judge<kind> (elem) JUDGES) {
+    if %judge<kind> ne '' and not (%judge<kind> (elem) JUDGES) {
         return usage-error($env, 'outcome', phrase('value.a-judge-is-one-of', judges => JUDGES.join(', ')));
     }
     my $by = (%*ENV<DO_321_OUTCOME_BY> // '').Str;

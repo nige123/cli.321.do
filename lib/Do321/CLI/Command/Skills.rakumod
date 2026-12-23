@@ -260,7 +260,7 @@ my class SkillsCommand {
         my $describe = self.take-the-word-after('--describe') // '';
         my $from = self.take-the-word-after('--from');
         return usage-error($!env, 'skills', phrase('skills.from-takes-the-file-you-wrote'))
-            if $from.defined && $from eq '';
+            if $from.defined and $from eq '';
         $from //= '';
         my @sharing = <private shared>.grep({ @!a.first("--$_", :k).defined });
         if @sharing > 1 {
@@ -268,11 +268,11 @@ my class SkillsCommand {
         }
         my $sharing = @sharing[0] // '';
         @!a.splice(@!a.first("--$sharing", :k), 1) if $sharing ne '';
-        if $sharing ne '' && $from ne '' {
+        if $sharing ne '' and $from ne '' {
             return usage-error($!env, 'skills', phrase('skills.sharing-is-for-a-skill-of-lessons', :$sharing));
         }
         my %policy = (try trust-of($!env).policy) // %();
-        if @!a < 1 || ($from eq '' && @!a < 2) || ($from ne '' && @!a > 1) {
+        if @!a < 1 or ($from eq '' && @!a < 2) or ($from ne '' && @!a > 1) {
             return usage-error($!env, 'skills', phrase('skills.say-its-name-and-what-makes-it'));
         }
         my ($m, $what) = try {
@@ -281,7 +281,7 @@ my class SkillsCommand {
                 !! skill-from-lessons($!home, place-here($!g), @!a[0], @!a[1 .. *],
                     description => $describe, :%policy, :$sharing, by => who-am-i())
         };
-        if $! && $from ne '' {
+        if $! and $from ne '' {
             return self.fail-line($!.message,
                 phrase('skills.see-the-open-skill-format'), 'agentskills.io/specification');
         }
@@ -355,7 +355,7 @@ my class SkillsCommand {
 
     method give-one-always(--> Int) {
         # a skill this person gives to every run they start, in any repository
-        unless @!a == 1 || (@!a == 2 && @!a[1] eq 'off') {
+        if @!a != 1 and not (@!a == 2 && @!a[1] eq 'off') {
             return usage-error($!env, 'skills', phrase('skills.say-which-skill-to-give-always'));
         }
         my $on = @!a == 1;

@@ -18,7 +18,8 @@ use Do321::Words;
 #| The path of a file inside a skill's folder, or '' when $at is not
 #| one: outside the folder, or a path that climbs.
 my sub inside(Str $dir, $at --> Str) {
-    return '' unless $at ~~ Str && $at.starts-with("$dir/");
+    return '' unless $at ~~ Str;
+    return '' unless $at.starts-with("$dir/");
     my $rel = $at.substr($dir.chars + 1);
     return '' if $rel.split('/').first({ $_ eq '..' | '.' | '' }).defined;
     $rel;
@@ -47,7 +48,8 @@ sub a-read-of(%skill, Str $tool, $at --> List) is export {
 
 #| The events for each script of a skill a command names, counted on the skill.
 sub runs-of(%skill, Str $tool, $command --> List) is export {
-    return () unless $command ~~ Str && is-in($tool, @(%skill<runs> // []));
+    return () unless $command ~~ Str;
+    return () unless is-in($tool, @(%skill<runs> // []));
     my $dir = %skill<dir>.Str;
     @(%skill<scripts> // []).grep({ $command.contains("$dir/$_") }).map(-> $path {
         %skill<ran> = %( |(%skill<ran> // %()), $path => ((%skill<ran> // %()){$path} // 0) + 1 );
@@ -71,7 +73,7 @@ sub account-of(%skill, Str $harness --> Hash) is export {
     }
     my @limits = |@(%skill<limits> // []);
     @limits.push(phrase('session.a-file-read-another-way-is-not-seen')) if $managed;
-    @limits.push(phrase('session.how-a-script-ended-is-not-known')) if $managed && @(%skill<scripts> // []);
+    @limits.push(phrase('session.how-a-script-ended-is-not-known')) if $managed and @(%skill<scripts> // []);
     doc('RunSkill',
         id           => %skill<id>,
         version      => %skill<version>,

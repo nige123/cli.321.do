@@ -76,7 +76,7 @@ my class Conversation {
         }
         @out.append(self.rows-being-sent);
         # a run that ended without a word from its log still says how it ended
-        if !$!c.state.lines.first(*.who eq 'end') && $!c.phase eq 'ended' | 'lost' {
+        if not $!c.state.lines.first(*.who eq 'end') and $!c.phase eq 'ended' | 'lost' {
             my ($mark, $word, $tone) = crew-line($!c, 0);
             @out.push([[' ' x $!time-w, ''], ["$mark $word", "bold+$tone"]]);
         }
@@ -104,7 +104,7 @@ my class Conversation {
                 [' ' ~ pad($i ?? '' !! $t, $!time-w - 1), 'dim'],
                 [' ' x $!who-w, ''],
                 [pad($part, $room), $l.tone eq '' ?? 'dim' !! $l.tone];
-            @row.push([' ' ~ $mark, $l.tone || 'dim']) if $i == 0 && $mark ne '';
+            @row.push([' ' ~ $mark, $l.tone || 'dim']) if $i == 0 and $mark ne '';
             @rows.push(@row);
         }
         @rows;
@@ -149,7 +149,8 @@ my class Conversation {
     method rows-being-sent(--> Array) {
         my @rows;
         for $!c.sent.kv -> $id, @v {
-            next unless @v[0] eq 'steer' && !$!c.state.controls{$id};
+            next unless @v[0] eq 'steer';
+            next if $!c.state.controls{$id};
             my $late = now.Num - @v[1] > ACK-TIMEOUT;
             my $mark = $late ?? '… unconfirmed' !! '· sending';
             my $room = $!w - $!time-w - $!who-w - text-width($mark) - 2;

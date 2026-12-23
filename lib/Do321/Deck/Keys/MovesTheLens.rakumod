@@ -49,7 +49,7 @@ role MovesTheLens is export {
         my %z = $.m.zones;
         my @names = @v.map(*.name).unique;
         my $i = (@names.first({ $_ eq $.run.name }, :k) // 0) + $d;
-        return if $i < 0 || $i >= @names.elems;
+        return if $i < 0 or $i >= @names.elems;
         my @on = @v.grep({ .name eq @names[$i] });
         self.go-to(@on.first({ %z{.id} eq 'now' }) // @on.grep({ %z{.id} eq 'done' }).tail // @on.head);
     }

@@ -120,7 +120,7 @@ class DirectiveState is export {
             return phrase('run.directives.it-names-another-package',
                 named => %dir<packageId>, this-package => $!package-id);
         }
-        if %dir<runRef> ne '' && %dir<runRef> ne $!run-id {
+        if %dir<runRef> ne '' and %dir<runRef> ne $!run-id {
             return phrase('run.directives.it-names-another-run',
                 named => %dir<runRef>, this-run => $!run-id);
         }
@@ -178,7 +178,7 @@ class DirectiveState is export {
             # Cancel first, then tell anyone listening: a full event
             # buffer must never delay the stop itself.
             $!cancel-run.cancel;
-            if $!paused && $!resume-p.defined { $!resume-p.keep(True); $!resume-p = Promise }
+            if $!paused and $!resume-p.defined { $!resume-p.keep(True); $!resume-p = Promise }
             $!telling.tell(EVENT-STOPPING, %( directiveId => %dir<directiveId>, reason => %dir<payload><reason> ));
         }
     }
@@ -205,14 +205,25 @@ class DirectiveState is export {
         }
     }
 
+    #| Does the adapter take an instruction while it works, on a run
+    #| that is not paused?
+    method !hears-an-instruction-live {
+        return False if $!paused;
+        return False unless $!live-ch.defined;
+        enforces(%!live, FEAT-LIVE-STEER);
+    }
+
     #| A clarify or a steer: live to an adapter that takes it while it
     #| works, otherwise queued, and an attempt that can end and be
     #| continued is ended now so the next one hears it.
     method !dispatch-an-instruction-locked(%dir) {
-        if enforces(%!live, FEAT-LIVE-STEER) && $!live-ch.defined && !$!paused { self!forward-locked(%dir); return }
+        if self!hears-an-instruction-live { self!forward-locked(%dir); return }
         @!instr-queue.push(%dir);
-        return unless $!attempt-cancel.defined && $!boundary eq BOUNDARY-NONE && !$!paused;
-        return unless enforces(%!live, FEAT-SESSION-CONTINUE) && enforces(%!live, FEAT-GRACEFUL-STOP);
+        return unless $!attempt-cancel.defined;
+        return unless $!boundary eq BOUNDARY-NONE;
+        return if $!paused;
+        return unless enforces(%!live, FEAT-SESSION-CONTINUE);
+        return unless enforces(%!live, FEAT-GRACEFUL-STOP);
         $!boundary = BOUNDARY-STEER;
         $!attempt-cancel.cancel;
     }
@@ -220,8 +231,8 @@ class DirectiveState is export {
     #| A pause: live to an adapter that can pause, otherwise it ends the
     #| attempt and takes effect at the boundary.
     method !dispatch-a-pause-locked(%dir) {
-        if enforces(%!live, FEAT-PAUSE) && $!live-ch.defined { self!forward-locked(%dir); return }
-        if $!paused || $!pause-pending.defined {
+        if enforces(%!live, FEAT-PAUSE) and $!live-ch.defined { self!forward-locked(%dir); return }
+        if $!paused or $!pause-pending.defined {
             self!reject-locked(%dir<directiveId>, phrase('run.directives.it-is-already-paused')); return
         }
         $!pause-pending = %dir;
@@ -231,7 +242,7 @@ class DirectiveState is export {
     #| A resume: live to an adapter that can pause, otherwise it lets a
     #| paused run go on.
     method !dispatch-a-resume-locked(%dir) {
-        if enforces(%!live, FEAT-PAUSE) && $!live-ch.defined { self!forward-locked(%dir); return }
+        if enforces(%!live, FEAT-PAUSE) and $!live-ch.defined { self!forward-locked(%dir); return }
         unless $!paused { self!reject-locked(%dir<directiveId>, phrase('run.directives.it-is-not-paused')); return }
         $!resume-id = %dir<directiveId>;
         $!paused = False;
@@ -289,14 +300,14 @@ class DirectiveState is export {
             $!attempt-cancel = $cancel;
             %!live = %live;
             $!boundary = BOUNDARY-NONE;
-            if enforces(%live, FEAT-LIVE-STEER) || enforces(%live, FEAT-PAUSE) {
+            if enforces(%live, FEAT-LIVE-STEER) or enforces(%live, FEAT-PAUSE) {
                 self!open-the-live-channel-locked(%live);
                 return;
             }
             $!live-ch = Mailbox;
             # A pause that arrived between attempts takes effect before work
             # resumes: end this attempt at once.
-            if $!pause-pending.defined && !$!paused { $!boundary = BOUNDARY-PAUSE; $cancel.cancel }
+            if $!pause-pending.defined and not $!paused { $!boundary = BOUNDARY-PAUSE; $cancel.cancel }
         });
     }
 
@@ -308,7 +319,9 @@ class DirectiveState is export {
         my @queued = @!instr-queue;
         @!instr-queue = ();
         self!forward-locked($_) for @queued;
-        return unless $!pause-pending.defined && !$!paused && enforces(%live, FEAT-PAUSE);
+        return unless $!pause-pending.defined;
+        return if $!paused;
+        return unless enforces(%live, FEAT-PAUSE);
         my %p = $!pause-pending;
         $!pause-pending = Any;
         self!forward-locked(%p);
@@ -335,7 +348,7 @@ class DirectiveState is export {
             my $d = $!live-ch.poll;
             last without $d;
             next if %!applied-set{$d<directiveId>};
-            if $d<kind> eq DIRECTIVE-CLARIFY || $d<kind> eq DIRECTIVE-STEER { @!instr-queue.push($d) }
+            if $d<kind> eq DIRECTIVE-CLARIFY or $d<kind> eq DIRECTIVE-STEER { @!instr-queue.push($d) }
             else { self!reject-locked($d<directiveId>, phrase('run.directives.the-attempt-ended-first')) }
         }
         $!live-ch = Mailbox;
@@ -403,7 +416,7 @@ class DirectiveState is export {
     }
 
     method !reject-as-late-locked($d) {
-        return if $!run-done || %!seen-id{$d<directiveId>};
+        return if $!run-done or %!seen-id{$d<directiveId>};
         %!seen-id{$d<directiveId>} = True;
         self!reject-locked($d<directiveId>, phrase('run.directives.it-arrived-after-the-run-ended'));
     }

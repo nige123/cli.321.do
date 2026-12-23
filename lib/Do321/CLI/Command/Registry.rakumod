@@ -50,7 +50,7 @@ my class RegistryCommand {
     }
 
     method use-another(--> Int) {
-        if @!a < 2 || !(@!a[1] ~~ / ^ [ 'https://' | 'http://' | 'file://' ] /) {
+        if @!a < 2 or not (@!a[1] ~~ / ^ [ 'https://' | 'http://' | 'file://' ] /) {
             return usage-error($!env, 'registry', phrase('registry.command.say-which-registry'));
         }
         set-registry-url($!home, @!a[1]);
@@ -84,7 +84,7 @@ my class RegistryCommand {
         if $! { $!env.stderr.say("321: {$!.message}"); return EXIT-FAILED }
         my $failed = $sub eq 'sync' && (%s<error> // '') ne '';
         my $told = '';
-        if $sub eq 'sync' && !$failed && sharing-on($!home) {
+        if $sub eq 'sync' and not $failed and sharing-on($!home) {
             $told = self.send-the-reports;
             %s<reports> = $told;
         }
@@ -118,7 +118,7 @@ my class RegistryCommand {
         my @l = header("registry" ~ ($sub eq 'sync' ?? ' sync' !! ''), $read), '';
         @l.append: row-lines('registry:', registry-url($!home));
         @l.append: row-lines('you are:', $you-are);
-        @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' && ($failed || $sub eq 'status');
+        @l.append: row-lines('problem:', %s<error>) if (%s<error> // '') ne '' and ($failed || $sub eq 'status');
         @l.append: self.rows-on-the-copy-here(%s, $failed);
         @l.append: row-lines('your reports:', $told) if $told ne '';
         @l.append: row-lines('packages:', phrase('registry.command.packages-are-never-served-by-the-registry'));
@@ -130,7 +130,7 @@ my class RegistryCommand {
 
     #| The copy of the registry kept here: what it holds, and when it was read.
     method rows-on-the-copy-here(%s, Bool $failed --> List) {
-        return row-lines('copy here:', phrase('registry.command.no-copy-here-yet')) unless (%s<syncedAt> // '') ne '';
+        return row-lines('copy here:', phrase('registry.command.no-copy-here-yet')) if (%s<syncedAt> // '') eq '';
         my $skills = (%s<skills>:exists) ?? %s<skills>.Int !! Int;     # no count where it lists none
         my @l;
         @l.append: row-lines('copy here:', what-the-copy-here-holds(
@@ -149,7 +149,7 @@ my class RegistryCommand {
             return next-text(phrase('registry.command.try-again-when-it-can-be-reached'), '321 registry sync');
         }
         return next-text(phrase('registry.command.see-who-you-can-ask-here'), '321 agents')
-            if $have && (%s<skillsNote> // '') ne '';
+            if $have and (%s<skillsNote> // '') ne '';
         return next-text(phrase('registry.command.see-the-skills-it-offers-you'), '321 skills available') if $have;
         next-text(phrase('registry.command.read-what-you-may-see-and-keep-a-copy'), '321 registry sync');
     }
@@ -216,7 +216,7 @@ my sub say-the-sharing-as-a-screen(Env $env, IO::Path $home, $on, $token, @p -->
     @l.append: row-lines('stays:', phrase('registry.command.what-stays-on-this-machine'));
     @l.append: row-lines('to send:', phrase('registry.command.runs-waiting-to-be-sent', n => @p.elems));
     @l.append: row-lines('signed:', how-the-reports-are-signed($home, @p)) if @p;
-    @l.append: row-lines('token:', phrase('registry.command.no-token-so-reports-are-not-taken')) if $on && !$token;
+    @l.append: row-lines('token:', phrase('registry.command.no-token-so-reports-are-not-taken')) if $on and not $token;
     if @p {
         @l.push: '';
         @l.push: line-of-a-report($_) for @p.head(8);

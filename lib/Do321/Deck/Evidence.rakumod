@@ -30,7 +30,7 @@ sub work-words(@w --> Str) is export {
     my %s = sums(@w);
     my @p = phrase('deck.so-many-runs', n => %s<runs>), phrase('deck.so-many-finished', finished => %s<finished>);
     @p.push(phrase('deck.the-median-time', time => duration(%s<median-seconds>)))
-        if %s<median-seconds>.defined && %s<median-seconds> > 0;
+        if %s<median-seconds>.defined and %s<median-seconds> > 0;
     @p.push(%s<priced-runs>
         ?? phrase('deck.cost-reported-on', money => money(%s<usd>), priced-runs => %s<priced-runs>)
         !! phrase('deck.no-cost-reported'));
@@ -194,7 +194,7 @@ my sub rows-on-its-host(Crew $c --> Array) {
     my $host = the-host-in-words(%h<pid>, $hb);
     @r.push(['host', $host, $hb > HEARTBEAT-STALE && $c.active ?? 'wait' !! '']);
     my $u = $c.status<usage>;
-    if $u ~~ Associative && $c.active {
+    if $u ~~ Associative and $c.active {
         my $n = ($u<processes> // 0).Int;
         @r.push(['below it', phrase('deck.so-many-processes', :$n), '']);
         my $seconds = ($u<cpuSeconds> // 0).Num;

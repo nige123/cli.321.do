@@ -73,7 +73,7 @@ class ACPTalk is export {
     #| 'cancelled' for every permission request still open, as the
     #| protocol requires.
     method cancel(--> List) {
-        return () if $!session eq '' || $!cancelled;
+        return () if $!session eq '' or $!cancelled;
         $!cancelled = True;
         my @out = @!pending.map({
             encode-json(%(
@@ -93,13 +93,13 @@ class ACPTalk is export {
 
     #| One line the agent wrote; what to write back.
     method line(Str $line --> List) {
-        return () if $line.trim eq '' || $!stage eq 'done';
+        return () if $line.trim eq '' or $!stage eq 'done';
         my $m = try parse-json($line);
         # a line that is not a message is the agent's fault and nobody's instruction
-        return () if $! || $m !~~ Associative;
+        return () if $! or $m !~~ Associative;
         my $has-id = $m<id>:exists;
         my $has-method = $m<method>:exists;
-        return self!response($m) if $has-id && !$has-method;
+        return self!response($m) if $has-id and not $has-method;
         return self!asked($m) if $has-id;
         self!told($m);
         self!after-told;
@@ -180,7 +180,7 @@ class ACPTalk is export {
         my $nothing-to-check = $!outside ne '' || $!cancelled || $!stop-reason ne 'end_turn' || $!schema eq '';
         if $nothing-to-check { $!stage = 'done'; return () }
         my $problem = result-problem(@!said.tail // '', $!schema);
-        if $problem eq '' || $!asked-again { $!stage = 'done'; return () }
+        if $problem eq '' or $!asked-again { $!stage = 'done'; return () }
         $!asked-again = True;
         self!emit(EVENT-PROGRESS, %( notice => phrase('harness.not-the-document-asking-once-more', :$problem) ));
         (self!prompt(phrase('harness.reply-with-the-document-alone', :$problem, schema => $!schema)),);
@@ -215,7 +215,8 @@ class ACPTalk is export {
         my %outcome = $pick.defined
             ?? %( outcome => 'selected', optionId => $pick<optionId> )
             !! %( outcome => 'cancelled' );
-        @!denials.push(phrase('harness.offered-no-way-to-allow-it-once', :$kind, :$title)) if $allow && !$pick.defined;
+        @!denials.push(phrase('harness.offered-no-way-to-allow-it-once', :$kind, :$title))
+            if $allow and not $pick.defined;
         my %result = outcome => %outcome;
         (encode-json(%( jsonrpc => '2.0', :$id, :%result )),);
     }
@@ -235,7 +236,7 @@ class ACPTalk is export {
     #| More of the message it is writing.
     method !hear-more-words($u) {
         my $c = $u<content>;
-        $!current ~= str-of($c<text>) if $c ~~ Associative && str-of($c<type>) eq 'text';
+        $!current ~= str-of($c<text>) if $c ~~ Associative and str-of($c<type>) eq 'text';
     }
 
     #| A tool it calls, or news of one: the message before it is over,
@@ -257,14 +258,14 @@ class ACPTalk is export {
         my $kind = str-of($u<kind>) || 'other';
         my $title = first-line(str-of($u<title>), 60);
         self!emit(EVENT-TOOL-CALL, %( tool => $kind, target => $title ));
-        return if $status eq 'pending' || acp-covered($kind, @!grants);
+        return if $status eq 'pending' or acp-covered($kind, @!grants);
         $!outside = "$kind: $title" if $!outside eq '';
     }
 
     #| What the session has cost, where the agent says so in dollars.
     method !hear-what-it-cost($u) {
         my $c = $u<cost>;
-        $!usd = $c<amount> if $c ~~ Associative && $c<amount> ~~ Numeric && str-of($c<currency>).uc eq 'USD';
+        $!usd = $c<amount> if $c ~~ Associative and $c<amount> ~~ Numeric and str-of($c<currency>).uc eq 'USD';
     }
 
     method !after-told(--> List) { $!outside ne '' ?? self.cancel !! () }

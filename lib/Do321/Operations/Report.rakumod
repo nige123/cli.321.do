@@ -27,7 +27,7 @@ constant BASES        is export = <evidence claim hypothesis>;
 my sub list-of($v --> List) {
     return ($v,) if $v ~~ Associative;
     return () unless $v ~~ Positional;
-    return (%(@$v),) if @$v && @$v.all ~~ Pair;
+    return (%(@$v),) if @$v and @$v.all ~~ Pair;
     @$v.List;
 }
 
@@ -120,7 +120,7 @@ my class ReportBeingShaped {
     #| Whether what an address resolved to is a digest here.  Where it is
     #| not, the reason is gathered with the rest.
     method !names-a-digest(%d, Str $a --> Bool) {
-        return True unless %d<error> || %d<kind> ne 'digest';
+        return True if not %d<error> and %d<kind> eq 'digest';
         @!why.push(phrase('operations.a-digest-it-names-cannot-be-kept',
             why => %d<error> // phrase('operations.it-is-not-a-digest',
                 address => $a, kind => %d<kind>)));

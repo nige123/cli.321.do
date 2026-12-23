@@ -52,7 +52,7 @@ my sub read-the-options(%o, @args, @rest --> Str) {
     my $i = 0;
     while $i < @args {
         my $a = @args[$i];
-        return %needs-a-value{$a} if %needs-a-value{$a}:exists && $i + 1 >= @args;
+        return %needs-a-value{$a} if %needs-a-value{$a}:exists and $i + 1 >= @args;
         given $a {
             when '--brief'     { %o<brief> = True }
             when '--json'      { %o<json> = True }

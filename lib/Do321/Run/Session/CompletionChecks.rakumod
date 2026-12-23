@@ -74,7 +74,7 @@ class CompletionChecks is export {
     method refusal(--> Refusal) {
         my @checks = @!bound.grep(Associative);
         my @why;
-        @why.push(phrase('runner.checks-need-a-workspace')) if @checks && $!workspace eq '';
+        @why.push(phrase('runner.checks-need-a-workspace')) if @checks and $!workspace eq '';
         @why.append(self!why-it-cannot-run($_)) for @checks;
         return Refusal.because(phrase('runner.the-package-binds-checks-that-cannot-run'), @why.unique.List) if @why;
         Refusal;
@@ -90,7 +90,7 @@ class CompletionChecks is export {
             if $condition > $!conditions;
         @why.push(phrase('runner.a-check-pins-what-is-outside', :$name, path => .key))
             for (%check<files> // {}).grep({ !safe-rel-path(.key.Str) });
-        @why.push(phrase('runner.a-check-names-nothing', :$name)) unless @argv || (%check<files> // {});
+        @why.push(phrase('runner.a-check-names-nothing', :$name)) if not @argv and not (%check<files> // {});
         return @why.List unless @argv;
         @why.push(phrase('runner.a-check-needs-shell-run', :$name)) unless $!grants.holds(CAP-SHELL-RUN);
         @why.push(phrase('runner.a-check-needs-bwrap', :$name)) unless on-path('bwrap');
@@ -115,7 +115,7 @@ class CompletionChecks is export {
         # from here on, the pinned files go with every result of a check that pins any
         my %files = @files ?? (:@files) !! ();
         my @argv = @(%check<argv> // []).map(*.Str);
-        return done(CHECK-PASSED, phrase('runner.every-pinned-file-is-as-pinned'), |%files) if !@argv && @files;
+        return done(CHECK-PASSED, phrase('runner.every-pinned-file-is-as-pinned'), |%files) if not @argv and @files;
         return done(CHECK-NOT-RUN, phrase('runner.the-check-names-nothing')) unless @argv;
         return done(CHECK-NOT-RUN, phrase('runner.the-run-was-not-granted-a-shell'), |%files)
             unless $!grants.holds(CAP-SHELL-RUN);

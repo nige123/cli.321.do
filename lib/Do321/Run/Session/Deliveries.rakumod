@@ -36,7 +36,7 @@ class Deliveries is export {
         return $!input-salt if $!input-salt.defined;
         my $dir = $!history-dir;
         my $f = $dir ne '' ?? $dir.IO.add('input.salt') !! IO::Path;
-        if $f.defined && $f.e {
+        if $f.defined and $f.e {
             my $hex = $f.slurp.trim;
             return $!input-salt = Blob.new($hex.comb(2).map(*.parse-base(16))) if $hex ~~ / ^ <xdigit> ** 64 $ /;
         }
@@ -56,7 +56,7 @@ class Deliveries is export {
         my $sha = sha256-hex($b);
         my $dir = $!history-dir;
         my $kept = False;
-        if ($dir ne '') && (%*ENV<DO_321_KEEP_INPUT> // '') eq '1' {
+        if ($dir ne '') and (%*ENV<DO_321_KEEP_INPUT> // '') eq '1' {
             $kept = so try self!keep-the-material($dir, $sha, $b);
         }
         self.deliver-hash($kind, $sha, $b.elems, :$kept);
@@ -105,7 +105,7 @@ class Deliveries is export {
     #| gap is named.
     method end(Str :$harness = '', Bool :$no-state = False --> Hash) {
         my @gaps = @!input-gaps;
-        @gaps.push('hook_bypasses_321') if $harness eq 'claude_code' && !$no-state;
+        @gaps.push('hook_bypasses_321') if $harness eq 'claude_code' and not $no-state;
         my $joined = Blob.new(|self!salt.list, |@!inputs.map({ |.comb(2).map(*.parse-base(16)) }));
         %(
             digest     => 'sha256:' ~ sha256-hex($joined),

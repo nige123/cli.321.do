@@ -21,7 +21,7 @@ my sub days-said(@rest --> Int) {
 my sub agent-said(@rest --> Str) {
     my $agent = (@rest.shift // '').Str;
     X::Do321::Usage.new(message => 'say which crew member: 321 agents lists them').throw
-        if $agent eq '' || $agent.starts-with('-');
+        if $agent eq '' or $agent.starts-with('-');
     $agent;
 }
 

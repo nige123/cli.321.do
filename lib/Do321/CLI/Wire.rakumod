@@ -102,7 +102,7 @@ class LineSource is export {
             $s ~= $c;
         }
         # the handle ended with nothing after the last newline: no line
-        return Str if $!eof && $s eq '';
+        return Str if $!eof and $s eq '';
         $!line++;
         $s.chomp;
     }
@@ -150,7 +150,7 @@ sub load-package(WireOptions $opts --> List) is export {
 #| Returns (raw bytes, the stdin line they came on or 0, error or Any).
 my sub read-the-package-bytes(WireOptions $opts --> List) {
     my $source = $opts.package-source;
-    return first-frame-of-stdin($opts.stdin) if $source eq '-' || $source eq '';
+    return first-frame-of-stdin($opts.stdin) if $source eq '-' or $source eq '';
     my $raw = try $source.IO.slurp(:bin);
     return (Any, 0, protocol-error('package_unreadable', $!.message)) if $!;
     ($raw, 0, Any);
@@ -366,7 +366,7 @@ my sub hand-back-the-receipt(WireOptions $opts, Writer $out, $wp, %receipt is co
 #| issued document: the digest is taken over the bytes as received,
 #| before the path is filled in.
 my sub place-the-workspace($wp, WireOptions $opts) {
-    $wp<workspace><path> = $opts.workspace if $opts.workspace ne '' && $wp<workspace><path> eq '';
+    $wp<workspace><path> = $opts.workspace if $opts.workspace ne '' and $wp<workspace><path> eq '';
     $wp<workspace><path> = $wp<workspace><path>.IO.absolute if $wp<workspace><path> ne '';
 }
 
@@ -396,7 +396,7 @@ my sub read-what-it-rests-on(WireOptions $opts, %run-opts) {
         my $t = try parse-json($opts.told-path.IO.slurp);
         return protocol-error('told_unreadable',
             phrase('wire.not-what-a-linked-package-is-told', path => $opts.told-path))
-            if $! || $t !~~ Associative || ($t<schema> // '') ne 'dossier.v1';
+            if $! or $t !~~ Associative or ($t<schema> // '') ne 'dossier.v1';
         %run-opts<told> = $t;
     }
     if $opts.follows-from ne '' {
@@ -438,7 +438,7 @@ my sub receipt-of-the-run(WireOptions $opts, $wp, $run-ctx, %run-opts) {
     my $run-options = Options.new(|%run-opts);
     my $agent = try load-agent($opts, $wp);
     return $opts.runner.deny($wp, phrase('wire.the-agent-could-not-be-loaded'), [$!.message], $run-options) if $!;
-    return $opts.runner.run($run-ctx, $wp, $agent, $run-options) unless $agent.defined && $opts.home ne '';
+    return $opts.runner.run($run-ctx, $wp, $agent, $run-options) if not $agent.defined or $opts.home eq '';
 
     # what the project pins is checked first: a run on another version is refused, and told why
     my @differs = package-pin-problems($opts.home.IO, $agent, %$wp);

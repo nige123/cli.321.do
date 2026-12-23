@@ -52,7 +52,7 @@ class ACP does Adapter is export {
     #| Whose models it reaches: the one provider it is made for, or those
     #| it is signed in to on this machine, asked once.
     method reached(--> List) {
-        return @!providers.List if @!providers || !&!reaches.defined;
+        return @!providers.List if @!providers or !&!reaches.defined;
         $!reached //= do { my $path = self.executable; $path ne '' ?? &!reaches($path).List !! () };
     }
 
@@ -82,7 +82,7 @@ class ACP does Adapter is export {
         return Detection.new(:reason("{self!bin} is not on PATH")) if $path eq '';
         return Detection.new(:available, :version<unknown>) if @!prefix;
         my $p = try run $path, '--version', :out, :err;
-        return Detection.new(:available, :version<unknown>) if $! || !$p.defined;
+        return Detection.new(:available, :version<unknown>) if $! or not $p.defined;
         my $out = $p.out.slurp(:close); $p.err.slurp(:close);
         my $version = $p.exitcode == 0 && $out.trim ne '' ?? first-line($out.trim, 80) !! 'unknown';
         my $why = &!ready.defined ?? &!ready($path) !! '';
@@ -153,7 +153,7 @@ class ACP does Adapter is export {
         start { my $r = try await $started; $done.keep($r // Any) }
         await Promise.anyof($over, $done, $cancel.promise);
         # a stop is asked for in the protocol's own words first, so the agent ends its turn
-        if $cancel.done && $done.status !~~ Kept {
+        if $cancel.done and $done.status !~~ Kept {
             ask-it-to-stop();
             await Promise.anyof($over, $done, Promise.in($!kill-wait));
         }
@@ -195,7 +195,7 @@ class ACP does Adapter is export {
         my $last = $said.tail // '';
         my $problem = $spec.output-schema ne '' ?? result-problem($last, $spec.output-schema) !! '';
         my $doc = try parse-json($last.trim);
-        if $doc ~~ Associative && $problem eq '' {
+        if $doc ~~ Associative and $problem eq '' {
             $out.summary = str-of($doc<summary>);
             $out.blocked-on = str-of($doc<blocked_on>);
             my @conditions = @($doc<conditions> // []).grep(Associative);
@@ -225,7 +225,7 @@ class ACP does Adapter is export {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
             $out.errors.push("{self.name}: $failure");
         }
-        elsif !$finished {
+        elsif not $finished {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
             $out.errors.push($exit != 0 ?? phrase('harness.exited-with', :$exit, its-last-words => cap-tail($err, 2048))
                                         !! phrase('harness.left-before-finishing-its-turn'));
@@ -238,10 +238,10 @@ class ACP does Adapter is export {
             $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
             $out.errors.push(phrase('harness.no-result-document.asked-twice', harness => self.name, :$problem));
         }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' {
+        elsif $doc ~~ Associative and str-of($doc<status>) eq 'blocked' {
             $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
         }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' {
+        elsif $doc ~~ Associative and str-of($doc<status>) eq 'no_change' {
             $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change';
         }
         else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }
@@ -264,7 +264,7 @@ class ACP does Adapter is export {
         $proc.stdout.lines.tap(-> $l {
             $lock.protect({
                 send($talk.line($l));
-                $over.keep(True) if $talk.finished && $over.status ~~ Planned;
+                $over.keep(True) if $talk.finished and $over.status ~~ Planned;
             });
         });
         # An ACP agent's standard output is the protocol, so its standard

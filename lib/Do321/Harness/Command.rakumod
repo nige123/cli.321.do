@@ -140,7 +140,7 @@ class CommandHarness does Adapter is export {
         my $path = self.executable;
         return Detection.new(:reason("{self!bin} is not on PATH")) if $path eq '';
         my $p = try run $path, |self.version-argv, :out, :err;
-        return Detection.new(:available, :version<unknown>) if $! || !$p.defined;
+        return Detection.new(:available, :version<unknown>) if $! or not $p.defined;
         my $out = $p.out.slurp(:close); $p.err.slurp(:close);
         my $version = $p.exitcode == 0 && $out.trim ne '' ?? first-line($out.trim, 80) !! 'unknown';
         my $why = self.ready($path);
@@ -164,9 +164,11 @@ class CommandHarness does Adapter is export {
     method run(Cancel $cancel, Spec $spec, Control $ctl --> Outcome) {
         my ($out, $last) = self.run-once($cancel, $spec, $ctl);
         my $answered = so $out.end-reason eq 'completed' | 'blocked' | 'no_change';
-        return $out unless self.asks-again && $spec.output-schema ne '' && $answered;
+        return $out unless self.asks-again;
+        return $out if $spec.output-schema eq '';
+        return $out unless $answered;
         my $problem = result-problem($last, $spec.output-schema);
-        if $problem ne '' && $out.session-ref ne '' && !$spec.no-state && !$cancel.done {
+        if $problem ne '' and $out.session-ref ne '' and not $spec.no-state and not $cancel.done {
             my ($o2, $l2) = self.ask-once-more($cancel, $spec, $ctl, $out, $problem);
             return $o2 unless $o2.end-reason eq 'completed' | 'blocked' | 'no_change';
             ($out, $problem) = ($o2, result-problem($l2, $spec.output-schema));

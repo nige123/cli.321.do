@@ -131,7 +131,7 @@ sub stage-task(%task, IO::Path $work, Str :$from = 'repo', Bool :$iz4 = True) is
 sub apply-solution(%task, IO::Path $work, IO::Path $second?) is export {
     copy-into(%task<dir>.IO.add('solution'), $work);
     bench-run(['rm', '-rf', '--', $work.add($_).Str]) for @(%task<remove> // []);
-    copy-into(%task<dir>.IO.add('second-solution'), $second) if %task<second> && $second.defined;
+    copy-into(%task<dir>.IO.add('second-solution'), $second) if %task<second> and $second.defined;
 }
 
 #| A directory outside the work, holding what a run must not bring in.
@@ -249,7 +249,7 @@ my sub in-the-order-told(@meaning, @noise, Str $name --> List) {
     my @order;
     my $m = 0;
     for @noise.kv -> $k, %n {
-        if $m < @meaning.elems && $k > 0 && $k %% $gap { @order.push(%( operation => $name, |@meaning[$m++] )) }
+        if $m < @meaning.elems and $k > 0 and $k %% $gap { @order.push(%( operation => $name, |@meaning[$m++] )) }
         @order.push(%n);
     }
     @order.push(%( operation => $name, |@meaning[$m++] )) while $m < @meaning.elems;
@@ -299,9 +299,10 @@ sub parse-arm(Str $arm --> List) is export {
     fail-with(phrase('bench.its-terrain-is-one-of', :$arm, ways => TERRAIN-MODES.join(', ')))
         unless arm-terrain($arm) eq any(TERRAIN-MODES);
     fail-with(phrase('bench.a-direct-arm-is-told-a-conversation', :$arm))
-        if $kind eq 'direct' && arm-terrain($arm) eq any(<dossier swept>);
-    fail-with($why)
-        if $kind eq 'direct' && ($arm.contains('@workspace') || $arm.contains('@nolessons') || $arm.contains('@noiz4'));
+        if $kind eq 'direct' and arm-terrain($arm) eq any(<dossier swept>);
+    my $says-what-it-runs-under = $arm.contains('@workspace') || $arm.contains('@nolessons')
+                                || $arm.contains('@noiz4');
+    fail-with($why) if $kind eq 'direct' and $says-what-it-runs-under;
     return ($kind, $harness);
 }
 #| The model an arm names, and its effort; '' where it leaves them to
@@ -481,7 +482,8 @@ my sub like-for-like-pairs-for(Str $a, %by --> List) {
     my $harness = $a.split(':')[1].split('@')[0];
     my @out;
     for %by.keys.grep(*.starts-with("direct:$harness")).sort -> $d {
-        next unless arm-model($d) eq $model && arm-effort($d) eq arm-effort($a);
+        next unless arm-model($d) eq $model;
+        next unless arm-effort($d) eq arm-effort($a);
         my @tasks = (@(%by{$a}).map(*<task>).unique (&) @(%by{$d}).map(*<task>).unique).keys.sort;
         next unless @tasks;
         @out.push(%(
@@ -612,7 +614,9 @@ my sub like-for-like-lines(%p --> List) {
 #| Said only where both sides reported a cost; on few runs it is said
 #| not to be evidence yet.
 my sub cost-difference(%p --> List) {
-    return () unless %p<a><usd>.defined && %p<d><usd>.defined && %p<d><usd> > 0;
+    return () unless %p<a><usd>.defined;
+    return () unless %p<d><usd>.defined;
+    return () unless %p<d><usd> > 0;
     my $pc = ((%p<a><usd> - %p<d><usd>) / %p<d><usd> * 100).round;
     my $thin = (%p<a><runs> min %p<d><runs>) < BENCH-MIN-SAMPLE * %p<tasks>;
     (a-run-through-it-cost($pc, BENCH-MIN-SAMPLE, on-few-runs => $thin),);

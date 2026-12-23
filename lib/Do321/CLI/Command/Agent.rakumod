@@ -91,7 +91,7 @@ my class RunAtTheTerminal {
     #| The one next step for a name nothing here answers to.
     method what-to-do-about-no-such-agent(Str $err --> Str) {
         return next-text('see Hal in the demo, where no agent runs', '321 tui demo')
-            if self.hal-is-only-in-the-demo($err) && $*KERNEL.name eq 'linux' && !$!g.brief && !$!g.json-out;
+            if self.hal-is-only-in-the-demo($err) and $*KERNEL.name eq 'linux' and not $!g.brief and not $!g.json-out;
         $!cfg.configured.elems
             ?? next-text('see who is configured here', '321 agents')
             !! next-text('configure an agent first', '321 help trust');
@@ -102,7 +102,8 @@ my class RunAtTheTerminal {
         # a lone "-" takes the request from standard input, to the end, so a
         # caller can hand over a long prompt without argv or a shell; steering
         # is then off, since stdin has been consumed
-        return unless @!words == 1 && @!words[0] eq '-';
+        return unless @!words == 1;
+        return unless @!words[0] eq '-';
         my @lines;
         loop { my $l = $!env.stdin.next; last without $l; @lines.push($l) }
         $!request = @lines.join("\n").trim;
@@ -114,7 +115,7 @@ my class RunAtTheTerminal {
         if $! { $!env.stderr.say("321: {$!.message}"); return EXIT-INTERNAL }
         my ($loaded, $err) = load-agent-named($!cfg, $!g, $!name);
         with $err {
-            return self.send-hal-out-in-the-demo if self.hal-is-only-in-the-demo($err) && screen-wanted($!env, $!g);
+            return self.send-hal-out-in-the-demo if self.hal-is-only-in-the-demo($err) and screen-wanted($!env, $!g);
             $!env.stderr.say("321: $err");
             $!env.stderr.say(self.what-to-do-about-no-such-agent($err));
             return EXIT-DENIED;
@@ -127,7 +128,9 @@ my class RunAtTheTerminal {
     # an orchestration of its own checks and runs.
     # A run asked for another kind of answer (--schema) is one run, not a plan.
     method hand-it-on-if-it-delegates(--> Int) {
-        return Int unless $!agent.manifest<delegates> ~~ Associative && $!request ne '' && $!g.schema eq '';
+        return Int unless $!agent.manifest<delegates> ~~ Associative;
+        return Int if $!request eq '';
+        return Int unless $!g.schema eq '';
         cmd-mission($!env, $!g, ['orchestrate', $!name, |@!words]);
     }
 
@@ -223,7 +226,7 @@ my class RunAtTheTerminal {
         row('grants:', @grants ?? @grants.join(', ') !! 'none') if $!g.verbose;
         row('approval:', $!approval-row) if $!approval-row.defined;
         $!steering = $!env.interactive && !$!g.non-interactive;
-        row('steer:', 'type to steer; /pause, /resume, /stop; Ctrl-C stops') if $!steering && $!g.verbose;
+        row('steer:', 'type to steer; /pause, /resume, /stop; Ctrl-C stops') if $!steering and $!g.verbose;
         @header.append('', |@rows) if @rows;    # the rows are their own chunk, when there are any
         my $text = @header.join("\n") ~ "\n\n";
         # in pipeline mode there is no screen to open: the records are the run
@@ -265,7 +268,7 @@ my class RunAtTheTerminal {
         return SinkFunc.new(:f(-> %e { $!out.say(to-wire('RunEvent', %e)) })) if $!g.json-out;
         return SinkFunc.new(:f(-> %e { $!out.say(brief-line(%e<kind>, brief-event-text(%e))) })) if $!g.brief;
         return SinkFunc.new(:f(-> %e { $!shown += render-event($!out, %e) ?? 1 !! 0 }))
-            if $!g.verbose || progress-on();
+            if $!g.verbose or progress-on();
         return SinkFunc.new(:f(-> %e { my $t = brief-event-text(%e); $!live.say($t) if $t ne '' }))
             if pretty-on();
         SinkFunc.new(:f(-> % {}));

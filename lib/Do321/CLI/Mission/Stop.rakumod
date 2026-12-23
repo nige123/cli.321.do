@@ -61,7 +61,7 @@ sub wait-for-it-to-stop(AskedOfMissionControl $asked, RunDir $r, Str $id --> Int
     loop {
         $acked = True if fold-the-new-events($tail, $state, $id);
         # confirmed only when the host has swept what was below it and gone
-        last if ($r.receipt-file.e || $r.ended-file.e) && !$r.live-file.e;
+        last if ($r.receipt-file.e || $r.ended-file.e) and not $r.live-file.e;
         with a-stop-that-is-taking-too-long($asked, $r, $acked, now - $t0, $live) { return $_ }
         my $stop = $acked ?? phrase('mission.stop-acknowledged') !! phrase('mission.stop-requested');
         say-live($*OUT, the-stop-so-far($stop)) if $live;
@@ -79,7 +79,7 @@ my sub fold-the-new-events($tail, $state, Str $id --> Bool) {
     my $delivered = False;
     for $tail.poll -> %e {
         fold-event($state, %e);
-        $delivered = True if %e<kind> eq 'directive_delivered' && (%e<payload><directiveId> // '') eq $id;
+        $delivered = True if %e<kind> eq 'directive_delivered' and (%e<payload><directiveId> // '') eq $id;
     }
     $delivered;
 }
@@ -87,7 +87,7 @@ my sub fold-the-new-events($tail, $state, Str $id --> Bool) {
 #| A stop nobody has answered in five seconds, or not finished in forty-five: says so, and gives the exit code.
 #| Nothing, while it is still in time.
 sub a-stop-that-is-taking-too-long(AskedOfMissionControl $asked, RunDir $r, Bool $acked, $waited, Bool $live --> Int) {
-    if !$acked && $waited > 5 {
+    if not $acked and $waited > 5 {
         wipe-line($*OUT) if $live;
         say-result($asked, $r, 'unconfirmed', phrase('mission.no-answer-in-five-seconds'),
             :next("$ME stop {$r.short} --force"));

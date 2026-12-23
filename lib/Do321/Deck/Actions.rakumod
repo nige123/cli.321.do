@@ -85,7 +85,7 @@ my sub an-action(Str $key, Str $label, Str $what --> Hash) {
 sub cli-hint(Str $verb, Crew $c, Str $rest = '' --> Str) is export {
     return '' if (%*ENV<DO_321_HINTS> // '1') eq '0';
     my $w = run-word($verb);
-    return '' if !$w.defined || $w.screen-only;
+    return '' if not $w.defined or $w.screen-only;
     the-same-at-the-shell($verb, $c.short, $rest);
 }
 
@@ -122,7 +122,8 @@ sub do-action(Model $m, Str $key, Question :$asked) is export {
 
 #| A stop is asked about first, and the question says who keeps running.
 my sub ask-before-stopping(Model $m, $c) {
-    return unless $c.defined && $c.active;
+    return unless $c.defined;
+    return unless $c.active;
     my @others = $m.crew.grep({ .active && .id ne $c.id }).map({ "{.name} {.short}" });
     $m.ask(stop-it-question($c, @others), then => 'stop-now');
 }

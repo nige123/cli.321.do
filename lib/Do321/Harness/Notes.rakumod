@@ -152,7 +152,7 @@ sub note-problems(%n, :@harnesses --> List) is export {
     my @why;
     @why.push('it has no id') unless (%n<id> // '') ~~ / ^ <[a..z0..9-]>+ $ /;
     @why.push("it is about '{%n<harness> // ''}', which is not a harness 321 knows")
-        if @harnesses && (%n<harness> // '') ∉ @harnesses;
+        if @harnesses and (%n<harness> // '') ∉ @harnesses;
     @why.push("its kind is '{%n<kind> // ''}', not one of {NOTE-KINDS.join(', ')}")
         unless (%n<kind> // '') ∈ NOTE-KINDS;
     @why.push('it says nothing') if (%n<text> // '').trim eq '';
@@ -165,7 +165,7 @@ sub note-problems(%n, :@harnesses --> List) is export {
     @why.push('it does not name the document, test or task it rests on') if (%s<ref> // '').trim eq '';
     my $seen = %n<seen> // {};
     @why.push('a probe or a benchmark says the version it was seen on, and when')
-        if $kind eq 'probe' | 'benchmark' && !($seen<version> && $seen<on>);
+        if $kind eq 'probe' | 'benchmark' and not ($seen<version> && $seen<on>);
     # somebody's machine or account showing through
     my $words = join ' ', (%n<text> // ''), (%s<ref> // ''), (%n<acted> // '');
     @why.push('it names a home directory') if $words ~~ / '/home/' | '/Users/' | <[A..Z]> ':\\' /;

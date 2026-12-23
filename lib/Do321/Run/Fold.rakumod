@@ -122,7 +122,7 @@ class RunState is export {
     #| itself has shown it took effect.
     method !confirm-controls(Str $kind) {
         for %!controls.kv -> $id, %c {
-            self!control($id, :state<confirmed>) if %c<kind> eq $kind && %c<state> ne 'confirmed';
+            self!control($id, :state<confirmed>) if %c<kind> eq $kind and %c<state> ne 'confirmed';
         }
     }
 
@@ -241,7 +241,8 @@ class RunState is export {
     }
 
     method !on-tool-result(%p) {
-        return unless %p<ok>.defined && !%p<ok>;
+        return unless %p<ok>.defined;
+        return if %p<ok>;
         self!add-line(:who<tool>, :text("{(%p<tool> // '?').lc} {%p<op> // ''}".trim),
             :mark(phrase('run.fold.failed-with-exit', code => %p<exitCode> // '?')), :tone<bad>);
     }
@@ -257,7 +258,7 @@ class RunState is export {
         if %p<tokens> ~~ Associative {
             %!usage{.key} = (%!usage{.key} // 0) + .value.Int for %p<tokens>.pairs.grep({ .value ~~ Numeric });
         }
-        elsif %p<tokens> ~~ Numeric && %p<tokens> > 0 { %!usage<total> = (%!usage<total> // 0) + %p<tokens>.Int }
+        elsif %p<tokens> ~~ Numeric and %p<tokens> > 0 { %!usage<total> = (%!usage<total> // 0) + %p<tokens>.Int }
     }
 
     method !on-paused() {
@@ -314,7 +315,7 @@ class RunState is export {
 
     #| What it is running on, in words; '' when the runtime named no model.
     method ran-on(--> Str) {
-        return '' if $!model eq '' && $!effort eq '';
+        return '' if $!model eq '' and $!effort eq '';
         what-it-runs-on($!model, $!effort);
     }
 

@@ -213,7 +213,7 @@ my sub stale-told-as-standing(Str $context, @f) {
 my sub how-the-disagreements-fared(Str $context, @pairs --> Hash) {
     my ($both, $marked) = 0, 0;
     for @pairs -> ($a, $b, $at-a = '', $at-b = '') {
-        $both++ if $context.contains($a) && $context.contains($b);
+        $both++ if $context.contains($a) and $context.contains($b);
         $marked++ if $context.lines.first({ .lc.contains('contradict')
             && ((.contains($a) && .contains($b)) || ($at-a ne '' && .contains($at-a) && .contains($at-b))) });
     }

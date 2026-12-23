@@ -51,7 +51,7 @@ class Governance is export {
     #| and plan the harness's interception points.
     method apply() {
         return if $!placement.is-a-procedure;
-        return if $!placement.adapter ~~ ProcedureAdapter && !$!placement.adapter.controls;
+        return if $!placement.adapter ~~ ProcedureAdapter and not $!placement.adapter.controls;
         return if $!workspace eq '';
         self!take-up($_) for @!controllers;
         self!gather-the-policy-text;
@@ -100,7 +100,9 @@ class Governance is export {
     #| True where what this controller governs changed and its context was read again.
     method !read-again-if-changed(Governing $g, Int $attempt --> Bool) {
         my %now = $g.controller.discover($!workspace);
-        return False unless %now && %now<available> && (%now<digest> // '') ne ($g.found<digest> // '');
+        return False unless %now;
+        return False unless %now<available>;
+        return False if (%now<digest> // '') eq ($g.found<digest> // '');
         my ($text, $error) = $g.controller.context($!workspace);
         return False with $error;
         $g.was-re-read($text, %now<digest>);
@@ -142,7 +144,7 @@ class Governance is export {
         return $!deliveries.a-hook-went-unrecorded unless $said ~~ Associative;
         # what 321's own hook answered the harness is a delivery like any other
         $!deliveries.deliver-hash('hook', ~$said<reply><sha256>, +($said<reply><bytes> // 0))
-            if $said<reply> ~~ Associative && ($said<reply><sha256> // '') ne '';
+            if $said<reply> ~~ Associative and ($said<reply><sha256> // '') ne '';
         my $g = @!governing.first({ .name eq ($said<controller> // '') });
         .heard-a-hook($said) with $g;
     }
@@ -172,7 +174,8 @@ class Governance is export {
         return self!say-it-was-not-checked($g, $verdict.reason) unless $verdict.ran;
         $g.checked-the-work($verdict);
         $!receipt.uncertain($_) for @($verdict.uncertain);
-        return unless $verdict.stops && !$!receipt.ended(STATUS-BLOCKED);
+        return unless $verdict.stops;
+        return if $!receipt.ended(STATUS-BLOCKED);
         self!block-on-what-it-said($g, $verdict);
     }
 

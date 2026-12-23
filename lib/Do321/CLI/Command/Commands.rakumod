@@ -213,7 +213,7 @@ my class CommandsSaid {
         my @files = @!a > 1 ?? @!a[1 .. *].map(*.IO) !! self.command-files-here;
         my $fail = 0;
         for @files -> $f { $fail++ if self.check-a-file($f) }
-        unless @files || $!g.brief {
+        if not @files and not $!g.brief {
             $!w.say(phrase('commands.no-command-files-here'));
         }
         return $fail ?? 1 !! 0;
@@ -231,7 +231,7 @@ my class CommandsSaid {
     method check-a-file($f --> Bool) {
         my @p = $f.d ?? (phrase('commands.it-is-a-folder'),) !! command-problems((try $f.slurp) // '', file => $f.Str);
         my $native = NATIVE.first({ .<name> eq $f.basename.subst(/ '.md' $/, '') });
-        if $native && !@p {
+        if $native and not @p {
             @p.push(phrase('commands.the-name-is-one-of-its-own-words', name => $native<name>));
         }
         self.say-a-checked-file($f, @p);

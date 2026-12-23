@@ -77,7 +77,7 @@ class ProcedureAdapter does Adapter is export {
         my %w = $f.e ?? %(parse-json($f.slurp)) !! %();
         my @have = @(%w{$controller} // []);
         my @want = @controls.grep({ control-strength(%!fake-controls, $_) ne STRENGTH-NONE }).sort;
-        return 'unchanged' if @have.sort.join(',') eq @want.join(',') && $f.e;
+        return 'unchanged' if @have.sort.join(',') eq @want.join(',') and $f.e;
         %w{$controller} = [ |@want ];
         $f.spurt(encode-json(%w));
         @have ?? 'updated' !! 'installed';
@@ -144,7 +144,7 @@ class ProcedureAdapter does Adapter is export {
         return self!stopped($hand.out, $hand.conds, $hand.touched, $hand.turns) unless $ok;
         $hand.arrived += $n;
         $hand.turns++;
-        if ($hand.spec.limits<maxTurns> // 0) > 0 && $hand.turns > $hand.spec.limits<maxTurns> {
+        if ($hand.spec.limits<maxTurns> // 0) > 0 and $hand.turns > $hand.spec.limits<maxTurns> {
             $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'turn_limit';
             $hand.out.stop = %(
                 reason  => FEAT-TURN-LIMIT,
@@ -216,7 +216,7 @@ class ProcedureAdapter does Adapter is export {
 
     #| Write a file in the workspace, where the run is granted that and the path stays inside it.
     method !write-a-file($hand, %step --> Outcome) {
-        unless $hand.grants{CAP-REPO-WRITE} || $hand.grants{CAP-FILES-WRITE} {
+        if not $hand.grants{CAP-REPO-WRITE} and not $hand.grants{CAP-FILES-WRITE} {
             $hand.out.denials.push('write ' ~ %step<path>);
             $hand.out.status = STATUS-FAILED; $hand.out.end-reason = 'denied';
             $hand.out.errors.push("write to {%step<path>} is not granted");
@@ -328,7 +328,7 @@ class ProcedureAdapter does Adapter is export {
     method !drain-directives(Cancel $cancel, Control $ctl, Bool $block --> List) {
         my $box = $ctl.directives;
         without $box {
-            return (0, False) if $block && !$cancel.wait-for($cancel.promise) || $block;
+            return (0, False) if $block and not $cancel.wait-for($cancel.promise) or $block;
             return (0, True);
         }
         if $block {
@@ -431,7 +431,7 @@ class ProcedureAdapter does Adapter is export {
         # bound is performed only under an approval that names exactly
         # this plan, checked against a fresh observation taken by the
         # preceding plan step.
-        if $op.mutates && $t.can('executor') && $t.executor.defined {
+        if $op.mutates and $t.can('executor') and $t.executor.defined {
             return self!run-boundary($spec, $ctl, %step, $op, $t.executor, $out);
         }
         self!call-the-tool($cancel, $spec, $ctl, %step, $t, $op, $out);
@@ -501,7 +501,7 @@ class ProcedureAdapter does Adapter is export {
         return self!not-executed($out, $res.unavailable) if $res.unavailable ne '';
         my $problem = self!what-is-wrong-with-the-answer(%step<op>, $res);
         return self!tool-failed($out, 'engine_error', $problem) if $problem ne '';
-        return (True, False) if %step<op> eq 'plan' && !self!take-the-plan(%call, $res, $spec, $ctl, $out);
+        return (True, False) if %step<op> eq 'plan' and not self!take-the-plan(%call, $res, $spec, $ctl, $out);
         $out.summary = %call<summary>;
         (False, False);
     }
@@ -523,7 +523,7 @@ class ProcedureAdapter does Adapter is export {
         my $msg = $refusal.message;
         %call<ok> = False; %call<exitCode> = -1;
         $out.tool-calls.push(%call);
-        return (True, True) if $cancel.done && !$cancel.deadline-exceeded;
+        return (True, True) if $cancel.done and not $cancel.deadline-exceeded;
         my $not-bound = $msg.contains('not configured') || $msg.contains('not bound');
         return self!tool-failed($out, 'tool_unavailable', $msg) if $not-bound;
         self!tool-failed($out, 'invalid_parameters', $msg);
@@ -604,7 +604,7 @@ class ProcedureAdapter does Adapter is export {
             exitCode   => -1,
         );
         my $approval = $spec.package<approval>;
-        return self!no-approval(%call, $out) if !$approval.defined || !$approval<proposal>.defined;
+        return self!no-approval(%call, $out) if not $approval.defined or not $approval<proposal>.defined;
         my $approved = $approval<proposal>;
         my $fresh = $out.proposal;
         return self!no-fresh-plan(%call, $out) without $fresh;
@@ -614,7 +614,7 @@ class ProcedureAdapter does Adapter is export {
         # nothing to deploy.  Said as what it is, a no-op, not as a
         # refusal to retry; nothing executes, and the approval stands
         my $want = self!approved-revision($approved);
-        if !$err.defined && $want ne '' && self!deployed-revision($fresh) eq $want {
+        if not $err.defined and $want ne '' and self!deployed-revision($fresh) eq $want {
             return self!already-there(%check, $approved, $want, $out);
         }
         my ($result, $failed) = '', Any;
@@ -653,7 +653,7 @@ class ProcedureAdapter does Adapter is export {
 
     #| Why the fresh plan is not of what was approved, or Str:U when it is.
     method !plan-mismatch($fresh, $approved) {
-        return Str if $fresh<service> eq $approved<service> && $fresh<target> eq $approved<target>;
+        return Str if $fresh<service> eq $approved<service> and $fresh<target> eq $approved<target>;
         "the fresh plan is for {$fresh<service> ~ '@' ~ $fresh<target>}, "
             ~ "the approval for {$approved<service> ~ '@' ~ $approved<target>}";
     }
@@ -724,13 +724,21 @@ sub default-script(%wp --> List) {
     @steps.List;
 }
 
+#| Did the steps complete with no condition to meet and nothing touched?
+sub had-nothing-to-prove(Outcome $out, @conds, Bool $touched --> Bool) {
+    return False if $touched;
+    return False unless $out.status eq STATUS-COMPLETED;
+    return False if $out.external-action.defined;
+    return False unless all-met(@conds);
+    @conds == 0;
+}
+
 sub finish(Outcome $out, @conds, Bool $touched, Int $turns --> Outcome) {
     $out.conditions = @conds;
     $out.cost<turns> = $turns;
     $out.cost<basis> = COST-NONE;      # deterministic: no model was used
-    if !$touched && $out.status eq STATUS-COMPLETED && !$out.external-action.defined && all-met(@conds) && @conds == 0 {
-        $out.summary = ($out.summary ~ ' (no conditions were declared)').trim;
-    }
+    $out.summary = ($out.summary ~ ' (no conditions were declared)').trim
+        if had-nothing-to-prove($out, @conds, $touched);
     $out;
 }
 
@@ -776,7 +784,7 @@ sub build-proposal(Spec $spec, %data --> Hash) is export {
     );
     %p<agent> = agent-ref($spec.agent) with $spec.agent;
     %p<status> = 'blocked' if %p<status> eq '';
-    %p<question> = 'the engine could not plan and gave no reason' if %p<status> eq 'blocked' && %p<question> eq '';
+    %p<question> = 'the engine could not plan and gave no reason' if %p<status> eq 'blocked' and %p<question> eq '';
     %p<observedAt> = now-stamp() if %p<observedAt> eq '';
     %p<proposalDigest> = proposal-digest(%p);
     %p;

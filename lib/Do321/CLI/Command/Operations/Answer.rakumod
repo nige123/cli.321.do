@@ -21,7 +21,7 @@ class Out is export {
     method doc(%d) { $!w.say(encode-json-pretty(%d)) }
     method fail(Str $cmd, Str $m, Str $advice = '', Str $example = '' --> Int) {
         $!e.say("321 $cmd: $m");
-        $!e.say(next-text($advice, $example)) if $advice ne '' && !$!brief;
+        $!e.say(next-text($advice, $example)) if $advice ne '' and not $!brief;
         EXIT-USAGE;
     }
 }

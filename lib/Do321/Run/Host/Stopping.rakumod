@@ -25,7 +25,7 @@ sub sweep(Int $root, Int :$grace = KILL-GRACE --> List) is export {
         send-signal($pid, SIGTERM);
     }
     my $deadline = now + $grace;
-    while %found && now < $deadline {
+    while %found and now < $deadline {
         last unless %found.values.grep({ same-process(.<pid>, .<start>, '') });
         sleep 0.1;
     }
@@ -70,14 +70,14 @@ sub force-stop(RunDir $r --> Hash) is export {
     my %l = liveness($r);
     # Ended and swept by its host: nothing to do.  Ended but unswept (the
     # host died before it could look for leftovers) still gets the sweep.
-    if %l<phase> eq 'ended' && !%l<unswept> {
+    if %l<phase> eq 'ended' and not %l<unswept> {
         return %(done => False,
             why => phrase('host.it-has-already-ended', outcome => %l<outcome>));
     }
     my %h = $r.host;
     my @signalled;
-    if %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') { @signalled = stop-its-host(%h) }
-    elsif %h && (%h<bootId> // '') eq boot-id() { @signalled = stop-what-the-gone-host-left($r, %h) }
+    if %h and same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') { @signalled = stop-its-host(%h) }
+    elsif %h and (%h<bootId> // '') eq boot-id() { @signalled = stop-what-the-gone-host-left($r, %h) }
     sleep 0.3;
     my $recorded = $r.receipt-file.e ?? False !! record-ended($r, %(
         summary       => @signalled
@@ -146,7 +146,7 @@ sub what-the-gone-host-left(RunDir $r, %h --> List) {
     }
     for '/proc'.IO.dir.grep({ .basename ~~ /^ \d+ $/ }) -> $d {
         my %s = proc-stat($d.basename.Int) // next;
-        %kill{%s<pid>} = True if %sids{%s<sid>} && %s<pid> != my-pid();
+        %kill{%s<pid>} = True if %sids{%s<sid>} and %s<pid> != my-pid();
     }
     %kill.keys.map(*.Int).sort.eager.List;
 }

@@ -47,13 +47,13 @@ sub link-cmd(Out $o, Str $place, @a --> Int) is export {
     my ($operation, $ref) = @a[0] // '', @a[1] // '';
     return $o.fail('operations link', phrase('operations.command.links.say-the-operation-and-the-reference'),
         phrase('operations.command.for-example'), '321 operations link pay 123.do:track/abc')
-        if $operation eq '' || $ref eq '';
+        if $operation eq '' or $ref eq '';
     my %r = parse-ref($ref);
     return $o.fail('operations link', %r<error>) if %r<error>;
     my %l = link-work($place, $operation, %r, by => %*ENV<USER> // '', via => 'a person', :$issuer);
     return $o.fail('operations link', %l<error>, phrase('operations.command.see-the-operations-here'), '321 operations')
         if %l<error>;
-    if $o.brief || $o.json { $o.say(brief-line(ref-words(%r), $operation, 'active')); return 0 }
+    if $o.brief or $o.json { $o.say(brief-line(ref-words(%r), $operation, 'active')); return 0 }
     my $for-whom = $issuer ne '' ?? phrase('operations.command.links.for-work-it-signs', :$issuer) !! '';
     $o.say(header('operations link', "{ref-words(%r)} → $operation"), '',
         |now-linked($for-whom, $operation),
@@ -75,7 +75,7 @@ sub unlink-cmd(Out $o, Str $place, Str $how, @a --> Int) is export {
         return $o.fail("operations $how",
             %res<error>, phrase('operations.command.links.see-the-links-here'), '321 operations links');
     }
-    if $o.brief || $o.json { $o.say(brief-line(ref-words(%r), $how)); return 0 }
+    if $o.brief or $o.json { $o.say(brief-line(ref-words(%r), $how)); return 0 }
     $o.say(header("operations $how", ref-words(%r)), '', glyph('yes') ~ ' ' ~ what-the-link-does-now($how), '');
     0;
 }

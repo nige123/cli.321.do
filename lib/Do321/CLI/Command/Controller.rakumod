@@ -63,7 +63,7 @@ my class EnforcementSaid {
     }
 
     method answer(--> Int) {
-        if $!json       { self.say-the-document }
+        if $!json { self.say-the-document }
         elsif $!g.brief { self.say-the-records }
         else            { self.say-the-screen }
         @!statuses.grep({ (.<action> // '') eq 'failed' }) ?? EXIT-FAILED !! 0;
@@ -114,7 +114,7 @@ my class EnforcementSaid {
     #| What was done to a harness's wiring, and where, ahead of its verdict;
     #| nothing where only its status was asked or the controller does not apply.
     method !what-was-done(%s --> Str) {
-        return '' if $!sub eq 'status' || !%s<applies>;
+        return '' if $!sub eq 'status' or not %s<applies>;
         return %s<action> ~ '; ' if %s<action> eq 'unchanged' | 'removed' | 'failed';
         %s<action> ~ (%s<wiring> ne '' ?? " ({%s<wiring>})" !! '') ~ '; ';
     }
@@ -129,7 +129,7 @@ my class EnforcementSaid {
         my @weak = @live.grep({ !.<available> || .<headline> ne 'GUARDED' });
         my @legacy = @live.grep({ @(.<legacy> // []).elems });
         return $!w.say(next-text(phrase('controller.command.an-iz4-here-would-say-what-it-is-for'), 'iz4 init'))
-            if !@live;
+            unless @live;
         return $!w.say(next-text(
             phrase('controller.command.make-it-drivable-then-install-again', name => $!name),
             "321 $!name install",
@@ -143,7 +143,7 @@ my class EnforcementSaid {
             '321 doctor',
         )) if @live.grep({ self.unreached($_) });
         return $!w.say(next-text(phrase('controller.command.wire-it-as-strongly-as-allowed'), "321 $!name install"))
-            if @weak && $!sub ne 'remove';
+            if @weak and $!sub ne 'remove';
         return $!w.say(next-text(phrase('controller.command.wire-it-again-when-wanted'), "321 $!name install"))
             if $!sub eq 'remove';
         self.say-it-is-wired(@live);
@@ -162,7 +162,7 @@ my class EnforcementSaid {
 #| install | status | remove for one controller, in one harness or every
 #| harness detected here.
 sub cmd-controller(Env $env, Global $g, Str $name, @args --> Int) is export {
-    if !@args || !is-in(@args[0], <install status remove>) {
+    if not @args or not is-in(@args[0], <install status remove>) {
         return usage-error($env, $name, @args
             ?? phrase('controller.command.no-such-controller-word', :$name, word => @args[0])
             !! phrase('controller.command.say-what-to-do-with-it'));
@@ -176,7 +176,7 @@ sub cmd-controller(Env $env, Global $g, Str $name, @args --> Int) is export {
         $env.stderr.say(phrase('controller.command.no-controller-is-called', :$name)); return EXIT-USAGE
     }
     my @adapters = harnesses-to-act-on($env, $harness);
-    if $harness ne '' && !@adapters {
+    if $harness ne '' and not @adapters {
         $env.stderr.say(phrase('controller.command.no-harness-is-called', :$name, :$harness));
         return EXIT-USAGE;
     }

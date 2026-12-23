@@ -185,7 +185,7 @@ sub join-linked(%wp, Str $workspace, IO::Path :$home, :%issuer, Str :$unsigned =
     my %j = joined-operation($place, @refs, :issuer(%issuer ?? %issuer<name>.Str !! ''));
     return %( why => %j<error> ) if %j<error>;
     # one a trusted issuer signed, with no link yet, gets an operation of its own where that issuer may bring work
-    if !%j<operation> && %issuer && may-join(%issuer, $place) {
+    if not %j<operation> and %issuer and may-join(%issuer, $place) {
         my %a = auto-link($place, @refs, %issuer);
         return %( why => %a<why> ) if %a<why>;
         %j = joined-operation($place, @refs, :issuer(%issuer<name>.Str)) if %a<operation>;
@@ -249,7 +249,7 @@ sub leave-step-report(%receipt, %wp, IO::Path :$home --> Str) is export(:DEFAULT
     return '' if $place eq '';
     my %p = take-pending($place, $id) // return '';
     my %r = resolve($place, %p<step>, current => %());
-    return '' if %r<error> || %r<kind> ne 'step';
+    return '' if %r<error> or %r<kind> ne 'step';
     my %in = report-from-receipt(%receipt, %wp);
     %in<dossier> = %p<dossier>;
     %in<manifest> = %p<manifest>;
@@ -312,7 +312,7 @@ sub settle-a-pending-action(%p, Str $place, IO::Path $home --> Str) {
     my $at = leave-step-report(%rc, %wp, :$home);
     # leave-step-report takes the pending entry; a run with no package file has no workspace path
     $at = record-it-on-its-step(%p, %rc, %wp, $place, $id)
-        if $at eq '' && pending($place).first({ .<packageId> eq $id });
+        if $at eq '' and pending($place).first({ .<packageId> eq $id });
     $at ne '' ?? phrase('operations.dossier.recorded-on-its-step', step => %p<step>, :$why, report => $at) !! Str;
 }
 
@@ -321,13 +321,13 @@ sub settle-a-pending-action(%p, Str $place, IO::Path $home --> Str) {
 #| on.  Nothing while it is alive, or may yet be.
 sub how-its-run-is-over(%p, RunDir $r, Str $id --> List) {
     my $age = do { my $t = try DateTime.new(%p<compiled> // ''); $t.defined ?? now - $t.Instant !! 0 };
-    if !$r.dir.d {
+    unless $r.dir.d {
         return () if $age < NEVER-STARTED;
         return ('abandoned', phrase('operations.dossier.no-run-started-for-it', minutes => ($age / 60).Int));
     }
     if $r.hosted {
         my %l = liveness($r);
-        return () unless %l<phase> eq 'lost' || (%l<phase> eq 'ended' && %l<outcome> eq 'lost');
+        return () if %l<phase> ne 'lost' and not (%l<phase> eq 'ended' && %l<outcome> eq 'lost');
         return ('interrupted', phrase('operations.dossier.its-run-is-lost', run-id => $id, why => %l<why>));
     }
     return () if $age < FOREGROUND-GIVE-UP;

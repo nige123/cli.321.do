@@ -138,12 +138,12 @@ sub connector-problems(%c --> List) is export {
     @p.push(phrase('models.access-must-be-harness-or-runtime'))
         unless (%c<access> // '') eq ACCESS-HARNESS | ACCESS-RUNTIME;
     @p.push(phrase('models.auth-kind-must-be-stated'))
-        unless (%c<auth> // {}) ~~ Associative && ((%c<auth> // {})<kind> // '') ne '';
+        if (%c<auth> // {}) !~~ Associative or ((%c<auth> // {})<kind> // '') eq '';
     my @m = @(%c<models> // []);
     @p.push(phrase('models.models-must-list-one')) unless @m;
     for @m.kv -> $i, $m { @p.append(problems-of-a-model($m, $i)) }
     @p.push(phrase('models.a-connector-holds-no-credential'))
-        if (%c<auth> // {}) ~~ Associative && secret-keys(%c<auth> // {});
+        if (%c<auth> // {}) ~~ Associative and secret-keys(%c<auth> // {});
     @p.List;
 }
 
@@ -154,7 +154,7 @@ my sub problems-of-a-model($m, $i --> List) {
     @p.push(phrase('models.its-tier-must-be-one-of', place => $i, tiers => tiers().join(', ')))
         unless tier-rank(($m<tier> // '').Str) >= 0;
     @p.push(phrase('models.a-model-needs-an-id-or-an-alias', place => $i))
-        if ($m<id> // '') eq '' && ($m<alias> // '') eq '';
+        if ($m<id> // '') eq '' and ($m<alias> // '') eq '';
     for @($m<efforts> // []) -> $e {
         @p.push(phrase('models.is-not-an-effort-setting', place => $i, effort => $e)) unless effort-rank($e.Str) >= 0;
     }
@@ -237,6 +237,7 @@ sub find-model(@models, Str $name) is export {
 #| token is priced at the input rate except those said to be output,
 #| which is the low side: it is a floor, and is called one.
 sub list-cost(Model $m, Int $tokens-in, Int $tokens-out) is export {
-    return Any unless $m.defined && $m.priced;
+    return Any unless $m.defined;
+    return Any unless $m.priced;
     ($tokens-in * $m.price-in + $tokens-out * $m.price-out) / 1_000_000;
 }

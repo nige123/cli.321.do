@@ -24,7 +24,7 @@ my class UpgradeBeingAnswered {
 
     method failed(Str $m, Str $advice, Str $cmd --> Int) {
         $!env.stderr.say("321 upgrade: $m");
-        $!env.stderr.say(next-text($advice, $cmd)) unless $!g.brief || $!json;
+        $!env.stderr.say(next-text($advice, $cmd)) if not $!g.brief and not $!json;
         EXIT-FAILED;
     }
 
@@ -86,11 +86,11 @@ my class UpgradeBeingAnswered {
     #| Fetch it, check it and put it in place, with a line while it fetches; then say what is where.
     method replace-it(Str $want, %inst --> Int) {
         $!env.stderr.print(phrase('upgrade.command.fetching-the-release', :$want) ~ "\r")
-            if $!env.interactive && !$!g.brief && !$!json;
+            if $!env.interactive and not $!g.brief and not $!json;
         # held as an item: a refusal leaves the try with nothing, which no hash can be made of
         my $u = try upgrade-to($want, VERSION, %inst);
         my $problem = $! ?? $!.message !! '';
-        $!env.stderr.print("\e[2K\r") if $!env.interactive && !$!g.brief && !$!json;
+        $!env.stderr.print("\e[2K\r") if $!env.interactive and not $!g.brief and not $!json;
         return self.failed($problem, phrase('upgrade.command.this-one-is-as-it-was'), '321 version') if $problem ne '';
         self!say-it-was-replaced($want, %$u);
     }
@@ -140,9 +140,9 @@ sub cmd-upgrade(Env $env, Global $g, @args --> Int) is export {
         phrase('upgrade.command.not-a-form-of-upgrade', word => $sub),
     ) unless $sub eq 'now' | 'check' | 'to';
     return usage-error($env, 'upgrade', phrase('upgrade.command.say-which-version'))
-        if $sub eq 'to' && !(@a.elems == 2 && version-word(@a[1]));
+        if $sub eq 'to' and not (@a.elems == 2 && version-word(@a[1]));
     return usage-error($env, 'upgrade', phrase('upgrade.command.no-more-words-after', word => $sub))
-        if $sub ne 'to' && @a > 1;
+        if $sub ne 'to' and @a > 1;
     my $up = UpgradeBeingAnswered.new(:$env, :$g, :$json);
     my $want = $sub eq 'to' ?? @a[1].subst(/^ 'v'/, '') !! (try latest-version());
     return $up.failed(
@@ -170,7 +170,7 @@ sub cmd-completion(Env $env, Global $g, @args --> Int) is export {
     my $what = @args[0];
     if $what eq 'words' {
         my @typed = @args[1 .. *];
-        @typed.shift if @typed && @typed[0] eq '--';
+        @typed.shift if @typed and @typed[0] eq '--';
         my $trust = $env.trust-path ne ''
             ?? $env.trust-path.IO
             !! home-of($env).add('trust.json');

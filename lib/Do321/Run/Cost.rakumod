@@ -13,7 +13,8 @@ use Do321::Protocol;
 #| a zero that reads as free.  A figure that was given stands.  Turns
 #| and tokens stay as counted.
 sub priced(%c --> Hash) is export {
-    return %c unless (%c<basis> // '') eq COST-UNREPORTED && !(%c<usd> // 0);
+    return %c unless (%c<basis> // '') eq COST-UNREPORTED;
+    return %c if (%c<usd> // 0);
     my %p = %c;
     %p<usd> = Nil;
     %p;
@@ -24,7 +25,7 @@ sub priced(%c --> Hash) is export {
 sub add-cost(%a, %b --> Hash) is export {
     my $basis = %b<basis> // '';
     $basis = COST-UNREPORTED if $basis eq '';
-    if (%a<basis> // '') ne '' && %a<basis> ne $basis { $basis = COST-MIXED }
+    if (%a<basis> // '') ne '' and %a<basis> ne $basis { $basis = COST-MIXED }
     doc('Cost',
         usd    => (%a<usd> // 0) + (%b<usd> // 0),
         turns  => (%a<turns> // 0) + (%b<turns> // 0),

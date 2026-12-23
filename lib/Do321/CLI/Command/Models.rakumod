@@ -183,7 +183,7 @@ sub cmd-harness-notes(Env $env, Global $g, @args --> Int) is export {
     @a = @a.grep({ $_ ne '--json' });
     my $name = @a[0] // '';
     my @known = $env.adapters.all.grep({ !$env.adapters.hidden{.name} }).map(*.name);
-    if $name ne '' && $name ∉ @known {
+    if $name ne '' and $name ∉ @known {
         return usage-error($env,
             'harness notes', phrase('models.command.there-is-no-such-harness', :$name, known => @known.join(', ')));
     }
@@ -399,7 +399,7 @@ my class HarnessVersions {
 
     method check(--> Int) {
         return usage-error($!env, 'harness check', phrase('models.command.there-is-no-harness-here', name => @!a[0]))
-            if @!a && !self.named(@!a[0]).defined;
+            if @!a and not self.named(@!a[0]).defined;
         my @rows = (@!a ?? (self.named(@!a[0]),) !! @!adapters).map(-> $ad { self.how-it-fits($ad) });
         if $!json {
             $!w.say(encode-json-pretty(%( schema => 'harness-check.v1', harnesses => [ |@rows ] )));
@@ -462,7 +462,7 @@ my class HarnessVersions {
         my @l;
         my $not-here = %r<available> ?? '' !! "   {%r<reason>}";
         @l.push: "  $mark {harness-label(%r<harness>)} {%r<installed>}".trim-trailing ~ $not-here;
-        @l.push: '      ' ~ $help if %r<available> || @flags;
+        @l.push: '      ' ~ $help if %r<available> or @flags;
         @l.push: '      ' ~ phrase('models.command.not-in-its-help', flags => @changed.join(', ')) if @changed;
         @l.push: '      promoted: ' ~ self!what-stands-promoted(%r);
         @l.push: '      ' ~ phrase('models.command.kept-on-disk', versions => %r<beside>.keys.sort.join(', '))
@@ -501,7 +501,7 @@ my class HarnessVersions {
             return EXIT-FAILED;
         }
         my $binary = (%c<beside>{$version} // '').Str;
-        if @!a[1].defined && $version ne %c<installed> && $binary eq '' {
+        if @!a[1].defined and $version ne %c<installed> and $binary eq '' {
             my @kept = %c<beside> ?? %c<beside>.keys.sort !! ();
             $!env.stderr.say('321: ' ~ that-version-is-not-on-this-machine($ad.name, $version, %c<installed>, @kept));
             return EXIT-FAILED;

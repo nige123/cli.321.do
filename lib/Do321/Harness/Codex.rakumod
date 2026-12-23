@@ -63,7 +63,7 @@ sub codex-cannot-hold(@grants --> Str) is export {
         return phrase('harness.it-has-no-way-to-hold', capability => $c)
     }
     my $files = %g{CAP-REPO-READ} || %g{CAP-REPO-WRITE} || %g{CAP-FILES-READ} || %g{CAP-FILES-WRITE};
-    return phrase('harness.it-reads-only-through-its-shell') if $files && !%g{CAP-SHELL-RUN};
+    return phrase('harness.it-reads-only-through-its-shell') if $files and not %g{CAP-SHELL-RUN};
     '';
 }
 
@@ -99,7 +99,7 @@ sub codex-profile(@grants, @resources, Str :$program-dir = '', Str :$tmp = '', B
         next if $path eq '';
         @fs.push(toml-str($path) ~ '="' ~ ((%r<access> // '') eq 'write' && $write ?? 'write' !! 'read') ~ '"');
     }
-    @fs.push('":workspace_roots"={"."="' ~ ($write ?? 'write' !! 'read') ~ '"}') if $workspace && $read;
+    @fs.push('":workspace_roots"={"."="' ~ ($write ?? 'write' !! 'read') ~ '"}') if $workspace and $read;
     ('-c', 'default_permissions="p321"',
      '-c', 'permissions.p321.filesystem={' ~ @fs.join(',') ~ '}',
      '-c', 'permissions.p321.network={enabled=false}').List;
@@ -139,8 +139,8 @@ my sub may-be-null($p) {
     my $t = $p<type>;
     my $q = $p;
     if $t ~~ Str { $q = %( |$p, type => [$t, 'null'] ) }
-    elsif $t ~~ Positional && !$t.first('null') { $q = %( |$p, type => [|$t, 'null'] ) }
-    $q<enum> = [ |$q<enum>, Any ] if $q<enum> ~~ Positional && $t.defined;
+    elsif $t ~~ Positional and not $t.first('null') { $q = %( |$p, type => [|$t, 'null'] ) }
+    $q<enum> = [ |$q<enum>, Any ] if $q<enum> ~~ Positional and $t.defined;
     $q;
 }
 
@@ -150,7 +150,7 @@ my sub may-be-null($p) {
 #| place it is told.  Only the model is read from the file.
 sub codex-thread-model(Str $thread, Str :$home = (%*ENV<CODEX_HOME> // "{%*ENV<HOME> // ''}/.codex")
                        --> Str) is export {
-    return '' if $thread eq '' || $thread.contains('/');
+    return '' if $thread eq '' or $thread.contains('/');
     my $sessions = $home.IO.add('sessions');
     return '' unless $sessions.d;
     # A thread is written under the local day it began: look at the last few.
@@ -169,7 +169,7 @@ my sub model-recorded-in($file --> Str) {
         next unless $l.contains('"turn_context"');
         my $o = try parse-json($l);
         my $m = $o ~~ Associative && $o<payload> ~~ Associative ?? $o<payload><model> !! Any;
-        return $m if $m ~~ Str && $m ne '';
+        return $m if $m ~~ Str and $m ne '';
     }
     '';
 }
@@ -190,7 +190,7 @@ class CodexStream is export {
     method line(Str $line) {
         return if $line.trim eq '';
         my $ev = try parse-json($line);
-        return if $! || $ev !~~ Associative;
+        return if $! or $ev !~~ Associative;
         given str-of($ev<type>) {
             when 'thread.started' { $!thread = str-of($ev<thread_id>) }
             when 'turn.started'   { $!turns++ }
@@ -249,7 +249,8 @@ class CodexStream is export {
 
     #| A command that ended: said only where it failed.
     method !a-command-ended($item) {
-        return unless ($item<exit_code> // 0) ~~ Numeric && ($item<exit_code> // 0) != 0;
+        return unless ($item<exit_code> // 0) ~~ Numeric;
+        return if ($item<exit_code> // 0) == 0;
         self!emit(EVENT-TOOL-RESULT, %(
             tool     => 'shell',
             ok       => False,
@@ -293,7 +294,7 @@ class Codex does Adapter is export {
         my $path = $bin.contains('/') ?? ($bin.IO.f ?? $bin.IO !! IO::Path) !! on-path($bin);
         return Detection.new(:reason("$bin is not on PATH")) without $path;
         my $p = try run $path.Str, '--version', :out, :err;
-        return Detection.new(:available, :version<unknown>) if $! || !$p.defined;
+        return Detection.new(:available, :version<unknown>) if $! or not $p.defined;
         my $out = $p.out.slurp(:close); $p.err.slurp(:close);
         my $version = $p.exitcode == 0 ?? $out.trim !! 'unknown';
         # without a login every turn fails at the provider: not available
@@ -355,7 +356,7 @@ class Codex does Adapter is export {
                      |@profile,
                      |codex-tool-switches($spec.grants);
         @common.push('--output-schema', $schema-file) if $schema-file ne '';
-        @common.push('--skip-git-repo-check') if $spec.workspace eq '' || !$spec.workspace.IO.add('.git').e;
+        @common.push('--skip-git-repo-check') if $spec.workspace eq '' or not $spec.workspace.IO.add('.git').e;
         my $model = $spec.model ne '' ?? $spec.model !! self!model-the-overlay-names($spec.overlay);
         @common.push('--model', $model) if $model ne '';
         @common.push('-c', "model_reasoning_effort=\"{$spec.effort}\"") if $spec.effort ne '';
@@ -369,7 +370,7 @@ class Codex does Adapter is export {
     method !model-the-overlay-names($overlay --> Str) {
         return '' without $overlay;
         my $o = try parse-json($overlay);
-        return '' if $! || $o !~~ Associative || $o<model> !~~ Str;
+        return '' if $! or $o !~~ Associative or $o<model> !~~ Str;
         $o<model>;
     }
 
@@ -437,15 +438,15 @@ class Codex does Adapter is export {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
             $out.errors.push("codex: $failure");
         }
-        elsif !$completed {
+        elsif not $completed {
             $out.status = STATUS-FAILED; $out.end-reason = $exit != 0 ?? 'process_failed' !! 'no_result';
             $out.errors.push($exit != 0 ?? phrase('harness.exited-with', :$exit, its-last-words => cap-tail($err, 2048))
                                         !! phrase('harness.exited-without-finishing-its-turn'));
         }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'blocked' {
+        elsif $doc ~~ Associative and str-of($doc<status>) eq 'blocked' {
             $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked';
         }
-        elsif $doc ~~ Associative && str-of($doc<status>) eq 'no_change' {
+        elsif $doc ~~ Associative and str-of($doc<status>) eq 'no_change' {
             $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change';
         }
         else { $out.status = STATUS-COMPLETED; $out.end-reason = 'completed' }

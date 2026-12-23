@@ -111,7 +111,8 @@ sub default-curation(--> Hash) is export { parse-json(DEFAULT) }
 
 #| An agent's curation from the text its package ships, or the default.
 sub read-curation($text --> Hash) is export {
-    return default-curation() unless $text.defined && $text.trim ne '';
+    return default-curation() unless $text.defined;
+    return default-curation() if $text.trim eq '';
     my $c = try parse-json($text);
     X::Do321::Run::Curate.new(message => phrase('run.curate.the-curation-cannot-be-used', why => $!.message)).throw
         if $!;
@@ -209,7 +210,7 @@ my class Choosing {
     method step-by-what-people-said {
         my $chosen = $!chosen;
         my %e = self.evidence($chosen);
-        if %e<judged> >= MIN-JUDGED && %e<accepted> * 2 < %e<judged> && self.rank($chosen) < @!order.end {
+        if %e<judged> >= MIN-JUDGED and %e<accepted> * 2 < %e<judged> and self.rank($chosen) < @!order.end {
             my $up = @!order[self.rank($chosen) + 1];
             return self!move-to($up,
                 phrase('run.curate.most-were-not-accepted-so-step-up',
@@ -218,7 +219,8 @@ my class Choosing {
         return unless self.rank($chosen) > 0;
         my $down = @!order[self.rank($chosen) - 1];
         my %d = self.evidence($down);
-        return unless %d<judged> >= MIN-JUDGED && %d<accepted> * 5 >= %d<judged> * 4;
+        return unless %d<judged> >= MIN-JUDGED;
+        return unless %d<accepted> * 5 >= %d<judged> * 4;
         self!move-to($down,
             phrase('run.curate.the-cheaper-one-was-accepted-so-step-down',
                 accepted => %d<accepted>, judged => %d<judged>, :$down));
@@ -231,7 +233,8 @@ my class Choosing {
         while self.rank($!chosen) > 0 {
             my $chosen = $!chosen;
             my %e = self.evidence($chosen);
-            last unless %e<usdRuns> >= MIN-JUDGED && %e<medianUsd> > $max-usd;
+            last unless %e<usdRuns> >= MIN-JUDGED;
+            last unless %e<medianUsd> > $max-usd;
             my $down = @!order[self.rank($chosen) - 1];
             self!move-to($down, it-costs-more-than-the-limit($chosen, %e<medianUsd>, $max-usd, $down));
         }

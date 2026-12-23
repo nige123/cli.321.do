@@ -38,7 +38,7 @@ sub cmd-control(AskedOfMissionControl $asked, Str $kind, @args --> Int) is expor
         $kind, :text(%w<words>), :reason(phrase('mission.sent-with-the-word', :$kind)), :client($ME));
     if $! { note "$ME: {phrase('mission.it-was-not-sent', why => $!.message)}"; return EXIT-INTERNAL }
     # a run waiting its turn keeps what is said to it until it starts
-    if %l<phase> eq 'queued' && $kind ne 'resume' {
+    if %l<phase> eq 'queued' and $kind ne 'resume' {
         say-result($asked, $r, 'kept', phrase('mission.it-gets-this-when-it-starts'), :verb($kind));
         return EXIT-OK;
     }
@@ -78,7 +78,7 @@ sub cmd-attach(AskedOfMissionControl $asked, @args --> Int) is export {
     with $err { return usage($_) }
     my %l = liveness($r);
     # a lost run answers lost, with its basis, before anything else
-    return say-where-it-stands($asked, $r, %l) if !screen-allowed(@*ARGS) || $asked.brief || $asked.json;
+    return say-where-it-stands($asked, $r, %l) if not screen-allowed(@*ARGS) or $asked.brief or $asked.json;
     open-the-screen(:focus($r.id));
 }
 

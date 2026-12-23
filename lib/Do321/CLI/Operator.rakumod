@@ -38,7 +38,8 @@ use Do321::CLI::Package;
 sub is-operator-deploy-go(Env $env, Global $g, Loaded $agent, Str $request --> Str) {
     return Str unless is-in(CAP-DEPLOY-INVOKE, @($agent.manifest<capabilities><optional> // []));
     my @fields = $request.words;
-    return Str unless @fields && @fields[0] eq 'go';
+    return Str unless @fields;
+    return Str unless @fields[0] eq 'go';
     @fields[0] = 'plan';
     @fields.join(' ');
 }
@@ -81,9 +82,10 @@ sub assume-operator-approval(Env $env, Global $g, Config $cfg, Loaded $agent, %w
     return Str without $plan-request;
     with $cfg.policy<capabilityCeiling> -> $ceiling { return Str unless is-in(CAP-DEPLOY-INVOKE, @$ceiling) }
     my $attended = $env.interactive && !$g.non-interactive;
-    return Str unless $attended || @(($cfg.policy // {})<standingApprovals> // []);
+    return Str if not $attended and not @(($cfg.policy // {})<standingApprovals> // []);
     my $proposal = operator-plan($env, $g, $cfg, $agent, $plan-request);
-    return Str unless $proposal.defined && $proposal<status> eq 'planned';
+    return Str unless $proposal.defined;
+    return Str unless $proposal<status> eq 'planned';
     my ($by, $kind, $how);
     if $attended {
         $by = %*ENV<USER> // '';
@@ -111,7 +113,7 @@ sub assume-operator-approval(Env $env, Global $g, Config $cfg, Loaded $agent, %w
 #| The first standing approval in local policy that covers service@target
 #| (either side of a pattern may be *), or Hash when none does.
 sub standing-approval-for(Config $cfg, Str $service, Str $target --> Hash) {
-    return Hash if $service eq '' || $target eq '';
+    return Hash if $service eq '' or $target eq '';
     for @(($cfg.policy // {})<standingApprovals> // []) -> %sa {
         next unless %sa<action> eq 'deploy';
         return %sa if @(%sa<targets> // []).first({ a-target-pattern-covers($_, $service, $target) }).defined;

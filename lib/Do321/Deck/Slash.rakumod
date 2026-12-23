@@ -131,7 +131,8 @@ sub slash-hint(Model $m --> Str) is export {
         return "{$p}{@names[0]}   $then" if @names == 1;
         return @names.map({ $p ~ $_ }).join('  ') ~ '   ' ~ phrase('deck.tab-completes');
     }
-    return '' unless $t.starts-with('/') && !$t.starts-with('//');
+    return '' unless $t.starts-with('/');
+    return '' if $t.starts-with('//');
     my $word = $t.substr(1).split(' ', 2)[0];
     # the palette shows the commands; the line under says what the lens is on
     if palette-open($m) {

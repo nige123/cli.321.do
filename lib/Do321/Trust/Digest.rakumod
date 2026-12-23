@@ -74,8 +74,8 @@ my sub take-one-path(IO::Path $e, Str $rel, @entries) {
         return;
     }
     digest-error(phrase('trust.digest.not-a-regular-file-in-the-package', :$rel)) unless $e.f;
-    return if $rel eq DIGEST-FILE || $rel eq SIGNATURE-FILE;
-    digest-error(phrase('trust.digest.has-an-unsafe-path', :$rel)) if $rel.contains('\\') || $rel.contains("\0");
+    return if $rel eq DIGEST-FILE or $rel eq SIGNATURE-FILE;
+    digest-error(phrase('trust.digest.has-an-unsafe-path', :$rel)) if $rel.contains('\\') or $rel.contains("\0");
     my $bytes = $e.slurp(:bin);
     @entries.push(Entry.new(:path($rel), :sha256(sha256-hex($bytes)), :size($bytes.elems)));
 }
@@ -105,7 +105,7 @@ sub verify-digest(IO() $root, Str $want = '' --> Str) is export {
     digest-error(phrase('trust.digest.digest-file-is-not-the-content', :$recorded, :$computed))
         if $recorded ne $computed;
     digest-error(phrase('trust.digest.pinned-digest-is-not-the-content', :$want, :$computed))
-        if $want ne '' && $want ne $computed;
+        if $want ne '' and $want ne $computed;
     $computed;
 }
 

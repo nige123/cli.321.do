@@ -35,7 +35,7 @@ class Attempt is export {
 
     #| The next attempt goes on in the session this one resumed, where the harness named no other.
     method keep-the-session-it-resumed() {
-        $!outcome.session-ref = $!spec.session-ref if $!outcome.session-ref eq '' && $!spec.session-ref ne '';
+        $!outcome.session-ref = $!spec.session-ref if $!outcome.session-ref eq '' and $!spec.session-ref ne '';
     }
 
     #| Why it ended: the runtime ended it, its time ran out, or the harness's own reason.

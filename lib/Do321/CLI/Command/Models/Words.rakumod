@@ -27,7 +27,7 @@ sub no-harness-may-have-this-work(--> Str) is export {
 
 #| What this agent's runs on one harness came to: how many were judged, and how.
 sub how-its-runs-were-judged(%e) is export {
-    return phrase('models.command.how-its-runs-were-judged.no-runs') if %e<judged> == 0 && %e<runs> == 0;
+    return phrase('models.command.how-its-runs-were-judged.no-runs') if %e<judged> == 0 and %e<runs> == 0;
     return phrase('models.command.how-its-runs-were-judged.none-judged', n => %e<runs>) if %e<judged> == 0;
     phrase('models.command.how-its-runs-were-judged', accepted => %e<accepted>, judged => %e<judged>,
         corrected  => how-many-were(%e<corrected>, 'corrected'),

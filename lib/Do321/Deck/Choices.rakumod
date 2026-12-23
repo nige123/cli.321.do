@@ -36,7 +36,7 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) is export
         $cv.put($row, 4, "$n.  {%c<label>}", $on ?? 'now' !! '', :max($cols - 6));
         if $on { $cv.put($row, 3, '❮', 'bold+now'); $cv.put($row, 5, '❯', 'bold+now') }
         my $word = (%c<word> // %c<type> // '').trim;
-        $cv.put($row, $at, $word, 'dim') if $word ne '' && $at + text-width($word) < $cols - 1;
+        $cv.put($row, $at, $word, 'dim') if $word ne '' and $at + text-width($word) < $cols - 1;
     }
 }
 
@@ -46,7 +46,7 @@ sub draw-choices(Canvas $cv, Model $m, Int $top, Int $rows, Int $cols) is export
 #| something that only shows (act).  What a word sends is as careful as
 #| when it is typed: a stop or a run again still asks first.
 sub choices-for(Model $m --> List) is export {
-    return choices-for-an-agent($m) if $m.layout eq 'flow' && $m.lens.is-on-an-agent;
+    return choices-for-an-agent($m) if $m.layout eq 'flow' and $m.lens.is-on-an-agent;
     my $c = $m.selected;
     return (%( label => phrase('deck.start-an-agent-on-something'), type => '/start ' ),).List unless $c.defined;
     RunChoices.new(:$m, :$c).three;
@@ -105,7 +105,7 @@ my class RunChoices {
     method three(--> List) {
         my @a = self.for-its-phase;
         # a control nobody acknowledged: the way out leads
-        @a = (self.force, |@a).head(3) if self.must-be-forced && !@a.first({ (.<act> // '') eq 'force' });
+        @a = (self.force, |@a).head(3) if self.must-be-forced and not @a.first({ (.<act> // '') eq 'force' });
         @a.head(3).List;
     }
 
@@ -136,7 +136,7 @@ my class RunChoices {
     #| nothing else.
     method for-a-blocked-run(--> List) {
         my %a = $!c.asks;
-        return (self.answer, self.look, self.again) unless %a<grant> || %a<skill>;
+        return (self.answer, self.look, self.again) if not %a<grant> and not %a<skill>;
         my @more = (|@(%a<grant>), |@(%a<skill>));
         my $grants = @(%a<grant>).map({ " --grant $_" }).join;
         my $skills = @(%a<skill>).map({ " --skill $_" }).join;

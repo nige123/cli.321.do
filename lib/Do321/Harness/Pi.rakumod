@@ -111,7 +111,8 @@ class Pi is CommandHarness is export {
     #| A message ended: where it is the agent's, its words, the turn,
     #| what it used, and whether the model call failed.
     method !its-message($m, Reading $r) {
-        return unless $m ~~ Associative && ($m<role> // '') eq 'assistant';
+        return unless $m ~~ Associative;
+        return unless ($m<role> // '') eq 'assistant';
         my @text = @($m<content> // []).grep({ $_ ~~ Associative && (.<type> // '') eq 'text' });
         $r.said-text(@text.map({ (.<text> // '').Str }).join);
         $r.add-turn;
@@ -125,6 +126,6 @@ class Pi is CommandHarness is export {
     method !count-what-it-used($u, Reading $r) {
         return unless $u ~~ Associative;
         $r.add-tokens(([+] <input output cacheRead cacheWrite>.map({ ($u{$_} // 0).Int })));
-        $r.cost-usd($u<cost><total>) if $u<cost> ~~ Associative && $u<cost><total> ~~ Numeric;
+        $r.cost-usd($u<cost><total>) if $u<cost> ~~ Associative and $u<cost><total> ~~ Numeric;
     }
 }

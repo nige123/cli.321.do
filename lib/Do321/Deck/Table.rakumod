@@ -26,7 +26,7 @@ sub draw-deck(Canvas $cv, Model $m, @crew, Int $top, Int $rows, Int $cols, Str $
         $deck-max--;
     }
     my $first = 0;
-    $first = $m.lens.at - $deck-max + 2 if $m.lens.at >= $deck-max - 1 && @crew > $deck-max;
+    $first = $m.lens.at - $deck-max + 2 if $m.lens.at >= $deck-max - 1 and @crew > $deck-max;
     $first = 0 if $first < 0;
     my $shown = 0;
     for @crew.kv -> $i, $cr {
@@ -66,7 +66,7 @@ my sub draw-deck-row(Canvas $cv, Model $m, @crew, Int $i, Int $row, @w, Bool :$w
     my $cr = @crew[$i];
     my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow(!$wide));
     my $sel = $i == $m.lens.at;
-    $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
+    $word ~= " · {$cr.unread} new" if not $sel and $cr.unread;
     my $c = $cv.put($row, 2, pad($cr.short, @w[0]), $sel ?? 'bold' !! '');
     # the agent first; the harness it runs on beside it, quieter
     $c = $cv.put($row, $c, pad($cr.name, @w[1] - 1) ~ ' ', ($sel ?? 'bold+' !! '') ~ $cr.accent);
@@ -132,7 +132,7 @@ sub draw-rail(Canvas $cv, Model $m, @crew, Int $top, Int $bottom, Int $w, Str $e
         if $r + 1 >= $bottom { $cv.put($bottom - 1, 2, "and {@crew - $i} more  ↑↓", 'dim'); last }
         my $sel = $i == $m.lens.at;
         my ($mark, $word, $tone) = crew-line($cr, $m.tick, :narrow);
-        $word ~= " · {$cr.unread} new" if !$sel && $cr.unread;
+        $word ~= " · {$cr.unread} new" if not $sel and $cr.unread;
         my $c = $cv.put($r, 2, "{$cr.short} ", $sel ?? 'bold' !! '');
         $c = $cv.put($r, $c, pad($cr.name, 7) ~ ' ', ($sel ?? 'bold+' !! '') ~ $cr.accent);
         bracket-the-mark($cv, $r, $c, $m) if $sel;

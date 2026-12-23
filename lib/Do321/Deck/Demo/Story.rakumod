@@ -28,7 +28,7 @@ class Story is export {
     #| mission on, or what any other does.
     method part-for(Str $agent, Bool $answers --> Hash) {
         return %!started{$agent}.Hash if %!started{$agent}:exists;
-        return %!answered{$agent}.Hash if $answers && (%!answered{$agent}:exists);
+        return %!answered{$agent}.Hash if $answers and (%!answered{$agent}:exists);
         %( end => '', steps => @!any-other );
     }
 

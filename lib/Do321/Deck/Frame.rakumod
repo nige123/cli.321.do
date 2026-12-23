@@ -121,11 +121,11 @@ class DeckFrame is export {
         # the line under the header is blue while the arrows are on the runs
         $!cv.put(1, 0, '─' x $!cols, $!m.mode eq 'nav' ?? 'now' !! 'rule');
         $!row = 2;
-        return if $!flow || $!terrainv;   # drawn below, once the field's room is known
+        return if $!flow or $!terrainv;   # drawn below, once the field's room is known
         if $!lines {
             $!row = draw-tracks($!cv, $!m, @!crew, $!row, $!rows, $!w, $!empty, :panel(?$!pw), :screen($!cols));
         }
-        elsif !$!rail {
+        elsif not $!rail {
             $!row = draw-deck($!cv, $!m, @!crew, $!row, $!rows, $!cols, $!empty);
         }
     }
@@ -140,10 +140,11 @@ class DeckFrame is export {
         my $sum = phrase('deck.so-many-active', :$active);
         $sum ~= ' · ' ~ phrase('deck.so-many-wait-on-you', n => $waiting) if $waiting;
         $sum ~= ' · ' ~ phrase('deck.so-many-need-a-look', n => $bad) if $bad;
-        $sum ~= ' · ' ~ phrase('deck.so-many-done', :$done) if $done && $!cols >= 100;
+        $sum ~= ' · ' ~ phrase('deck.so-many-done', :$done) if $done and $!cols >= 100;
         $sum ~= ' · ' ~ ($reported ?? cost-reported-in-all($usd) !! phrase('deck.no-cost-reported')) if $!cols >= 100;
         $sum ~= ' · ' ~ phrase('deck.showing-only', view => filter-word($!m.filter)) if $!m.filter ne 'all';
-        $sum ~= ' · ' ~ phrase('deck.nothing-waits-on-you') if @!all && !$waiting && !$bad && $!m.filter eq 'all';
+        my $shows-every-run = @!all.elems > 0 && $!m.filter eq 'all';
+        $sum ~= ' · ' ~ phrase('deck.nothing-waits-on-you') if $shows-every-run and $waiting + $bad == 0;
         $sum;
     }
 
@@ -162,15 +163,15 @@ class DeckFrame is export {
     #| The work, between the top and the field: whichever the layout has there.
     method draw-the-work {
         return self.draw-the-terrain            if $!terrainv;
-        return self.say-nobody-is-in-the-flow   if $!flow && !@!all;
-        return self.draw-the-flow-beside        if $!flow && $!cols >= 120;
+        return self.say-nobody-is-in-the-flow   if $!flow and not @!all;
+        return self.draw-the-flow-beside        if $!flow and $!cols >= 120;
         return self.draw-the-flow-above         if $!flow;
         return self.draw-the-rail               if $!rail;
-        return self.draw-the-evidence           if $!m.evidence && $!sc.defined && $!foot - $!row > 0;
-        if $!sc.defined && $!foot - $!row > 0 {
+        return self.draw-the-evidence           if $!m.evidence and $!sc.defined and $!foot - $!row > 0;
+        if $!sc.defined and $!foot - $!row > 0 {
             draw-comms($!cv, $!sc, $!row, $!foot, 0, $!w - 1, :narrow($!cols < 80));
         }
-        elsif !$!sc.defined && $!foot - $!row > 2 && $!strip {
+        elsif not $!sc.defined and $!foot - $!row > 2 and $!strip {
             $!cv.put($!row + 1, 1, @!all ?? $!empty !! phrase('deck.no-runs-yet-on-the-strip'), 'dim');
         }
     }
@@ -192,7 +193,9 @@ class DeckFrame is export {
         for $!row ..^ $!foot -> $r { $!cv.put($r, $bw, '│', $!m.mode eq 'nav' ?? 'now' !! 'rule') }
         draw-flow($!cv, $!m, @!crew, $!row, $!foot, 0, $bw - 1);
         my $r = draw-detail($!cv, $!m, $!row, $!cols, :left($bw + 1), :bar);
-        return unless $!sc.defined && $!m.lens.is-on-a-run && $!foot - $r > 2;
+        return unless $!sc.defined;
+        return unless $!m.lens.is-on-a-run;
+        return unless $!foot - $r > 2;
         if $!m.evidence { draw-receipt($!cv, $!m, $!sc, $r + 1, $!foot, $bw + 2, $!cols - $bw - 3) }
         else { draw-comms($!cv, $!sc, $r + 1, $!foot, $bw + 2, $!cols - $bw - 3) }
     }
@@ -206,7 +209,9 @@ class DeckFrame is export {
         draw-flow($!cv, $!m, @!crew, $!row, $!row + $board, 0, $!cols - 1);
         $!row += $board;
         $!row = draw-detail($!cv, $!m, $!row, $!cols, :bar);
-        return unless $!sc.defined && $!m.lens.is-on-a-run && $!foot - $!row > 0;
+        return unless $!sc.defined;
+        return unless $!m.lens.is-on-a-run;
+        return unless $!foot - $!row > 0;
         if $!m.evidence { draw-receipt($!cv, $!m, $!sc, $!row, $!foot, 1, $!cols - 2) }
         else { draw-comms($!cv, $!sc, $!row, $!foot, 0, $!cols - 1, :narrow($!cols < 100)) }
     }
@@ -245,12 +250,12 @@ class DeckFrame is export {
     #| The 3 2 1, the input line, the status row and the footer.
     method draw-the-field {
         $!cv.put($!foot, 0, '─' x $!cols, 'rule');
-        if $!ch && palette-open($!m) { draw-palette($!cv, $!m, $!foot + 1, $!ch, $!cols) }
-        elsif $!ch                   { draw-choices($!cv, $!m, $!foot + 1, $!ch, $!cols) }
+        if $!ch and palette-open($!m) { draw-palette($!cv, $!m, $!foot + 1, $!ch, $!cols) }
+        elsif $!ch { draw-choices($!cv, $!m, $!foot + 1, $!ch, $!cols) }
         $!in = $!foot + $!ch;
         my ($prompt, $hint) = prompt-and-hint($!m, $!cols);
         my $asks = '';
-        if $!m.mode eq 'confirm' && text-width($prompt) > $!cols - 2 {
+        if $!m.mode eq 'confirm' and text-width($prompt) > $!cols - 2 {
             # a long question begins in the lens's heading and ends on the
             # row under it, so the end, which asks, is never cut
             ($asks, $prompt) = split-at-width($prompt, $!cols - 8);
@@ -290,13 +295,13 @@ class DeckFrame is export {
     method draw-what-is-typed {
         for %!area<lines>.kv -> $i, $line { $!cv.put($!in + 1 + $i, %!area<left>, $line) }
         # an empty prompt says what it is for
-        if $!sc.defined && $!m.field.text eq '' && $!m.mode eq 'input' | 'nav' | 'choice' && !$!strip {
+        if $!sc.defined and $!m.field.text eq '' and $!m.mode eq 'input' | 'nav' | 'choice' and not $!strip {
             my $ask = phrase('deck.what-it-should-do-here', agent => $!sc.display, short => $!sc.short);
             $!cv.put($!in + 1, %!area<left>, $ask, 'dim', :max($!cols - %!area<left> - 1));
         }
         # rows scrolled out of the area are counted, never silently hidden
         $!cv.put($!in, $!cols - 14, phrase('deck.so-many-rows-above', rows => %!area<above>), 'dim')
-            if %!area<above> && $!cols > 30;
+            if %!area<above> and $!cols > 30;
     }
 
     #| The lens about what can be done, as 123 frames its NOW: heavy lines
@@ -321,7 +326,7 @@ class DeckFrame is export {
     #| The strip has one row for what was said back and for the keys.
     method draw-the-foot-of-the-strip($flash is copy, Str $hint) {
         my $last = $!rows - 1;
-        if $flash ne '' && text-width($flash) > $!cols - 2 {
+        if $flash ne '' and text-width($flash) > $!cols - 2 {
             my ($first, $rest) = split-at-width($flash, $!cols - 2);
             $!cv.put($!in, 0, ' ' x $!cols);
             $!cv.put($!in, 1, $first, 'wait');
@@ -351,7 +356,8 @@ class DeckFrame is export {
     #| there, the first in bold, as 123 shows them.  They stand in the
     #| lens's foot, on a clear stretch of it.  Says whether any were drawn.
     method draw-who-could-be-named(--> Bool) {
-        return False unless $!m.mode eq 'input' && %!area<lines>.elems == 1;
+        return False unless $!m.mode eq 'input';
+        return False unless %!area<lines>.elems == 1;
         my $mention = mention($!m.field.text);
         return False unless $mention;
         self.draw-the-names(|$mention);
@@ -359,7 +365,8 @@ class DeckFrame is export {
 
     #| The names a mention could be, as many as fit, the first in bold.
     method draw-the-names($typed, @names, $at --> Bool) {
-        return False unless @names && !(@names == 1 && @names[0] eq $typed);
+        return False unless @names;
+        return False if (@names == 1 && @names[0] eq $typed);
         my $last = $!rows - 1;
         my $p = $at ?? '@' !! '';
         my $under = %!area<left> + text-width($!m.field.text) - text-width($typed) - $p.chars;

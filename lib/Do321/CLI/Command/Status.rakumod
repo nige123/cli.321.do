@@ -109,7 +109,8 @@ my class StatusSaid {
     #| In the controller's own words: the headline iz4 status gives for each
     #| harness that is here (aware, enforced, ...), never a reading of ours.
     method how-the-harnesses-here-hold-the-iz4(--> List) {
-        return () unless $!iz4.defined && $!iz4.f;
+        return () unless $!iz4.defined;
+        return () unless $!iz4.f;
         my @harnesses;
         my $controller = controller-named('iz4');
         for harness-adapters($!env).grep({ .detect.available }) -> $a {
@@ -128,7 +129,7 @@ my class StatusSaid {
     #| The workspace's IZ4, as a clause: absent, present, or how each
     #| harness here holds it.
     method how-its-iz4-is-held(--> Str) {
-        return phrase('status.and-no-iz4') unless $!iz4.defined && $!iz4.f;
+        return phrase('status.and-no-iz4') if not $!iz4.defined or not $!iz4.f;
         return phrase('status.and-an-iz4-is-present') unless @!harnesses;
         and-how-its-iz4-is-held(@!harnesses);
     }
@@ -140,7 +141,7 @@ my class StatusSaid {
     }
 
     method answer(--> Int) {
-        return self.say-the-document if $!g.json-out || is-in('--json', @!args);
+        return self.say-the-document if $!g.json-out or is-in('--json', @!args);
         return self.say-the-records if $!g.brief;
         self.say-the-screen;
     }
@@ -253,7 +254,7 @@ my class StatusSaid {
         $!w.say(self.next-step-after($blocked, $running, $failed));
         # a clean state is said last, plainly, and only when it is so: every
         # run shown ended completed and nothing waits on the person
-        if @!runs && $!done == @!runs && !$blocked && !$running && !$failed {
+        if @!runs and $!done == @!runs and not $blocked and not $running and not $failed {
             $!w.say('');
             $!w.say(phrase('status.all-clear-nothing-is-waiting', n => @!runs.elems));
         }
@@ -289,13 +290,13 @@ my class StatusSaid {
 #| services, a different thing.
 sub cmd-status(Env $env, Global $g, @args --> Int) is export {
     my $want = 5;
-    if @args && @args[0] eq '--runs' {
+    if @args and @args[0] eq '--runs' {
         my $said = (@args[1] // '5').Str;
         return usage-error($env, 'status', phrase('status.runs-takes-a-number-of-runs', :$said))
             unless $said ~~ / ^ \d+ $ /;
         $want = $said.Int max 1;
     }
-    elsif @args && @args[0] ne '--json' {
+    elsif @args and @args[0] ne '--json' {
         return usage-error($env, 'status', phrase('status.status-does-not-take', word => @args[0]));
     }
     StatusSaid.new(:$env, :$g, :@args, :$want).answer;

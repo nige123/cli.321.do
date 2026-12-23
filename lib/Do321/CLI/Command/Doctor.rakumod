@@ -33,7 +33,8 @@ my sub doctor-as-a-document(Env $env --> Int) {
     # model and nothing more) or none.
     for @(%d<adapters> // []) -> %rec {
         my $a = $env.adapters.get(%rec<name>);
-        next unless $a.defined && $a.controls.elems > 0;
+        next unless $a.defined;
+        next unless $a.controls.elems > 0;
         %rec<controls> = %( controls().map({ $_ => control-strength($a.controls, $_) }) );
         %rec<headlessControls> = %( controls().map({ $_ => control-strength($a.headless-controls, $_) }) );
     }
@@ -107,7 +108,8 @@ my sub how-a-tool-stands(Str $name, $t --> Hash) {
 
 my sub the-tools-bound-here(Env $env --> List) {
     my $p = $env.adapters.get('procedure');
-    return () unless $p.defined && $p ~~ ProcedureAdapter;
+    return () unless $p.defined;
+    return () unless $p ~~ ProcedureAdapter;
     registry-names($p.tools).map({ how-a-tool-stands($_, $p.tools{$_}) }).eager.List;
 }
 
@@ -211,7 +213,7 @@ my class DoctorSaid {
         for @!tools -> %t {
             $!w.say(sprintf('  %-*s  %-*s   %s', $!wide, %t<name>, $path-wide, %t<where>, %t<what>).trim-trailing);
             $!w.say(sprintf('  %-*s    %-13s %s', $!wide, '', 'operations:', %t<ops>.join(', ')))
-                if $!verbose && %t<ops>;
+                if $!verbose and %t<ops>;
         }
         $!w.say('');
     }
@@ -234,7 +236,7 @@ my class DoctorSaid {
         my $then-verbose = next-text(phrase('doctor.what-each-adapter-enforces'), '321 doctor --verbose');
         $!w.say($then-verbose.subst(/^ 'next:'/, 'then:')) unless $!verbose;
         my @harness-here = @!adapters.grep({ .<harness> && .<available> });
-        if @harness-here && %!probe<drivable> && $!cfg.configured.elems {
+        if @harness-here and %!probe<drivable> and $!cfg.configured.elems {
             my $harnesses = @harness-here.map(*<name>).join(', ');
             $!w.say('');
             $!w.say(phrase('doctor.all-here-to-run-and-to-ask', :$harnesses, n => $!cfg.configured.elems));

@@ -28,7 +28,7 @@ sub compare-lesson(%l, @work --> Hash) is export {
     my @pool = @here.grep({ !((%l<id> // '') (elem) .lessons) });
     @pool = @pool.grep({ .who eq %s<agent> || .agent eq %s<agent> }) if (%s<agent> // '') ne '';
     # with no agent in its scope, compare within the agents it ran with
-    if (%s<agent> // '') eq '' && @with {
+    if (%s<agent> // '') eq '' and @with {
         my %who = @with.map({ .agent => True });
         @pool = @pool.grep({ %who{.agent} });
     }

@@ -98,7 +98,7 @@ class ClaudeCode does Adapter is export {
     #| else found on PATH.
     method !where-it-is {
         my $bin = self!binary;
-        return on-path($bin) unless $bin.contains('/') || $bin.contains('\\');
+        return on-path($bin) if not $bin.contains('/') and not $bin.contains('\\');
         $bin.IO.f ?? $bin.IO !! IO::Path;
     }
     method executable(--> Str) {
@@ -117,7 +117,7 @@ class ClaudeCode does Adapter is export {
         my $path = self!where-it-is;
         return Detection.new(:reason("$bin is not on PATH")) without $path;
         my $p = try run $path.Str, '--version', :out, :err;
-        return Detection.new(:available, :version<unknown>) if $! || !$p.defined;
+        return Detection.new(:available, :version<unknown>) if $! or not $p.defined;
         my $out = $p.out.slurp(:close); $p.err.slurp(:close);
         return Detection.new(:available, :version<unknown>) unless $p.exitcode == 0;
         Detection.new(:available, :version($out.trim));
@@ -200,7 +200,7 @@ class ClaudeCode does Adapter is export {
             return 'not found: the Claude in Chrome extension is not registered with a browser here '
                 ~ '(run claude, then /chrome)';
         }
-        if (%e<ANTHROPIC_API_KEY> // '') ne '' || (%e<ANTHROPIC_AUTH_TOKEN> // '') ne '' {
+        if (%e<ANTHROPIC_API_KEY> // '') ne '' or (%e<ANTHROPIC_AUTH_TOKEN> // '') ne '' {
             return 'Claude Code keeps its browser off when it runs on an API key (ANTHROPIC_API_KEY is set); '
                 ~ 'it needs the sign-in of /login';
         }
@@ -244,7 +244,7 @@ class ClaudeCode does Adapter is export {
     #| reads of the folder is seen.  A run granted no reading has no tool
     #| to read it with, and is given the skill whole.
     method skill-mode(@grants --> Hash) {
-        unless is-in(CAP-REPO-READ, @grants) || is-in(CAP-FILES-READ, @grants) {
+        if not is-in(CAP-REPO-READ, @grants) and not is-in(CAP-FILES-READ, @grants) {
             return %(
                 mode => SKILL-MODE-EAGER,
                 why  => 'this run is granted nothing that reads files, so the skill is given whole at the start',
@@ -262,7 +262,7 @@ class ClaudeCode does Adapter is export {
     method sandbox-settings(Spec $spec, Str :$tmp = '' --> Hash) {
         my $shell = is-in(CAP-SHELL-RUN, $spec.grants);
         my $closed = effective-network($spec.package) ne NETWORK-OPEN;
-        return %() unless $spec.confined || ($shell && $closed && self.sandbox-missing eq '');
+        return %() if not $spec.confined and not ($shell && $closed && self.sandbox-missing eq '');
         my %s;
         %s<sandbox> = self!its-sandbox($spec, $tmp) if $shell;
         if $spec.confined {
@@ -420,10 +420,10 @@ class ClaudeCode does Adapter is export {
     method !its-settings(Spec $spec, Str :$tmp = '' --> List) {
         my @args;
         my %settings = self.sandbox-settings($spec, :$tmp);
-        if $spec.hook-controls && $spec.hook-self ne '' {
+        if $spec.hook-controls and $spec.hook-self ne '' {
             my $hooks = claude-run-settings($spec.hook-self, $spec.hook-controls);
             my $doc = $hooks ne '' ?? (try parse-json($hooks)) !! Any;
-            %settings<hooks> = $doc<hooks> if $doc ~~ Associative && $doc<hooks>.defined;
+            %settings<hooks> = $doc<hooks> if $doc ~~ Associative and $doc<hooks>.defined;
         }
         @args.push('--settings', encode-json(%settings)) if %settings;
         @args.List;
@@ -443,7 +443,7 @@ class ClaudeCode does Adapter is export {
     method !model-the-overlay-names($overlay --> Str) {
         return '' without $overlay;
         my $o = try parse-json($overlay);
-        return '' if $! || $o !~~ Associative || $o<model> !~~ Str;
+        return '' if $! or $o !~~ Associative or $o<model> !~~ Str;
         $o<model>;
     }
 
@@ -534,19 +534,19 @@ class ClaudeCode does Adapter is export {
             $out.status = STATUS-STOPPED; $out.end-reason = 'cancelled';
             $out.summary = 'stopped before the harness finished' if $out.summary eq '';
         }
-        elsif !$env.defined && $exit != 0 {
+        elsif not $env.defined and $exit != 0 {
             $out.status = STATUS-FAILED; $out.end-reason = 'process_failed';
             $out.errors.push("exit $exit: " ~ cap-tail($err, 2048));
         }
-        elsif $env.defined && $env.blocked { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
-        elsif $env.defined && $env.is-error {
+        elsif $env.defined and $env.blocked { $out.status = STATUS-BLOCKED; $out.end-reason = 'blocked' }
+        elsif $env.defined and $env.is-error {
             $out.status = STATUS-FAILED; $out.end-reason = 'harness_error';
             self!note-the-limit-it-stopped-at($out, $env, $spec);
             $out.errors.push('the harness stopped: ' ~ $env.terminal-reason)
-                if !$out.errors && $env.terminal-reason ne '';
+                if not $out.errors and $env.terminal-reason ne '';
         }
-        elsif $env.defined && $env.no-change { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
-        elsif !$env.defined {
+        elsif $env.defined and $env.no-change { $out.status = STATUS-NO-CHANGE; $out.end-reason = 'no_change' }
+        elsif not $env.defined {
             $out.status = STATUS-FAILED; $out.end-reason = 'no_result';
             $out.errors.push('the harness exited without a result object');
         }

@@ -56,7 +56,7 @@ sub follow(Orch $o --> Int) {
     my $planned = False;
     loop {
         my %st = $o.state;
-        if !$planned && %st<plan> { $planned = True; say-the-plan(@(%st<plan>)) }
+        if not $planned and %st<plan> { $planned = True; say-the-plan(@(%st<plan>)) }
         my @n = @(%st<notes> // []);
         say "  {.<text>}" for @n[$seen .. *];
         $seen = @n.elems;

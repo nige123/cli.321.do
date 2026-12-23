@@ -35,7 +35,7 @@ my sub say-a-detected-harness($w, $wide, %r, $verbose) {
     my $wiring = %r<wiring> eq '' ?? '' !! %r<configured> ?? "wired at {%r<wiring>}" !! "{%r<wiring>} (none yet)";
     my $detected = %r<detected> ?? "detected {%r<version>}" !! 'not detected';
     $w.say(sprintf('  %-*s  %-22s %s', $wide, %r<harness>, $detected, $wiring).trim-trailing);
-    $w.say(sprintf('  %-*s  %s', $wide, '', %r<reason>)) if !%r<detected> && %r<reason> ne '';
+    $w.say(sprintf('  %-*s  %s', $wide, '', %r<reason>)) if not %r<detected> and %r<reason> ne '';
     return unless $verbose;
     my @yes = controls().grep({ %r<controls>{$_} eq STRENGTH-ENFORCES });
     my @adv = controls().grep({ %r<controls>{$_} eq STRENGTH-ADVISES });
@@ -65,10 +65,10 @@ my sub say-harness-detect(Env $env, Str $workspace, @records, $verbose --> Int) 
 }
 
 sub cmd-harness(Env $env, Global $g, @args --> Int) is export {
-    return cmd-mission($env, $g, ['harnesses', |@args[1 .. *]]) if @args && @args[0] eq 'can';
-    return cmd-harness-versions($env, $g, @args) if @args && @args[0] eq 'check' | 'pin' | 'rollback';
-    return cmd-harness-recommend($env, $g, @args[1 .. *]) if @args && @args[0] eq 'recommend';
-    return cmd-harness-notes($env, $g, @args[1 .. *]) if @args && @args[0] eq 'notes';
+    return cmd-mission($env, $g, ['harnesses', |@args[1 .. *]]) if @args and @args[0] eq 'can';
+    return cmd-harness-versions($env, $g, @args) if @args and @args[0] eq 'check' | 'pin' | 'rollback';
+    return cmd-harness-recommend($env, $g, @args[1 .. *]) if @args and @args[0] eq 'recommend';
+    return cmd-harness-notes($env, $g, @args[1 .. *]) if @args and @args[0] eq 'notes';
     return usage-error($env, 'harness detect', @args
         ?? "there is no 'harness {@args[0]}'"
         !! 'say what to do: detect, can, notes, recommend, check, pin or rollback'

@@ -136,7 +136,7 @@ sub all-runs(IO::Path $home = home-dir() --> List) is export {
 #| (the deck shows the last three characters).  Returns (RunDir, error).
 sub find-run(Str $name, IO::Path $home = home-dir() --> List) is export {
     my $n = $name.uc;
-    return (run-dir($n, $home), Str) if valid-run-id($n) && runs-root($home).add($n).d;
+    return (run-dir($n, $home), Str) if valid-run-id($n) and runs-root($home).add($n).d;
     return (RunDir, phrase('run.dir.not-a-run-id-or-the-end-of-one', :$name)) unless $n ~~ /^ <[0..9 A..Z]> ** 3..26 $/;
     my @m = all-runs($home).grep({ .id.ends-with($n) });
     return (RunDir, phrase('run.dir.no-run-here-ends-in', ending => $n)) unless @m;
@@ -158,7 +158,7 @@ sub send-directive(RunDir $r, Str $kind, Str :$text = '', Str :$reason = '', Str
                    Str :$id = new-ulid() --> Str) is export {
     die phrase('run.dir.a-run-is-not-asked-to', :$kind, kinds => INBOX-KINDS.join(', '))
         unless $kind (elem) INBOX-KINDS;
-    die phrase('run.dir.the-request-needs-words', :$kind) if $kind eq 'steer' | 'clarify' && $text.trim eq '';
+    die phrase('run.dir.the-request-needs-words', :$kind) if $kind eq 'steer' | 'clarify' and $text.trim eq '';
     my $inbox = $r.inbox;
     die phrase('run.dir.the-run-has-no-inbox', run-id => $r.id) unless $inbox.d;
     my $tmpd = private-dir($inbox.add('.tmp'));
@@ -222,7 +222,7 @@ sub why-it-is-refused(%d, Str $name, RunDir $r --> Str) {
         if (%d<runId> // '') ne $r.id;
     return phrase('run.dir.a-run-is-not-asked-that-through-its-inbox', kind => %d<kind> // '')
         unless (%d<kind> // '') (elem) INBOX-KINDS;
-    return phrase('run.dir.a-steer-needs-words') if %d<kind> eq 'steer' | 'clarify' && (%d<text> // '').trim eq '';
+    return phrase('run.dir.a-steer-needs-words') if %d<kind> eq 'steer' | 'clarify' and (%d<text> // '').trim eq '';
     Str;
 }
 
@@ -247,7 +247,7 @@ class EventLog is export {
     method !continue-the-sequence() {
         for $!path.slurp.lines -> $l {
             my $e = try parse-json($l);
-            $!seq = $e<seq> if $e ~~ Associative && ($e<seq> // 0) > $!seq;
+            $!seq = $e<seq> if $e ~~ Associative and ($e<seq> // 0) > $!seq;
         }
     }
 
@@ -298,7 +298,7 @@ class EventTail is export {
             next unless $e ~~ Associative;
             my $s = $e<seq> // 0;
             next if $s <= $!last-seq;              # already seen
-            $!missed += $s - $!last-seq - 1 if $!last-seq > 0 && $s > $!last-seq + 1;
+            $!missed += $s - $!last-seq - 1 if $!last-seq > 0 and $s > $!last-seq + 1;
             $!last-seq = $s;
             @ev.push($e.Hash);
         }
@@ -331,7 +331,7 @@ sub liveness(RunDir $r, Int :$grace = 15 --> Hash) is export {
         my %run = $r.run;
         my $age = run-age(%run<launchedAt> // '');
         return %( phase => 'starting', why => phrase('run.dir.the-host-has-not-started-yet') )
-            if $age.defined && $age < $grace;
+            if $age.defined and $age < $grace;
         return %( phase => 'lost', why => phrase('run.dir.no-host-ever-started-for-it') );
     }
     if same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '') {
@@ -362,7 +362,7 @@ sub ended-with-a-receipt(RunDir $r --> Hash) {
         receipt => %rc;
     return %l unless $r.live-file.e;
     my %h = $r.host;
-    return %l if %h && same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '');
+    return %l if %h and same-process(%h<pid>.Int, %h<startTicks>.Int, %h<bootId> // '');
     %l<unswept> = True;
     %l<why> = phrase('run.dir.the-receipt-but-its-host-died-first');
     %l;

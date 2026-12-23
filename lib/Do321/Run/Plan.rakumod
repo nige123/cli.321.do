@@ -62,12 +62,12 @@ sub fit-harness(Adapter $a, Str $tier, Str $effort, Str $named, @models --> List
             '', @notes,
             phrase('run.plan.it-cannot-reach-the-model', :$named, providers => @providers.join(', '))) without $model;
         return (Model, '', @notes, phrase('run.plan.it-takes-no-model-for-one-run'))
-            unless %m<sets-model> || $model.flag eq '';
+            if not %m<sets-model> and $model.flag ne '';
     }
     elsif $tier ne '' {
         $model = model-of-the-class(@reach, $tier, $a, @notes);
         return (Model, '', @notes, phrase('run.plan.no-model-is-known-for-it')) without $model;
-        $model = Model unless %m<sets-model> || $model.flag eq '';
+        $model = Model if not %m<sets-model> and $model.flag ne '';
     }
     my $given = $effort ne '' ?? effort-to-give(%m, $model, $effort, @notes) !! '';
     ($model, $given, @notes, '');

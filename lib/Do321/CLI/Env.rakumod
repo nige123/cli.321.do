@@ -105,7 +105,7 @@ sub default-tools(--> Hash) is export {
     my $bin = %*ENV<DP_BIN> // '';
     my $exec;
     my $allow = (%*ENV<DP_EXECUTE> // '').trim;
-    if $allow ne '' && $bin ne '' {
+    if $allow ne '' and $bin ne '' {
         my @targets = $allow.split(',').map(*.trim).grep(* ne '');
         $exec = EngineExecutor.new(:$bin, :allowed-targets(@targets));
     }
@@ -172,7 +172,7 @@ class Global is export {
 sub take-pipe-flags(Global $g, @args --> List) is export {
     my @rest;
     for @args -> $a {
-        if $a eq '--brief'    { $g.brief = True }
+        if $a eq '--brief' { $g.brief = True }
         elsif $a eq '--plain' { %*ENV<DO_321_COLOR> = '0' }
         else { @rest.push($a) }
     }
@@ -217,7 +217,7 @@ sub parse-global(@args --> List) is export {
     while $i < @args {
         my $a = @args[$i];
         return ($g, [ |@args[$i + 1 .. *] ]) if $a eq '--';
-        return ($g, ['help', |@args[$i + 1 .. *]]) if $a eq '-h' || $a eq '--help';   # help is never an unknown option
+        return ($g, ['help', |@args[$i + 1 .. *]]) if $a eq '-h' or $a eq '--help';   # help is never an unknown option
         return ($g, ['version']) if $a eq '--version';                                  # nor is version, out of habit
         last unless $a.starts-with('-');
         my ($name, $value, $has-value) = $a.contains('=') ?? (|$a.split('=', 2), True) !! ($a, '', False);

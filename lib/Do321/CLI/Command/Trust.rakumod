@@ -158,7 +158,7 @@ my sub trust-project(Env $env, Global $g, Config $cfg, @args --> Int) {
     }
     my $home = home-of($env);
     my @rest = @args[1 .. *].grep({ $_ ne '--plain' && $_ ne '--json' && $_ ne '--brief' });
-    if @rest && @rest[0] eq 'pin' {
+    if @rest and @rest[0] eq 'pin' {
         my $refused = pin-for-the-project($env, $g, $cfg, $root, $home, @rest);
         return $refused if $refused.defined;
     }

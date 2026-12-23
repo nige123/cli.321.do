@@ -22,9 +22,9 @@ sub hand-runs-to(&mission) is export { &MISSION = &mission }
 sub screen-wanted(Env $env, Global $g --> Bool) is export {
     return False without &MISSION;
     return False unless $*KERNEL.name eq 'linux';   # no screen there yet: the help instead
-    return False if $g.json-out || $g.brief || brief-on() || is-in('--plain', $env.args);
+    return False if $g.json-out or $g.brief or brief-on() or is-in('--plain', $env.args);
     my $term = %*ENV<TERM> // '';
-    return False if $term eq '' || $term eq 'dumb';
+    return False if $term eq '' or $term eq 'dumb';
     so $*IN.t && (try $env.stdout.t);
 }
 

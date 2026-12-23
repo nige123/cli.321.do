@@ -22,7 +22,7 @@ my sub package-from-a-builtin(Env $env, Global $g, @args --> Int) {
     # The path is the result, and a tool (iz4's launcher among them)
     # reads this command's standard output as nothing but the path.
     # Into a pipe that is all it gets; the screen is for a terminal.
-    if $g.brief || !pretty-on() { $w.say($dir.Str); return 0 }
+    if $g.brief or not pretty-on() { $w.say($dir.Str); return 0 }
     $w.say(header('packages builtin', @args[1]));
     $w.say('');
     $w.say($_) for flat row-lines('path:', $dir.Str), row-lines('package:', "{$m<id>} {$m<version>}");

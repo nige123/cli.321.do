@@ -69,8 +69,8 @@ class Registry is export {
         my %preferred = @preferred.map({ $_ => True });
         my @candidates;
         for self!ordered(@preferred) -> $a {
-            next if $only ne '' && $a.name ne $only;
-            next if %!hidden{$a.name} && $only ne $a.name && !%preferred{$a.name};
+            next if $only ne '' and $a.name ne $only;
+            next if %!hidden{$a.name} and $only ne $a.name and not %preferred{$a.name};
             @candidates.push($a);
         }
         @candidates.List;
@@ -111,7 +111,7 @@ class Registry is export {
 
     #| A rejection for a name asked for that no adapter has; none otherwise.
     method !no-such-adapter(Str $only --> List) {
-        return () if $only eq '' || self.get($only);
+        return () if $only eq '' or self.get($only);
         (Rejection.new(:adapter($only), :unavailable('no such adapter')),);
     }
 

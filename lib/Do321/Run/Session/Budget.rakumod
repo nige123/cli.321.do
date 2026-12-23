@@ -43,10 +43,10 @@ class Budget is export {
     #| Which budget is spent, as a stop says it: reason, limit, reached;
     #| empty while both still hold.
     method limit-reached(--> Hash) {
-        if %!limits<maxUsd> > 0 && %!spent<usd> >= %!limits<maxUsd> {
+        if %!limits<maxUsd> > 0 and %!spent<usd> >= %!limits<maxUsd> {
             return %( reason => FEAT-SPEND-LIMIT, limit => %!limits<maxUsd>, reached => %!spent<usd> );
         }
-        if %!limits<maxTurns> > 0 && %!spent<turns> >= %!limits<maxTurns> {
+        if %!limits<maxTurns> > 0 and %!spent<turns> >= %!limits<maxTurns> {
             return %( reason => FEAT-TURN-LIMIT, limit => %!limits<maxTurns>, reached => %!spent<turns> );
         }
         %();

@@ -73,7 +73,7 @@ sub parse-json-bytes(Blob $b --> Any) is export {
 sub format-number(Numeric $n --> Str) is export {
     return $n.Str if $n ~~ Int;
     my Num $f = $n.Num;
-    json-error("NaN and infinity cannot be represented") if $f.isNaN || $f == Inf || $f == -Inf;
+    json-error("NaN and infinity cannot be represented") if $f.isNaN or $f == Inf or $f == -Inf;
     return '0' if $f == 0e0;
     my $s = $f.Str;                       # shortest round trip, e.g. 1e-07, 1.5, 1e+21
     my $neg = $s.starts-with('-');
@@ -84,18 +84,18 @@ sub format-number(Numeric $n --> Str) is export {
     my $digits = $ip ~ $fp;
     my $n-pos = $ip.chars + $e;          # position of the decimal point within $digits
     # strip leading zeros (keeping the point position honest) and trailing zeros
-    while $digits.chars > 1 && $digits.starts-with('0') { $digits = $digits.substr(1); $n-pos-- }
+    while $digits.chars > 1 and $digits.starts-with('0') { $digits = $digits.substr(1); $n-pos-- }
     $digits = $digits.subst(/0+$/, '');
     $digits = '0' if $digits eq '';
     my $k = $digits.chars;
     my $out;
-    if $k <= $n-pos && $n-pos <= 21 {
+    if $k <= $n-pos and $n-pos <= 21 {
         $out = $digits ~ '0' x ($n-pos - $k);
     }
-    elsif 0 < $n-pos && $n-pos <= 21 {
+    elsif 0 < $n-pos and $n-pos <= 21 {
         $out = $digits.substr(0, $n-pos) ~ '.' ~ $digits.substr($n-pos);
     }
-    elsif -6 < $n-pos && $n-pos <= 0 {
+    elsif -6 < $n-pos and $n-pos <= 0 {
         $out = '0.' ~ '0' x (-$n-pos) ~ $digits;
     }
     else {
@@ -130,7 +130,7 @@ sub escape-string(Str $s, Bool :$wire = False --> Str) {
 my sub escape-any-other(Str $c, Bool :$wire --> Str) {
     my $o = $c.ord;
     return sprintf('\\u%04x', $o) if $o < 0x20;
-    return sprintf('\\u%04x', $o) if $wire && ($o == 0x2028 || $o == 0x2029);
+    return sprintf('\\u%04x', $o) if $wire and ($o == 0x2028 || $o == 0x2029);
     $c;
 }
 

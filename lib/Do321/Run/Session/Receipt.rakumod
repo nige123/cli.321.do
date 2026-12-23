@@ -153,7 +153,7 @@ class Receipt is export {
     method authority-is(@asked, @granted, Bool :$refused = False, :%policy) {
         %!doc<authority> = doc('RunAuthority', requested => [ |@asked ], granted => [ |@granted ]);
         my @withheld = @asked.grep({ !is-in($_, @granted) });
-        %!doc<authority><withheld> = [ |@withheld ] if @withheld && !$refused;
+        %!doc<authority><withheld> = [ |@withheld ] if @withheld and not $refused;
         %!doc<authority><policyDigest> = digest-of(%policy) if %policy;
     }
 
@@ -209,7 +209,7 @@ class Receipt is export {
         my %r := %!doc;
         %r<evidence><denials> = [ |$out.denials ] if $out.denials;
         %r<evidence><errors> = [ |@(%r<evidence><errors> // []), |$out.errors ]
-            if $out.errors || %r<evidence><errors>.defined;
+            if $out.errors or %r<evidence><errors>.defined;
         %r<evidence><noChange> = $out.status eq STATUS-NO-CHANGE;
         %r<evidence><externalAction> = $out.external-action if $out.external-action.defined;
         %r<evidence><approvalCheck> = $out.approval-check if $out.approval-check.defined;
@@ -218,7 +218,7 @@ class Receipt is export {
         %r<evidence><proposal> = $out.proposal if $out.proposal.defined;
         # A plan of work is kept only from a run that was given something
         # to delegate: anything else's is words, and no plan.
-        %r<evidence><delegation> = %( units => [ |$out.delegation ] ) if $out.delegation && $may-delegate;
+        %r<evidence><delegation> = %( units => [ |$out.delegation ] ) if $out.delegation and $may-delegate;
         # What the agent said it needs and was not given.  Nothing is
         # granted here: the receipt says, for each, what a person may do.
         %r<evidence><needs> = %needs if %needs;
@@ -254,7 +254,7 @@ class Receipt is export {
     method stopped-by(%stop, Outcome $out) {
         %!doc<stop> = %stop;
         %!doc<summary> = phrase('session.stopped-and-why', reason => %stop<reason>)
-            if %!doc<summary> eq '' || %!doc<summary> eq $out.summary;
+            if %!doc<summary> eq '' or %!doc<summary> eq $out.summary;
         self.uncertain(phrase('session.an-external-action-is-not-undone')) if $out.external-action.defined;
     }
 
@@ -292,7 +292,7 @@ class Receipt is export {
         my %s := (%!doc<stop> // return);
         return unless (%s<reason> // '') eq any(FEAT-TURN-LIMIT, FEAT-SPEND-LIMIT, FEAT-TIMEOUT);
         for @((%!doc<authority> // {})<guarantees> // []) -> %g {
-            %g<evidence> = 'observed' if %g<name> eq %s<reason> && %g<status> eq GUARANTEE-ENFORCED;
+            %g<evidence> = 'observed' if %g<name> eq %s<reason> and %g<status> eq GUARANTEE-ENFORCED;
         }
     }
 
@@ -304,7 +304,7 @@ class Receipt is export {
         %!doc<cost> = %spent;
         # a run that ended before any attempt used no model, and says so:
         # a zero without a basis would be unknown, not free
-        %!doc<cost><basis> = COST-NONE if (%!doc<cost><basis> // '') eq '' && !@(%!doc<attempts> // []);
+        %!doc<cost><basis> = COST-NONE if (%!doc<cost><basis> // '') eq '' and not @(%!doc<attempts> // []);
         %!doc<cost> = priced(%!doc<cost>);
         %!doc<endedAt> = &!now();
         %!doc<conditions> //= [];

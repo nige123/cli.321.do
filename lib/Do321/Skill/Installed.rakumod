@@ -138,7 +138,7 @@ class InstalledSkill is export {
         return @previous.List without $was;
         my $version = ($was<version> // 'unknown').Str;
         my $versions = self!versions;
-        self!keep-as-a-version($version, $was) if $versions.d || $versions.mkdir;
+        self!keep-as-a-version($version, $was) if $versions.d or $versions.mkdir;
         (|@previous.grep({ $_ ne $version }), $version).List;
     }
 

@@ -100,7 +100,7 @@ sub gsub(Str $s, Str $pat, &replace --> Str) is export {
     my $rest = $s;
     while $rest ne '' && $rest ~~ m:P5/$pat/ {
         my $m = $/;
-        last if $m.to == 0 && $m.from == 0 && $m.chars == 0;
+        last if $m.to == 0 and $m.from == 0 and $m.chars == 0;
         $out ~= $rest.substr(0, $m.from) ~ replace($m);
         $rest = $rest.substr($m.to);
     }
@@ -185,7 +185,7 @@ sub match-approval($p, $a, CurrentState $now --> Str) is export {
     my $md = (%$p<manifest> // {})<digest>; $md = '' unless $md ~~ Str;
     return phrase('tool.the-manifest-has-changed') unless $now.manifest-digest eq $md;
     my $obs = ($p<observed> // {})<deployedRevision>;
-    if $obs ~~ Str && $obs ne '' && $now.deployed-revision ne $obs {
+    if $obs ~~ Str and $obs ne '' and $now.deployed-revision ne $obs {
         return phrase('tool.the-deployed-revision-has-changed');
     }
     return phrase('tool.the-approved-revision-is-gone') unless $now.revision-exists;
@@ -273,7 +273,7 @@ sub run-bounded(Str $bin, @argv, :%env, Numeric :$timeout, Int :$max-out, Int :$
     }
     my $result = await $done;
     my $code = $result.defined ?? $result.exitcode !! -1;
-    $code = -1 if $timed-out || $cancelled;
+    $code = -1 if $timed-out or $cancelled;
     (True, $code, $out.decode('utf-8'), $err.decode('utf-8'), $timed-out, $cancelled);
 }
 
@@ -351,7 +351,7 @@ class DP does Tool is export {
         @argv.push($service) if $service ne '';
         # A lone target would be read as a service name by the
         # engine; make the ambiguity explicit instead.
-        @argv.push('') if $target ne '' && $service eq '';
+        @argv.push('') if $target ne '' and $service eq '';
         @argv.push($target) if $target ne '';
         @argv.push('--revision', $revision) if $revision ne '';
         (|@argv, '--json');
@@ -394,7 +394,7 @@ class DP does Tool is export {
 #| One JSON object read from a tool's output, or Any.
 sub parse-doc(Str $raw) {
     my $v = try parse-json($raw.trim);
-    return Any if $! || $v !~~ Associative;
+    return Any if $! or $v !~~ Associative;
     %($v);
 }
 
@@ -428,9 +428,9 @@ sub service-state($s --> Str) {
     # dp calls a service running only when its process is up
     # and its port answers; the two halves are said apart, so
     # "not running" is never written beside "running (pid N)"
-    return the-service-is-running($pid) if $s<running> ~~ Bool && $s<running>;
+    return the-service-is-running($pid) if $s<running> ~~ Bool and $s<running>;
     return phrase('tool.up-but-its-port-does-not-answer', :$pid, port => $s<port> // '?')
-        if $pid && $s<portOk> ~~ Bool && !$s<portOk>;
+        if $pid and $s<portOk> ~~ Bool and not $s<portOk>;
     return phrase('tool.up-and-not-yet-answering', :$pid) if $pid;
     phrase('tool.the-service-is-not-running', :$ubic);
 }

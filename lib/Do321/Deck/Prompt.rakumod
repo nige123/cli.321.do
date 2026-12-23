@@ -62,7 +62,7 @@ my sub keys-on-the-runs(Model $m --> Str) {
     if $m.layout eq 'terrain' {
         return the-keys('[↑↓] steps', '[enter] why each was taken', '[o] its report', '[t] next view', '[h] more');
     }
-    return keys-in-the-flow($m) if $m.layout eq 'flow' && !$m.lens.zoom;
+    return keys-in-the-flow($m) if $m.layout eq 'flow' and not $m.lens.zoom;
     my @k = $m.lens.zoom ?? '[esc] every line' !! $m.layout eq 'lines' ?? '[←→↑] move' !! '[↑↓] move';
     @k.append: '[3 2 1] choose', '[↓] say', '[h] more';
     the-keys(@k);

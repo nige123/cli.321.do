@@ -85,7 +85,7 @@ sub steer-note(Str $adapter --> Str) is export {
 my ($records, $records-at) = (List, 0e0);
 sub harness-records(--> List) is export {
     # detection starts processes: a screen asks often, the answer is kept a while
-    return @$records if $records.defined && now.Num - $records-at < 30;
+    return @$records if $records.defined and now.Num - $records-at < 30;
     $records-at = now.Num;
     $records = fresh-records();
     @$records;

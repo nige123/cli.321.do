@@ -99,7 +99,7 @@ class Config is export {
         trust-error(phrase('trust.publisher-is-not-a-domain', :$dom)) unless is-domain($dom);
         for @(%p<keys> // []).kv -> $i, %k {
             trust-error(phrase('trust.publisher-key-needs-its-parts', :$dom, :$i))
-                if %k<keyId> eq '' || %k<publicKey> eq '';
+                if %k<keyId> eq '' or %k<publicKey> eq '';
         }
         for (%p<packages> // {}).sort(*.key) -> (:key($name), :value(%pin)) {
             self!check-package-pin($dom, $name, %pin, %p);
@@ -111,12 +111,12 @@ class Config is export {
     method !check-package-pin($dom, $name, %pin, %p) {
         trust-error(phrase('trust.pinned-package-is-not-an-agent-name', :$dom, :$name)) unless is-agent-name($name);
         trust-error(phrase('trust.pinned-package-needs-its-parts', :$dom, :$name))
-            if %pin<path> eq '' || %pin<version> eq '' || %pin<digest> eq '';
+            if %pin<path> eq '' or %pin<version> eq '' or %pin<digest> eq '';
         trust-error(phrase('trust.pinned-digest-must-be-sha256', :$dom, :$name)) unless is-digest(%pin<digest>);
         trust-error(phrase('trust.pinned-trust-must-be-a-level', :$dom, :$name))
             unless is-in(%pin<trust>, ['', LEVEL-VERIFIED, LEVEL-DEVELOPMENT]);
         trust-error(phrase('trust.verified-pin-needs-publisher-keys', :$dom, :$name))
-            if (%pin<trust> eq '' || %pin<trust> eq LEVEL-VERIFIED) && !@(%p<keys> // []);
+            if (%pin<trust> eq '' || %pin<trust> eq LEVEL-VERIFIED) and not @(%p<keys> // []);
     }
 
     #| One standing approval: a deploy, by a person named, to targets each
@@ -272,7 +272,7 @@ class Loaded is export {
     #| The default output schema, or the one named for a procedure.
     method output-schema(Str $procedure = '' --> Str) {
         my $file = %!manifest<outputSchemas><default>;
-        if $procedure ne '' && ((%!manifest<outputSchemas><byProcedure> // {}){$procedure}:exists) {
+        if $procedure ne '' and ((%!manifest<outputSchemas><byProcedure> // {}){$procedure}:exists) {
             $file = %!manifest<outputSchemas><byProcedure>{$procedure};
         }
         read-inside($!root, $file);
@@ -295,7 +295,7 @@ class Loaded is export {
             my ($, $body) = split-skill-md($text);
             my $meta = ($front // {})<metadata>;
             my @on = ($meta ~~ Associative ?? ($meta<harness> // '').Str !! '').split(/ <[,\s]>+ /, :skip-empty);
-            next if @on && !@on.first(* eq $harness).defined;
+            next if @on and not @on.first(* eq $harness).defined;
             %( name => skill-note($!root, $rel)<name>, words => ($body // $text).trim );
         }).List;
     }
@@ -333,8 +333,8 @@ sub skill-note(Str $root, Str $rel --> Hash) is export {
     my $text = read-inside($root, $rel);
     my %front = front-matter-fields($text);
     my $name = (%front<name> // '').trim;
-    $name = $rel.IO.parent.basename if $name eq '' || $name eq '.';
-    $name = $rel.IO.basename if $name eq '' || $name eq '.';
+    $name = $rel.IO.parent.basename if $name eq '' or $name eq '.';
+    $name = $rel.IO.basename if $name eq '' or $name eq '.';
     my $what = (%front<description> // '').trim;
     if $what eq '' {
         my $body = $text.subst(/ ^ '---' \h* \n .*? \n '---' \h* \n /, '');
@@ -379,7 +379,7 @@ sub read-inside(IO() $root, Str $rel --> Str) is export {
     trust-error(phrase('trust.package-file-would-not-resolve', :$rel, why => $!.message)) if $!;
     my $root-resolved = $abs.resolve;
     trust-error(phrase('trust.package-file-escapes-the-root', :$rel)) unless within($resolved, $root-resolved);
-    trust-error(phrase('trust.package-file-is-not-regular', :$rel)) unless $full.f && !$full.l;
+    trust-error(phrase('trust.package-file-is-not-regular', :$rel)) if not $full.f or $full.l;
     $full.slurp;
 }
 

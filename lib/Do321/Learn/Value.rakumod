@@ -28,15 +28,18 @@ sub compare-periods(@now, @before --> List) is export {
     for %n.keys.sort -> $k {
         my @a = @(%b{$k} // []);
         my @c = @(%n{$k});
-        next unless @a >= MIN-SAMPLE && @c >= MIN-SAMPLE;
+        next unless @a >= MIN-SAMPLE;
+        next unless @c >= MIN-SAMPLE;
         my sub med(@x) { my @s = @x.sort; @s ?? (@s %% 2 ?? (@s[@s/2 - 1] + @s[@s/2]) / 2 !! @s[@s div 2]) !! Any }
         my sub mean(@x) { @x ?? ([+] @x) / @x !! Any }
         my sub measure(Str $what, &pick, Str $better, Bool :$rate = False) {
             my @x = @a.map(&pick).grep(*.defined);
             my @y = @c.map(&pick).grep(*.defined);
-            return unless @x >= MIN-SAMPLE && @y >= MIN-SAMPLE;
+            return unless @x >= MIN-SAMPLE;
+            return unless @y >= MIN-SAMPLE;
             my ($was, $is) = $rate ?? (mean(@x), mean(@y)) !! (med(@x), med(@y));
-            return unless $was.defined && $is.defined;
+            return unless $was.defined;
+            return unless $is.defined;
             @out.push(%(
                 group      => $k,
                 measure    => $what,
@@ -60,7 +63,7 @@ sub compare-periods(@now, @before --> List) is export {
 #| 1 for a run a person accepted and 0 for one they judged otherwise; Any
 #| where nobody judged it, or it went wrong for a reason not the agent's.
 my sub accepted-as-a-number($w) {
-    return Any if $w.outcome eq '' || ($w.cause (elem) NOT-THE-AGENT);
+    return Any if $w.outcome eq '' or ($w.cause (elem) NOT-THE-AGENT);
     $w.outcome eq 'accepted' ?? 1 !! 0;
 }
 

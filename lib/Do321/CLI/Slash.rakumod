@@ -111,7 +111,7 @@ my class FrontmatterReader {
 
     #| Take one line of the frontmatter.  Gives what is wrong with it, or nothing.
     method take(Str $l --> Str) {
-        return Str if $l.trim eq '' || $l.trim.starts-with('#');
+        return Str if $l.trim eq '' or $l.trim.starts-with('#');
         if $l ~~ /^ \s+ '-' \s+ (.+) $/ { return self!take-an-item(~$0) }
         return phrase('slash.this-line-is-not-key-value', line => $l.trim)
             unless $l ~~ /^ (<[a..z]> <[a..z-]>*) ':' \s* (.*) $/;

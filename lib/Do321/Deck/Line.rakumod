@@ -54,7 +54,8 @@ sub run-line(Model $m, Str $line) is export {
 #| The command a '/word' names when the word is not one of this screen's
 #| run words, or Nil.  The commands are read the first time one is asked for.
 my sub a-command-not-of-this-screen(Model $m, Str $said) {
-    return Nil unless $said.starts-with('/') && !$said.starts-with('//');
+    return Nil unless $said.starts-with('/');
+    return Nil if $said.starts-with('//');
     my $word = $said.substr(1).words.head // '';
     return Nil if run-word($word);
     $m.palette.named($word);
@@ -143,12 +144,12 @@ my sub control-as-said(Model $m, %w, Str $said) {
     my $c = pick-run($m, %w<run>) // return;
     $m.field.clear;
     my $verb = %w<force> ?? 'force' !! $said;
-    if $verb eq 'hold' && $c.phase ne 'running' {
+    if $verb eq 'hold' and $c.phase ne 'running' {
         return $m.tell(nothing-to-hold($c));
     }
-    if $verb eq 'resume' && $c.phase eq 'queued' { return do-action($m, 'go') }
-    if $verb eq 'resume' && $c.phase ne 'held' { return $m.tell(run-is-not-held($c)) }
-    if $verb eq 'stop' && !$c.active { return $m.tell(run-has-already-ended($c)) }
+    if $verb eq 'resume' and $c.phase eq 'queued' { return do-action($m, 'go') }
+    if $verb eq 'resume' and $c.phase ne 'held' { return $m.tell(run-is-not-held($c)) }
+    if $verb eq 'stop' and not $c.active { return $m.tell(run-has-already-ended($c)) }
     do-action($m, $verb);
 }
 

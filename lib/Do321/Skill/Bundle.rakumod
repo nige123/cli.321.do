@@ -75,7 +75,7 @@ sub bundle-path-problem(Str $p --> Str) is export {
     return phrase('skills.bundle.path-is-too-deep', :$p, most => BUNDLE-MAX-DEPTH) if @seg > BUNDLE-MAX-DEPTH;
     for @seg -> $s {
         return phrase('skills.bundle.path-climbs-out', :$p) if $s eq '..';
-        return phrase('skills.bundle.path-has-an-empty-or-dot-segment', :$p) if $s eq '' || $s eq '.';
+        return phrase('skills.bundle.path-has-an-empty-or-dot-segment', :$p) if $s eq '' or $s eq '.';
         return phrase('skills.bundle.path-has-a-name-outside-the-letters', :$p)
             unless $s ~~ / ^ <[A..Za..z0..9._-]>+ $ /;
     }
@@ -141,7 +141,7 @@ sub bundle-canonical-text(%m --> Str) is export {
     my %p = %m<provenance> ~~ Associative ?? %m<provenance>.Hash !! %();
     for %p.keys.sort -> $k {
         my $v = %p{$k};
-        next if !$v.defined || ($v ~~ Str && $v eq '');
+        next if not $v.defined or ($v ~~ Str && $v eq '');
         @l.push("provenance $k=" ~ prov-text($v));
     }
     @l.join("\n") ~ "\n";
@@ -182,7 +182,7 @@ my sub instructions-problems(@files, Str $name --> List) {
     return (phrase('skills.format.missing-skill-md'),) unless $md.defined;
     return () unless $md<bytes> ~~ Blob;
     my $text = try $md<bytes>.decode('utf-8');
-    return (phrase('skills.bundle.skill-md-is-not-utf8'),) if $! || !$text.defined;
+    return (phrase('skills.bundle.skill-md-is-not-utf8'),) if $! or not $text.defined;
     skill-problems($text, |($name ne '' ?? (folder => $name) !! ()));
 }
 
@@ -228,8 +228,8 @@ sub manifest-problems($doc --> List) is export {
     my @e;
     @e.push(phrase('skills.bundle.manifest-schema-is-not', schema => %m<schema> // '', wanted => SCHEMA-SKILL-BUNDLE))
         unless (%m<schema> // '') eq SCHEMA-SKILL-BUNDLE;
-    @e.push(phrase('skills.bundle.manifest-names-no-id')) unless (%m<id> // '') ~~ Str && (%m<id> // '') ne '';
-    @e.push(phrase('skills.bundle.manifest-names-no-version')) unless (%m<version> // '').Str ne '';
+    @e.push(phrase('skills.bundle.manifest-names-no-id')) if (%m<id> // '') !~~ Str or (%m<id> // '') eq '';
+    @e.push(phrase('skills.bundle.manifest-names-no-version')) if (%m<version> // '').Str eq '';
     my @files = @(%m<files> // []).grep(Associative);
     @e.push(phrase('skills.bundle.manifest-lists-no-files')) unless @files;
     for @files -> $f {
@@ -332,8 +332,9 @@ sub bundle-tree(IO::Path $home, Str $id, Str $version --> IO::Path) is export {
 }
 
 my sub rm-tree(IO::Path $p) {
-    return unless $p.e || $p.l;
-    return $p.unlink unless $p.d && !$p.l;
+    return if not $p.e and not $p.l;
+    return $p.unlink unless $p.d;
+    return $p.unlink if $p.l;
     rm-tree($_) for $p.dir;
     $p.rmdir;
 }
@@ -431,7 +432,7 @@ sub installed-bundle-problems(IO::Path $home, Str $id, Str $version --> List) is
         return unless $d.d;
         for $d.dir -> $e {
             my $rel = $rel-dir eq '' ?? $e.basename !! "$rel-dir/{$e.basename}";
-            if $e.d && !$e.l { walk($e, $rel) }
+            if $e.d and not $e.l { walk($e, $rel) }
             elsif %want{$rel}:!exists { @e.push(phrase('skills.bundle.file-was-added-to-the-copy', :$rel)) }
         }
     }
@@ -448,7 +449,7 @@ sub bundle-file(IO::Path $home, Str $id, Str $version, Str $path --> Blob) is ex
     my $f = @($m<files>).first({ .<path> eq $path });
     fail-with(phrase('skills.bundle.not-a-file-of-the-release', :$path, :$id, :$version)) without $f;
     my $at = bundle-tree($home, $id, $version).add($path);
-    fail-with(phrase('skills.bundle.kept-copy-is-not-a-plain-file', :$path)) if $at.l || !$at.f;
+    fail-with(phrase('skills.bundle.kept-copy-is-not-a-plain-file', :$path)) if $at.l or not $at.f;
     my $b = $at.slurp(:bin);
     fail-with(phrase('skills.bundle.kept-copy-no-longer-matches', :$path)) unless blob-digest($b) eq $f<digest>;
     $b;
@@ -464,7 +465,7 @@ sub export-bundle(IO::Path $home, Str $id, Str $version, IO::Path $to --> IO::Pa
     fail-with(phrase('skills.bundle.there-is-no-folder-at', :$to)) unless $to.d;
     my $m = installed-manifest($home, $id, $version);
     my $dir = $to.add($id.split('/')[1]);
-    if $dir.e || $dir.l {
+    if $dir.e or $dir.l {
         # the same folder written before is left as it is; anything else is not replaced
         return $dir if is-this-release($dir, $m);
         fail-with(phrase('skills.bundle.already-there-and-not-this-release', :$dir));
@@ -485,7 +486,8 @@ sub export-bundle(IO::Path $home, Str $id, Str $version, IO::Path $to --> IO::Pa
 #| Whether a folder already there holds exactly a release's files, with
 #| nothing else in it but 321's own marker.
 my sub is-this-release(IO::Path $dir, $m --> Bool) {
-    return False unless $dir.d && !$dir.l;
+    return False unless $dir.d;
+    return False if $dir.l;
     my %want = @($m<files>).map({ .<path> => .<digest> });
     my %have;
     note-digests-under($dir, '', %have);
@@ -498,7 +500,7 @@ my sub is-this-release(IO::Path $dir, $m --> Bool) {
 my sub note-digests-under(IO::Path $d, Str $rel-dir, %have) {
     for $d.dir -> $e {
         my $rel = $rel-dir eq '' ?? $e.basename !! "$rel-dir/{$e.basename}";
-        if $e.d && !$e.l { note-digests-under($e, $rel, %have) }
+        if $e.d and not $e.l { note-digests-under($e, $rel, %have) }
         else { %have{$rel} = $e.l ?? 'link' !! blob-digest($e.slurp(:bin)) }
     }
 }
@@ -507,7 +509,7 @@ my sub note-digests-under(IO::Path $d, Str $rel-dir, %have) {
 #| as path => bytes).  Nothing is checked here but its shape.
 sub read-archive($doc --> List) is export {
     fail-with(phrase('skills.bundle.not-a-skill-bundle-archive'))
-        unless $doc ~~ Associative && ($doc<schema> // '') eq SCHEMA-SKILL-ARCHIVE && $doc<manifest> ~~ Associative;
+        if $doc !~~ Associative or ($doc<schema> // '') ne SCHEMA-SKILL-ARCHIVE or $doc<manifest> !~~ Associative;
     my %c;
     for @($doc<files> // []).grep(Associative) -> $f {
         my $p = ($f<path> // '').Str;
@@ -515,7 +517,7 @@ sub read-archive($doc --> List) is export {
         fail-with(phrase('skills.bundle.archive-holds-a-path-it-may-not', :$why)) if $why ne '';
         fail-with(phrase('skills.bundle.archive-holds-a-path-twice', :$p)) if %c{$p}:exists;
         my $b = try base64-decode(($f<content> // '').Str);
-        fail-with(phrase('skills.bundle.archives-copy-is-not-base64', :$p)) if $! || $b !~~ Blob;
+        fail-with(phrase('skills.bundle.archives-copy-is-not-base64', :$p)) if $! or $b !~~ Blob;
         %c{$p} = $b;
     }
     ($doc<manifest>.Hash, %c);

@@ -73,7 +73,8 @@ class PinnedSkills is export {
     #| it holds.  A read of a path that is no file of the release is
     #| nothing here: the folder holds only the release.
     method saw-tool(Str $tool, $input) {
-        return unless @!pinned && $input ~~ Associative;
+        return unless @!pinned;
+        return unless $input ~~ Associative;
         my @seen;
         $!lock.protect({
             for @!pinned.grep({ (.<mode> // '') eq SKILL-MODE-MANAGED }) -> %skill {

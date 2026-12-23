@@ -77,7 +77,7 @@ sub hold-cmd(Out $o, Str $place, Str $how, @a --> Int) is export {
     my $freed = $how eq 'hold'
         ?? hold-step($place, $name, $n, %*ENV<USER> // '') && 0
         !! release-step($place, $name, $n);
-    if $o.brief || $o.json { $o.say(%r<address>); return 0 }
+    if $o.brief or $o.json { $o.say(%r<address>); return 0 }
     my $let-go = $freed ?? phrase('operations.command.wake.the-failed-start-is-let-go') !! '';
     my $done = $how eq 'hold'
         ?? phrase('operations.command.wake.now-held')

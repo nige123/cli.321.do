@@ -49,9 +49,9 @@ sub levels-from(%operating, @answers --> List) is export {
     my $checks = control-strength(%operating, CTRL-POST-RUN) ne STRENGTH-NONE;
     my $guards = so @GUARDS.grep({ control-strength(%operating, $_) eq STRENGTH-ENFORCES });
     my @l;
-    @l.push(PROTECT-AWARE)   if $tells  && is-in(POINT-CONTEXT, @answers);
-    @l.push(PROTECT-CHECKED) if $checks && is-in(POINT-CHANGE, @answers);
-    @l.push(PROTECT-GUARDED) if $guards && is-in(POINT-ACTION, @answers);
+    @l.push(PROTECT-AWARE)   if $tells and is-in(POINT-CONTEXT, @answers);
+    @l.push(PROTECT-CHECKED) if $checks and is-in(POINT-CHANGE, @answers);
+    @l.push(PROTECT-GUARDED) if $guards and is-in(POINT-ACTION, @answers);
     @l.List;
 }
 
@@ -83,11 +83,11 @@ sub enforcement-status(Adapter $adapter, Controller $controller, IO::Path $works
     }
     my @levels = (%found && %found<available>) ?? levels-from(%operating, $controller.answers) !! ();
     say-how-approval-is-asked(@rows, %operating);
-    if %found && !%found<available> {
+    if %found and not %found<available> {
         @warnings.unshift(phrase('harness.enforcement.cannot-be-driven-here',
             controller => $controller.name, reason => %found<reason>));
     }
-    if %found && !$det.available {
+    if %found and not $det.available {
         @warnings.unshift(phrase('harness.enforcement.was-not-detected-here',
             harness => $adapter.name, reason => $det.reason));
     }
@@ -133,7 +133,8 @@ my sub control-row($c, %caps, @wants, %wired --> Hash) {
 #| delivers the context and looks for a report; it does not put actions or
 #| the change to the controller, so it counts for context and nothing more.
 my sub is-operating(%row) {
-    return False unless %row<wanted> && %row<harness> ne STRENGTH-NONE;
+    return False unless %row<wanted>;
+    return False if %row<harness> eq STRENGTH-NONE;
     %row<state> eq 'installed' || (%row<state> eq 'legacy' && %row<control> eq CTRL-AUTHORITATIVE-CONTEXT);
 }
 
@@ -145,13 +146,13 @@ my sub control-warnings(%row, Str $harness --> List) {
     my $wanted = %row<wanted>;
     my @w;
     @w.push(phrase('harness.enforcement.is-not-available-in', control => $label, :$harness))
-        if $strength eq STRENGTH-NONE && ($wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]));
+        if $strength eq STRENGTH-NONE and ($wanted || is-in($c, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT]));
     @w.push(phrase('harness.enforcement.is-wired-the-old-way', control => $label, what-it-does => legacy-does($c)))
         if %row<state> eq 'legacy';
     # Telling is all a context ever is, in any harness, so that one needs
     # no warning; a guard or an end check that can only advise does.
     @w.push(phrase('harness.enforcement.only-advises-in', control => $label, :$harness))
-        if $wanted && $strength eq STRENGTH-ADVISES && $c ne CTRL-AUTHORITATIVE-CONTEXT;
+        if $wanted and $strength eq STRENGTH-ADVISES and $c ne CTRL-AUTHORITATIVE-CONTEXT;
     @w.List;
 }
 
@@ -160,7 +161,8 @@ my sub control-warnings(%row, Str $harness --> List) {
 my sub say-how-approval-is-asked(@rows, %operating) {
     my $guarding = so @GUARDS.grep({ (%operating{$_} // '') eq STRENGTH-ENFORCES });
     for @rows -> %row {
-        next unless %row<control> eq CTRL-HUMAN-APPROVAL && %row<harness> ne STRENGTH-NONE;
+        next unless %row<control> eq CTRL-HUMAN-APPROVAL;
+        next if %row<harness> eq STRENGTH-NONE;
         %row<state> = $guarding ?? 'through the guards' !! 'no guard installed to ask through';
     }
 }
@@ -206,7 +208,7 @@ sub install-enforcement(Adapter $adapter, Controller $controller, IO::Path $work
     # there is touched: an older direct wiring keeps doing what it does.
     my %found = $controller.discover($workspace.Str);
     return nothing-wired-where-it-cannot-be-driven($adapter, $controller, $workspace, %found, $advisory)
-        if %found && !%found<available>;
+        if %found and not %found<available>;
     # What is already wired here is never taken away by an install: an
     # advisory install over fuller wiring, or over a controller's own old
     # hook commands, keeps every moment that was covered.  Removing is
@@ -240,14 +242,14 @@ sub nothing-wired-where-it-cannot-be-driven(Adapter $adapter, Controller $contro
 #| What the install came to, on the status read back after it: installed,
 #| updated, unchanged, adopted, or failed with the reason.
 sub what-came-of-the-install(%s, $action is copy, Str $error, @legacy, @can, Bool $advisory --> Hash) {
-    $action = 'adopted' if $error eq '' && @legacy && is-in(($action // ''), ['installed', 'updated']);
+    $action = 'adopted' if $error eq '' and @legacy and is-in(($action // ''), ['installed', 'updated']);
     %s<action> = $error ne '' ?? 'failed' !! $action;
     %s<error> = $error if $error ne '';
     %s<adopted> = [ |@legacy ] if %s<action> eq 'adopted';
     # Verified, not assumed: every control that should be there is.
     my @missing = %s<controls>.grep({ is-in($_<control>, @can) && $_<state> ne 'installed' }).map(*<label>);
     %s<mode> = $advisory ?? 'advisory' !! 'full';
-    if $error eq '' && @missing {
+    if $error eq '' and @missing {
         %s<action> = 'failed';
         %s<error> = phrase('harness.enforcement.still-not-wired-after-installing', controls => @missing.join(', '));
     }
@@ -276,7 +278,7 @@ sub status-lines(%s --> List) is export {
     @l.push(the-harness-is(%s<harness>, detected => %s<detected>));
     @l.push('');
     for @(%s<controls> // []) -> %c {
-        next unless %c<wanted> || is-in(%c<control>, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT, CTRL-HUMAN-APPROVAL]);
+        next if not %c<wanted> and not is-in(%c<control>, [CTRL-NETWORK-GUARD, CTRL-PRE-COMMIT, CTRL-HUMAN-APPROVAL]);
         @l.push(sprintf('%-24s %s', %c<label>, what-a-control-is-here(%c)));
     }
     @l.push('');
@@ -298,7 +300,7 @@ sub status-lines(%s --> List) is export {
 #| One control's line in the status, in words: whether it holds here,
 #| and how.
 my sub what-a-control-is-here(%c --> Str) {
-    if %c<control> eq CTRL-HUMAN-APPROVAL && %c<harness> ne STRENGTH-NONE {
+    if %c<control> eq CTRL-HUMAN-APPROVAL and %c<harness> ne STRENGTH-NONE {
         return %c<state> eq 'through the guards'
             ?? phrase('harness.enforcement.a-guard-asks-the-person')
             !! phrase('harness.enforcement.it-is-not-installed');

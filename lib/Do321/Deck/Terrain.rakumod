@@ -115,7 +115,7 @@ class TerrainView is export {
 
     #| Read the places again, keeping the lens on the step it was on.
     method refresh(@runs = (), Bool :$force = False) {
-        return if !$force && now.Num - $!read-at < TERRAIN-REFRESH;
+        return if not $force and now.Num - $!read-at < TERRAIN-REFRESH;
         $!read-at = now.Num;
         my $keep = self.selected ?? self.selected<address> !! '';
         my $keep-place = self.selected ?? self.selected<place> !! '';
@@ -163,7 +163,7 @@ class TerrainView is export {
         my @at = @!rows.grep(*<kind> eq 'step', :k);
         return False unless @at;
         my $i = (@at.first(* == $!sel, :k) // 0) + $d;
-        return False if $i < 0 || $i > @at.end;
+        return False if $i < 0 or $i > @at.end;
         $!sel = @at[$i];
         True;
     }
@@ -402,7 +402,7 @@ my sub write-now(Pen $pen, %s, %h) {
         $pen.line("  {%s<mark>} {%s<word>}" ~ (%s<why> ?? ": {%s<why>}" !! ''), %s<tone> eq 'dim' ?? 'dim' !! %s<tone>);
     }
     # what needs the person, in the step's own last words, and where they are
-    if %s<state> eq any(NEEDS-YOU) && %s<said> {
+    if %s<state> eq any(NEEDS-YOU) and %s<said> {
         $pen.line(%s<state> eq 'waits'
             ?? phrase('deck.the-step-asks', said => %s<said>)
             !! phrase('deck.the-step-said', said => %s<said>), 'bold');
@@ -424,7 +424,8 @@ my sub write-next(Pen $pen, %h) {
 
 #| How much was left out, counted by why, where two rows are free for it.
 my sub write-left-out(Pen $pen, @o) {
-    return unless @o && $pen.y < $pen.bottom - 1;
+    return unless @o;
+    return unless $pen.y < $pen.bottom - 1;
     $pen.down;
     my %by;
     %by{left-out-because(.<why>)}++ for @o;

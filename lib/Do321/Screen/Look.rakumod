@@ -71,7 +71,7 @@ sub adopt-old-names() is export {
 #| DO_321_COLOR=1 or 0 says outright.
 sub pretty-on(--> Bool) is export {
     return %*ENV<DO_321_COLOR> eq '1' if (%*ENV<DO_321_COLOR> // '') eq any('0', '1');
-    return False if (%*ENV<NO_COLOR> // '') ne '' || (%*ENV<TERM> // '') eq 'dumb';
+    return False if (%*ENV<NO_COLOR> // '') ne '' or (%*ENV<TERM> // '') eq 'dumb';
     so $*OUT.t;
 }
 
@@ -79,7 +79,7 @@ sub pretty-on(--> Bool) is export {
 #| there, so a pipe on standard output gets the run alone.
 sub pretty-on-err(--> Bool) is export {
     return %*ENV<DO_321_COLOR> eq '1' if (%*ENV<DO_321_COLOR> // '') eq any('0', '1');
-    return False if (%*ENV<NO_COLOR> // '') ne '' || (%*ENV<TERM> // '') eq 'dumb';
+    return False if (%*ENV<NO_COLOR> // '') ne '' or (%*ENV<TERM> // '') eq 'dumb';
     so $*ERR.t;
 }
 
@@ -134,7 +134,8 @@ my sub verdict(Str $s --> Str) {
 #| but colour; strip the escapes and every word is as it was.  With :!on
 #| the text comes back untouched.
 sub pretty(Str $text, Bool :$on = pretty-on() --> Str) is export {
-    return $text unless $on && $DRESS;
+    return $text unless $on;
+    return $text unless $DRESS;
     my $b = blue();
     $text.lines(:!chomp).map(-> $line {
         # the line's own ending goes back as it came: a carriage return is

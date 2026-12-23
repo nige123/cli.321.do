@@ -27,7 +27,7 @@ class TUILog is export {
     method open(--> TUILog) {
         try {
             mkdir-private($!path.parent);
-            if $!path.e && $!path.s > LOG-MAX { $!path.rename($!path.Str ~ '.1') }
+            if $!path.e and $!path.s > LOG-MAX { $!path.rename($!path.Str ~ '.1') }
             $!fh = $!path.open(:a);
             $!path.chmod(0o600);
         }

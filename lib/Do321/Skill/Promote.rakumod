@@ -66,7 +66,7 @@ my class SkillCheck {
     #| A folder a person points at.  One that holds only a lower-case
     #| skill.md is checked against the format alone.
     method read-folder(IO::Path $dir) {
-        if $dir.d && !$dir.add('SKILL.md').e && $dir.add('skill.md').e {
+        if $dir.d and not $dir.add('SKILL.md').e and $dir.add('skill.md').e {
             @!format = folder-problems($dir);
             return;
         }
@@ -107,9 +107,9 @@ my class SkillCheck {
     method !look-in($f) {
         my $p = $f<path>;
         @!warnings.push(phrase('skills.promote.is-a-script-nothing-ran', :$p))
-            if file-role($p) eq 'script' || $f<executable>;
+            if file-role($p) eq 'script' or $f<executable>;
         my $text = try $f<bytes>.decode('utf-8');
-        return if $! || !$text.defined;
+        return if $! or not $text.defined;
         @!warnings.push("$p: $_") for private-in($text);
         @!warnings.push(phrase('skills.promote.fetches-something-and-runs-it', :$p))
             if $text ~~ / [ 'curl' | 'wget' ] \N* '|' \s* [ 'sudo' \s+ ]? [ 'ba' | 'z' ]? 'sh' /;
@@ -135,7 +135,7 @@ my class SkillCheck {
 #| not make one safe.  Nothing in the skill is run to find any of them.
 sub check-skill-layers(IO::Path $home, Str $what --> Hash) is export {
     my $check = SkillCheck.new;
-    if $what.IO.d || !skill-id-ok($what) { $check.read-folder($what.IO) }
+    if $what.IO.d or not skill-id-ok($what) { $check.read-folder($what.IO) }
     else                                 { $check.read-kept($home, $what) }
     $check.look-for-warnings;
     $check.layers;
@@ -258,7 +258,7 @@ sub skill-from-lessons(IO::Path $home, Str $place, Str $name, @ids, Str :$descri
     my @ls = kept-lessons-called(@ids, $place, %policy);
     my @owners = @ls.map({ (.<owner> // '').Str }).unique;
     my $private = $sharing eq 'private' || ($sharing eq '' && @owners.first(* ne '').defined);
-    if $private && @owners > 1 {
+    if $private and @owners > 1 {
         fail-with(phrase('skills.promote.private-skill-has-one-scope',
             scopes => (@owners.map({ $_ eq '' ?? place-name($place) !! $_ }).List).join(', ')));
     }
@@ -382,7 +382,7 @@ sub skill-scope-refusal($meta, Str $place, %policy --> Str) is export {
             unless store-serves($store, $place);
         return '';
     }
-    return '' if $place ne '' && $place eq (%scope<place> // '');
+    return '' if $place ne '' and $place eq (%scope<place> // '');
     my $owner = %from<owner> // phrase('skills.promote.confidential-to-another-place.where');
     phrase('skills.promote.confidential-to-another-place', :$id, :$owner);
 }
@@ -392,7 +392,8 @@ sub skill-scope-refusal($meta, Str $place, %policy --> Str) is export {
 sub skill-providers($meta, %policy) is export {
     my %from = ($meta // {})<provenance> ~~ Associative ?? $meta<provenance>.Hash !! %();
     my $name = (((%from<scope> // {})<store>) // '').Str;
-    return Nil unless %from<confidential> && $name ne '';
+    return Nil unless %from<confidential>;
+    return Nil if $name eq '';
     stores-providers(knowledge-stores(%policy)[0].grep({ .<name> eq $name }));
 }
 
@@ -426,7 +427,7 @@ sub skill-draft(Str $place, Str $agent --> Hash) is export {
         name     => $name,
         kept     => @kept.elems,
         left-out => @kept.elems - @ls.elems;
-    return %( |%d, ready => False ) if @ls < SKILL-SUGGEST-AT || !skill-name-ok($name);
+    return %( |%d, ready => False ) if @ls < SKILL-SUGGEST-AT or not skill-name-ok($name);
     my $who  = $agent.uc;
     my $desc = phrase('skills.promote.how-the-agent-works.not-one-is-a-lesson',
         :$who, lessons => @ls.elems, n => @ls.elems);
@@ -445,7 +446,7 @@ sub skill-draft(Str $place, Str $agent --> Hash) is export {
 #| What in a file's bytes may not be shared; nothing for a file that is not text.
 my sub private-in-bytes(Blob $bytes --> List) {
     my $t = try $bytes.decode('utf-8');
-    return () if $! || !$t.defined;
+    return () if $! or not $t.defined;
     private-in($t).List;
 }
 

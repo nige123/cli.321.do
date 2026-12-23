@@ -96,7 +96,7 @@ my sub trust-an-issuer(Out $o, IO::Path $home, @a --> Int) {
     my @places = take-every(@rest, '--place');
     my $name = @rest[0] // '';
     my $example = '321 issuers trust 123.do --key BASE64 --link-kind track --place .';
-    if $name eq '' || $key eq '' {
+    if $name eq '' or $key eq '' {
         return $o.fail('issuers trust',
             phrase('issuers.command.say-the-issuer-and-its-key'), phrase('operations.command.for-example'),
             $example);
@@ -110,7 +110,7 @@ my sub trust-an-issuer(Out $o, IO::Path $home, @a --> Int) {
     );
     return $o.fail('issuers trust', %r<error>, phrase('operations.command.for-example'), $example) if %r<error>;
     my $kid = %r<issuer><keys>[0]<keyId>;
-    if $o.brief || $o.json { $o.say(brief-line($name, 'active', $kid)); return 0 }
+    if $o.brief or $o.json { $o.say(brief-line($name, 'active', $kid)); return 0 }
     my $refused = $require ?? phrase('issuers.command.unsigned-work-is-refused') !! '';
     my $joins = $kind ne ''
         ?? phrase('issuers.command.its-work-keeps-an-operation', :$name, :$kind)
@@ -130,7 +130,7 @@ my sub change-issuer-key(Out $o, IO::Path $home, @a --> Int) {
     my $accept = take-opt(@a, '--accept') // '';
     my $until = take-opt(@a, '--valid-until') // '';
     my $name = @a[0] // '';
-    if $name eq '' || ($add eq '' && $revoke eq '' && $accept eq '') {
+    if $name eq '' or ($add eq '' && $revoke eq '' && $accept eq '') {
         return $o.fail('issuers key',
             phrase('issuers.command.say-the-issuer-and-the-key-change'), phrase('operations.command.for-example'),
             '321 issuers key api.123.do --revoke 0123456789abcdef');
@@ -139,7 +139,7 @@ my sub change-issuer-key(Out $o, IO::Path $home, @a --> Int) {
     return $o.fail('issuers key', %r<error>, phrase('issuers.command.see-the-issuers-trusted-here'), '321 issuers')
         if %r<error>;
     my $what = $revoke ne '' ?? 'revoked' !! $accept ne '' ?? 'accepted' !! 'added';
-    if $o.brief || $o.json { $o.say(brief-line($name, $what)); return 0 }
+    if $o.brief or $o.json { $o.say(brief-line($name, $what)); return 0 }
     my $done = $what eq 'revoked'
         ?? phrase('issuers.command.the-key-is-revoked', key-id => $revoke)
         !! phrase(($what eq 'accepted')
@@ -152,7 +152,7 @@ my sub change-issuer-key(Out $o, IO::Path $home, @a --> Int) {
 my sub refresh-an-issuer(Out $o, IO::Path $home, @a --> Int) {
     my $from = take-opt(@a, '--from') // '';
     my $name = @a[0] // '';
-    if $name eq '' || $from eq '' {
+    if $name eq '' or $from eq '' {
         return $o.fail('issuers refresh',
             phrase('issuers.command.say-the-issuer-and-its-key-document'), phrase('operations.command.for-example'),
             '321 issuers refresh api.123.do --from keys.json');
@@ -197,7 +197,7 @@ my sub refresh-lines(Str $name, %r --> List) {
     @l.push(phrase('issuers.command.a-key-now-ends-sooner', key-id => $_, issuer => $name)) for @(%r<shortened>);
     @l.push(phrase('issuers.command.its-signatures-did-not-hold', what => $_)) for @(%r<unverified>);
     @l.push(the-keys-are-up-to-date())
-        unless %r<revoked> || %r<offered> || %r<appears> || %r<unverified>;
+        if not %r<revoked> and not %r<offered> and not %r<appears> and not %r<unverified>;
     @l.push('');
     @l.push(%r<offered> ?? next-text(phrase('issuers.command.trust-the-key-it-offers'),
         "321 issuers key $name --accept {%r<offered>[0]}")
@@ -213,7 +213,7 @@ my sub forget-suspend-or-resume(Out $o, IO::Path $home, Str $sub, @a --> Int) {
         !! set-issuer-state($home, $name, $sub eq 'suspend' ?? 'suspended' !! 'active');
     return $o.fail("issuers $sub", %r<error>, phrase('issuers.command.see-the-issuers-trusted-here'), '321 issuers')
         if %r<error>;
-    if $o.brief || $o.json { $o.say(brief-line($name, $sub)); return 0 }
+    if $o.brief or $o.json { $o.say(brief-line($name, $sub)); return 0 }
     $o.say(header("issuers $sub", $name), '', glyph('yes') ~ ' ' ~ what-the-issuer-does-now($sub), '');
     0;
 }

@@ -468,7 +468,7 @@ sub next-after-run(%r, Str :$invocation, Str :$prefix, Str :$workspace = '', Boo
 #| yourself, type the go a plan waits for, ask for an exact plan, or ask the next thing.
 sub next-after-it-is-done(%r, Str $status, Str :$prefix, Str :$workspace, Str :$dp-execute --> Str) {
     my @files = @(%r<evidence><filesChanged> // []);
-    if @files && $workspace ne '' {
+    if @files and $workspace ne '' {
         return next-text('review the changes, then commit them yourself; 321 never commits',
             "git -C $workspace diff");
     }
@@ -478,7 +478,7 @@ sub next-after-it-is-done(%r, Str $status, Str :$prefix, Str :$workspace, Str :$
         # both already named: the plan for that very service is one word away
         my ($svc, $tgt) = ((%st<params> // {})<service> // '', (%st<params> // {})<target> // '');
         return next-text("an exact plan for $svc on $tgt, when you want one", "$prefix plan $svc $tgt")
-            if $svc ne '' && $tgt ne '';
+            if $svc ne '' and $tgt ne '';
         return next-text('name a service and a target to get an exact plan', "$prefix plan <service> <target>");
     }
     return next-text('ask the next thing the same way', "$prefix <request...>");
@@ -492,16 +492,16 @@ sub next-for-a-deployment(%r, Str $status, Str :$prefix, Str :$dp-execute --> St
     my @allowed = $dp-execute.split(',').map(*.trim).grep(* ne '');
     my $action = %r<evidence><externalAction>;
     my $deployed = $action.defined && ($action<outcome> // '') ne 'failed';
-    if $deployed && $service ne '' {
+    if $deployed and $service ne '' {
         return next-text('check it is serving as you expect', "$prefix status $service $target");
     }
     my $at = (%p<observed> // {})<deployedRevision> // '';
     my $want = (%p<revision> // {})<sha> // '';
-    if $status eq 'no_change' && $service ne '' && $want ne '' && $at eq $want {
+    if $status eq 'no_change' and $service ne '' and $want ne '' and $at eq $want {
         return next-text("$service is serving $target at that revision already; see it for yourself",
             "$prefix status $service $target");
     }
-    if %p && %p<status> eq 'planned' && $service ne '' {
+    if %p and %p<status> eq 'planned' and $service ne '' {
         return $target ∈ @allowed
             ?? next-text('if this plan is what you want deployed, type the go; typing it is your approval',
                          "$prefix go $service $target")
@@ -527,7 +527,7 @@ sub next-after-it-is-blocked(%r, Str :$invocation --> Str) {
     my $n = (%r<evidence> // {})<needs> // {};
     my @g = @($n<capabilities> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
     my @s = @($n<skills> // []).grep({ (.<path> // '') eq 'ask' }).map(*.<name>);
-    if (@g || @s) && $invocation.starts-with('321 ') {
+    if (@g || @s) and $invocation.starts-with('321 ') {
         my $flags = (|@g.map({ "--grant $_" }), |@s.map({ "--skill $_" })).join(' ');
         my $needs = (|@g, |@s).join(', ');
         return next-text("run it again with what it needs, if you grant it: $needs",
@@ -550,12 +550,12 @@ sub next-after-it-is-denied(%r, Str :$invocation --> Str) {
     my @why = @((%r<denied> // {})<details> // []);
     # what each harness lacks, from its own line: never from the list of what is required
     my @lack = @why.map({ what-it-cannot-enforce($_) }).unique;
-    if @lack && @lack.all eq 'spend_limit' {
+    if @lack and @lack.all eq 'spend_limit' {
         return next-text('a spend limit is set and no harness here can hold it: run it where one can '
             ~ '(321 doctor says which enforce spend_limit), or set no limit for this run in a trust file of its own',
             '321 doctor');
     }
-    if @lack && @lack.all eq 'network_deny' && $invocation.starts-with('321 ') {
+    if @lack and @lack.all eq 'network_deny' and $invocation.starts-with('321 ') {
         return next-text(
             'grant the run its own network; shell.run never implies it (321 trust network open makes it standing)',
             $invocation.subst(/ ^ '321 ' /, '321 --network open '));

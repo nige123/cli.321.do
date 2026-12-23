@@ -82,7 +82,7 @@ class Governing is export {
         return self!do-without($control, 'unavailable', phrase('session.the-control-is-not-available-in',
             control => control-label($control), harness => $adapter.name)) if $strength eq STRENGTH-NONE;
         my $can-register = $adapter.can-register-hooks && $hook-self ne '';
-        unless $installed || $can-register {
+        if not $installed and not $can-register {
             my $why = $hook-self eq ''
                 ?? phrase('session.the-runtime-could-not-name-its-command')
                 !! phrase('session.the-harness-takes-no-hooks-for-one-run', harness => $adapter.name);
@@ -94,7 +94,7 @@ class Governing is export {
             !! phrase('session.registered-for-this-run', :$strength);
         @!registered.push($control) unless $installed;
         my $is-a-guard = is-in($control, [CTRL-FILESYSTEM-GUARD, CTRL-SHELL-GUARD, CTRL-PRE-TOOL, CTRL-PRE-ACTION]);
-        @!guards.push($control) if $is-a-guard && $strength eq STRENGTH-ENFORCES;
+        @!guards.push($control) if $is-a-guard and $strength eq STRENGTH-ENFORCES;
     }
 
     #| A control that will not operate on this run.  The check at the end
@@ -115,7 +115,7 @@ class Governing is export {
         # A hook that owed the controller no question (a turn that could
         # not have changed a file) answered nothing: it is not a hook
         # that fired, and never counts towards guarded.
-        return if (%said<asked>:exists) && !%said<asked>;
+        return if (%said<asked>:exists) and not %said<asked>;
         # A hook that could not get the controller's answer checked
         # nothing: it is counted apart and never as protection.
         return self!a-hook-could-not-ask(%said) if (%said<result> // '') eq RESULT-UNAVAILABLE;
@@ -174,7 +174,7 @@ class Governing is export {
                 result => %part<result>,
                 reason => %part<detail>
             ));
-            $!checked = True if %part<part> eq 'change' && %part<result> ne 'not_checked';
+            $!checked = True if %part<part> eq 'change' and %part<result> ne 'not_checked';
         }
     }
 
@@ -186,7 +186,7 @@ class Governing is export {
         my @levels;
         @levels.push(PROTECT-AWARE) if $!aware;
         @levels.push(PROTECT-CHECKED) if $!checked;
-        @levels.push(PROTECT-GUARDED) if @!guards && self!counts-as-guarded;
+        @levels.push(PROTECT-GUARDED) if @!guards and self!counts-as-guarded;
         @levels.push(PROTECT-VERIFIED) if $!verified;
         doc('ControllerEvidence',
             name          => self.name,
@@ -206,7 +206,7 @@ class Governing is export {
     #| Interception that was wired counts as guarded only where hooks
     #| fired and every one got its answer; otherwise the gap is said.
     method !counts-as-guarded(--> Bool) {
-        return True if $!fired > 0 && $!unanswered == 0;
+        return True if $!fired > 0 and $!unanswered == 0;
         @!gaps.push($!unanswered > 0
             ?? phrase('session.some-hooks-could-not-ask-so-it-is-not-guarded',
                 unanswered => $!unanswered, controller => self.name)

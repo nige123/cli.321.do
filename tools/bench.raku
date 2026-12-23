@@ -130,7 +130,7 @@ class BenchRun {
         self!stage-the-work;
         # the task's history, told as the arm tells it
         my $terrain = arm-terrain($!arm);
-        self!tell-the-history($terrain) if %!t<history> && $terrain ne 'none';
+        self!tell-the-history($terrain) if %!t<history> and $terrain ne 'none';
         %!r<terrain> = $terrain if %!t<history>;
         my $start = now;
         if $!kind eq '321' { self!drive-it-through-the-runtime }
@@ -219,7 +219,8 @@ class BenchRun {
 
     #| The task's lesson, kept where the run will be told it, when the arm keeps lessons.
     method !keep-the-lesson {
-        return unless %!t<lesson> ne '' && arm-lessons($!arm);
+        return if %!t<lesson> eq '';
+        return unless arm-lessons($!arm);
         my ($lrc, $lo, $le) = bench-run([$!bin, '--plain', 'lessons', 'add', '--agent', 'benchworker', |%!t<lesson>.words], :cwd($!work.Str), :env(%!env));
         die "the lesson could not be kept: $le" if $lrc != 0;
     }
@@ -302,7 +303,9 @@ class BenchRun {
         my $tokens = 0;
         for $out.lines -> $l {
             my $d = try parse-json($l);
-            next unless $d ~~ Associative && ($d<type> // '') eq 'turn.completed' && $d<usage> ~~ Associative;
+            next unless $d ~~ Associative;
+            next unless ($d<type> // '') eq 'turn.completed';
+            next unless $d<usage> ~~ Associative;
             $tokens += ($d<usage><input_tokens> // 0).Int + ($d<usage><output_tokens> // 0).Int;
         }
         %!r<tokens> = $tokens if $tokens > 0;

@@ -62,8 +62,8 @@ my sub what-an-event-says(%e) {
 
 #| Progress in words: the agent's own text, a notice, or an instruction applied.
 my sub what-progress-says(%p, $d) {
-    return %p<text> if %p<text> ~~ Str && %p<text> ne '';
-    return "  $d {%p<notice>}" if %p<notice> ~~ Str && %p<notice> ne '';
+    return %p<text> if %p<text> ~~ Str and %p<text> ne '';
+    return "  $d {%p<notice>}" if %p<notice> ~~ Str and %p<notice> ne '';
     return "  {glyph('note')} " ~ phrase('render.instruction-applied', instruction => %p<instruction>)
         if %p<instruction> ~~ Str;
     Str;
@@ -154,7 +154,7 @@ my class ReceiptSaid {
     }
 
     method say-why-it-failed {
-        return unless $!status eq STATUS-FAILED || $!status eq STATUS-DENIED;
+        return if $!status ne STATUS-FAILED and $!status ne STATUS-DENIED;
         self.detail($_) for @(%!r<evidence><errors> // []);
         with %!r<denied> { self.detail($_) for @(.<details> // []) }
     }
@@ -219,7 +219,7 @@ my class ReceiptSaid {
     # What the run was pinned to, in a line; the reasons are a step away.
     method say-what-it-ran-on {
         my %p = (%!r<plan> // return);
-        return unless (%p<modelName> // '') ne '' || (%p<profile> // '') ne '';
+        return if (%p<modelName> // '') eq '' and (%p<profile> // '') eq '';
         my @climbed = @(%p<escalated> // []);
         my $first = @climbed ?? @climbed[0]<from> !! plan-words(%p);
         self.row('ran on:', $first ~ (@climbed ?? '' !! profile-note(%p)));

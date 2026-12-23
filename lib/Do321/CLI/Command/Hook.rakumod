@@ -58,7 +58,7 @@ my class HookCall {
     }
 
     method ask-the-controller {
-        return self.at-a-turn-end-refused-once if $!control eq CTRL-POST-RUN && %!native<stop_hook_active>;
+        return self.at-a-turn-end-refused-once if $!control eq CTRL-POST-RUN and %!native<stop_hook_active>;
         return self.where-it-cannot-be-driven unless %!found<available>;
         given $!control {
             when CTRL-AUTHORITATIVE-CONTEXT { self.deliver-the-context }
@@ -86,7 +86,7 @@ my class HookCall {
             summary => $!adapter.final-words(%!native),
             base    => read-baseline($!env, $!harness, $session, $!workspace),
         ));
-        store-baseline($!env, $!harness, $session, $!workspace, tree-of($again)) if $again.ran && !$again.stops;
+        store-baseline($!env, $!harness, $session, $!workspace, tree-of($again)) if $again.ran and not $again.stops;
         $!said = $again;
         my $why = phrase('hook.let-through-already-refused-once');
         $!v = $again.ran && !$again.stops ?? $again !! unavailable(POINT-VERIFY, $why);
@@ -124,7 +124,7 @@ my class HookCall {
 
     method at-a-turn-end {
         my $session = $!adapter.session-key(%!native);
-        if !$!adapter.turn-wrote(%!native) {
+        if not $!adapter.turn-wrote(%!native) {
             # Nothing this turn could have changed a file: there is nothing
             # to verify and no report owed.  Said so in the log, not asked.
             $!v = Verdict.new(
@@ -140,7 +140,7 @@ my class HookCall {
             # A turn allowed to end moves the baseline to where it left the
             # tree; a refused one keeps it, so the same changes are measured
             # when the agent tries again.
-            store-baseline($!env, $!harness, $session, $!workspace, tree-of($!v)) if $!v.ran && !$!v.stops;
+            store-baseline($!env, $!harness, $session, $!workspace, tree-of($!v)) if $!v.ran and not $!v.stops;
         }
         self.tell-the-harness;
     }
@@ -160,15 +160,16 @@ my class HookCall {
     #| an unchecked pass-through is never silent.
     method never-let-it-through-unchecked {
         my $asked = !($!control eq CTRL-POST-RUN && %!native<stop_hook_active>);
-        return unless $asked && !$!v.ran;
+        return unless $asked;
+        return if $!v.ran;
         my @can-stop = CTRL-FILESYSTEM-GUARD, CTRL-SHELL-GUARD, CTRL-PRE-TOOL, CTRL-PRE-ACTION, CTRL-POST-RUN;
         my $stops = $!strength eq STRENGTH-ENFORCES && is-in($!control, @can-stop);
-        if $stops && $!code == 0 {
+        if $stops and $!code == 0 {
             $!code = 2;
             $!out = '';
             $!err = phrase('hook.enforcement-could-not-be-performed', controller => $!name.uc, why => $!v.reason);
         }
-        elsif !$stops && $!out eq '' && $!err eq '' {
+        elsif not $stops and $!out eq '' and $!err eq '' {
             $!err = phrase('hook.it-did-not-check-this', controller => $!name.uc, why => $!v.reason);
         }
     }
@@ -202,7 +203,7 @@ sub cmd-hook(Env $env, @args --> Int) is export {
     return usage-error($env, 'hook', phrase('hook.a-hook-is-called-by-a-harness'))
         if @args != 3;
     my ($harness, $name, $control) = @args;
-    return status-line($env) if $control eq STATUS-LINE && $name eq 'iz4';
+    return status-line($env) if $control eq STATUS-LINE and $name eq 'iz4';
     my $adapter = $env.adapters.get($harness);
     my $controller = controller-named($name);
     without $adapter { $env.stderr.say(phrase('hook.the-hook-knows-no-harness', :$harness)); return EXIT-USAGE }
@@ -234,7 +235,8 @@ sub read-baseline(Env $env, Str $harness, Str $session, Str $workspace --> Str) 
     return '' without $f;
     return '' unless $f.f;
     my $doc = try parse-json($f.slurp);
-    return '' unless $doc ~~ Associative && ($doc<workspace> // '') eq $workspace.IO.absolute;
+    return '' unless $doc ~~ Associative;
+    return '' unless ($doc<workspace> // '') eq $workspace.IO.absolute;
     my $tree = ($doc<tree> // '').Str;
     $tree ~~ / ^ <[0..9a..f]> ** 40 $ / ?? $tree !! '';
 }

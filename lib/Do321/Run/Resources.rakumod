@@ -152,7 +152,7 @@ my sub find-a-resource(%ref, @known, %at) {
 
 my sub git-out(Str $dir, *@args --> Str) {
     my $p = try run 'git', '-C', $dir, |@args, :out, :err;
-    return '' if $! || !$p.defined;
+    return '' if $! or not $p.defined;
     my $o = $p.out.slurp(:close); $p.err.slurp(:close);
     $p.exitcode == 0 ?? $o !! '';
 }
@@ -190,14 +190,14 @@ sub resource-evidence(%r, %before --> Hash) is export {
     %e<worktreeOf> = %r<worktreeOf> if (%r<worktreeOf> // '') ne '';
     return %e unless %r<kind> eq 'git';
     my %after = resource-state(%r);
-    %e<branch> = %after<branch> if (%after<branch> // '') ne '' && %after<branch> ne 'HEAD';
+    %e<branch> = %after<branch> if (%after<branch> // '') ne '' and %after<branch> ne 'HEAD';
     %e<base> = %before<commit> if (%before<commit> // '') ne '';
     %e<head> = %after<commit> if (%after<commit> // '') ne '';
     my %was = @(%before<changed> // []).map({ $_ => True });
     my @new = @(%after<changed> // []).grep({ !%was{$_} });
     %e<filesChanged> = [ |@new ] if @new;
     my $moved = (%before<commit> // '') ne '' && %before<commit> ne (%after<commit> // '');
-    %e<changedThoughReadOnly> = True if %r<access> ne ACCESS-WRITE && (@new || $moved);
+    %e<changedThoughReadOnly> = True if %r<access> ne ACCESS-WRITE and (@new || $moved);
     %e;
 }
 
@@ -211,7 +211,7 @@ sub make-worktree(Str $ws, IO::Path $home --> List) is export {
     my $base = $head.out.slurp(:close).trim;
     $head.err.slurp(:close);
     return (Str, Str, phrase('run.resources.nothing-to-make-a-worktree-of', checkout => $ws))
-        if $head.exitcode != 0 || $base eq '';
+        if $head.exitcode != 0 or $base eq '';
     my $add = run 'git', '-C', $ws, 'worktree', 'add', '--detach', $path, $base, :out, :err;
     $add.out.slurp(:close);
     my $err = $add.err.slurp(:close);

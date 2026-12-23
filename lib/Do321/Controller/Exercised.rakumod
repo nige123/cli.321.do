@@ -86,7 +86,7 @@ sub prune(IO::Path $f) {
     return without $first;
     my $oldest = at-of($first);
     my $since = now - EXERCISED-DAYS * 86400;
-    return if ($oldest.defined && $oldest >= $since) && $f.s < EXERCISED-BYTES;
+    return if ($oldest.defined && $oldest >= $since) and $f.s < EXERCISED-BYTES;
     my @keep = $f.lines.grep({ my $t = at-of($_); $t.defined && $t >= $since });
     @keep = @keep.tail(EXERCISED-KEEP) if @keep.elems > EXERCISED-KEEP;
     $f.spurt(@keep.join("\n") ~ (@keep ?? "\n" !! ''));
@@ -113,12 +113,14 @@ sub exercised-summary(IO::Path $home, Str $key, Str $harness, Int :$days = EXERC
     my ($answered, $latest, $unanswered-since) = '', '', 0;
     for $f.lines -> $l {
         my $r = try parse-json($l);
-        next unless $r ~~ Associative && ($r<harness> // '') eq $harness && (%n{$r<outcome> // ''}:exists);
+        next unless $r ~~ Associative;
+        next unless ($r<harness> // '') eq $harness;
+        next unless (%n{$r<outcome> // ''}:exists);
         my $at = ($r<at> // '').Str;
         my $t = try parse-time($at);
         next without $t;
         $latest = $at;
-        if $r<outcome> eq OUT-CHECKED || $r<outcome> eq OUT-REFUSED { $answered = $at; $unanswered-since = 0 }
+        if $r<outcome> eq OUT-CHECKED or $r<outcome> eq OUT-REFUSED { $answered = $at; $unanswered-since = 0 }
         elsif $r<outcome> eq OUT-UNANSWERED { $unanswered-since++ }
         %n{$r<outcome>}++ if $t.Instant >= $since;
     }

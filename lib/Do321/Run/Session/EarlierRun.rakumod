@@ -71,10 +71,10 @@ class EarlierRun is export {
             if %prev<packageId> ne %wp<packageId>;
         return Refusal.because(phrase('session.the-continued-receipt-saw-another-document'),
             [phrase('session.the-digest-then-and-now', then => %prev<packageDigest>, now => $package-digest)])
-            if %prev<packageDigest> ne '' && %prev<packageDigest> ne $package-digest;
+            if %prev<packageDigest> ne '' and %prev<packageDigest> ne $package-digest;
         return Refusal.because(phrase('session.the-continued-receipt-ran-another-agent'),
             [the-agent-it-ran-is-not(%prev, $agent)])
-            if %prev<agent><digest> ne '' && %prev<agent><digest> ne $agent.digest;
+            if %prev<agent><digest> ne '' and %prev<agent><digest> ne $agent.digest;
         return Refusal.because(phrase('session.the-continued-receipt-does-not-match-its-digest'))
             unless receipt-digest(%prev) eq %prev<receiptDigest>;
         return Refusal.because(phrase('session.only-some-runs-can-be-continued'),
@@ -89,7 +89,7 @@ class EarlierRun is export {
             unless receipt-digest(%prev) eq %prev<receiptDigest>;
         return Refusal.because(phrase('session.the-followed-receipt-ran-another-agent'),
             [the-agent-it-ran-is-not(%prev, $agent)])
-            if %prev<agent><digest> ne '' && %prev<agent><digest> ne $agent.digest;
+            if %prev<agent><digest> ne '' and %prev<agent><digest> ne $agent.digest;
         Refusal;
     }
 }

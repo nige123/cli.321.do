@@ -50,7 +50,7 @@ sub load-key(IO::Path $home --> Hash) is export {
     my $k = try parse-json($f.slurp);
     keys-error(phrase('trust.not-a-key-file-because', file => $f, why => $!.message)) if $!;
     keys-error(phrase('trust.not-a-key-file', file => $f))
-        unless $k ~~ Associative && $k<privateKey> && $k<publicKey> && $k<keyId>;
+        if $k !~~ Associative or not $k<privateKey> or not $k<publicKey> or not $k<keyId>;
     keys-error(phrase('trust.key-algorithm-is-unsupported', file => $f, algorithm => $k<algorithm>))
         unless ($k<algorithm> // '') eq ALGORITHM-ED25519;
     %$k;
@@ -68,7 +68,7 @@ sub public-part(%k --> Hash) is export {
 #| Sign a receipt with the key: its signature is over its receiptDigest.
 #| Returns the receipt with the signature set.
 sub sign-receipt(%receipt, %key --> Hash) is export {
-    keys-error(phrase('trust.receipt-has-no-digest-to-sign')) unless (%receipt<receiptDigest> // '') ne '';
+    keys-error(phrase('trust.receipt-has-no-digest-to-sign')) if (%receipt<receiptDigest> // '') eq '';
     my %r = %receipt;
     %r<signature> = sign-digest(%r<receiptDigest>, base64-decode(%key<privateKey>));
     %r;

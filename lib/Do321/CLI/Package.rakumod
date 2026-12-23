@@ -185,8 +185,9 @@ my class PackageInTheMaking {
             unless $access eq ACCESS-READ | ACCESS-WRITE;
         my $hit = @known.first({ .<name> eq $name });
         self!refuse(phrase('loading.no-resource-here-is-called', :$name)) without $hit;
+        my $may-change-files = @!grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN }).defined;
         self!refuse(phrase('loading.it-is-granted-nothing-that-changes-files', :$name, agent => self!its-name))
-            if $access eq ACCESS-WRITE && !@!grants.first({ $_ eq CAP-REPO-WRITE | CAP-FILES-WRITE | CAP-SHELL-RUN });
+            if $access eq ACCESS-WRITE and not $may-change-files;
         self!refuse(phrase('loading.the-resource-is-said-twice', :$name)) if @refs.first({ .<name> eq $name });
         doc('ResourceRef', :$name, :$access, |(($hit<url> // '') ne '' ?? (url => $hit<url>.Str) !! ()));
     }
@@ -208,7 +209,7 @@ my class PackageInTheMaking {
         for @!skills -> $id {
             my $why = skill-scope-refusal(installed-skill($!home, $id), $here, $!cfg.policy // {});
             @kept.push($id) if $why eq '';
-            self!refuse("--skill $id: $why") if $why ne '' && $id eq any($!g.skill);
+            self!refuse("--skill $id: $why") if $why ne '' and $id eq any($!g.skill);
         }
         @!skills = @kept;
     }
@@ -223,7 +224,8 @@ my class PackageInTheMaking {
             my $needs = skill-needs(installed-skill($!home, $id), skill-text($!home, $id));
             my $why = skill-needs-refusal($id, $needs, @(%!wp<capabilities><granted> // []), capabilities());
             @kept.push($id) if $why eq '';
-            next unless $why ne '' && $id eq any($!g.skill);
+            next if $why eq '';
+            next unless $id eq any($!g.skill);
             my $how = $why.contains('not granted')
                 ?? phrase('loading.an-agent-that-lists-it-takes-it-with-grant')
                 !! '';
@@ -298,7 +300,7 @@ my class PackageInTheMaking {
     # goes in as more of what is already known, and the run is asked to end
     # with a report.  It grants nothing and moves no limit.
     method tell-the-step {
-        self!refuse(phrase('loading.recall-needs-a-step')) if $!g.step eq '' && $!g.recall;
+        self!refuse(phrase('loading.recall-needs-a-step')) if $!g.step eq '' and $!g.recall;
         return if $!g.step eq '';
         # an agent that touches no files acts on a step of the place it was asked in
         $!step-place = $!place || place-of(resolve-workspace($!g.workspace)[0]);
@@ -347,7 +349,7 @@ my class PackageInTheMaking {
         # checked against its skills), so that is written or the run does
         # not start.  Where it worked, alone, is a note: a home that
         # cannot take it leaves the place unknown and the run as it was.
-        if @!lesson-ids || @!skills {
+        if @!lesson-ids or @!skills {
             record-applied($!home, %!wp<packageId>,
                 agent   => $!agent.id,
                 :place($!place),
@@ -389,7 +391,7 @@ sub team-of(Config $cfg, $self-id --> List) is export {
         my %m = $a.manifest;
         next if %m<delegates> ~~ Associative;
         my @need = @((%m<capabilities> // {})<required> // []);
-        next if $ceiling.defined && @need.first({ !is-in($_, @$ceiling) }).defined;
+        next if $ceiling.defined and @need.first({ !is-in($_, @$ceiling) }).defined;
         my $identity = %m<identity> // {};
         @team.push(%(
             agent => ($r.alias ne '' ?? $r.alias !! $r.id.Str),

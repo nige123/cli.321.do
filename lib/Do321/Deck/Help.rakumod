@@ -55,7 +55,7 @@ sub draw-help(Canvas $cv, Int $top, Int $bottom, Int $cols) is export {
     my $room = $bottom - $top;
     return if $room < 1;
     my $cut = @l.elems > $room;
-    @l = @l.head($room - 1) if $cut && $room > 1;
+    @l = @l.head($room - 1) if $cut and $room > 1;
     for @l.kv -> $i, @line {
         last if $i >= $room;
         draw-a-help-line($cv, $top + $i, @line, $cols);

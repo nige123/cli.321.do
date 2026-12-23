@@ -60,7 +60,8 @@ sub work-links(Str $place --> List) is export {
     my $f = file-of($place);
     return () unless $f.e;
     my $d = try parse-json($f.slurp);
-    return () unless $d ~~ Associative && ($d<schema> // '') eq SCHEMA-WORK-LINKS;
+    return () unless $d ~~ Associative;
+    return () unless ($d<schema> // '') eq SCHEMA-WORK-LINKS;
     @($d<links> // []).List;
 }
 
@@ -125,7 +126,7 @@ sub set-link-state(Str $place, %ref, Str $state, Str :$issuer = '' --> Hash) is 
 sub joined-operation(Str $place, *@refs, Str :$issuer = '' --> Hash) is export {
     # a reference is a kind and an id, whole; anything else joins nothing
     @refs = @refs.grep({ $_ ~~ Associative && (.<kind> // '') ne '' && (.<id> // '') ne '' }).List;
-    return %() if $place eq '' || !@refs;
+    return %() if $place eq '' or not @refs;
     my @hit = work-links($place).grep(-> %l { %l<state> eq 'active' && @refs.first({ ours(%l, $_, $issuer) }) });
     return %() unless @hit;
     my @operations = @hit.map(*<operation>).unique;

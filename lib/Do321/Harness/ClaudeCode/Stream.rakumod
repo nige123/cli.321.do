@@ -15,7 +15,7 @@ sub denials-it-names($env --> Array) {
     my @denials;
     for @($env<permission_denials> // []) -> $d {
         if $d ~~ Str { @denials.push($d) }
-        elsif $d ~~ Associative && $d<tool_name> ~~ Str && $d<tool_name> ne '' { @denials.push($d<tool_name>) }
+        elsif $d ~~ Associative and $d<tool_name> ~~ Str and $d<tool_name> ne '' { @denials.push($d<tool_name>) }
         else { @denials.push(encode-json($d)) }
     }
     @denials;
@@ -45,7 +45,7 @@ sub tokens-it-counted($env --> Hash) {
 #| the result says: its own summary, whether it stopped to ask or found
 #| nothing to change, each condition, a plan of work, and what it needs.
 sub note-its-answer(%args, $o) {
-    %args<summary> = $o<summary> if $o<summary> ~~ Str && $o<summary> ne '';
+    %args<summary> = $o<summary> if $o<summary> ~~ Str and $o<summary> ne '';
     %args<blocked> = str-of($o<status>) eq 'blocked';
     %args<blocked-on> = str-of($o<blocked_on>);
     %args<no-change> = str-of($o<status>) eq 'no_change';
@@ -72,7 +72,7 @@ sub unit-as-given($u --> Hash) {
 #| not one.
 sub parse-envelope(Str $line --> Summary) is export {
     my $env = try parse-json($line);
-    return Summary if $! || $env !~~ Associative || $env<type> ne 'result';
+    return Summary if $! or $env !~~ Associative or $env<type> ne 'result';
     my @denials = denials-it-names($env);
     my %args =
         summary         => str-of($env<result>),
@@ -100,9 +100,9 @@ sub parse-envelope(Str $line --> Summary) is export {
 
 sub tool-target($input --> Str) {
     return '' unless $input ~~ Associative;
-    return $input<file_path>.IO.basename if $input<file_path> ~~ Str && $input<file_path> ne '';
-    return first-line($input<command>, 60) if $input<command> ~~ Str && $input<command> ne '';
-    return first-line($input<pattern>, 40) if $input<pattern> ~~ Str && $input<pattern> ne '';
+    return $input<file_path>.IO.basename if $input<file_path> ~~ Str and $input<file_path> ne '';
+    return first-line($input<command>, 60) if $input<command> ~~ Str and $input<command> ne '';
+    return first-line($input<pattern>, 40) if $input<pattern> ~~ Str and $input<pattern> ne '';
     '';
 }
 
@@ -122,7 +122,7 @@ class StreamConsumer is export {
         return if $line.trim eq '';
         with parse-envelope($line) { $!envelope = $_; return }
         my $ev = try parse-json($line);
-        return if $! || $ev !~~ Associative;
+        return if $! or $ev !~~ Associative;
         given str-of($ev<type>) {
             when 'system'           { self!note-where-it-starts($ev) }
             when 'rate_limit_event' { self!say-it-is-rate-limited }
@@ -150,7 +150,9 @@ class StreamConsumer is export {
     method !note-the-tools-that-failed($ev) {
         my $msg = $ev<message>;
         for @(($msg ~~ Associative ?? $msg<content> !! []) // []) -> $c {
-            next unless $c ~~ Associative && str-of($c<type>) eq 'tool_result' && $c<is_error>;
+            next unless $c ~~ Associative;
+            next unless str-of($c<type>) eq 'tool_result';
+            next unless $c<is_error>;
             self!note-a-tool-that-failed($c);
         }
     }

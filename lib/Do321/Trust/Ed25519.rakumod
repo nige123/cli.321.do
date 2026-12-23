@@ -131,7 +131,8 @@ sub sign(Blob $priv, Blob $msg --> Blob) is export {
 #| Verify a signature over a message with a public key.  False for
 #| anything malformed; never throws.
 sub verify(Blob $pub, Blob $msg, Blob $sig --> Bool) is export {
-    return False unless $pub.elems == 32 && $sig.elems == 64;
+    return False unless $pub.elems == 32;
+    return False unless $sig.elems == 64;
     my $ok = try {
         my @A = decode-point($pub);
         my $Rb = $sig.subbuf(0, 32);

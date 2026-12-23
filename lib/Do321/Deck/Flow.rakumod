@@ -111,7 +111,7 @@ my class FlowDrawing {
     method draw {
         for %!l<items>.list -> %i {
             my $y = self.on-screen(%i<r>);
-            next if $y < 0 || $y >= $!bottom;
+            next if $y < 0 or $y >= $!bottom;
             my $x = $!left + %i<c>;
             given %i<kind> {
                 when 'label'   { $!cv.put($y, $x, %i<text>, %i<style>) }
@@ -128,7 +128,7 @@ my class FlowDrawing {
     #| window does not reach it.
     method on-screen(Int $r --> Int) {
         return $!top + $r if $r < %!l<pile>;
-        return -1 if $r > $!last || $r < %!l<pile> + $!skip;
+        return -1 if $r > $!last or $r < %!l<pile> + $!skip;
         $!top + $r - $!skip;
     }
 
@@ -165,7 +165,7 @@ my class FlowDrawing {
     method draw-a-run($c, Int $y, Int $x) {
         my ($mark, $tone, $zone) = track-mark($c, $!m.tick, :answered(%!zone{$c.id} eq 'done'));
         my $hue = $c.accent eq 'wait' ?? 'now' !! $c.accent;
-        $hue = $tone if $tone eq 'bad' || $mark eq '◧' || $zone eq 'next';
+        $hue = $tone if $tone eq 'bad' or $mark eq '◧' or $zone eq 'next';
         my $on = $!here eq $c.id;
         $!cv.put($y, $x, $mark, $on ?? 'bold+' ~ (lens-light($c, $!m.clock) || $hue) !! $hue);
         self.lens($y, $x) if $on;
@@ -173,9 +173,9 @@ my class FlowDrawing {
 
     #| The pile's window, counted where it is cut.
     method count-where-the-pile-is-cut {
-        $!cv.put($!top + %!l<pile> + 1, $!left, "↑ {$!skip * %!l<per>}", 'dim') if $!skip && $!room > 1;
+        $!cv.put($!top + %!l<pile> + 1, $!left, "↑ {$!skip * %!l<per>}", 'dim') if $!skip and $!room > 1;
         my $below = (%!l<done>.elems - ($!skip + $!room) * %!l<per>) max 0;
-        $!cv.put($!top + %!l<pile> + $!room - 1, $!left, "↓ $below", 'dim') if $below && $!room > 1;
+        $!cv.put($!top + %!l<pile> + $!room - 1, $!left, "↓ $below", 'dim') if $below and $!room > 1;
         $!cv.put($!top + %!l<pile>, $!left + 5, " · {$!m.lens.only}", 'dim') if $!m.lens.only ne '';
     }
 }

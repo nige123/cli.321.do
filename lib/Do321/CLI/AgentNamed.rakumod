@@ -26,7 +26,7 @@ sub load-agent-named($cfg, Global $g, Str $name --> List) is export {
         my $a = try load-path($g.package-dir.IO);
         return (Nil, $!.message) if $!;
         return (Nil, "the package at {$g.package-dir} is {$a.id}, not $name")
-            if $a.id ne $name && $a.manifest<name> ne $name;
+            if $a.id ne $name and $a.manifest<name> ne $name;
         return ($a, Str);
     }
     my $a = try load-resolved($cfg.resolve($name));

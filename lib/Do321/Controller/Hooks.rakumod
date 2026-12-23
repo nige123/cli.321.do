@@ -84,7 +84,8 @@ sub claude-hooks-status(IO::Path $workspace, Str $command --> Hash) is export {
     my $target = $workspace.add(CLAUDE-SETTINGS);
     return %wired unless $target.e;
     my $parsed = try parse-json($target.slurp);
-    return %wired unless $parsed ~~ Associative && $parsed<hooks> ~~ Associative;
+    return %wired unless $parsed ~~ Associative;
+    return %wired unless $parsed<hooks> ~~ Associative;
     my %hooks = %($parsed<hooks>);
     %wired<session-start> = so @(%hooks<SessionStart> // []).grep({ ours($_, $command) });
     %wired<pre-edit>      = so @(%hooks<PreToolUse> // []).grep({ ours($_, $command) });
