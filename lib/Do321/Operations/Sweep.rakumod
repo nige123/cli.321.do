@@ -54,7 +54,9 @@ constant SHOWN = %(
 
 my sub key(Str $s --> Str) { $s.lc.subst(/<[\W_]>+/, ' ', :g).trim }
 
-sub digests-dir(Str $place, Str $name --> IO::Path) is export { operations-dir($place).add($name).add('digests') }
+sub digests-dir(Str $place, Str $name --> IO::Path) is export {
+    operations-kept-in($place).folder-of($name).digests-dir;
+}
 sub digest-address(Str $name, Int $n --> Str) is export { "local/operation/$name/digest/$n" }
 
 sub digests(Str $place, Str $name --> List) is export {
@@ -335,6 +337,15 @@ sub check-digests(Str $place --> List) is export {
     @found.List;
 }
 
+#| The digest a file holds.  Where it holds none, that is said among what
+#| was found, with the file as the place names it.
+my sub digest-read-from(IO::Path $f, Str $file, @found) {
+    my $digest = try parse-json($f.slurp);
+    return $digest if $digest ~~ Associative;
+    @found.push(phrase('operations.sweep.not-a-digest-file', :$file));
+    Nil;
+}
+
 #| What is wrong among one operation's digests: a write left half done, a
 #| file that is not a digest, one not where its address says, or one that
 #| covers reports no longer here.  A half-done write is said, then passed
@@ -347,12 +358,7 @@ my sub digest-problems(Str $place, $name, %ids --> List) {
         my $file = $f.relative($place);
         @found.push(phrase('operations.a-write-was-left-half-done', :$file)) if $f.basename.starts-with('.tmp-');
         next unless $f.basename ~~ /^ \d ** 6 '.json' $/;
-        my $digest = try parse-json($f.slurp);
-        unless $digest ~~ Associative {
-            @found.push(phrase('operations.sweep.not-a-digest-file', :$file));
-            next;
-        }
-        my %g = $digest;
+        my %g = digest-read-from($f, $file, @found) // next;
         my $want = digest-address($name, $f.basename.substr(0, 6).Int);
         @found.push(phrase('operations.the-file-says-it-is-elsewhere', :$file, address => %g<address>))
             if %g<address> ne $want;

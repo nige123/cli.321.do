@@ -45,6 +45,14 @@ calling program will notice. Why a choice was made is in
   `runs`, `harness can` and the rest) are a module each, where they were
   one of 821 lines, and what was asked is an object with a name for each
   option. Every word says what it said.
+- Inside, the store of operations is a module for each idea, where it
+  was one of 722 lines: how things are named, what a place keeps and in
+  which folders, what is kept by digest, what an address names, shaping
+  a report, reading the reports, and the check. The place's store, an
+  operation's folder, a step's folder and an address being resolved are
+  objects. `use Do321::Operations` gives every name it gave, and each
+  does what it did. `docs/decisions/0014-the-store-of-operations.md` has
+  the design.
 
 ### Fixed
 

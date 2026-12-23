@@ -79,7 +79,7 @@ sub shape-schedule(Str :$at = '', Str :$every = '', Str :$time = '', Str :$tz = 
 # ------------------------------------------------------------ step state
 
 my sub step-dir(Str $place, Str $name, Int $n --> IO::Path) {
-    operations-dir($place).add($name).add('steps').add(~$n);
+    operations-kept-in($place).folder-of($name).step($n).dir;
 }
 my sub claims-dir(Str $place, Str $name, Int $n --> IO::Path) { step-dir($place, $name, $n).add('claims') }
 

@@ -39,7 +39,8 @@ Keyed by what someone wants to change. Open the first file named.
 | the welcome a person sees first | `lib/Do321/Deck/Welcome.rakumod` | `t/67-welcome.rakutest` | |
 | the demo, `321 tui demo`, and its stories | `lib/Do321/Deck/Demo.rakumod` plays a story; each story is a module under `lib/Do321/Deck/Demo/` | `t/68-demo.rakutest` | a new story: a module that returns a `Story`, its word in `story-named`, in `not-a-story-of-the-demo` and in `docs/mission-control.md`; which story plays on which day is `story-for` |
 | a slash command, or a word that acts on a run | `lib/Do321/CLI/Slash.rakumod`, `lib/Do321/Run/Words.rakumod` | `t/75-slash.rakutest`, `t/30-run-words.rakutest` | |
-| how operations, steps and reports are kept | `lib/Do321/Operations.rakumod` | `t/81-operations.rakutest` | `docs/terrain.md` |
+| how operations, steps and reports are kept | `lib/Do321/Operations/Store.rakumod` (what a place keeps), `lib/Do321/Operations/Folder.rakumod` (where, and how a document is published), `lib/Do321/Operations/Report.rakumod` (what a report may say) | `t/81-operations.rakutest`, `t/100-store-checks.rakutest` | `docs/terrain.md` |
+| what an address names | `lib/Do321/Operations/Resolve.rakumod`, `lib/Do321/Operations/Address.rakumod` | `t/81-operations.rakutest` | |
 | the `321 operations` and `321 reports` commands | `lib/Do321/CLI/Command/Operations.rakumod`, `lib/Do321/CLI/Command/Reports.rakumod` | `t/82-operations-cli.rakutest` | `lib/Do321/CLI/Help.rakumod` |
 | what an agent is told for a step (its dossier) | `lib/Do321/Operations/NeedToKnow.rakumod` (what is chosen, and why), `lib/Do321/Operations/Dossier.rakumod` (how it is worded and kept) | `t/83-dossier.rakutest`, `t/89-understanding.rakutest` | `docs/terrain-measurement.md` |
 | what a sweep consolidates | `lib/Do321/Operations/Sweep.rakumod` | `t/87-sweep.rakutest` | |
@@ -222,13 +223,22 @@ One line each: the one idea it holds.
 | `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
 | `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
 | `lib/Do321/Learn/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Learning.rakumod` |
-| `lib/Do321/Operations.rakumod` | operations, steps and reports as kept on disk, and their addresses |
+| `lib/Do321/Operations.rakumod` | the front of the store of operations: every name of it, each from the module under `Operations/` that owns it |
+| `lib/Do321/Operations/Address.rakumod` | how an operation, a step and a report are named, and the parts an address can ask for |
+| `lib/Do321/Operations/Check.rakumod` | is everything a place keeps as it was written: each report where it says, each link, each digest |
 | `lib/Do321/Operations/Dossier.rakumod` | a step's dossier, worded, kept by digest and told beside the package |
 | `lib/Do321/Operations/Dossier/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
 | `lib/Do321/Operations/Earlier.rakumod` | carrying over a store an earlier 321 kept as tracks |
+| `lib/Do321/Operations/Folder.rakumod` | the folders of an operation and of a step: reading what was written, and publishing a step or a report once |
 | `lib/Do321/Operations/NeedToKnow.rakumod` | need to know: which reports a step's dossier takes, and why |
 | `lib/Do321/Operations/NeedToKnow/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
+| `lib/Do321/Operations/Objects.rakumod` | what a place keeps by digest: a dossier, a manifest |
+| `lib/Do321/Operations/Reading.rakumod` | reading the reports: one part of one, those about some words, how one stands to the others |
+| `lib/Do321/Operations/Report.rakumod` | a report shaped from what was written (checked, made safe) and published on its step |
+| `lib/Do321/Operations/Report/OfARun.rakumod` | the report a run leaves on its step, from its receipt |
+| `lib/Do321/Operations/Resolve.rakumod` | what an address names in a place, or why it names nothing |
 | `lib/Do321/Operations/Schedule.rakumod` | steps set to run later, and what is due |
+| `lib/Do321/Operations/Store.rakumod` | what one place keeps of its operations: each one's folder, the actions not yet ended, the operation in use |
 | `lib/Do321/Operations/Sweep.rakumod` | sweep: an operation's reports consolidated into a digest |
 | `lib/Do321/Operations/Sweep/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Operations.rakumod` |
 | `lib/Do321/Operations/WorkLinks.rakumod` | links from a work system's references to operations here |
