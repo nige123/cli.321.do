@@ -16,6 +16,7 @@ use Do321::Run::Dir;
 use Do321::Run::Fold;
 use Do321::Harness::Names;
 use Do321::Run::Resources;
+use Do321::Run::WorkspaceCopy;
 use Do321::Operations::Dossier;
 use Do321::Run::Host::Spawn;
 use Do321::Words;
@@ -35,6 +36,7 @@ class RunBeingLaunched is export {
     has RunDir $.follows;
     has Str $.harness;
     has Bool $.isolate;
+    has Bool $.beside-others;   #= other runs may write the same workspace while it runs
     has @.with;
     has @.grant;
     has @.want;
@@ -121,6 +123,7 @@ class RunBeingLaunched is export {
     method !place-it(--> Str) {
         ($!ws, $!kind) = resolve-workspace($!workspace);
         ($!ws, $!kind) = ('', 'none') unless needs-workspace($!agent.manifest);
+        return self!give-it-a-copy-of-the-workspace if self!writes-beside-others;
         # Two runs that write never share a workspace: the second is refused,
         # or given a worktree of its own.
         if $!ws ne '' and $!isolate {
@@ -134,6 +137,32 @@ class RunBeingLaunched is export {
                 base => $base;
             $!ws = $path;
         }
+        Str;
+    }
+
+    #| A run that will write, in a workspace git keeps, while others may
+    #| write there too.
+    method !writes-beside-others(--> Bool) {
+        return False unless $!beside-others;
+        return False if $!ws eq '' or $!kind ne 'git';
+        writes-with(self!what-it-will-be-granted);
+    }
+
+    #| What its package will grant it: what its agent requires, and what
+    #| this launch asked for besides.
+    method !what-it-will-be-granted(--> List) {
+        my @required = @(($!agent.manifest<capabilities> // {})<required> // []);
+        (|@required, |@!grant, |@!want).unique.List;
+    }
+
+    #| Its own copy of the workspace as it stands now, to write in.  Where
+    #| none can be made it works in the workspace itself and waits its
+    #| turn there, as a run that writes always did.
+    method !give-it-a-copy-of-the-workspace(--> Str) {
+        my ($copy, $) = WorkspaceCopy.made-of($!ws, $!home);
+        return Str without $copy;
+        %!isolation = $copy.as-a-record;
+        $!ws = $copy.path;
         Str;
     }
 

@@ -795,6 +795,24 @@ my %in-english =
     'run.resources.git-said-nothing' =>
         'it said nothing',
 
+    # ---- a copy of a workspace for one run among several
+
+    # git could not write down the workspace's files as they are now.
+    'run.copy.cannot-say-how-it-stands' =>
+        'git could not say how {workspace} stands now, so no copy of it was made',
+
+    # The worktree was made, and its files could not be set to the workspace's.
+    'run.copy.cannot-be-made-to-stand-as-it-does' =>
+        'a copy of {workspace} could not be made to stand as it does now',
+
+    # The run ended, and git could not compare its copy with how the copy began.
+    'run.copy.cannot-say-what-it-changed' =>
+        'git could not say what was changed in the copy',
+
+    # What the run changed cannot go into the workspace: these files moved on meanwhile.
+    'run.copy.it-no-longer-fits' =>
+        'the workspace moved on meanwhile in what it changed ({files})',
+
     # ---- a resource a package names
 
     # A package names a resource this machine has not been told of: how to

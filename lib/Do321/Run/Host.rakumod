@@ -45,10 +45,10 @@ sub launch-run(Str $agent-name, Str $request, Str :$workspace = '', Str :$trust-
                IO::Path :$home = home-dir(), Str :$via = 'mission-control', :%continues, RunDir :$follows,
                Str :$harness = '', Bool :$isolate = False, :@with, :@grant, :@want, :@skill, :%orchestration,
                :$ceiling, :$max-usd, Str :$timeout = '', Str :$step = '', :@recall, :@lease,
-               Str :$schema = '' --> List) is export {
+               Str :$schema = '', Bool :$beside-others = False --> List) is export {
     RunBeingLaunched.new(:$agent-name, :$request, :$workspace, :$trust-path, :$home, :$via, :%continues,
         :$follows, :$harness, :$isolate, :@with, :@grant, :@want, :@skill, :%orchestration, :$ceiling,
-        :$max-usd, :$timeout, :$step, :@recall, :@lease, :$schema).launch;
+        :$max-usd, :$timeout, :$step, :@recall, :@lease, :$schema, :$beside-others).launch;
 }
 
 #| Host a package something else issued: `321 start --package FILE`.  The

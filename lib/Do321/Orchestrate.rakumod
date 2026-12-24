@@ -27,6 +27,7 @@ use Do321::Sys;
 use Do321::Run::Dir;
 use Do321::Run::Host;
 use Do321::Run::Host::Stopping;
+use Do321::Run::WorkspaceCopy;
 use Do321::Learn;
 use Do321::Operations;
 use Do321::Clock;
@@ -454,42 +455,131 @@ my class Hosting {
         self.take-in-the-end-of($_) for @running;
     }
 
-    #| A unit whose run has ended is done, tried again, or failed.
+    #| A unit whose run has ended is done, tried again, or failed.  What
+    #| it changed in a copy of the workspace comes into the workspace
+    #| first, however it ended, as it would have had it worked there.
     method take-in-the-end-of(%u) {
         my %s := %!st<units>{%u<id>};
         my $rd = run-dir(%s<attempts>[*-1]<runId>, $!home);
         my %l = liveness($rd);
         return unless %l<phase> eq 'ended' | 'lost';
+        return if self!its-work-must-wait-to-come-in(%s);
         my %rc = $rd.receipt;
-        %s<attempts>[*-1]<status> = %l<phase> eq 'lost' ?? 'lost' !! (%rc<status> // 'unknown');
-        %s<attempts>[*-1]<receiptDigest> = %rc<receiptDigest> if %rc<receiptDigest>;
-        %s<attempts>[*-1]<cost> = %rc<cost> if %rc<cost>;
-        %s<attempts>[*-1]<harness> = (%rc<harness> // {})<name> if %rc<harness>;
+        self!keep-how-its-run-ended(%s, %rc, %l<phase>);
+        my $why-it-is-not-in = self!bring-in-the-work-of(%u);
+        my $it-did-the-work = (%rc<status> // '') eq 'completed' | 'no_change';
+        return self!try-it-again-alone(%u, $why-it-is-not-in) if $it-did-the-work and $why-it-is-not-in ne '';
+        return self!is-done(%u) if $it-did-the-work;
+        return self!try-it-again(%u) if self!may-be-tried-again(%s, %rc);
+        self!has-failed(%u);
+    }
+
+    #| What the unit's last run left on its receipt, kept with the attempt.
+    method !keep-how-its-run-ended(%s, %rc, Str $phase) {
+        my %attempt := %s<attempts>[*-1];
+        %attempt<status> = $phase eq 'lost' ?? 'lost' !! (%rc<status> // 'unknown');
+        %attempt<receiptDigest> = %rc<receiptDigest> if %rc<receiptDigest>;
+        %attempt<cost> = %rc<cost> if %rc<cost>;
+        %attempt<harness> = (%rc<harness> // {})<name> if %rc<harness>;
         %s<summary> = (%rc<summary> // '').Str;
-        # a run that found nothing to change has done what it was asked,
-        # a review most of all
-        if (%rc<status> // '') eq 'completed' | 'no_change' {
-            %s<status> = U-DONE;
-            self.make-note(phrase('orchestrate.the-unit-is-done',
-                id => %u<id>, agent => %u<agent>,
-                it-said => first-line(%s<summary>)));
-            return;
-        }
-        # recovery: a run that failed is tried again, up to the limit; a
-        # run that was blocked, denied or stopped is an answer, not a fault
-        my $may-try-again = (%rc<status> // 'failed') eq 'failed'
-            && %s<attempts>.elems <= %!st<authority><maxRetries>
-            && !$!o.stop-file.e;
-        if $may-try-again {
-            self.make-note(phrase('orchestrate.the-unit-is-tried-again',
-                id => %u<id>, it-said => first-line(%s<summary>)));
-            %s<status> = U-WAITING;
-            return;
-        }
+    }
+
+    #| A run that found nothing to change has done what it was asked, a
+    #| review most of all.
+    method !is-done(%u) {
+        my %s := %!st<units>{%u<id>};
+        %s<status> = U-DONE;
+        self.make-note(phrase('orchestrate.the-unit-is-done',
+            id => %u<id>, agent => %u<agent>,
+            it-said => first-line(%s<summary>)));
+    }
+
+    #| Recovery: a run that failed is tried again, up to the limit.  A run
+    #| that was blocked, denied or stopped is an answer, not a fault.
+    method !may-be-tried-again(%s, %rc --> Bool) {
+        return False unless (%rc<status> // 'failed') eq 'failed';
+        return False if %s<attempts>.elems > %!st<authority><maxRetries>;
+        not $!o.stop-file.e;
+    }
+
+    #| What a failed run left in a copy and could not be brought in goes
+    #| with the copy: the next try starts from the workspace as it stands.
+    method !try-it-again(%u) {
+        my %s := %!st<units>{%u<id>};
+        .drop with self!copy-of(%s);
+        self.make-note(phrase('orchestrate.the-unit-is-tried-again',
+            id => %u<id>, it-said => first-line(%s<summary>)));
+        %s<status> = U-WAITING;
+    }
+
+    #| What it changed in a copy and could not be brought in is kept
+    #| there, and the unit says where.
+    method !has-failed(%u) {
+        my %s := %!st<units>{%u<id>};
         %s<status> = U-FAILED;
+        my $not-in = (%s<attempts>[*-1]<notBroughtIn> // '').Str;
+        %s<why> = phrase('orchestrate.what-it-changed-is-kept-in',
+            copy => self!copy-of(%s).path, why => $not-in) if $not-in ne '';
         self.make-note(phrase('orchestrate.the-unit-ended',
             id => %u<id>, how => %s<attempts>[*-1]<status>,
             it-said => first-line(%s<summary>)));
+    }
+
+    # ---- units that write at once, each in a copy of the workspace
+
+    #| Units that write work at once where more than one unit may run:
+    #| each in a copy of the workspace as it stands when it starts.
+    method !units-write-at-once(--> Bool) { %!st<authority><maxConcurrent> > 1 }
+
+    #| The copy the unit's last run worked in, or none.
+    method !copy-of(%s --> WorkspaceCopy) {
+        WorkspaceCopy.named-in((%s<attempts>[*-1]<copy> // {}).Hash);
+    }
+
+    #| Work in a copy waits to come in while a run nobody here started is
+    #| writing in the workspace itself: two never write there at once.
+    method !its-work-must-wait-to-come-in(%s --> Bool) {
+        my $copy = self!copy-of(%s);
+        return False without $copy;
+        so all-runs($!home).first({ is-writing-in($_, $copy.of) });
+    }
+
+    #| Bring what the unit changed in its copy into the workspace.
+    #| Returns '' once it is in (or it had no copy), or why it no longer
+    #| fits.  A copy whose work is in is removed.
+    method !bring-in-the-work-of(%u --> Str) {
+        my %s := %!st<units>{%u<id>};
+        my $copy = self!copy-of(%s);
+        return '' without $copy;
+        my $why-not = $copy.bring-in;
+        if $why-not eq '' {
+            $copy.drop;
+            return '';
+        }
+        %s<attempts>[*-1]<notBroughtIn> = $why-not;
+        self.make-note(phrase('orchestrate.the-work-of-a-unit-does-not-fit', id => %u<id>, why => $why-not));
+        $why-not;
+    }
+
+    #| Work that was done beside other work and no longer fits is done
+    #| again, alone, in the workspace itself, on what is there now: no
+    #| person is left two versions to untangle.  The copy goes.
+    method !try-it-again-alone(%u, Str $why) {
+        my %s := %!st<units>{%u<id>};
+        .drop with self!copy-of(%s);
+        %s<alone> = True;
+        %s<status> = U-WAITING;
+        self.make-note(phrase('orchestrate.the-unit-is-done-again-alone', id => %u<id>));
+    }
+
+    #| A unit being done again alone has the workspace to itself: it starts
+    #| once no unit is at work in a copy, and nothing starts until it ends.
+    method !may-start-beside-what-runs(%u --> Bool) {
+        my @at-work-or-waiting = %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-WAITING | U-RUNNING });
+        return True unless @at-work-or-waiting.first({ %!st<units>{.<id>}<alone> });
+        return False unless %!st<units>{%u<id>}<alone>;
+        my @at-work = @at-work-or-waiting.grep({ %!st<units>{.<id>}<status> eq U-RUNNING });
+        not @at-work.first({ self!copy-of(%!st<units>{.<id>}).defined });
     }
 
     #| A unit that waits for one that did not get done will never start.
@@ -536,6 +626,7 @@ my class Hosting {
         my $free = %!st<authority><maxConcurrent> - %!st<plan>.grep({ %!st<units>{.<id>}<status> eq U-RUNNING }).elems;
         for %!st<plan>.grep({ self!is-ready-to-start($_) }) -> %u {
             last if $free <= 0;
+            next unless self!may-start-beside-what-runs(%u);
             $free-- if self.start-the-unit(%u, $spent);
         }
     }
@@ -564,6 +655,7 @@ my class Hosting {
             max-usd       => $share,
             timeout       => $tl,
             step          => $unit-step,
+            beside-others => (self!units-write-at-once and not %!st<units>{%u<id>}<alone>),
         );
         my %s := %!st<units>{%u<id>};
         with $err {
@@ -572,7 +664,8 @@ my class Hosting {
             self.make-note(phrase('orchestrate.the-unit-could-not-start', id => %u<id>, why => $err));
             return False;
         }
-        %s<attempts>.push(%( runId => $rd.id, startedAt => now-to-the-second() ));
+        my %copy = ($rd.run<isolation> // {}).Hash;
+        %s<attempts>.push(%( runId => $rd.id, startedAt => now-to-the-second(), |(%copy ?? (:%copy) !! ()) ));
         %s<status> = U-RUNNING;
         self.make-note(phrase('orchestrate.the-unit-started', id => %u<id>, agent => %u<agent>));
         True;
@@ -612,6 +705,15 @@ sub load-resolved-manifest(Str $id --> Hash) {
     return {} without $cfg;
     my $a = try load-resolved($cfg.resolve($id));
     $a.defined ?? $a.manifest !! {};
+}
+
+#| Whether a run is at work now, writing in this workspace itself.
+my sub is-writing-in(RunDir $run, Str $workspace --> Bool) {
+    return False unless $run.hosted;
+    my %record = $run.run;
+    return False unless (%record<workspace> // '') eq $workspace;
+    return False unless @(%record<grants> // []).first({ $_ eq 'repo.write' | 'files.write' | 'shell.run' });
+    liveness($run)<phase> eq 'starting' | 'running' | 'held' | 'stopping';
 }
 
 #| The request a unit's agent is given: its own, then what the units it
@@ -706,6 +808,7 @@ my class ReceiptBeingMade {
                 |((%rc<harness> // {})<name> ?? (harness => %rc<harness><name>) !! ()),
                 |(%rc<cost> ?? (cost => %rc<cost>) !! ()),
                 |(%rc<checks> ?? (checks => self!checks-as-shown(@(%rc<checks>))) !! ()),
+                |(%a<notBroughtIn> ?? (notBroughtIn => %a<notBroughtIn>) !! ()),
             );
         });
         @att;

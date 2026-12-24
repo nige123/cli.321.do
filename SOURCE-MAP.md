@@ -46,6 +46,7 @@ Keyed by what someone wants to change. Open the first file named.
 | what a sweep consolidates | `lib/Do321/Operations/Sweep.rakumod` | `t/87-sweep.rakutest` | |
 | steps set to run later, and the wake | `lib/Do321/Operations/Schedule.rakumod` | `t/85-schedule.rakutest` | |
 | how an agent that delegates divides work | `lib/Do321/Orchestrate.rakumod` | `t/74-orchestrate.rakutest`, `t/84-orchestrate-steps.rakutest` | `docs/decisions/0006-orchestration.md` |
+| units that write at once, and bringing their work together | `lib/Do321/Run/WorkspaceCopy.rakumod`, `lib/Do321/Orchestrate.rakumod`, `lib/Do321/Run/Host/RunBeingLaunched.rakumod` | `t/102-units-write-at-once.rakutest` | `docs/decisions/0021-units-that-write-work-at-once.md`, `docs/reference.md` |
 | how work issued elsewhere joins an operation | `lib/Do321/Operations/WorkLinks.rakumod`, `lib/Do321/Trust/Issuers/Trusting.rakumod` (a person's word on an issuer), `lib/Do321/Trust/Issuers/KeyDocument.rakumod` (what the issuer says of its keys), `lib/Do321/Trust/Issuers/Signed.rakumod` (whether a signature holds) | `t/91-work-links.rakutest`, `t/94-issuers.rakutest`, `t/95-package-signature-vectors.rakutest` | `docs/decisions/0008-issuers-join-terrain.md` |
 | what is learnt from a run, and who is told it | `lib/Do321/Learn/Lesson.rakumod` (one lesson and its rules), `lib/Do321/Learn/Lessons.rakumod` (where a place keeps them), `lib/Do321/Learn/KnowledgeStore.rakumod` (a scope wider than a repository), `lib/Do321/Learn/Told.rakumod` (what a run is told), `lib/Do321/Learn/Proposals.rakumod` (proposed, on trial, judged), `lib/Do321/Learn/Outcomes.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
 | making a skill of kept lessons | `lib/Do321/Skill/Promote.rakumod` | `t/46-skills-from-lessons.rakutest` | |
@@ -292,6 +293,7 @@ One line each: the one idea it holds.
 | `lib/Do321/Run/Prompt.rakumod` | what an agent is told before an attempt, in the order it is told |
 | `lib/Do321/Run/Prompt/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Prompt.rakumod` |
 | `lib/Do321/Run/Resources.rakumod` | what a piece of work may be given besides its workspace |
+| `lib/Do321/Run/WorkspaceCopy.rakumod` | a copy of a workspace for one run among several to write in, and bringing what it changed back |
 | `lib/Do321/Run/Resources/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Run.rakumod` |
 | `lib/Do321/Run/Runner/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Runner.rakumod` |
 | `lib/Do321/Run/Session.rakumod` | one run of one package, from the door to its sealed receipt: the story, told with the parts under `Run/Session/` |

@@ -1133,6 +1133,18 @@ it needs no worktree. Without `--isolate` a second writing run waits its
 turn for the workspace, as before. `321 start` also takes `--with` and
 `--grant`, and a restarted run is given the same ones.
 
+**Units that write work at once.** When an agent that delegates divides
+work, each unit that will write a git workspace works in a copy of it: a
+worktree that starts as the workspace stands, work nobody has committed
+included. When the unit ends, 321 brings what it changed into the
+workspace as edits nobody has committed, and removes the copy. Nothing is
+committed and the index is not touched. A unit's changes go in whole or
+not at all. Where the workspace moved on in the lines a unit changed, the
+unit is done again alone in the workspace itself, on what is there now,
+so its agent settles it and no person is left two versions to untangle.
+A workspace git does not keep, or an agent package that allows one unit
+at a time, keeps units that write taking turns.
+
 **Evidence.** The receipt's `evidence.resources` has one record per
 resource: its name, kind, access and path (a worktree says what it is a
 worktree of), and for a checkout the branch, the commit it began at

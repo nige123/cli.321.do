@@ -101,7 +101,7 @@ sub topics(--> List) is export {
       '321 start <agent> tidy the README', :shown('start <agent> <request...>')),
     t('orchestration', RUNS-MORE, 'an agent that delegates plans; 321 checks it and runs it',
       ['321 <agent that delegates> <objective...>', '321 orchestration [list|show|follow|stop|resume] [<id>]'],
-      'An agent whose package delegates (n1on) answers with a plan: units, each for one agent, in order or at once, with an independent review where it asks. The plan is refused whole if a unit is for an agent off its team or needs more than you could grant that agent yourself. Each unit is a run of its own, spending from what is left of the budget; stop stops every run under it.',
+      'An agent whose package delegates (n1on) answers with a plan: units, each for one agent, in order or at once, with an independent review where it asks. The plan is refused whole if a unit is for an agent off its team or needs more than you could grant that agent yourself. Each unit is a run of its own, spending from what is left of the budget; stop stops every run under it. Units that write work at once; 321 brings their changes together.',
       '321 n1on fix the failing test and have the fix checked', :shown('orchestration')),
     t('stop', RUNS-MORE, 'ask a run to stop, and wait for its own word',
       ['321 stop <run>', '321 stop <run> --force'],

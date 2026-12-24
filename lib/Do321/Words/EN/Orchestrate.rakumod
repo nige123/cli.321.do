@@ -181,6 +181,18 @@ my %in-english =
     'orchestrate.the-unit-ended' =>
         '{id} ended {how}: {it-said}',
 
+    # A note: what a unit changed in its copy of the workspace cannot go into the workspace.
+    'orchestrate.the-work-of-a-unit-does-not-fit' =>
+        '{id}: what it changed beside the others does not fit the workspace now: {why}',
+
+    # A note: such a unit, which had done its work, does it again with the workspace to itself.
+    'orchestrate.the-unit-is-done-again-alone' =>
+        '{id} is done again alone, in the workspace itself, on what is there now',
+
+    # Why a unit failed, where what it changed could not be brought in: where that work is.
+    'orchestrate.what-it-changed-is-kept-in' =>
+        'what it changed is kept in {copy}, not in the workspace: {why}',
+
     # Why a unit is skipped: one it waited for failed, was skipped or never started.
     'orchestrate.what-it-waited-for-did-not-get-done' =>
         '\'{unit}\' did not get done',

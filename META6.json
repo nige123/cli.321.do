@@ -160,6 +160,7 @@
     "Do321::Skill::Needs": "lib/Do321/Skill/Needs.rakumod",
     "Do321::Skill::Shelf": "lib/Do321/Skill/Shelf.rakumod",
     "Do321::Run::Resources": "lib/Do321/Run/Resources.rakumod",
+    "Do321::Run::WorkspaceCopy": "lib/Do321/Run/WorkspaceCopy.rakumod",
     "Do321::Screen::Result": "lib/Do321/Screen/Result.rakumod",
     "Do321::Run": "lib/Do321/Run.rakumod",
     "Do321::Run::Cost": "lib/Do321/Run/Cost.rakumod",

@@ -9,6 +9,14 @@ calling program will notice. Why a choice was made is in
 
 ### Added
 
+- Units that write work at once. When an agent that delegates divides
+  work, each unit that will write a git workspace works in a copy of it,
+  begun as the workspace stands. 321 brings what each changed into the
+  workspace when it ends, as edits nobody has committed: nothing is
+  committed and the index is not touched. Work that no longer fits what
+  is there is done again alone, by its agent, so no person is left a
+  mess of changes to sort out. A workspace git does not keep is worked
+  in turn, as before.
 - A run tries to finish its own work before it asks a person. When the
   agent says it is done and a check 321 ran itself fails, the work goes
   back to the agent with what the check said, at most twice and only

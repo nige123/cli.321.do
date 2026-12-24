@@ -56,6 +56,8 @@ no change. Its done conditions remain the agent's word unless a check of
   queue (one writer at a time), grants, checks, receipts, steering and
   Mission Control all apply as they do to any run. Two units that only
   read run at once. Two that write the same workspace take turns.
+  (Since 0021, in a git workspace they write at once, each in a copy,
+  and 321 brings their work together.)
 
 ## What changed with it
 
