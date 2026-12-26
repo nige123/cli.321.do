@@ -4,6 +4,8 @@
 #   tools/bench check                          the fixtures prove themselves; no model, no cost
 #   tools/bench run --max-runs N --arm ARM...  live: spends real runs, at most N
 #   tools/bench report FILE...                 the summary of results
+#   tools/bench compare --stand-in [SET...]    one thing taken away, a pair at a time: made-up tasks, no model, no cost
+#   tools/bench compare --with ARM --without ARM FILE...   the same over results of runs already made
 set -eu
 cd "$(dirname "$0")/.."
 exec rakupp -Ilib tools/bench.raku "$@"

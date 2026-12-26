@@ -61,6 +61,7 @@ Keyed by what someone wants to change. Open the first file named.
 | what a calling program sends and reads (NDJSON) | `lib/Do321/CLI/Wire.rakumod` | `t/09-wire.rakutest` | `schemas/run-event.v1.json`, `schemas/work-directive.v1.json` |
 | `321 upgrade` | `lib/Do321/CLI/Upgrade.rakumod` | `t/48-upgrade.rakutest` | |
 | the benchmark | `lib/Do321/Bench.rakumod`, `lib/Do321/Bench/Terrain.rakumod`, `tools/bench.raku` | `t/53-bench.rakutest`, `t/90-terrain-bench.rakutest` | `bench/README.md` |
+| a paired comparison: one optional thing taken away | `lib/Do321/Bench/Compare.rakumod` (the pairs and what they say), `lib/Do321/Bench/StandIn.rakumod` (made-up tasks done by rule), `tools/bench.raku` (`compare`), `bench/compare/` (the tasks and their sets) | `t/106-bench-compare.rakutest` | `bench/README.md`, `docs/decisions/0025-a-paired-comparison.md`, `lib/Do321/Settings.rakumod` (the lines drawn) |
 | what ships in a release | `META6.json` | `t/39-dist.rakutest` | `CHANGELOG.md` |
 
 ## Every module
@@ -72,6 +73,8 @@ One line each: the one idea it holds.
 | `bin/321` | the command: hands its arguments to `Do321::CLI`, untouched |
 | `lib/Do321/Async.rakumod` | the two concurrency primitives the runtime is built on |
 | `lib/Do321/Bench.rakumod` | the benchmark: the same work from the same start, compared |
+| `lib/Do321/Bench/Compare.rakumod` | a paired comparison: wins, losses, ties and invalid pairs, the chance of the split, and what it says |
+| `lib/Do321/Bench/StandIn.rakumod` | the benchmark's stand-in for a model: a task done by rule, with its lesson kept or not |
 | `lib/Do321/Bench/Terrain.rakumod` | what an agent is told of earlier work, measured without a model |
 | `lib/Do321/Bench/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Bench.rakumod` |
 | `lib/Do321/CLI.rakumod` | the front door: which command was asked for, and the module that answers it |

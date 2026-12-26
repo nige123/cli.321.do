@@ -1,0 +1,142 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# One optional thing taken away, a pair at a time.  The stand-in does
+# made-up tasks by rule, so the comparison says the same twice; work a
+# check refused never wins; a cost nobody reported is never nothing; a
+# comparison makes no run of any model; and nothing of the person's
+# changes.  No model is called here.
+use v6.d;
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::Protocol;
+use Do321::Bench;
+use Do321::Bench::Compare;
+use Do321::JSON;
+use Do321::Settings;
+
+my $root = $?FILE.IO.parent.parent;
+
+#| A run as a result gives it.
+sub a-run(Str $task, Str $arm, Bool $accepted, *%more --> Hash) { %( :$task, :$arm, :$accepted, |%more ) }
+
+#| So many pairs of one task: each side accepted or not.
+sub pairs-of(Int $count, Bool $with, Bool $without, Str :$task = 'a-task', *%more --> List) {
+    (^$count).map({ |(a-run($task, 'with', $with, |%more), a-run($task, 'without', $without, |%more)) }).List;
+}
+
+sub compared(@results --> PairedComparison) { PairedComparison.of-results(@results, with => 'with', without => 'without') }
+
+subtest 'what the pairs say' => {
+    is compared(pairs-of(6, True, False)).says, 'helpful', 'six pairs that all went its way say it helps';
+    is compared(pairs-of(6, False, True)).says, 'harmful', 'six that all went against it say it harms';
+    is compared(pairs-of(5, True, False)).says, 'inconclusive', 'five that all went its way are too few to say';
+    is compared(pairs-of(5, True, False)).chance, 0.0625, 'and it says how likely that is by chance';
+    is compared(pairs-of(6, True, True)).says, 'redundant', 'six accepted both ways show no difference';
+    is compared(pairs-of(5, True, True)).says, 'inconclusive', 'five are too few to say even that';
+    is compared(pairs-of(6, False, False)).says, 'inconclusive', 'work refused both ways shows nothing';
+    is compared([|pairs-of(6, True, False), |pairs-of(6, False, True, task => 'another')]).says, 'inconclusive',
+        'as many against as for is inconclusive';
+    is compared(pairs-of(6, True, False, supplied => False)).says, 'not-supplied',
+        'where the thing compared was never supplied, nothing was compared';
+    is compared([]).says, 'invalid', 'no pairs are no comparison';
+    is (COMPARE-MOST-CHANCE, COMPARE-FEWEST-PAIRS), (0.05, 6), 'the lines drawn are settings, and shown';
+}
+
+subtest 'work a check refused never wins' => {
+    my @results = (^6).map({ |(
+        a-run('t', 'with', False, usd => 0.01, seconds => 1, checks => %( tests => False, lint => True )),
+        a-run('t', 'without', True, usd => 0.90, seconds => 60, checks => %( tests => True, lint => True )),
+    ) });
+    my $pairs = compared(@results);
+    is ($pairs.wins, $pairs.losses), (0, 6), 'cheaper and faster work that its check refused wins no pair';
+    is $pairs.says, 'harmful', 'and the comparison says so';
+    is-deeply $pairs.side('with').failures-by-check, { tests => 6 }, 'with which check refused it, and how often';
+    nok $pairs.side('with').cost-per-accepted.defined, 'cost for each accepted piece of work is not said where none was accepted';
+}
+
+subtest 'a pair with a side missing, or one that could not be held to the rules, counts for nothing' => {
+    my @results = |pairs-of(3, True, False), a-run('a-task', 'with', True),
+        a-run('other', 'with', True, invalid => True), a-run('other', 'without', False);
+    my $pairs = compared(@results);
+    is ($pairs.valid.elems, $pairs.invalid, $pairs.wins), (3, 2, 3), 'they are counted as invalid and win nothing';
+    is $pairs.as-a-document<invalid>, 2, 'and the document says how many';
+}
+
+subtest 'a cost nobody reported is never nothing' => {
+    my @results = |pairs-of(3, True, True, usd => 0.25), |pairs-of(3, True, True, task => 'unpriced');
+    my $side = compared(@results).side('with');
+    is ($side.runs-with-a-known-cost.elems, $side.runs-with-no-known-cost), (3, 3), 'priced and unpriced runs are counted apart';
+    is $side.known-cost, 0.75, 'the known cost is of the runs that reported one';
+    nok $side.cost-per-accepted.defined, 'and cost for each accepted piece of work is not said while any is unknown';
+    my $unpriced = compared(pairs-of(6, True, True)).side('with');
+    nok $unpriced.known-cost.defined, 'with no cost reported at all, the cost is unknown';
+    my %doc = parse-json(encode-json(compared(pairs-of(6, True, True)).as-a-document));
+    is (%doc<with><knownCostUsd>.defined, %doc<with><runsWithNoKnownCost>), (False, 6), 'in the document it is null, never 0';
+    ok compared(pairs-of(6, True, True)).cost-in-words('with').contains('unknown'), 'and in words it is unknown';
+}
+
+my $can-run-it = <rakupp python3 git>.map({ so on-path($_) }).all.so && !$*DISTRO.is-win && $root.add('tools/bench').e;
+
+sub bench(*@words, :%env --> List) {
+    my $p = run $root.add('tools/bench').Str, |@words, :out, :err, env => %( |%*ENV, |%env );
+    my ($out, $err) = $p.out.slurp(:close), $p.err.slurp(:close);
+    ($p.exitcode, $out, $err);
+}
+
+sub what-git-says(*@ask --> Str) {
+    my $p = run 'git', '-C', $root.Str, |@ask, :out, :err;
+    $p.err.slurp(:close);
+    $p.out.slurp(:close);
+}
+
+subtest 'the stand-in comparison says the same twice, and changes nothing of the person\'s' => {
+    unless $can-run-it { skip 'the runner is in the repository, and needs rakupp, python3 and git'; return }
+    my $home = temp-dir();
+    my $rows = temp-dir().add('rows.ndjson');
+    my $is-a-repository = what-git-says('rev-parse', '--is-inside-work-tree').trim eq 'true';
+    my $before = $is-a-repository ?? what-git-says('status', '--porcelain') !! '';
+
+    my ($code, $out, $err) = bench('compare', '--stand-in', '--json', '--out', $rows.Str, env => %( DO_321_HOME => $home.Str ));
+    is $code, 0, 'it runs' or diag $err;
+    my %first = $out.lines.map({ parse-json($_) }).map({ .<set> => .<says> });
+    is-deeply %first, {
+        'a-lesson-that-helps'          => 'helpful',
+        'a-lesson-that-harms'          => 'harmful',
+        'a-lesson-not-needed'          => 'redundant',
+        'a-lesson-that-cuts-both-ways' => 'inconclusive',
+        'a-lesson-for-other-work'      => 'not-supplied',
+        'a-short-dossier'              => 'inconclusive',
+    }, 'a lesson that helps, one that harms, one not needed, one that cuts both ways, the control, '
+        ~ 'and a short dossier over too few scenarios to say';
+    my %dossier = $out.lines.map({ parse-json($_) }).first({ .<set> eq 'a-short-dossier' });
+    ok %dossier<with><medianToldTokens> > 0 && %dossier<without><medianToldTokens> > 0, 'which says how much each side was told';
+    is %dossier<losses>, 0, 'the dossier lost nothing that all the earlier work kept';
+
+    ($code, $out, $err) = bench('compare', '--stand-in', '--json', env => %( DO_321_HOME => $home.Str ));
+    my %second = $out.lines.map({ parse-json($_) }).map({ .<set> => .<says> });
+    is-deeply %second, %first, 'made again from a clean start, it says the same';
+
+    my @runs = $rows.lines.map({ parse-json($_) });
+    my @with = @runs.grep({ .<set> eq 'a-lesson-that-helps' and .<arm> eq 'stand-in' });
+    is @with.grep({ so .<first> }).elems, 3, 'which side goes first turns about, a pair at a time';
+    ok @with.all.<supplied>, 'each run says whether its lesson was supplied';
+    is @runs.grep({ .<usd>.defined }).elems, 0, 'no run claims a cost: no model was called';
+
+    is $home.dir.elems, 0, 'nothing was written to the person\'s 321 home';
+    if $is-a-repository { is what-git-says('status', '--porcelain'), $before, 'and nothing in this repository changed' }
+}
+
+subtest 'a comparison makes no run of a model' => {
+    unless $can-run-it { skip 'the runner is in the repository, and needs rakupp'; return }
+    my ($code, $out, $err) = bench('compare', '--with', '321:codex', '--without', '321:codex@nolessons');
+    ok $code == 2 && $err.contains('makes no runs'), 'asked to compare arms with no results, it says it makes no runs' or diag $err;
+    ($code, $out, $err) = bench('compare', '--stand-in', 'no-such-set');
+    ok $code == 2 && $err.contains('no set is called'), 'a set that is not there is said' or diag $err;
+
+    my $results = temp-dir().add('results.ndjson');
+    $results.spurt(pairs-of(6, True, False, task => 'apply-lesson').map({ encode-json($_) ~ "\n" }).join);
+    ($code, $out, $err) = bench('compare', '--with', 'with', '--without', 'without', $results.Str);
+    ok $code == 0 && $out.contains('helpful') && $out.contains('unknown'), 'results of runs already made are compared, their cost unknown' or diag $out ~ $err;
+}
+
+done-testing;

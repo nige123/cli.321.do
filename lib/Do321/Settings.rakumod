@@ -56,6 +56,13 @@ constant MOST-TIMES-SENT-BACK is export = 2;
 #| does not say: further off, and the two are not measuring the same thing.
 constant BASELINE-TOLERANCE is export = 0.1;
 
+#| A paired comparison says which way it went only where a split that
+#| lopsided would come up by chance less often than this (the sign
+#| test), and says no difference was seen only over this many pairs.
+#| Both are heuristics, shown with every comparison they decide.
+constant COMPARE-MOST-CHANCE  is export = 0.05;
+constant COMPARE-FEWEST-PAIRS is export = 6;
+
 # --- orchestration: one agent handing work to others ------------------------------
 
 #| 321's own bounds, under whatever the agent's package asks for: a plan

@@ -1,0 +1,18 @@
+{
+  "a-lesson-that-helps": [
+    "needs-the-lesson"
+  ],
+  "a-lesson-that-harms": [
+    "misled-by-the-lesson"
+  ],
+  "a-lesson-not-needed": [
+    "does-not-need-it"
+  ],
+  "a-lesson-for-other-work": [
+    "lesson-for-other-files"
+  ],
+  "a-lesson-that-cuts-both-ways": [
+    "needs-the-lesson",
+    "misled-by-the-lesson"
+  ]
+}

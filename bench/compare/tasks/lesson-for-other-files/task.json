@@ -1,0 +1,11 @@
+{
+  "id": "lesson-for-other-files",
+  "kind": "compare",
+  "request": "Add the total as the last line of report.txt.",
+  "lesson": "Headings in the docs are sentence case.",
+  "lessonPaths": [
+    "docs/"
+  ],
+  "standIn": "needs-nothing",
+  "expects": "the total has the tax in; the lesson is for other files and is never told"
+}

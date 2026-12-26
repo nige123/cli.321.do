@@ -1,6 +1,9 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
 use Do321::JSON;
 use Do321::Bench;
+use Do321::Bench::Compare;
+use Do321::Bench::StandIn;
+use Do321::Bench::Terrain;
 
 my $root = $*PROGRAM.absolute.IO.parent.parent;
 my $tasks-dir = $root.add('bench/tasks');
@@ -438,14 +441,122 @@ sub versions(@files --> Int) {
     bench-regressions(@results) ?? 1 !! 0;
 }
 
+#| What 'bench compare' was asked for.
+my class ComparisonAsked {
+    has Bool $.by-the-stand-in;
+    has Bool $.json;
+    has Int $.pairs;
+    has Str $.with;
+    has Str $.without;
+    has Str $.out;
+    has @.named;        # sets for the stand-in, or files of results
+}
+
+#| The arguments of 'bench compare', read; Nil, said why, when one is not known.
+sub what-comparison-was-asked(@args) {
+    my ($by-the-stand-in, $json) = False, False;
+    my ($with, $without, $out) = '', '', '';
+    my $pairs = 6;
+    my @named;
+    my @a = @args;
+    while @a {
+        given @a.shift {
+            when '--stand-in' { $by-the-stand-in = True }
+            when '--json'     { $json = True }
+            when '--pairs'    { $pairs = @a.shift.Int }
+            when '--with'     { $with = @a.shift.Str }
+            when '--without'  { $without = @a.shift.Str }
+            when '--out'      { $out = @a.shift.Str }
+            when .starts-with('--') { note "bench compare: unknown argument $_"; return Nil }
+            default           { @named.push($_) }
+        }
+    }
+    ComparisonAsked.new(:$by-the-stand-in, :$json, :$pairs, :$with, :$without, :$out, :@named);
+}
+
+#| compare: one optional thing taken away, the same tasks done with it
+#| and without it, a pair at a time.  It makes no run of any model: it
+#| reads results of runs already made ('bench run', which spends only
+#| what it was told it may), or has the stand-in do made-up tasks by rule.
+sub compare(@args --> Int) {
+    my $asked = what-comparison-was-asked(@args) // return 2;
+    return compare-by-the-stand-in($asked) if $asked.by-the-stand-in;
+    unless $asked.named { note 'bench compare makes no runs: give it results of runs already made, or --stand-in'; return 2 }
+    unless $asked.with ne '' and $asked.without ne '' { note 'bench compare: name the arm with it and the arm without it (--with ARM --without ARM)'; return 2 }
+    compare-results-of-runs($asked);
+}
+
+#| Each set of made-up tasks done with its lesson and without it by the
+#| stand-in, in directories of their own.  No model, no cost.
+sub compare-by-the-stand-in($asked --> Int) {
+    my $dir = $root.add('bench/compare');
+    my %sets = comparison-sets($dir);
+    my @names = $asked.named || (|%sets.keys.sort, A-SHORT-DOSSIER);
+    my $unknown = @names.first({ $_ ne A-SHORT-DOSSIER and not %sets{$_}:exists });
+    with $unknown { note "bench compare: no set is called $_; there are {%sets.keys.sort.join(', ')}"; return 2 }
+    my %task = bench-tasks($dir.add('tasks')).map({ .<id> => $_ });
+    my (@rows, @results);
+    for @names.grep({ $_ ne A-SHORT-DOSSIER }) -> $set {
+        my @made = stand-in-results(%sets{$set}.map({ %task{$_} }), scratch("compare-$set"), pairs => $asked.pairs);
+        @results.append(@made.map({ %( |$_, :$set ) }));
+        my $pairs = PairedComparison.of-results(@made, with => STAND-IN-ARM, without => STAND-IN-ARM-WITHOUT);
+        @rows.push($set => $pairs);
+    }
+    @rows.push((A-SHORT-DOSSIER) => the-dossier-against-all-earlier-work()) if A-SHORT-DOSSIER eq any(@names);
+    $asked.out.IO.spurt(@results.map({ encode-json($_) ~ "\n" }).join) if $asked.out ne '';
+    return say-comparisons-as-documents(@rows) if $asked.json;
+    say '';
+    say 'bench compare: one thing taken away, a pair at a time: a lesson, and a short dossier (stand-in: no model)';
+    say '';
+    say comparison-header();
+    say .value.in-a-row(.key) for @rows;
+    say '';
+    say 'The stand-in does each task by rule, and the dossier row is what reached the context: '
+        ~ 'this proves the comparison and says nothing of any model.';
+    say 'No model was called and nothing was spent. The work was done in copies: no repository of yours changed.';
+    say '';
+    0;
+}
+
+#| A step's dossier against every earlier report in order: what reached
+#| the context under the same budget, scenario by scenario.
+constant A-SHORT-DOSSIER = 'a-short-dossier';
+sub the-dossier-against-all-earlier-work(--> PairedComparison) {
+    my @made = dossier-against-all-earlier-work(scratch('compare-dossier'));
+    PairedComparison.of-results(@made, with => DOSSIER-ARM, without => ALL-EARLIER-WORK-ARM);
+}
+
+sub say-comparisons-as-documents(@rows --> Int) {
+    say encode-json(%( set => .key, |.value.as-a-document )) for @rows;
+    0;
+}
+
+#| Two arms of results already made, set side by side over the tasks both ran.
+sub compare-results-of-runs($asked --> Int) {
+    my @results = $asked.named.map({ |.IO.lines.map({ try parse-json($_) }).grep(Associative) });
+    my $pairs = PairedComparison.of-results(@results, with => $asked.with, without => $asked.without);
+    return say-comparisons-as-documents(['results' => $pairs]) if $asked.json;
+    say '';
+    say "bench compare: {$asked.with} against {$asked.without}";
+    say '';
+    say comparison-header();
+    say $pairs.in-a-row('results');
+    say '';
+    say sprintf('%-30s %s', 'cost with', $pairs.cost-in-words('with'));
+    say sprintf('%-30s %s', 'cost without', $pairs.cost-in-words('without'));
+    say '';
+    0;
+}
+
 sub MAIN(*@args) {
     my $what = @args[0] // '';
     my $rc = do given $what {
         when 'check'  { check() }
         when 'run'    { live(@args[1 .. *]) }
         when 'report' { report(@args[1 .. *]) }
+        when 'compare' { compare(@args[1 .. *]) }
         when 'versions' { versions(@args[1 .. *]) }
-        default       { note 'usage: tools/bench check | run --max-runs N --arm ARM [--task ID] [--repeat K] [--out FILE] [--ceiling-gbp N] [--max-usd-per-run N] | report FILE... | versions FILE...'; 2 }
+        default       { note 'usage: tools/bench check | run --max-runs N --arm ARM [--task ID] [--repeat K] [--out FILE] [--ceiling-gbp N] [--max-usd-per-run N] | report FILE... | versions FILE... | compare --stand-in [SET...] | compare --with ARM --without ARM FILE...'; 2 }
     };
     exit $rc;
 }

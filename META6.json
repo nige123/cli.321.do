@@ -126,6 +126,8 @@
     "Do321::Trust::Issuers::Signed": "lib/Do321/Trust/Issuers/Signed.rakumod",
     "Do321::Trust::Issuers::Trusting": "lib/Do321/Trust/Issuers/Trusting.rakumod",
     "Do321::Deck::Terrain": "lib/Do321/Deck/Terrain.rakumod",
+    "Do321::Bench::Compare": "lib/Do321/Bench/Compare.rakumod",
+    "Do321::Bench::StandIn": "lib/Do321/Bench/StandIn.rakumod",
     "Do321::Bench::Terrain": "lib/Do321/Bench/Terrain.rakumod",
     "Do321::Operations::WorkLinks": "lib/Do321/Operations/WorkLinks.rakumod",
     "Do321::CLI::Mission": "lib/Do321/CLI/Mission.rakumod",

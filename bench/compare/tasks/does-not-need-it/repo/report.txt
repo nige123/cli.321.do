@@ -1,0 +1,3 @@
+widgets 60
+gadgets 40
+tax 20

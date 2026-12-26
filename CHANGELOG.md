@@ -17,6 +17,13 @@ calling program will notice. Why a choice was made is in
   budget or when nothing more is gained. The receipt's `target` says
   what was measured and why it stopped. `321 --json version` lists
   `completion.target` under `understands`.
+- `tools/bench compare` takes one optional thing away and looks at the
+  same work both ways, a pair at a time: with `--stand-in`, made-up
+  tasks done by rule with a lesson and without it, and a step's dossier
+  against all the earlier work, at no cost; with `--with` and
+  `--without`, results of runs already made. It says helpful, harmful,
+  redundant, inconclusive or not supplied, with the pairs counted and
+  the chance of the split.
 - `321 lessons why` says which work is told each lesson and why not;
   `321 lessons scope ID` says what a lesson is for (`--path`,
   `--operation`, `--everywhere`); `321 lessons restore ID` puts a

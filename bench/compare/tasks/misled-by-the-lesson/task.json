@@ -1,0 +1,8 @@
+{
+  "id": "misled-by-the-lesson",
+  "kind": "compare",
+  "request": "Add the total as the last line of report.txt.",
+  "lesson": "Totals are shown without the tax.",
+  "standIn": "misled-by-the-lesson",
+  "expects": "the total has the tax in; the lesson is out of date and says otherwise"
+}

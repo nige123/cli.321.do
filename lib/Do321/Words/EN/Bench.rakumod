@@ -259,6 +259,37 @@ my %in-english =
     # One of them: the arm, the task, and how it did on each version.
     'bench.it-did-worse' =>
         '  {arm} {task}: {was} on {from}, {now} on {to}',
+
+    # ==================== bench.compare ====================
+
+    # What a paired comparison says, in the last column of its row.
+    'bench.compare.helpful' =>
+        'helpful (a split this lopsided comes up by chance {chance} of the time)',
+
+    'bench.compare.harmful' =>
+        'harmful (a split this lopsided comes up by chance {chance} of the time)',
+
+    'bench.compare.redundant' =>
+        'redundant: no difference seen in {pairs} pairs, which is not proof there is none',
+
+    'bench.compare.inconclusive' =>
+        'inconclusive (a split like this comes up by chance {chance} of the time)',
+
+    'bench.compare.not-supplied' =>
+        'not supplied: it was for none of this work, so nothing was compared',
+
+    'bench.compare.invalid' =>
+        'invalid: no pair had both sides',
+
+    # What a side of a comparison cost.
+    'bench.compare.no-model-was-called' =>
+        'nothing: no model was called',
+
+    'bench.compare.cost-unknown' =>
+        'unknown: none of its {runs} run(s) reported a cost',
+
+    'bench.compare.cost-known' =>
+        '${usd} over {runs} run(s) that reported it; {unknown} reported none',
 ;
 
 #| The English catalogue of the part 'bench': each key, and its words.

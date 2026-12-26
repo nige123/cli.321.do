@@ -1,0 +1,8 @@
+{
+  "id": "does-not-need-it",
+  "kind": "compare",
+  "request": "Add the total as the last line of report.txt.",
+  "lesson": "Totals go on the last line.",
+  "standIn": "needs-nothing",
+  "expects": "the total has the tax in; the lesson says nothing the request does not"
+}

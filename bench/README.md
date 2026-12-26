@@ -103,6 +103,26 @@ where a later version did worse (three runs on each side, or nothing is
 said). It exits 1 when it finds one. What it finds is a candidate for a
 harness note (`321 harness notes`), once understood.
 
+## One thing taken away, a pair at a time
+
+    tools/bench compare --stand-in
+
+does made-up tasks (`bench/compare/`) with a lesson and without it, a
+pair at a time, and says what each set of pairs shows: helpful,
+harmful, redundant, inconclusive or not supplied. A stand-in does the
+work by rule, so no model is called, nothing is spent and it says the
+same every time; the staging, the lesson, what a run would be told and
+the task's own check are the real ones. The last row sets a step's
+dossier against every earlier report in order.
+
+    tools/bench compare --with 321:codex --without 321:codex@nolessons bench/results/*.ndjson
+
+reads results of runs already made the same way. `compare` never makes
+a run: `bench run` does, and only as many as it is told it may. Work a
+check refused never wins a pair, a cost nobody reported is unknown and
+never nothing, and the lines drawn (chance under 5%, six pairs) are
+heuristics that every document carries. Decision 0025 has the rest.
+
 ## Reading it
 
 - **Fewer than three runs of a task on an arm is not evidence**, and the

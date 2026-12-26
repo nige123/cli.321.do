@@ -257,6 +257,35 @@ sub run-scenario(Str $name, IO::Path $root, Int :$budget = DOSSIER-BUDGET --> Li
     @rows.List;
 }
 
+#| Did a context keep every planted fact, told or reachable, and tell
+#| nothing that was overturned as if it stood?
+sub kept-every-fact(%score --> Bool) is export {
+    my @kinds = <decision done open evidence hypothesis>.grep({ %score{$_}:exists });
+    return False if @kinds.first({ %score{$_}<lost> > 0 }).defined;
+    not so %score<stale-as-standing>;
+}
+
+constant DOSSIER-ARM          is export = 'dossier';
+constant ALL-EARLIER-WORK-ARM is export = 'all-earlier-work';
+
+#| The scenarios as results a paired comparison reads: a step's dossier
+#| against every earlier report in order, under the same budget.  A
+#| side is accepted when it kept every fact; what it was told is its
+#| tokens.  No model: this is what reached the context, not what an
+#| agent then did with it.
+sub dossier-against-all-earlier-work(IO::Path $root --> List) is export {
+    my @rows = SCENARIOS.keys.sort.map({ |run-scenario($_, $root) }).grep({ .<arm> eq 'A' | 'B' });
+    @rows.map(-> %row {
+        %(
+            task       => %row<scenario>,
+            arm        => (%row<arm> eq 'B' ?? DOSSIER-ARM !! ALL-EARLIER-WORK-ARM),
+            accepted   => kept-every-fact(%row<score>),
+            toldTokens => %row<tokens>,
+            costBasis  => 'none',
+        )
+    }).List;
+}
+
 #| What an arm is told at the step: arm A every report as it was written,
 #| arms B and C the step's dossier.
 my sub context-for-arm($arm, Str $p, $step, Int $budget --> Str) {

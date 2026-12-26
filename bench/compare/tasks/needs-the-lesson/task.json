@@ -1,0 +1,8 @@
+{
+  "id": "needs-the-lesson",
+  "kind": "compare",
+  "request": "Add the total as the last line of report.txt.",
+  "lesson": "Totals are shown with the tax in.",
+  "standIn": "needs-the-lesson",
+  "expects": "the total has the tax in, which only the lesson says"
+}
