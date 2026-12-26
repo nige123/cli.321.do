@@ -150,8 +150,18 @@ my sub find-a-resource(%ref, @known, %at) {
     %f;
 }
 
+#| The environment for git at work in a directory it is told of: this
+#| one, but for the variables that would point git at some other
+#| repository or index.  A commit hook sets them for all it runs, and a
+#| 321 started under one must still work where it was told to.
+sub environment-for-git(--> Hash) is export {
+    my @point-elsewhere = <GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX GIT_NAMESPACE
+                           GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES>;
+    %*ENV.grep({ .key ∉ @point-elsewhere }).Hash;
+}
+
 my sub git-out(Str $dir, *@args --> Str) {
-    my $p = try run 'git', '-C', $dir, |@args, :out, :err;
+    my $p = try run 'git', '-C', $dir, |@args, :out, :err, :env(environment-for-git());
     return '' if $! or not $p.defined;
     my $o = $p.out.slurp(:close); $p.err.slurp(:close);
     $p.exitcode == 0 ?? $o !! '';
@@ -208,12 +218,13 @@ sub resource-evidence(%r, %before --> Hash) is export {
 sub make-worktree(Str $ws, IO::Path $home --> List) is export {
     my $root = private-dir($home.add('worktrees'));
     my $path = $root.add(new-ulid()).Str;
-    my $head = run 'git', '-C', $ws, 'rev-parse', 'HEAD', :out, :err;
+    my $head = run 'git', '-C', $ws, 'rev-parse', 'HEAD', :out, :err, :env(environment-for-git());
     my $base = $head.out.slurp(:close).trim;
     $head.err.slurp(:close);
     return (Str, Str, phrase('run.resources.nothing-to-make-a-worktree-of', checkout => $ws))
         if $head.exitcode != 0 or $base eq '';
-    my $add = run 'git', '-C', $ws, 'worktree', 'add', '--detach', $path, $base, :out, :err;
+    my $add = run 'git', '-C', $ws, 'worktree', 'add', '--detach', $path, $base, :out, :err,
+        :env(environment-for-git());
     $add.out.slurp(:close);
     my $err = $add.err.slurp(:close);
     if $add.exitcode != 0 {
@@ -228,7 +239,8 @@ sub make-worktree(Str $ws, IO::Path $home --> List) is export {
 #| Take back a worktree no run used.
 sub drop-worktree(%iso) is export {
     try {
-        my $p = run 'git', '-C', %iso<of>, 'worktree', 'remove', '--force', %iso<path>, :out, :err;
+        my $p = run 'git', '-C', %iso<of>, 'worktree', 'remove', '--force', %iso<path>, :out, :err,
+            :env(environment-for-git());
         $p.out.slurp(:close);
         $p.err.slurp(:close);
     }

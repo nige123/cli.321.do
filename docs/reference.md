@@ -404,9 +404,11 @@ as `0`, other numbers as the shortest round-tripping double in ES6
 in api.123.do is tested against the same fixture files. `testdata/protocol/`
 holds shared positive and negative validation fixtures for both sides.
 
-The runtime edits a caller-owned workspace and never commits. A commit is
-the caller's act; the caller records it beside the receipt and links the two
-by digest.
+The agent in a run edits a caller-owned workspace and never commits. After
+one run a commit is the caller's act; the caller records it beside the
+receipt and links the two by digest. The finished work of each unit of an
+orchestration is committed by 321 (see "Units that write work at once").
+321 never pushes.
 
 Identity concepts, kept distinct: **packageId** is the contract, **runId** the
 execution of it, **attempt** a harness invocation within the run,
@@ -1137,13 +1139,24 @@ turn for the workspace, as before. `321 start` also takes `--with` and
 work, each unit that will write a git workspace works in a copy of it: a
 worktree that starts as the workspace stands, work nobody has committed
 included. When the unit ends, 321 brings what it changed into the
-workspace as edits nobody has committed, and removes the copy. Nothing is
-committed and the index is not touched. A unit's changes go in whole or
-not at all. Where the workspace moved on in the lines a unit changed, the
-unit is done again alone in the workspace itself, on what is there now,
-so its agent settles it and no person is left two versions to untangle.
-A workspace git does not keep, or an agent package that allows one unit
-at a time, keeps units that write taking turns.
+workspace and removes the copy. A unit's changes go in whole or not at
+all. Where the workspace moved on in the lines a unit changed, the unit
+is done again alone in the workspace itself, on what is there now, so
+its agent settles it and no person is left two versions to untangle. A
+workspace git does not keep, or an agent package that allows one unit at
+a time, keeps units that write taking turns.
+
+**The finished work of a unit is one commit.** Once a unit has done its
+work, 321 commits the files it changed, on the branch that is checked
+out, under the first line of what the unit was asked. It is an ordinary
+commit in your own name, for you to undo like any other. The
+repository's hooks run and are never skipped: where they refuse the
+commit, the work stays in the files and the orchestration's receipt
+gives their reason. A file that already held work nobody had committed
+is never committed, so your own work in progress stays yours. Files
+under `.321/` are left for you. Each attempt on the orchestration's
+receipt carries `commit`, or `notCommitted` and why. Nothing is ever
+pushed.
 
 **Evidence.** The receipt's `evidence.resources` has one record per
 resource: its name, kind, access and path (a worktree says what it is a

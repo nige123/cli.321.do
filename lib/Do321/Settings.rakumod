@@ -43,6 +43,10 @@ constant EVENT-BUFFER is export = 4096;
 #| How long exit waits for stdout after the run.
 constant DRAIN-TIMEOUT is export = 5;
 
+#| How long a commit of finished work may take before it is given up: a
+#| repository's own checks on a commit can run for minutes.
+constant MOST-SECONDS-FOR-A-COMMIT is export = 900;
+
 #| How many times the work goes back to the agent when a check 321 ran
 #| itself says it is not done, before the run ends blocked for a person.
 constant MOST-TIMES-SENT-BACK is export = 2;

@@ -240,6 +240,14 @@ sub on-path(Str $name --> IO::Path) is export {
     IO::Path;
 }
 
+#| The command that puts a time limit on another, or an empty list where
+#| this system has none: `timeout` where it exists, else Perl's alarm.
+sub time-limited(Int $seconds --> List) is export {
+    with on-path('timeout') { return (.Str, $seconds.Str) }
+    with on-path('perl')    { return (.Str, '-e', 'alarm shift; exec @ARGV or exit 127', $seconds.Str) }
+    ();
+}
+
 #| The first of these names that is an executable file in one directory,
 #| or Nil.  Windows has no executable bit: there a file of the name is enough.
 my sub executable-in(IO::Path $d, @names) {

@@ -1,0 +1,147 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# Holds never-pushes.cli.321.do, for what the runtime commits: the
+# finished work of its runs and only that work, never a person's own
+# work in progress; an ordinary commit the caller can undo; nothing
+# pushed; no commit that was already there changed; the repository's own
+# checks on a commit never skipped; each commit named on a receipt.
+# Against the stand-in harness: no model is called.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321UnitsTest;
+use Do321::Run::CommitOfWork;
+
+if $*KERNEL.name eq 'darwin' {
+    plan :skip-all('orchestrations are hosted like runs, on Linux for now');
+    exit 0;
+}
+
+#| A workspace with somewhere to push to, which nothing here may reach.
+sub a-workspace-with-a-remote(--> List) {
+    my $ws = a-workspace();
+    my $remote = temp-dir();
+    git-in($remote, 'init', '-q', '--bare', '.');
+    git-in($ws, 'remote', 'add', 'origin', $remote.Str);
+    git-in($ws, 'push', '-q', 'origin', 'main');
+    ($ws, $remote);
+}
+
+subtest 'a commit of finished work holds that work and nothing else' => {
+    my ($ws, $remote) = a-workspace-with-a-remote();
+    my $start = git-in($ws, 'rev-parse', 'HEAD').trim;
+    $ws.add('work.txt').spurt("the finished work\n");
+    $ws.add('notes.txt').spurt($ws.add('notes.txt').slurp.subst('line 2', 'line two, by the work'));
+    $ws.add('staged-by-a-person.txt').spurt("a person staged this\n");
+    git-in($ws, 'add', 'staged-by-a-person.txt');
+
+    my ($commit, $why-not) = CommitOfWork.new(workspace => $ws.Str, files => ['work.txt', 'notes.txt'],
+        subject => 'do the work', body => 'Receipt: sha256:abc').make;
+    ok $commit, 'the commit is made' or diag $why-not;
+    is git-in($ws, 'rev-parse', 'HEAD').trim, $commit, 'on the branch that is checked out';
+    is git-in($ws, 'rev-parse', 'HEAD~1').trim, $start, 'on top of the commit that was there, which is as it was';
+    is git-in($ws, 'show', '--name-only', '--format=', 'HEAD').lines.sort.join(' '), 'notes.txt work.txt',
+        'it holds the files of the work, and only those';
+    is git-in($ws, 'log', '-1', '--format=%an <%ae>|%s|%b').trim, 'A Person <person@example.test>|do the work|Receipt: sha256:abc',
+        'in the caller\'s own name, saying what it was given to say';
+    is git-in($ws, 'status', '--porcelain').lines.sort.join(' '), '?? in-progress.txt A  staged-by-a-person.txt',
+        'a person\'s work in progress, and what they had staged, are exactly as they left them';
+    is git-in($remote, 'rev-parse', 'main').trim, $start, 'nothing was pushed';
+
+    git-in($ws, 'reset', '-q', '--soft', 'HEAD~1');
+    is git-in($ws, 'rev-parse', 'HEAD').trim, $start, 'and the caller can undo it as they would a commit of their own';
+}
+
+subtest 'git is never pointed at another repository by what 321 inherited' => {
+    my $ws = a-workspace();
+    my $elsewhere = a-workspace();
+    my $start-elsewhere = git-in($elsewhere, 'rev-parse', 'HEAD').trim;
+    $ws.add('work.txt').spurt("the finished work\n");
+    temp %*ENV<GIT_DIR> = $elsewhere.add('.git').Str;
+    temp %*ENV<GIT_WORK_TREE> = $elsewhere.Str;
+    temp %*ENV<GIT_INDEX_FILE> = $elsewhere.add('.git/index').Str;
+    my ($commit, $why-not) = CommitOfWork.new(workspace => $ws.Str, files => ['work.txt'], subject => 'do the work').make;
+    %*ENV<GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE>:delete;
+    ok $commit, 'the commit is made' or diag $why-not;
+    is git-in($ws, 'rev-parse', 'HEAD').trim, $commit, 'in the workspace it was told of';
+    is git-in($elsewhere, 'rev-parse', 'HEAD').trim, $start-elsewhere, 'and the other repository is as it was';
+    is git-in($elsewhere, 'status', '--porcelain').trim, '?? in-progress.txt', 'its files and index too';
+}
+
+subtest 'the repository\'s own checks on a commit decide, and are never skipped' => {
+    my $ws = a-workspace();
+    my $start = git-in($ws, 'rev-parse', 'HEAD').trim;
+    git-in($ws, 'config', 'core.hooksPath', $ws.add('.git/hooks').Str);
+    my $hook = $ws.add('.git/hooks/pre-commit');
+    $hook.spurt("#!/bin/sh\necho 'the gate says no: tests fail' >&2\nexit 1\n");
+    $hook.chmod(0o755);
+    $ws.add('work.txt').spurt("the finished work\n");
+
+    my ($commit, $why-not) = CommitOfWork.new(workspace => $ws.Str, files => ['work.txt'], subject => 'do the work').make;
+    nok $commit, 'no commit is made where the repository\'s check refuses it';
+    like $why-not // '', /'the gate says no'/, 'and the reason is the check\'s own word';
+    is git-in($ws, 'rev-parse', 'HEAD').trim, $start, 'the branch is where it was';
+    is $ws.add('work.txt').slurp, "the finished work\n", 'the work stays in the files';
+    is git-in($ws, 'diff', '--cached', '--name-only'), '', 'and nothing is left in the index';
+}
+
+# ---- an orchestration whose units write
+
+my $team = WritingTeam.new.is-set-up;
+END { $team.stop-everything }
+
+subtest 'the finished work of each unit is a commit of its own, named on the receipt' => {
+    my ($ws, $remote) = a-workspace-with-a-remote();
+    my $start = git-in($ws, 'rev-parse', 'HEAD').trim;
+    temp %*ENV<FAKE_CLAUDE_UNITS> = a-plan-of(
+        %( id => 'alpha', agent => 'writer', request => 'stand-in-writes:alpha.txt=alpha' ),
+        %( id => 'beta', agent => 'writer', request => 'stand-in-writes:beta.txt=beta' ));
+    my %r = $team.orchestrate-in($ws, 'write two files');
+    is %r<status>, 'completed', 'completed' or diag %r<summary>;
+    my @commits = %r<units>.map({ .<attempts>[*-1]<commit> // '' });
+    ok @commits.all ne '', 'the receipt names a commit for each unit' or diag %r<units>.raku;
+    is-deeply git-in($ws, 'rev-list', "$start..HEAD").lines.sort.List, @commits.sort.List,
+        'and those are the commits that were made: no more, no fewer';
+    for %r<units>.list -> %unit {
+        my $commit = %unit<attempts>[*-1]<commit>;
+        is git-in($ws, 'show', '--name-only', '--format=', $commit).trim, "%unit<id>.txt", "%unit<id>: its commit holds its own file";
+        is git-in($ws, 'log', '-1', '--format=%s', $commit).trim, %unit<request>, "%unit<id>: under what it was asked";
+        like git-in($ws, 'log', '-1', '--format=%b', $commit), /{ $team.receipt-of(%unit)<receiptDigest> }/,
+            "%unit<id>: and it names the receipt of its run";
+    }
+    is git-in($ws, 'status', '--porcelain').trim, '?? in-progress.txt', 'a person\'s work in progress is as they left it, uncommitted';
+    is git-in($ws, 'branch', '--show-current').trim, 'main', 'no other branch was moved to';
+    is git-in($remote, 'rev-parse', 'main').trim, $start, 'and nothing was pushed';
+}
+
+subtest 'work in a file that held a person\'s own work is never committed' => {
+    my $ws = a-workspace();
+    my $start = git-in($ws, 'rev-parse', 'HEAD').trim;
+    temp %*ENV<FAKE_CLAUDE_UNITS> = a-plan-of(
+        %( id => 'alpha', agent => 'writer', request => 'stand-in-writes:in-progress.txt=alpha' ),
+        %( id => 'beta', agent => 'writer', request => 'stand-in-writes:beta.txt=beta' ));
+    my %r = $team.orchestrate-in($ws, 'write into a file a person is working on');
+    is %r<status>, 'completed', 'completed' or diag %r<summary>;
+    my %alpha = %r<units>.first({ .<id> eq 'alpha' });
+    my %beta = %r<units>.first({ .<id> eq 'beta' });
+    nok %alpha<attempts>[*-1]<commit>, 'no commit is made of it';
+    like %alpha<attempts>[*-1]<notCommitted> // '', /'in-progress.txt'/, 'and the receipt says why, naming the file';
+    is $ws.add('in-progress.txt').slurp.trim, 'alpha', 'the work is in the file';
+    ok %beta<attempts>[*-1]<commit>, 'the unit beside it is committed as usual';
+    is git-in($ws, 'rev-list', '--count', "$start..HEAD").trim, '1', 'one commit in all';
+    is git-in($ws, 'status', '--porcelain').trim, '?? in-progress.txt', 'and the person\'s file is still theirs to commit';
+}
+
+subtest 'work done again alone is committed too: one version, in one commit' => {
+    my $ws = a-workspace();
+    my $start = git-in($ws, 'rev-parse', 'HEAD').trim;
+    temp %*ENV<FAKE_CLAUDE_UNITS> = a-plan-of(
+        %( id => 'first', agent => 'writer', request => 'stand-in-writes:shared.txt=first' ),
+        %( id => 'second', agent => 'writer', request => 'stand-in-writes:shared.txt=second' ));
+    my %r = $team.orchestrate-in($ws, 'write one file twice');
+    is %r<status>, 'completed', 'completed' or diag %r<summary>;
+    ok %r<units>.map({ .<attempts>[*-1]<commit> // '' }).all ne '', 'each unit ends with a commit' or diag %r<units>.raku;
+    is git-in($ws, 'rev-list', '--count', "$start..HEAD").trim, '2', 'two commits, one after the other';
+    is git-in($ws, 'status', '--porcelain').trim, '?? in-progress.txt', 'and nothing left over for a person to sort out';
+}
+
+done-testing;

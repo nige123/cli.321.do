@@ -9,14 +9,18 @@ calling program will notice. Why a choice was made is in
 
 ### Added
 
+- The finished work of each unit of an orchestration is a commit of its
+  own: the files that unit changed, on the branch that is checked out,
+  in your own name. Your work in progress is never committed, the
+  repository's hooks run and decide, and nothing is pushed. The
+  orchestration's receipt names each commit, or says why none was made.
 - Units that write work at once. When an agent that delegates divides
   work, each unit that will write a git workspace works in a copy of it,
-  begun as the workspace stands. 321 brings what each changed into the
-  workspace when it ends, as edits nobody has committed: nothing is
-  committed and the index is not touched. Work that no longer fits what
-  is there is done again alone, by its agent, so no person is left a
-  mess of changes to sort out. A workspace git does not keep is worked
-  in turn, as before.
+  begun as the workspace stands, and 321 brings what each changed into
+  the workspace when it ends. Work that no longer fits what is there is
+  done again alone, by its agent, so no person is left a mess of changes
+  to sort out. A workspace git does not keep is worked in turn, as
+  before.
 - A run tries to finish its own work before it asks a person. When the
   agent says it is done and a check 321 ran itself fails, the work goes
   back to the agent with what the check said, at most twice and only
@@ -46,6 +50,11 @@ calling program will notice. Why a choice was made is in
 
 ### Changed
 
+- The promise `never-commits-or-lands` is now `never-pushes`. The agent
+  in a run still never commits. 321 may land the finished work of its
+  runs in your workspace and commit it there, and only that work. It
+  never pushes, never changes a commit that was there, and never skips
+  the repository's own checks on a commit.
 - Inside, a run's session is modelled as the things a run keeps: its
   receipt, grants, budget, placement, governance, pinned skills, given
   resources, checks and attempts are each an object that owns its state,

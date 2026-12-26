@@ -795,6 +795,16 @@ my %in-english =
     'run.resources.git-said-nothing' =>
         'it said nothing',
 
+    # ---- a commit of finished work
+
+    # git, or a check it ran, refused a commit and printed nothing.
+    'run.commit.git-said-nothing' =>
+        'git refused it and said nothing',
+
+    # A commit was asked for of work that changed no file.
+    'run.commit.the-work-changed-no-file' =>
+        'the work changed no file',
+
     # ---- a copy of a workspace for one run among several
 
     # git could not write down the workspace's files as they are now.

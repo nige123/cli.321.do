@@ -10,13 +10,14 @@ use Do321::Words;
 # brought into the workspace as edits nobody has committed: exactly what
 # would be there had the run worked in the workspace itself.
 #
-# Nothing is committed, in the copy or in the workspace, and the
-# workspace's own index is never touched.  Git keeps the trees that are
-# compared; they are named by no branch and it clears them away in time.
+# Nothing is committed here, in the copy or in the workspace, and the
+# workspace's own index is never touched: whoever brings the work in
+# decides what becomes of it.  Git keeps the trees that are compared;
+# they are named by no branch and it clears them away in time.
 
 #| Run git in a directory.  Returns (whether it succeeded, what it printed).
 my sub git(Str $dir, *@args, :%with --> List) {
-    my %env = %with ?? %( |%*ENV, |%with ) !! %*ENV;
+    my %env = |environment-for-git(), |%with;
     my $p = try run 'git', '-C', $dir, |@args, :out, :err, :env(%env);
     return (False, '') if $! or not $p.defined;
     my $printed = $p.out.slurp(:close);
@@ -55,6 +56,7 @@ class WorkspaceCopy is export {
     has Str $.path;         #= where the copy is
     has Str $.base;         #= the commit the workspace stood on
     has Str $.began-as;     #= the tree the copy began as
+    has @.files-brought-in; #= the files whose changes went into the workspace
 
     #| A copy of a workspace as it stands now.  Returns (the copy,
     #| nothing) or (nothing, why none could be made).
@@ -110,25 +112,29 @@ class WorkspaceCopy is export {
         my $ended-as = tree-as-it-stands($!path);
         return phrase('run.copy.cannot-say-what-it-changed') if $ended-as eq '';
         return '' if $ended-as eq $!began-as;
-        my ($compared, $) = git($!of, 'diff', '--binary', '--full-index', "--output=$patch", $!began-as, $ended-as);
+        my ($compared, $) = git($!of, 'diff', '--binary', '--full-index', '--no-renames', "--output=$patch",
+            $!began-as, $ended-as);
         return phrase('run.copy.cannot-say-what-it-changed') unless $compared;
         return '' if $patch.s == 0;
         my ($fits, $) = git($!of, 'apply', '--check', '--whitespace=nowarn', $patch.Str);
         return self!why-it-no-longer-fits($patch) unless $fits;
+        my @files = self!files-in($patch);
         my ($applied, $) = git($!of, 'apply', '--whitespace=nowarn', $patch.Str);
-        $applied ?? '' !! self!why-it-no-longer-fits($patch);
+        return self!why-it-no-longer-fits($patch) unless $applied;
+        @!files-brought-in = @files;
+        '';
     }
 
     #| Why a patch cannot go in: the files it touches that have moved on.
     method !why-it-no-longer-fits(IO::Path $patch --> Str) {
-        phrase('run.copy.it-no-longer-fits', files => self!files-in($patch).join(', '));
+        phrase('run.copy.it-no-longer-fits', files => self!files-in($patch).head(8).join(', '));
     }
 
-    #| The files a patch touches, as git names them, a handful at most.
+    #| The files a patch touches, as git names them.
     method !files-in(IO::Path $patch --> List) {
         my ($listed, $names) = git($!of, 'apply', '--numstat', '-z', $patch.Str);
         return () unless $listed;
-        $names.split("\0").map({ .split("\t")[2] // '' }).grep(* ne '').head(8).List;
+        $names.split("\0").map({ .split("\t")[2] // '' }).grep(* ne '').List;
     }
 
     #| Remove the copy.  What was changed in it and not brought in goes with it.

@@ -135,14 +135,6 @@ sub controller-timeout(Str $point --> Int) is export {
     $point eq POINT-CHANGE || $point eq POINT-VERIFY ?? 900 !! 30;
 }
 
-#| The command that puts a time limit on another, or an empty list where
-#| this system has none: `timeout` where it exists, else Perl's alarm.
-sub time-limited(Int $seconds --> List) {
-    with on-path('timeout') { return (.Str, $seconds.Str) }
-    with on-path('perl')    { return (.Str, '-e', 'alarm shift; exec @ARGV or exit 127', $seconds.Str) }
-    ();
-}
-
 #| Run a command in a directory under a time limit.  Returns (exit code,
 #| stdout, stderr, why): why is '' when the command ran to its own end, and
 #| otherwise says how it did not (could not start, timed out, was killed).

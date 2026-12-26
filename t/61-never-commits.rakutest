@@ -1,8 +1,10 @@
 # Copyright Nige Ltd. Author: Nigel Hamilton.
-# Holds never-commits-or-lands.cli.321.do: a run changes files in the
-# caller's workspace and the runtime commits nothing, moves no branch and
-# stages nothing.  The receipt says what the work left changed, as it
-# was when the run ended.  No model is involved here.
+# Holds never-pushes.cli.321.do, for one run: the agent in a run changes
+# files in the caller's workspace and commits nothing, moves no branch,
+# stages nothing and adds no remote to push to.  The receipt says what
+# the work left changed, as it was when the run ended.  No model is
+# involved here.  What the runtime may commit of finished work is held
+# by t/103-commits-finished-work.rakutest.
 use lib $?FILE.IO.parent.add('lib').Str;
 use Test;
 use Do321Test;

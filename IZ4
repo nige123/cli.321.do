@@ -101,15 +101,19 @@ PROMISE work-package-immutable.cli.321.do
   CHANGES REQUIRE signed human approval for the exact change
   CHECKED WITH    linked tests; failures block commit
 
-PROMISE never-commits-or-lands.cli.321.do
+PROMISE never-pushes.cli.321.do
 
   WHEN      a run works in a caller-owned workspace and reports its outcome
-  ALWAYS    The runtime edits a caller-owned workspace and never commits, pushes
-            or lands. The receipt describes the runtime outcome at the moment it
-            ends, and a later commit is the caller's evidence linked by receipt
-            digest.
-  PROTECTS  the caller's control over what is committed, pushed or landed in
-            their name
+  ALWAYS    The agent in a run edits a caller-owned workspace and never commits.
+            The runtime may land the finished work of its runs in that
+            workspace and commit it there, and only that work: never the
+            caller's own work in progress. It never pushes, never changes or
+            removes a commit that was already there, and never skips the
+            repository's own checks on a commit. A receipt describes the runtime
+            outcome at the moment it ends and names each commit the runtime
+            made.
+  PROTECTS  the caller's control over what leaves their machine in their name,
+            and their power to undo what was landed or committed for them
 
   CHANGES REQUIRE signed human approval for the exact change
   CHECKED WITH    linked tests; failures block commit

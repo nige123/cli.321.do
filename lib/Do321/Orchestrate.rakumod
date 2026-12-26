@@ -28,6 +28,8 @@ use Do321::Run::Dir;
 use Do321::Run::Host;
 use Do321::Run::Host::Stopping;
 use Do321::Run::WorkspaceCopy;
+use Do321::Run::CommitOfWork;
+use Do321::Run::Resources;
 use Do321::Learn;
 use Do321::Operations;
 use Do321::Clock;
@@ -485,9 +487,10 @@ my class Hosting {
     }
 
     #| A run that found nothing to change has done what it was asked, a
-    #| review most of all.
+    #| review most of all.  What it did change is committed.
     method !is-done(%u) {
         my %s := %!st<units>{%u<id>};
+        self!commit-what-it-finished(%u);
         %s<status> = U-DONE;
         self.make-note(phrase('orchestrate.the-unit-is-done',
             id => %u<id>, agent => %u<agent>,
@@ -551,14 +554,71 @@ my class Hosting {
         my %s := %!st<units>{%u<id>};
         my $copy = self!copy-of(%s);
         return '' without $copy;
+        my @held-work = changed-in($copy.of);
         my $why-not = $copy.bring-in;
         if $why-not eq '' {
+            %s<attempts>[*-1]<toCommit> = work-to-commit($copy.of, $copy.files-brought-in, @held-work);
             $copy.drop;
             return '';
         }
         %s<attempts>[*-1]<notBroughtIn> = $why-not;
         self.make-note(phrase('orchestrate.the-work-of-a-unit-does-not-fit', id => %u<id>, why => $why-not));
         $why-not;
+    }
+
+    # ---- the finished work of a unit is one commit
+
+    #| The finished work of a unit becomes one commit in the workspace:
+    #| the files it changed, in the caller's name, for the caller to undo
+    #| if they wish.  Where no commit is made, the work stays in the files
+    #| and the attempt says why.
+    method !commit-what-it-finished(%u) {
+        my %attempt := %!st<units>{%u<id>}<attempts>[*-1];
+        my %work = (%attempt<toCommit>:delete) // self!what-it-changed-in-the-workspace-itself(%attempt);
+        return unless %work<files>;
+        return self!leave-it-uncommitted(%u, phrase('orchestrate.it-changed-files-that-held-work',
+            files => %work<heldWork>.head(8).join(', '))) if %work<heldWork>;
+        my ($commit, $why-not) = CommitOfWork.new(
+            workspace => %work<workspace>,
+            files     => %work<files>,
+            subject   => subject-of(%u),
+            body      => self!where-its-commit-came-from(%u, %attempt),
+        ).make;
+        return self!leave-it-uncommitted(%u, $why-not) with $why-not;
+        %attempt<commit> = $commit;
+        self.make-note(phrase('orchestrate.the-work-of-a-unit-is-committed',
+            id     => %u<id>,
+            commit => $commit.substr(0, 12)));
+    }
+
+    #| The body of a unit's commit: which unit it was, and the receipt of its run.
+    method !where-its-commit-came-from(%u, %attempt --> Str) {
+        phrase('orchestrate.where-a-commit-came-from',
+            id      => %u<id>,
+            agent   => %u<agent>,
+            receipt => (%attempt<receiptDigest> // ''));
+    }
+
+    #| What a unit that worked in the workspace itself changed there: the
+    #| files that differ now and held no work nobody had committed when it
+    #| started.  A file that did is left out: it is never committed.
+    method !what-it-changed-in-the-workspace-itself(%attempt --> Hash) {
+        my $workspace = (run-dir(%attempt<runId>, $!home).run<workspace> // '').Str;
+        return {} if $workspace eq '' or not $workspace.IO.add('.git').e;
+        my %held-work = @(%attempt<heldWork> // []).map({ $_ => True });
+        work-to-commit($workspace, changed-in($workspace).grep({ not %held-work{$_} }), ());
+    }
+
+    #| The files of the workspace that hold work nobody has committed, as
+    #| a unit is about to start.
+    method !work-held-in-the-workspace(--> List) {
+        my $workspace = (%!rec<workspace> // '').Str;
+        $workspace eq '' ?? () !! changed-in($workspace);
+    }
+
+    method !leave-it-uncommitted(%u, Str $why) {
+        %!st<units>{%u<id>}<attempts>[*-1]<notCommitted> = $why;
+        self.make-note(phrase('orchestrate.the-work-of-a-unit-is-left-uncommitted', id => %u<id>, :$why));
     }
 
     #| Work that was done beside other work and no longer fits is done
@@ -644,6 +704,7 @@ my class Hosting {
         my $share = %!st<authority><maxUsd>.defined ?? max(0, (%!st<authority><maxUsd> - $spent) / $left) !! Nil;
         my $tl = $!deadline == Inf ?? '' !! max(1, ($!deadline - now).Int) ~ 's';
         my $unit-step = ((%!st<unitSteps> // {}){%u<id>} // '');
+        my @held-work = self!work-held-in-the-workspace;
         my ($rd, $err) = launch-run(
             %u<agent>,
             request-for(%u, %!st, $!home, :on-steps($unit-step ne '')),
@@ -665,7 +726,8 @@ my class Hosting {
             return False;
         }
         my %copy = ($rd.run<isolation> // {}).Hash;
-        %s<attempts>.push(%( runId => $rd.id, startedAt => now-to-the-second(), |(%copy ?? (:%copy) !! ()) ));
+        my %where-it-works = %copy ?? (:%copy) !! (heldWork => [ |@held-work ]);
+        %s<attempts>.push(%( runId => $rd.id, startedAt => now-to-the-second(), |%where-it-works ));
         %s<status> = U-RUNNING;
         self.make-note(phrase('orchestrate.the-unit-started', id => %u<id>, agent => %u<agent>));
         True;
@@ -705,6 +767,24 @@ sub load-resolved-manifest(Str $id --> Hash) {
     return {} without $cfg;
     my $a = try load-resolved($cfg.resolve($id));
     $a.defined ?? $a.manifest !! {};
+}
+
+#| The work of a unit that may be committed: the files it changed, but
+#| for 321's own records under .321, and which of them held work nobody
+#| had committed before it (such a file is never committed for anyone).
+my sub work-to-commit(Str $workspace, @changed, @held-work --> Hash) {
+    my @files = @changed.grep({ not .starts-with('.321/') });
+    %(
+        workspace => $workspace,
+        files     => [ |@files ],
+        heldWork  => [ |@files.grep({ $_ eq any(@held-work) }) ],
+    );
+}
+
+#| The first line of what a unit was asked, as the subject of its commit.
+my sub subject-of(%u --> Str) {
+    my $asked = (%u<request> // '').Str.lines.first(*.trim ne '') // %u<id>.Str;
+    $asked.trim.chars > 72 ?? $asked.trim.substr(0, 71) ~ '…' !! $asked.trim;
 }
 
 #| Whether a run is at work now, writing in this workspace itself.
@@ -809,6 +889,8 @@ my class ReceiptBeingMade {
                 |(%rc<cost> ?? (cost => %rc<cost>) !! ()),
                 |(%rc<checks> ?? (checks => self!checks-as-shown(@(%rc<checks>))) !! ()),
                 |(%a<notBroughtIn> ?? (notBroughtIn => %a<notBroughtIn>) !! ()),
+                |(%a<commit> ?? (commit => %a<commit>) !! ()),
+                |(%a<notCommitted> ?? (notCommitted => %a<notCommitted>) !! ()),
             );
         });
         @att;

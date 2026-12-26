@@ -159,6 +159,7 @@
     "Do321::Skill::Installed": "lib/Do321/Skill/Installed.rakumod",
     "Do321::Skill::Needs": "lib/Do321/Skill/Needs.rakumod",
     "Do321::Skill::Shelf": "lib/Do321/Skill/Shelf.rakumod",
+    "Do321::Run::CommitOfWork": "lib/Do321/Run/CommitOfWork.rakumod",
     "Do321::Run::Resources": "lib/Do321/Run/Resources.rakumod",
     "Do321::Run::WorkspaceCopy": "lib/Do321/Run/WorkspaceCopy.rakumod",
     "Do321::Screen::Result": "lib/Do321/Screen/Result.rakumod",

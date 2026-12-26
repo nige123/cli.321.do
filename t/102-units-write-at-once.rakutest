@@ -2,15 +2,8 @@
 use Test;
 use lib 't/lib';
 use Do321Test;
-use Do321::JSON;
-use Do321::Protocol;
-use Do321::Trust::Digest;
-use Do321::Trust;
-use Do321::Run::Dir;
-use Do321::Run::Host;
-use Do321::Run::Host::Stopping;
+use Do321UnitsTest;
 use Do321::Run::WorkspaceCopy;
-use Do321::Orchestrate;
 use Do321::Operations;
 
 if $*KERNEL.name eq 'darwin' {
@@ -20,29 +13,10 @@ if $*KERNEL.name eq 'darwin' {
 
 # Units that write work at once, each in a copy of the workspace as it
 # stands, and what each changed is brought into the workspace when it
-# ends: nothing committed, the index untouched.  Work that no longer fits
-# is done again alone, so no person is left two versions to untangle.
+# ends.  Work that no longer fits is done again alone, so no person is
+# left two versions to untangle.  That each unit's finished work is then
+# a commit of its own is held by t/103-commits-finished-work.rakutest.
 # Against the stand-in harness: no model is called.
-
-sub git(IO::Path $dir, *@args --> Str) {
-    my $p = run 'git', '-C', $dir.Str, |@args, :out, :err;
-    my $out = $p.out.slurp(:close);
-    $p.err.slurp(:close);
-    $out;
-}
-
-#| A workspace git keeps: one commit, and work in progress nobody has added.
-sub a-workspace(--> IO::Path) {
-    my $ws = temp-dir();
-    git($ws, 'init', '-q', '.');
-    git($ws, 'config', 'user.email', 'person@example.test');
-    git($ws, 'config', 'user.name', 'A Person');
-    $ws.add('notes.txt').spurt((1..10).map({ "line $_\n" }).join);
-    git($ws, 'add', '-A');
-    git($ws, 'commit', '-qm', 'the start');
-    $ws.add('in-progress.txt').spurt("a person's work in progress\n");
-    $ws;
-}
 
 subtest 'a copy starts as the workspace stands, and what changed in it comes back' => {
     my $ws = a-workspace();
@@ -51,7 +25,7 @@ subtest 'a copy starts as the workspace stands, and what changed in it comes bac
     my ($two, $why-two) = WorkspaceCopy.made-of($ws.Str, $home);
     ok $one.defined && $two.defined, 'two copies of one workspace' or diag "$why-one $why-two";
     ok $one.path.IO.add('in-progress.txt').e, 'a copy has the work nobody committed';
-    my $before = git($ws, 'status', '--porcelain');
+    my $before = git-in($ws, 'status', '--porcelain');
 
     $one.path.IO.add('notes.txt').spurt($one.path.IO.add('notes.txt').slurp.subst('line 2', 'line two, by one'));
     $one.path.IO.add('made-by-one.txt').spurt("one\n");
@@ -64,8 +38,8 @@ subtest 'a copy starts as the workspace stands, and what changed in it comes bac
     is-deeply (@notes[1], @notes[8]), ('line two, by one', 'line nine, by two'), 'both changes are in the one file';
     ok $ws.add('made-by-one.txt').e, 'a file one made is there';
     nok $ws.add('in-progress.txt').e, 'a file two removed is gone';
-    is git($ws, 'log', '--oneline').lines.elems, 1, 'nothing was committed';
-    is git($ws, 'diff', '--cached', '--name-only'), '', 'and nothing was added to the index';
+    is git-in($ws, 'log', '--oneline').lines.elems, 1, 'nothing was committed';
+    is git-in($ws, 'diff', '--cached', '--name-only'), '', 'and nothing was added to the index';
 
     my ($three, $) = WorkspaceCopy.made-of($ws.Str, $home);
     $three.path.IO.add('notes.txt').spurt($three.path.IO.add('notes.txt').slurp.subst('line 5', 'five, by three'));
@@ -78,131 +52,75 @@ subtest 'a copy starts as the workspace stands, and what changed in it comes bac
 
     .drop for $one, $two, $three;
     nok $one.path.IO.e, 'a copy dropped is gone';
-    is git($ws, 'worktree', 'list').lines.elems, 1, 'and git knows of no worktree but the workspace';
+    is git-in($ws, 'worktree', 'list').lines.elems, 1, 'and git knows of no worktree but the workspace';
 }
 
 # ---- an orchestration whose units write
 
-my $home = temp-dir();
-$home.chmod(0o700);
-my $trust = $home.add('trust.json');
-
-#| An agent that must write: the helper, requiring repo.write.
-sub a-writer(--> IO::Path) {
-    my $dir = temp-dir().add('writer');
-    copy-tree(fixture('example.test/helper'), $dir);
-    my %m = parse-json($dir.add('agent.json').slurp);
-    %m<id> = 'example.test/writer';
-    %m<name> = 'writer';
-    %m<capabilities><required> = ['repo.read', 'repo.write'];
-    %m<capabilities><optional> = ['shell.run'];
-    $dir.add('agent.json').spurt(encode-json(%m));
-    $dir.add('DIGEST').spurt(compute($dir)[0] ~ "\n");
-    $dir;
-}
-
-my %pkgs = writer => a-writer(), planner => fixture('example.test/planner');
-$trust.spurt(encode-json({ schema => SCHEMA-TRUST-CONFIG,
-    publishers => { 'example.test' => { packages => %( %pkgs.map({ .key => %( path => .value.Str,
-        version => (.key eq 'writer' ?? '1.2.0' !! '0.1.0'), digest => compute(.value)[0], trust => LEVEL-DEVELOPMENT ) }) ) } },
-    aliases => { writer => 'example.test/writer', planner => 'example.test/planner' } }));
-my %env = DO_321_HOME => $home.Str, DO_321_TRUST => $trust.Str,
-    DO_321_CLAUDE_BINARY => fake-claude().Str, FAKE_CLAUDE_WRITE_NAMED => '1',
-    DO_321_IZ4 => '/nonexistent/iz4', DP_BIN => '', DP_EXECUTE => '', DO_321_BRIEF => '';
-%*ENV{.key} = .value for %env;
-
-sub wait-for(&cond, Num $secs = 180e0 --> Bool) {
-    my $end = now + $secs;
-    while now < $end { return True if cond(); sleep 0.2 }
-    False;
-}
-my @orchs;
-END { for @orchs -> $o { try request-orchestration-stop($o); for all-runs($home) -> $r { try force-stop($r) if liveness($r)<phase> ne 'ended' } } }
-
-#| The plan the stand-in planner answers with.
-sub units(**@u) { encode-json([ @u ]) }
-
-#| Run the plan in a workspace to its end; the orchestration's receipt.
-sub orchestrate-in(IO::Path $ws, Str $objective, Str :$step = '' --> Hash) {
-    my @cmd = %*ENV<DO_321_MC_TEST_BIN> ?? (%*ENV<DO_321_MC_TEST_BIN>,)
-        !! ($*EXECUTABLE.Str, '-I', repo-root().add('lib').Str, repo-root().add('bin/321').Str);
-    my @on-a-step = $step ne '' ?? ('--step', $step) !! ();
-    my $p = run |@cmd, '--brief', |@on-a-step, 'planner', $objective, :out, :err, :cwd($ws.Str);
-    my ($out, $err) = $p.out.slurp(:close), $p.err.slurp(:close);
-    is $p.exitcode, 0, "started: $objective" or diag $err;
-    my ($o) = find-orchestration($out.split("\t")[0], $home);
-    @orchs.push($o);
-    ok wait-for({ $o.receipt-file.e }), 'it ends' or diag $o.log-file.slurp;
-    $o.receipt;
-}
-
-#| The record of the run a unit's attempt was.
-sub run-of(%unit, Int $attempt = 0 --> Hash) { run-dir(%unit<attempts>[$attempt]<runId>, $home).run }
+my $team = WritingTeam.new.is-set-up;
+END { $team.stop-everything }
 
 subtest 'two units that write work at once, and both sets of changes end in the workspace' => {
     my $ws = a-workspace();
-    temp %*ENV<FAKE_CLAUDE_UNITS> = units(
+    temp %*ENV<FAKE_CLAUDE_UNITS> = a-plan-of(
         %( id => 'alpha', agent => 'writer', request => 'stand-in-writes:alpha.txt=alpha' ),
         %( id => 'beta', agent => 'writer', request => 'stand-in-writes:beta.txt=beta' ));
-    my %r = orchestrate-in($ws, 'write two files');
+    my %r = $team.orchestrate-in($ws, 'write two files');
     is %r<status>, 'completed', 'completed' or diag %r<summary>;
     is %r<units>.map(*<status>).join(','), 'done,done', 'both units done';
     is %r<units>.map(*<attempts>.elems).join(','), '1,1', 'each in one go';
-    my @records = %r<units>.map({ run-of($_) });
+    my @records = %r<units>.map({ $team.run-of($_) });
     ok @records.map({ (.<isolation> // {})<beganAs> // '' }).all ne '', 'each worked in a copy of the workspace';
     isnt @records[0]<workspace>, @records[1]<workspace>, 'a copy of its own';
     nok @records.first({ .<queue><workspace> }), 'so neither waited its turn for the workspace';
     is $ws.add('alpha.txt').slurp.trim, 'alpha', 'what the first wrote is in the workspace';
     is $ws.add('beta.txt').slurp.trim, 'beta', 'and what the second wrote';
-    ok $ws.add('in-progress.txt').e, 'beside the work that was in progress there';
-    is git($ws, 'log', '--oneline').lines.elems, 1, 'nothing was committed';
-    is git($ws, 'diff', '--cached', '--name-only'), '', 'nothing was added to the index';
-    is git($ws, 'worktree', 'list').lines.elems, 1, 'and the copies are gone';
+    is git-in($ws, 'status', '--porcelain').trim, '?? in-progress.txt', 'beside the work that was in progress there, left as it was';
+    is git-in($ws, 'worktree', 'list').lines.elems, 1, 'and the copies are gone';
 }
 
 subtest 'work that no longer fits is done again alone, not left for a person' => {
     my $ws = a-workspace();
-    temp %*ENV<FAKE_CLAUDE_UNITS> = units(
+    temp %*ENV<FAKE_CLAUDE_UNITS> = a-plan-of(
         %( id => 'first', agent => 'writer', request => 'stand-in-writes:shared.txt=first' ),
         %( id => 'second', agent => 'writer', request => 'stand-in-writes:shared.txt=second' ));
-    my %r = orchestrate-in($ws, 'write one file twice');
+    my %r = $team.orchestrate-in($ws, 'write one file twice');
     is %r<status>, 'completed', 'completed' or diag %r<summary>;
     is %r<units>.map(*<status>).join(','), 'done,done', 'both units done';
     my %again = %r<units>.first({ .<attempts>.elems == 2 }) // {};
     ok %again, 'one of them went twice' or diag %r<units>.raku;
     like %again<attempts>[0]<notBroughtIn> // '', /'shared.txt'/, 'its first go says what did not fit';
-    nok (run-of(%again, 1)<isolation> // {})<beganAs>, 'its second go was in the workspace itself';
+    nok ($team.run-of(%again, 1)<isolation> // {})<beganAs>, 'its second go was in the workspace itself';
     is $ws.add('shared.txt').slurp.trim, %again<id>, 'and the file holds what it wrote there: one version, whole';
-    is git($ws, 'status', '--porcelain').lines.sort.join(' '), '?? in-progress.txt ?? shared.txt',
-        'the workspace holds the work and nothing else';
-    is git($ws, 'worktree', 'list').lines.elems, 1, 'and no copy is left behind';
+    is git-in($ws, 'status', '--porcelain').trim, '?? in-progress.txt', 'nothing is left over but the work that was in progress';
+    is git-in($ws, 'worktree', 'list').lines.elems, 1, 'and no copy is left behind';
 }
 
 subtest 'units that write on a step leave their reports in the repository itself' => {
     my $ws = a-workspace();
     new-operation($ws.Str, 'suite', :title('two files'));
     new-step($ws.Str, 'suite', 'write two files');
-    temp %*ENV<FAKE_CLAUDE_UNITS> = units(
+    temp %*ENV<FAKE_CLAUDE_UNITS> = a-plan-of(
         %( id => 'alpha', agent => 'writer', request => 'stand-in-writes:alpha.txt=alpha' ),
         %( id => 'beta', agent => 'writer', request => 'stand-in-writes:beta.txt=beta' ));
-    my %r = orchestrate-in($ws, 'write two files', step => 'suite/1');
+    my %r = $team.orchestrate-in($ws, 'write two files', step => 'suite/1');
     is %r<status>, 'completed', 'completed' or diag %r<summary>;
     is %r<units>.map(*<attempts>.elems).join(','), '1,1', 'each in one go: their reports are files of their own';
-    ok %r<units>.map({ (run-of($_)<isolation> // {})<beganAs> // '' }).all ne '', 'each worked in a copy';
+    ok %r<units>.map({ ($team.run-of($_)<isolation> // {})<beganAs> // '' }).all ne '', 'each worked in a copy';
     is (reports($ws.Str, 'suite', 2).elems, reports($ws.Str, 'suite', 3).elems).join(','), '1,1',
         'each unit\'s report is on its step, in the workspace';
     ok $ws.add('alpha.txt').e && $ws.add('beta.txt').e, 'beside what each wrote';
-    is git($ws, 'worktree', 'list').lines.elems, 1, 'and the copies are gone';
+    is git-in($ws, 'worktree', 'list').lines.elems, 1, 'and the copies are gone';
 }
 
 subtest 'in a workspace git does not keep, units that write take turns as before' => {
     my $ws = temp-dir();
-    temp %*ENV<FAKE_CLAUDE_UNITS> = units(
+    temp %*ENV<FAKE_CLAUDE_UNITS> = a-plan-of(
         %( id => 'alpha', agent => 'writer', request => 'stand-in-writes:alpha.txt=alpha' ),
         %( id => 'beta', agent => 'writer', request => 'stand-in-writes:beta.txt=beta' ));
-    my %r = orchestrate-in($ws, 'write two files where there is no git');
+    my %r = $team.orchestrate-in($ws, 'write two files where there is no git');
     is %r<status>, 'completed', 'completed' or diag %r<summary>;
-    my @records = %r<units>.map({ run-of($_) });
+    my @records = %r<units>.map({ $team.run-of($_) });
     nok @records.first({ .<isolation> }), 'neither had a copy';
     ok @records.map({ so .<queue><workspace> }).all, 'each waited its turn for the workspace';
     is ($ws.add('alpha.txt').slurp.trim, $ws.add('beta.txt').slurp.trim).join(' '), 'alpha beta', 'and both wrote there';

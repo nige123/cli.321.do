@@ -41,8 +41,8 @@ use Do321::Run::Session::Deliveries;
 use Do321::Run::Session::Attempts;
 use Do321::Words;
 
-#| Changed and untracked paths in a git workspace.  Read-only; the
-#| runtime never commits.
+#| Changed and untracked paths in a git workspace.  Read-only; a run
+#| never commits.
 my sub git-changed-files(Str $workspace --> List) {
     my $p = try run 'git', '-C', $workspace, 'status', '--porcelain', '--untracked-files=all', :out, :err;
     return () if $! or not $p.defined;

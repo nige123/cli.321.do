@@ -189,6 +189,22 @@ my %in-english =
     'orchestrate.the-unit-is-done-again-alone' =>
         '{id} is done again alone, in the workspace itself, on what is there now',
 
+    # A note: the finished work of a unit was committed in the workspace.
+    'orchestrate.the-work-of-a-unit-is-committed' =>
+        '{id}: its work is commit {commit}',
+
+    # A note: the finished work of a unit is in the files and no commit was made of it.
+    'orchestrate.the-work-of-a-unit-is-left-uncommitted' =>
+        '{id}: its work is in the files and not committed: {why}',
+
+    # Why no commit was made: a commit of those files would take a person's own work with it.
+    'orchestrate.it-changed-files-that-held-work' =>
+        'it changed files that already held work nobody had committed ({files})',
+
+    # The body of a unit's commit: which unit it was, and the receipt that describes the run.
+    'orchestrate.where-a-commit-came-from' =>
+        "\{agent\}: unit \{id\} of a 321 orchestration.\nReceipt: \{receipt\}",
+
     # Why a unit failed, where what it changed could not be brought in: where that work is.
     'orchestrate.what-it-changed-is-kept-in' =>
         'what it changed is kept in {copy}, not in the workspace: {why}',

@@ -30,9 +30,10 @@ the opposite of what was asked.
    and the copy is removed. That is what the workspace would hold had the
    unit worked there. It happens however the run ended, since a run that
    failed part way always left its part in the workspace.
-3. **Nothing is committed.** Not in the copy, not in the workspace, and
-   the workspace's own index is not touched. `never-commits-or-lands`
-   stands as it is: committing stays the caller's.
+3. **Bringing work in commits nothing.** Not in the copy, not in the
+   workspace, and the workspace's own index is not touched by it. (Since
+   0022 the finished work of a unit is then committed, as a step of its
+   own.)
 4. **All of it or none of it.** A unit's changes go in whole or not at
    all. Two units that changed different files, or different parts of one
    file, both go in. Where the workspace moved on in the very lines a
