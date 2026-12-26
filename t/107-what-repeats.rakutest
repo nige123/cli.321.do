@@ -1,0 +1,180 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Learn;
+use Do321::Learn::Outcomes;
+use Do321::Learn::Repeats;
+
+# What keeps being done again in a repository, from what its runs
+# already recorded: the same thing looked up, the same question asked,
+# the same correction given.  It counts only what was seen and says what
+# was not; it stays in the repository it is about; and it changes
+# nothing a run is told.  Runs are written by hand: no model is asked.
+
+my $home = temp-dir();
+$home.chmod(0o700);
+
+sub git(IO::Path $dir, *@a) {
+    my $p = run 'git', '-C', $dir.Str, |@a, :out, :err;
+    $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    $p.exitcode;
+}
+
+sub repo(--> List) {
+    my $d = temp-dir();
+    git($d, |$_) for (<init -q>, <config user.email t@example.test>, <config user.name t>);
+    ($d, place-of($d.Str));
+}
+
+my ($shop-dir, $shop) = repo();
+my ($client-dir, $client) = repo();
+constant SHOP-MARKER   = 'CONFIDENTIAL-SHOP-7Q2';
+constant CLIENT-MARKER = 'CONFIDENTIAL-CLIENT-9X4';
+
+my $event = 0;
+
+#| A run as it is found afterwards: its receipt and its events, and the
+#| place noted for it.  Each tool call is (tool, target); a call given
+#| twice was delivered twice.
+sub a-run(Str $id, Str :$place = $shop, Str :$harness = 'claude_code', Str :$step = '', :@calls,
+          Str :$asked = '', :@delivered-twice) {
+    my $dir = $home.add('runs').add($id);
+    $dir.mkdir;
+    $dir.add('receipt.json').spurt(encode-json({
+        runId   => $id,
+        agent   => { id => '321.do/b1ll' },
+        harness => { adapter => $harness },
+        status  => ($asked ne '' ?? 'blocked' !! 'completed'),
+        |($asked ne '' ?? (blockedOn => $asked) !! ()),
+        |($step ne '' ?? (dossier => { step => $step, digest => 'sha256:0' }) !! ()),
+    }));
+    my @lines;
+    for |@calls, |@delivered-twice -> ($tool, $target) {
+        my %line = eventId => 'E' ~ ++$event, runId => $id, attempt => 1, seq => $event, kind => 'tool_call',
+                   payload => { :$tool, :$target };
+        @lines.push(encode-json(%line));
+        @lines.push(encode-json(%line)) if ($tool, $target) eqv any(@delivered-twice);
+    }
+    $dir.add('events.jsonl').spurt(@lines.map({ "$_\n" }).join);
+    record-applied($home, $id, agent => '321.do/b1ll', :$place, :$harness);
+}
+
+sub repeats(Str $place = $shop, *%more --> RepeatsInAPlace) { RepeatsInAPlace.new(:$home, :$place, |%more) }
+
+# ---- the shop: four steps of one operation each look up the API notes
+a-run('S1', step => 'local/operation/checkout/1', calls => [('Read', "docs/api-{SHOP-MARKER}.md"), ('Bash', 'prove t')]);
+a-run('S2', step => 'local/operation/returns/1', calls => [('Read', "docs/api-{SHOP-MARKER}.md"), ('Read', 'lib/Cart.pm')]);
+a-run('S3', step => 'local/operation/labels/1', delivered-twice => [('Read', "docs/api-{SHOP-MARKER}.md"),]);
+# the same operation again: one piece of work, however many runs
+a-run('S4', step => 'local/operation/labels/2', calls => [('Read', "docs/api-{SHOP-MARKER}.md"), ('Read', 'lib/Cart.pm')]);
+# a harness that shows no tool calls
+a-run('S5', harness => 'codex', step => 'local/operation/stock/1');
+a-run('S6', harness => 'codex', step => 'local/operation/prices/1');
+# one temporary file, written once and read once
+a-run('S7', calls => [('Write', '/tmp/handover.json'), ('Read', '/tmp/handover.json')]);
+# the client's work, with its own marker
+a-run("C$_", place => $client, calls => [('Read', "docs/{CLIENT-MARKER}.md"),]) for 1 .. 3;
+
+subtest 'the same thing looked up in three pieces of work is said, with what it rests on' => {
+    my @found = repeats().suggestions;
+    is @found.elems, 1, 'one thing repeats';
+    my %lookup = @found[0];
+    is (%lookup<signal>, %lookup<what>), ('looked-up-again', "docs/api-{SHOP-MARKER}.md"), 'the notes that were looked up again';
+    is (%lookup<piecesOfWork>, %lookup<runs>), (3, 4), 'in three pieces of work: two runs of one operation are one piece, and a call delivered twice is one call';
+    is %lookup<ofPiecesOfWork>, 4, 'of the four pieces of work whose runs showed their tools';
+    is-deeply %lookup<evidence>.List, <S1 S2 S3 S4>, 'with the runs behind it';
+    ok %lookup<heuristic>, 'and it says it is a heuristic';
+
+    nok @found.first({ .<what>.contains('handover') }), 'one temporary file, written and read once, is not said';
+    nok @found.first({ .<what> eq 'lib/Cart.pm' }), 'nor a file two runs of one operation both read';
+    is repeats(at-least => 2).suggestions.map(*<what>).sort, ("docs/api-{SHOP-MARKER}.md", 'lib/Cart.pm'),
+        'the line is the caller\'s to move: at two, a file two operations read is said too';
+    is repeats(at-least => 5).suggestions.elems, 0, 'and at five, nothing is';
+}
+
+subtest 'what was not seen is said' => {
+    my %seen = repeats().coverage;
+    is (%seen<runs>, %seen<piecesOfWork>, %seen<runsShowingTools>), (7, 6, 5), 'the runs, the pieces of work and the runs that showed their tools';
+    is-deeply %seen<runsShowingNoTools>, { codex => 2 }, 'a harness that showed no tool calls is named, with how many runs';
+    is-deeply %seen<notRecorded>.List, <compaction a-file-handed-between-agents>, 'and what no run records is said to be unrecorded';
+}
+
+subtest 'the same question, and the same correction, in three pieces of work' => {
+    my ($d, $place) = repo();
+    for 1 .. 3 -> $n {
+        a-run("Q$n", :$place, asked => ($n == 2 ?? 'which revision is live?' !! 'Which revision is live'));
+        record-outcome($home, "Q$n", 'accepted', by => 'nige', steers => ['Run the label test first.']);
+    }
+    a-run('Q4', :$place, asked => 'May I delete the old labels?');
+    record-outcome($home, 'Q4', 'accepted', by => 'b1ll', steers => ['inline the styles'], judge => %( kind => 'self' ));
+    my %by-signal = repeats($place).suggestions.map({ .<signal> => $_ });
+    is %by-signal<asked-again><piecesOfWork>, 3, 'a question asked in three pieces of work repeats, however it was punctuated';
+    is %by-signal<corrected-again><what>, 'Run the label test first.', 'so does a correction a person gave three times, in their words';
+    is %by-signal.elems, 2, 'a question asked once does not, and what an agent said of its own run is not a correction';
+}
+
+subtest 'a suggestion can be put aside, and stays aside' => {
+    my ($d, $place) = repo();
+    a-run("D$_", :$place, calls => [('Read', 'docs/api.md'),]) for 1 .. 3;
+    my $id = repeats($place).suggestions[0]<id>;
+    is repeats($place).suggestions[0]<id>, $id, 'it has the same name every time it is asked';
+    repeats($place).dismiss($id, by => 'nige');
+    is repeats($place).suggestions.elems, 0, 'dismissed, it is not said again';
+    is repeats($place).suggestion($id)<what>, 'docs/api.md', 'and can still be looked at';
+    ok $d.add('.321/repeats/dismissed.json').f, 'what was dismissed is kept in the repository it is about';
+    is repeats($place).as-a-document<dismissed>.List, ($id,), 'and the document says so';
+}
+
+subtest 'it stays in the repository it is about, and changes nothing a run is told' => {
+    my %lesson = add-lesson($shop, 'check the printer path', %( agent => 'b1ll' ), %( from => 'person', by => 'nige' ));
+    my sub told(--> Str) { known-lines($shop, :agent<b1ll>)[0].join("\n") }
+    my $told-before = told();
+    my $lessons-before = lessons($shop).elems;
+
+    my $shop-says = encode-json(repeats($shop).as-a-document);
+    my $client-says = encode-json(repeats($client).as-a-document);
+    ok $shop-says.contains(SHOP-MARKER) && $client-says.contains(CLIENT-MARKER), 'each repository\'s report is of its own runs';
+    nok $shop-says.contains(CLIENT-MARKER), 'the shop\'s says nothing of the client\'s';
+    nok $client-says.contains(SHOP-MARKER), 'and the client\'s nothing of the shop\'s';
+    my $shop-id = repeats($shop).suggestions[0]<id>;
+    nok repeats($client).suggestion($shop-id).defined, 'a suggestion of one cannot be asked for in the other';
+
+    is told(), $told-before, 'what the next run is told is as it was';
+    is lessons($shop).elems, $lessons-before, 'and no lesson was added';
+
+    my @code = $*PROGRAM.parent.parent.add('lib/Do321/Learn/Repeats.rakumod').lines.grep({ not .trim.starts-with('#') });
+    nok @code.first({ $_ ~~ / 'shell' | 'Proc' | 'IO::Socket' | 'qx' | << 'run' \s+ <['"]> / }),
+        'the report starts no process and opens no socket';
+}
+
+subtest 'the command' => {
+    my sub value-repeats(*@words, IO::Path :$cwd = $shop-dir) {
+        x321('value', 'repeats', |@words, env => %( DO_321_HOME => $home.Str ), :$cwd);
+    }
+    my ($code, $out, $err) = value-repeats('--json');
+    is $code, 0, 'it answers' or diag $err;
+    my %doc = parse-json($out);
+    is (%doc<schema>, %doc<suggestions>.elems, %doc<atLeast>), ('321.repeats.v1', 1, 3), 'as a document, with the line it drew';
+    my $id = %doc<suggestions>[0]<id>;
+
+    ($code, $out, $err) = value-repeats();
+    ok $out.contains('1 thing keeps being done again') && $out.contains('looked up again') && $out.contains('codex')
+        && $out.contains('a heuristic'), 'on a screen it leads with the count, and says what was not seen' or diag $out ~ $err;
+    nok $out.contains(CLIENT-MARKER) || $err.contains(CLIENT-MARKER), 'with nothing of another repository in it';
+
+    ($code, $out, $err) = value-repeats('show', $id, '--brief');
+    is $out.lines, <S1 S2 S3 S4>, 'show gives the runs behind one';
+    ($code, $out, $err) = value-repeats('show', 'nosuchid');
+    ok $code == 64 && $err.contains('nosuchid') && !$err.contains(SHOP-MARKER), 'one that is not there is said, and nothing else';
+    ($code, $out, $err) = value-repeats('show', $id, cwd => $client-dir);
+    is $code, 64, 'and one of another repository is not there';
+    ($code, $out, $err) = value-repeats('dismiss', $id, '--brief');
+    is $out.chomp, "$id\tdismissed", 'dismiss puts it aside';
+    ($code, $out, $err) = value-repeats('--brief');
+    is $out, '', 'and it is not said again';
+}
+
+done-testing;

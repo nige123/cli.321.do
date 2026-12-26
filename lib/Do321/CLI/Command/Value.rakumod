@@ -330,6 +330,10 @@ my class ValueReport {
 #| is unknown.  Savings are an estimate against a stated baseline, and
 #| are withheld until there is enough accepted work to rest them on.
 sub cmd-value(Env $env, Global $g, @args --> Int) is export {
+    if (@args[0] // '') eq 'repeats' {
+        require Do321::CLI::Command::Value::Repeats <&cmd-value-repeats>;
+        return cmd-value-repeats($env, $g, @args[1 .. *]);
+    }
     my $asked = value-options($env, $g, @args);
     return $asked if $asked ~~ Int;
     my %o = $asked;

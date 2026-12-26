@@ -1403,6 +1403,26 @@ carries the path. A run with no place is in the total and in no place.
 `321 value --here` counts only the runs in the repository you are in,
 and is refused outside one.
 
+`321 value repeats` says what keeps being done again in the repository
+you are in, from what its runs already recorded: the same thing looked
+up (a reading, fetching or searching tool pointed at the same target),
+the same question a run stopped to ask, and the same correction a
+person gave. A piece of work is the operation a run's step belongs to,
+or the run where it acted on no step; a thing repeats when it was seen
+in three pieces of work (`--at-least N` says another: the line is a
+heuristic). The report says what it could not see: a harness whose runs
+show no tool calls, and what no run records (compaction, a file handed
+from one agent to another). Each finding names an experiment and
+changes nothing: no lesson, grant or tool is added and no run is told
+anything new. `321 value repeats show ID` gives the runs behind one and
+`dismiss ID` puts one aside (`.321/repeats/dismissed.json`). `--days N`
+sets how far back it looks (90). It reads this repository's runs and no
+other, asks no model and sends nothing anywhere. `--json` is
+`321.repeats.v1`: `coverage` (`runs`, `piecesOfWork`,
+`runsShowingTools`, `runsShowingNoTools` by harness, `notRecorded`) and
+`suggestions` (`id`, `signal`, `what`, `piecesOfWork`,
+`ofPiecesOfWork`, `runs`, `evidence`).
+
 Savings are an estimate and need a baseline the person states:
 `321 value baseline --minutes N --rate DOLLARS`, a person's time for one
 accepted run and what an hour of it is worth. The estimate is accepted

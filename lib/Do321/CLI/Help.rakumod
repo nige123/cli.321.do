@@ -131,8 +131,9 @@ sub topics(--> List) is export {
       '321 restart 3by', :shown('restart <run>')),
 
     t('value', LEARN, 'what the work cost, and what it saved',
-      ['321 value', '321 value --days N --agent NAME --here', '321 value baseline --minutes N --rate DOLLARS'],
-      'Money and tokens as each harness reported them, time, retries, and what people said of the results. A run that reported no cost is unknown, never free. Savings are an estimate against your own baseline: they count only accepted work, set everything spent against it, and are withheld until there is enough of it. --here counts this repository\'s runs. --json is all of it.',
+      ['321 value', '321 value --days N --agent NAME --here', '321 value baseline --minutes N --rate DOLLARS',
+       '321 value repeats [show ID | dismiss ID]'],
+      'Money and tokens as each harness reported them, time, retries, and what people said of the results. A run that reported no cost is unknown, never free. Savings are an estimate against your own baseline. repeats says what keeps being done again here. --here counts this repository\'s runs.',
       '321 value --days 30'),
     t('outcome', LEARN, 'say what came of a run',
       ['321 outcome <run> accepted|rejected|corrected [why...]', '  [--steer WORDS]... [--steered N] [--answered N]', '  [--cause WHAT] [--judge KIND] [--met|--unmet CONDITION]... [--rework WORDS]'],

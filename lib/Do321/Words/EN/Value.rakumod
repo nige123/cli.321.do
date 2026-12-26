@@ -289,6 +289,90 @@ my %in-english =
         one   => '{n} answer',
         other => '{n} answers',
     ),
+
+    # ==================== value.repeats ====================
+
+    # The summary beside the title of `value repeats`.
+    'value.repeats.so-many-keep-being-done-again' => %(
+        one   => '{n} thing keeps being done again in {place}',
+        other => '{n} things keep being done again in {place}',
+    ),
+
+    # The 'seen:' row: the runs the figures rest on.
+    'value.repeats.what-was-seen' =>
+        'runs: {runs}, pieces of work: {pieces}, over {days} days; runs that showed their tool calls: {showing}',
+
+    # The 'not seen:' row: runs of a harness that showed no tool calls.
+    'value.repeats.runs-showed-no-tools' =>
+        '{harness} showed no tool calls (runs: {runs}), so what was looked up there is unknown',
+
+    # The end of the 'not seen:' row: what no run records at all.
+    'value.repeats.what-no-run-records' =>
+        'no run records compaction, or a file handed from one agent to another',
+
+    # The 'mind:' row: how much a repeat is.
+    'value.repeats.a-heuristic' =>
+        'a heuristic: a thing repeats when it was seen in {at-least} pieces of work (--at-least N says another)',
+
+    # One thing that repeats, in a line: what, how widely, and what to try.
+    'value.repeats.one-in-a-line' =>
+        '{signal}: {what}, in {pieces} of {of} pieces of work. Try: {try}',
+
+    'value.repeats.looked-up-again' =>
+        'looked up again',
+
+    'value.repeats.asked-again' =>
+        'asked again',
+
+    'value.repeats.corrected-again' =>
+        'corrected again',
+
+    # What to try for each: an experiment for a person to choose, never a change made.
+    'value.repeats.try.name-it-in-the-dossier' =>
+        'name it where the work starts (a report the step\'s dossier recalls), and compare',
+
+    'value.repeats.try.keep-the-decision-where-it-is-found' =>
+        'record the decision in the operation, where need to know finds it, and see if it is asked again',
+
+    'value.repeats.try.offer-it-as-a-lesson' =>
+        'say it once as a lesson for the work it is for (321 lessons add --path FILES), and compare',
+
+    'value.repeats.nothing-repeats' =>
+        'Nothing was seen in {at-least} pieces of work or more.',
+
+    'value.repeats.see-what-the-work-cost' =>
+        'see what the work here cost',
+
+    'value.repeats.see-the-runs-behind-one' =>
+        'see the runs behind one',
+
+    # `value repeats show`: how widely it was seen.
+    'value.repeats.seen-in' =>
+        '{pieces} of {of} pieces of work (runs: {runs})',
+
+    'value.repeats.nothing-is-changed' =>
+        'this is a suggestion: no lesson, grant or tool was added, and no run is told anything new',
+
+    'value.repeats.read-one-of-the-runs' =>
+        'read one of the runs',
+
+    'value.repeats.see-what-repeats' =>
+        'see what repeats',
+
+    'value.repeats.not-a-repeats-word' =>
+        'repeats takes show ID or dismiss ID, not \'{word}\'',
+
+    'value.repeats.say-which-one' =>
+        'say which one, by its id',
+
+    'value.repeats.none-is-called' =>
+        'nothing that repeats here is called {id}',
+
+    'value.repeats.it-is-of-a-repository' =>
+        'What repeats is asked of a repository\'s runs',
+
+    'value.repeats.takes-a-number' =>
+        '--days and --at-least each take a number',
 ;
 
 #| The English catalogue of the part 'value': each key, and its words.

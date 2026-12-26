@@ -56,6 +56,11 @@ constant MOST-TIMES-SENT-BACK is export = 2;
 #| does not say: further off, and the two are not measuring the same thing.
 constant BASELINE-TOLERANCE is export = 0.1;
 
+#| A thing is said to keep being done again when it was seen in this
+#| many pieces of work: a heuristic, and `321 value repeats --at-least`
+#| says another.
+constant REPEATS-AT-LEAST is export = 3;
+
 #| A paired comparison says which way it went only where a split that
 #| lopsided would come up by chance less often than this (the sign
 #| test), and says no difference was seen only over this many pairs.

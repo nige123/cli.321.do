@@ -62,6 +62,7 @@ Keyed by what someone wants to change. Open the first file named.
 | `321 upgrade` | `lib/Do321/CLI/Upgrade.rakumod` | `t/48-upgrade.rakutest` | |
 | the benchmark | `lib/Do321/Bench.rakumod`, `lib/Do321/Bench/Terrain.rakumod`, `tools/bench.raku` | `t/53-bench.rakutest`, `t/90-terrain-bench.rakutest` | `bench/README.md` |
 | a paired comparison: one optional thing taken away | `lib/Do321/Bench/Compare.rakumod` (the pairs and what they say), `lib/Do321/Bench/StandIn.rakumod` (made-up tasks done by rule), `tools/bench.raku` (`compare`), `bench/compare/` (the tasks and their sets) | `t/106-bench-compare.rakutest` | `bench/README.md`, `docs/decisions/0025-a-paired-comparison.md`, `lib/Do321/Settings.rakumod` (the lines drawn) |
+| what keeps being done again in a repository | `lib/Do321/Learn/Repeats.rakumod` (what repeats, and what was not seen), `lib/Do321/CLI/Command/Value/Repeats.rakumod` (`321 value repeats`) | `t/107-what-repeats.rakutest` | `docs/reference.md`, `docs/decisions/0026-what-keeps-being-done-again.md`, `lib/Do321/Settings.rakumod` (the line drawn), `lib/Do321/CLI/Help.rakumod` |
 | what ships in a release | `META6.json` | `t/39-dist.rakutest` | `CHANGELOG.md` |
 
 ## Every module
@@ -128,6 +129,7 @@ One line each: the one idea it holds.
 | `lib/Do321/CLI/Command/Upgrade.rakumod` | 321 upgrade and completion |
 | `lib/Do321/CLI/Command/Upgrade/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Upgrade.rakumod` |
 | `lib/Do321/CLI/Command/Value.rakumod` | 321 value and 321 outcome |
+| `lib/Do321/CLI/Command/Value/Repeats.rakumod` | `321 value repeats`: what repeats here, the runs behind one, and putting one aside |
 | `lib/Do321/CLI/Command/Value/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Value.rakumod` |
 | `lib/Do321/CLI/Commands.rakumod` | the command registry: everything 321 can be asked |
 | `lib/Do321/CLI/Complete.rakumod` | what a shell offers when somebody presses TAB |
@@ -245,6 +247,7 @@ One line each: the one idea it holds.
 | `lib/Do321/Learn/Place.rakumod` | the place work is done in: the repository a directory is in |
 | `lib/Do321/Learn/Proposals.rakumod` | a lesson proposed from an outcome or a steer, put on trial, judged and kept or reverted |
 | `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
+| `lib/Do321/Learn/Repeats.rakumod` | what keeps being done again in a place: the same thing looked up, asked or corrected in piece after piece of work, and what was not seen |
 | `lib/Do321/Learn/Terms.rakumod` | the fixed terms of what is learnt: schemas, a lesson's states and label, what may be said of a run |
 | `lib/Do321/Learn/Told.rakumod` | what a run is told of what is known: which lessons, in what order, and where they may go |
 | `lib/Do321/Learn/WorkAsked.rakumod` | a piece of work as a lesson asks of it: who does it, its operation, its harness and the files it names |
@@ -405,6 +408,8 @@ One line each: the one idea it holds.
 | `lib/Do321/Words/Template.rakumod` | a sentence with named slots, and filling them |
 | `tools/bench` | the benchmark runner's command |
 | `tools/bench.raku` | the benchmark runner, and its spending ledger |
+| `tools/demo` | the local demonstration's command: a target, a refusal, a lesson retired, a paired comparison and what repeats, on stand-ins |
+| `tools/demo.raku` | the local demonstration, scene by scene |
 | `tools/harness-matrix` | prints the harness table `docs/harnesses.md` carries |
 | `tools/new-harness` | the files a new harness adapter starts from |
 | `tools/raku-land` | makes the package raku.land carries |

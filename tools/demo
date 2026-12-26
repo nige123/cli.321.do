@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# The local demonstration: work toward a target, a refusal, a lesson
+# retired, a paired comparison and a report of what repeats, each shown
+# as it happens.  Stand-ins throughout: no harness, no model, no money,
+# and nothing of yours is touched (it works in temporary directories).
+#   tools/demo
+set -eu
+cd "$(dirname "$0")/.."
+exec rakupp -Ilib -It/lib tools/demo.raku "$@"

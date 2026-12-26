@@ -17,6 +17,12 @@ calling program will notice. Why a choice was made is in
   budget or when nothing more is gained. The receipt's `target` says
   what was measured and why it stopped. `321 --json version` lists
   `completion.target` under `understands`.
+- `321 value repeats` says what keeps being done again in this
+  repository: the same thing looked up, the same question asked, the
+  same correction given, in three pieces of work or more. It is made
+  when asked, from what the runs here recorded; it says what it could
+  not see, names an experiment for each and changes nothing. `show ID`
+  gives the runs behind one, `dismiss ID` puts one aside.
 - `tools/bench compare` takes one optional thing away and looks at the
   same work both ways, a pair at a time: with `--stand-in`, made-up
   tasks done by rule with a lesson and without it, and a step's dossier
