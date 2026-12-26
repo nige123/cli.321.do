@@ -27,8 +27,9 @@ best. The agent's own word was the only record of the number.
    receipt.
 3. **The work is tried in a copy.** 321 makes a copy of the workspace at
    the commit the package names and the agent works there. The person's
-   files are not touched; a candidate that fails is taken back out of
-   the copy, and what the copy holds at the end is the best that passed.
+   files are not touched while it works; a candidate that fails is taken
+   back out of the copy, and what the copy holds at the end is the best
+   that passed.
 4. **321 measures, never the agent.** The measuring check is a
    completion check like any other: issuer-bound, pinned, run confined.
    The last line it prints that is a number alone is the figure. 321
@@ -68,6 +69,6 @@ the best, what was gained, the outcome (`achieved`, `improved`,
 - A run stopped part-way is continued as any run is (`--continue`); the
   new run measures its own baseline and does not take up the earlier
   run's best candidate.
-- The candidate is left in the copy, and the receipt names it. Bringing
-  it into the workspace is the person's, or an orchestration's
-  (decision 0022).
+- The candidate of a run that missed its target is left in the copy,
+  and the receipt names it. (One that met it is brought into the
+  workspace: decision 0027.)

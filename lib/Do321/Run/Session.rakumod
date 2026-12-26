@@ -286,6 +286,7 @@ class Session is export {
         $!governance.check-the-finished-work($!final-words);
         self!put-what-was-checked-on-the-receipt;
         self!hold-the-work-to-its-conditions;
+        self!bring-work-toward-a-target-into-the-workspace;
         my $on-the-agents-word = $last.status eq STATUS-BLOCKED && !$!placement.is-a-procedure;
         $!receipt.say-how-the-blocker-was-seen(:$on-the-agents-word);
         self.finish;
@@ -385,6 +386,19 @@ class Session is export {
         return if $why eq '';
         $!receipt.block-on($why);
         $!telling.progress(phrase('session.so-the-run-is-blocked-not-completed', :$why));
+    }
+
+    #| Work toward a target was done in a copy.  Where the run ends well,
+    #| the best that passed goes into the workspace the package named, as
+    #| any completed run leaves its work.  Where it no longer fits there,
+    #| the run ends blocked instead, saying where the work is.
+    method !bring-work-toward-a-target-into-the-workspace() {
+        return without $!improvement;
+        return unless $!receipt.ended-well;
+        my $why-not = $!improvement.bring-the-best-into-the-workspace;
+        return if $why-not eq '';
+        $!receipt.block-on($why-not);
+        $!telling.progress($why-not);
     }
 
     # ------------------------------------------------------------ it is sealed

@@ -254,6 +254,19 @@ class Improvement is export {
         $!copy.stand-as(%!best ?? %!best<revision> !! $!copy.began-as);
     }
 
+    #| The best that passed goes into the workspace the package named,
+    #| as edits nobody has committed, and the copy is taken away: what a
+    #| completed run leaves.  Answers '' once it is there, or why it is
+    #| not; the workspace is then as it was and the copy keeps the work.
+    method bring-the-best-into-the-workspace(--> Str) {
+        return '' without $!copy;
+        my $why-not = $!copy.bring-in;
+        return phrase('session.target.the-best-stays-in-the-copy', why => $why-not, copy => $!copy.path)
+            if $why-not ne '';
+        $!copy.drop;
+        '';
+    }
+
     # ------------------------------------------------- what is said of it
 
     #| What the agent is told before an attempt: the target, where the

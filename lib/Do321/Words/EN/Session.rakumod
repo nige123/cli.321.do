@@ -412,6 +412,10 @@ my %in-english =
     'session.target.it-needs-a-workspace' =>
         'a target is worked toward in a copy of a workspace, and the package names no workspace',
 
+    # Why a run that met its target ends blocked: its work could not go into the workspace.
+    'session.target.the-best-stays-in-the-copy' =>
+        'the target was met, and the work could not be brought into the workspace: {why}. It is in {copy}',
+
     # The reason a package is refused over its target; the detail under it says which.
     'session.target.the-work-cannot-start' =>
         'the package sets a target 321 cannot work toward here',

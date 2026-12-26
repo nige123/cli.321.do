@@ -576,9 +576,13 @@ a check, or is no better than what stands, is put aside and taken back
 out of the copy; the best that passed is kept. The attempts stop when
 the line is crossed, when `stop` says, or when the budget does; a spend
 the harness did not report stops them where `maxUsd` is set
-(`spend_unknown`). Meeting the line ends the run `completed`; running
-out ends it `blocked` with the best that passed, and a baseline that
-already meets it ends `no_change` with nothing spent. `target` on the
+(`spend_unknown`). Meeting the line ends the run `completed`, and the
+candidate that met it is brought into the workspace as edits nobody has
+committed, as any completed run leaves its work; where the workspace
+moved on meanwhile in the same files it is left as it was and the run
+ends `blocked`, naming the copy that holds the work. Running out ends
+it `blocked` with the best that passed still in the copy, and a
+baseline that already meets it ends `no_change` with nothing spent. `target` on the
 receipt is what 321 measured: the baseline, each attempt with its
 figure, its checks and why it was kept or put aside, the best, the
 share gained and why the attempts stopped. `321 --json version` lists

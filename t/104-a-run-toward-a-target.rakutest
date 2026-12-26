@@ -29,11 +29,6 @@ use Do321TargetTest;
 
 plan :skip-all('no bwrap here to confine a check') unless check-confinement(temp-dir().Str);
 
-my sub is-as-the-person-left-it(IO::Path $ws, $measures = 2400) {
-    is $ws.add('state/render.txt').slurp.trim, ~$measures, 'the workspace holds the work as it was';
-    is git-in($ws, 'status', '--porcelain').trim, '?? in-progress.txt', 'and the person\'s own work, untouched';
-}
-
 subtest 'the best candidate that passes every check is kept, and the run stops when the target is met' => sub {
     my $ws = workspace();
     my $col = Collector.new;
@@ -60,17 +55,35 @@ subtest 'the best candidate that passes every check is kept, and the run stops w
         'the receipt holds each check and the target';
     ok %r<checks>.map(*<result>).all eq CHECK-PASSED, 'all passed on what was kept';
     is %r<conditions>.elems, 2, 'with both conditions answered';
-    is-as-the-person-left-it($ws);
     my $third = $stub.seen[2];
     isnt $third.workspace, $ws.Str, 'the agent worked in a copy';
-    is $third.workspace.IO.add('state/render.txt').slurp.trim, '1390', 'which holds the best candidate';
-    is $third.workspace.IO.add('state/checkout.txt').slurp.trim, 'ok', 'begun again from the one that passed';
+    is $ws.add('state/render.txt').slurp.trim, '1390', 'the best candidate is brought into the workspace';
+    is $ws.add('state/checkout.txt').slurp.trim, 'ok', 'begun again from the one that passed';
+    is git-in($ws, 'status', '--porcelain').lines.map(*.trim).sort, ('?? in-progress.txt', 'M state/render.txt'),
+        'as edits nobody has committed, beside the person\'s own work';
+    is head-of($ws), %t<baseline><revision>, 'and 321 committed nothing';
+    nok $third.workspace.IO.e, 'the copy is taken away once its work is in';
     is $stub.seen.map({ .limits<maxUsd> }), (3, 2.4, 1.8), 'each attempt was handed only what was left to spend';
     ok $stub.seen[0].prompt.contains('product_page_render is to be under 1500 ms'), 'the agent is told the target';
     ok $stub.seen[2].prompt.contains('a check did not pass (checkout): put aside'),
         'and what became of its last attempt' or diag $stub.seen[2].prompt;
     ok $col.all.grep({ (.<payload><text> // '').contains('2400 ms to 1390 ms, 42% better and under 1500 ms') }),
         'whoever listens is told the result in a line';
+}
+
+subtest 'a best candidate that no longer fits the workspace stays in the copy, and the run says so' => sub {
+    my $ws = workspace();
+    my $meanwhile = -> IO::Path $at { $ws.add('state/render.txt').spurt("2300\n"); renders-in(1390)($at) };
+    my $stub = an-agent-that-tries($meanwhile);
+    my %r = go(pkg($ws), $stub);
+    check-receipt(%r);
+    is %r<target><outcome>, 'achieved', 'the target was met in the copy';
+    is %r<status>, STATUS-BLOCKED, 'but the run is blocked, not completed';
+    my $copy = $stub.seen[0].workspace;
+    ok %r<blockedOn>.contains('state/render.txt'), 'it names the file the person changed meanwhile' or diag %r<blockedOn>;
+    ok %r<blockedOn>.contains($copy), 'and where the work is';
+    is $ws.add('state/render.txt').slurp.trim, '2300', 'the workspace is as the person left it';
+    is $copy.IO.add('state/render.txt').slurp.trim, '1390', 'and the copy still holds the best candidate';
 }
 
 subtest 'the line is tested as written' => sub {

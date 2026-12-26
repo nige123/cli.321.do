@@ -14,7 +14,9 @@ calling program will notice. Why a choice was made is in
   the check that measures it and when to stop. 321 tries the work in a
   copy, measures the baseline and every attempt itself, keeps the best
   candidate that passes every check, and stops at the target, the
-  budget or when nothing more is gained. The receipt's `target` says
+  budget or when nothing more is gained. Work that meets the target is
+  brought into the workspace as edits nobody has committed; work that
+  misses it stays in the copy. The receipt's `target` says
   what was measured and why it stopped. `321 --json version` lists
   `completion.target` under `understands`.
 - `321 value repeats` says what keeps being done again in this
