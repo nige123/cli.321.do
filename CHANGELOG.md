@@ -9,6 +9,14 @@ calling program will notice. Why a choice was made is in
 
 ### Added
 
+- A package can set a target for a measure of its work
+  (`completion.target`): the line to cross, the commit to start from,
+  the check that measures it and when to stop. 321 tries the work in a
+  copy, measures the baseline and every attempt itself, keeps the best
+  candidate that passes every check, and stops at the target, the
+  budget or when nothing more is gained. The receipt's `target` says
+  what was measured and why it stopped. `321 --json version` lists
+  `completion.target` under `understands`.
 - The finished work of each unit of an orchestration is a commit of its
   own: the files that unit changed, on the branch that is checked out,
   in your own name. Your work in progress is never committed, the

@@ -405,6 +405,82 @@ my %in-english =
     # The run has spent what the package let it spend.
     'session.the-spend-reached-its-limit' =>
         'spend {spent} USD reached the limit of {limit}',
+
+    # ---- a target the package set for a measure of the work
+
+    # Why a package with a target is refused: it names no workspace to copy.
+    'session.target.it-needs-a-workspace' =>
+        'a target is worked toward in a copy of a workspace, and the package names no workspace',
+
+    # The reason a package is refused over its target; the detail under it says which.
+    'session.target.the-work-cannot-start' =>
+        'the package sets a target 321 cannot work toward here',
+
+    # The detail: the commit the work starts from could not be measured.
+    'session.target.the-baseline-cannot-be-measured' =>
+        'the commit the work starts from could not be measured: {why}',
+
+    # The detail: it measured further from what the package expected than the package allows.
+    'session.target.the-baseline-is-not-as-expected' =>
+        'the commit the work starts from measures {measured} and the package expected {expected}, give or take'
+            ~ ' {tolerance}%: the two are not measuring the same thing',
+
+    # The summary of a run that needed no attempt, and told as progress.
+    'session.target.it-is-already-met' =>
+        '{metric} is {measured} as the work stands, which is {line}: there is nothing to do',
+
+    # Told as progress after each attempt is measured.
+    'session.target.an-attempt-came-to' =>
+        'attempt {attempt}: {came-to}',
+
+    # What an attempt came to where the agent did not say it was done.
+    'session.target.the-agent-did-not-finish' =>
+        'the agent did not finish ({status}), so nothing was measured',
+
+    # Why there is no measurement: the measuring check did not pass.
+    'session.target.the-measurement-did-not-pass' =>
+        'the measurement could not be taken: {check} {result} ({why})',
+
+    # Why there is no measurement: the measuring check printed no line that is a number alone.
+    'session.target.the-measurement-printed-no-number' =>
+        'the measurement could not be taken: {check} printed no number',
+
+    # What an attempt came to: the best so far.
+    'session.target.it-is-kept' =>
+        '{measured}, and every check passed: kept as the best so far',
+
+    # What an attempt came to: a check failed, so its figure does not count.
+    'session.target.it-is-put-aside-for-its-checks' =>
+        '{measured}, and a check did not pass ({failed}): put aside',
+
+    # What an attempt came to: it passed, and is no better than what stands.
+    'session.target.it-is-no-better' =>
+        '{measured}, which is no better than {to-beat}: put aside',
+
+    # In place of a figure, where a candidate could not be measured.
+    'session.target.not-measured' =>
+        'not measured',
+
+    # The reason on the check named target, where the figure that stands meets the line.
+    'session.target.it-meets-the-line' =>
+        '{metric} is {measured}, which is {line}',
+
+    # The same, where it does not.
+    'session.target.it-does-not-meet-the-line' =>
+        '{metric} is {measured}, which is not {line}',
+
+    # Told as progress when the run ends with no candidate kept.
+    'session.target.no-candidate-passed' =>
+        '{metric}: no attempt bettered {from} and passed every check; the target is {line}',
+
+    # Told as progress when the run ends with the target met.
+    'session.target.in-a-line.met' =>
+        '{metric}: {from} to {to}, {percent}% better and {line}: the target is met',
+
+    # Told as progress when the run ends with a better candidate that misses the target.
+    'session.target.in-a-line.not-met' =>
+        '{metric}: {from} to {to}, {percent}% better and not {line}: the target is not met',
+
 ;
 
 #| The English catalogue of the part 'session': each key, and its words.

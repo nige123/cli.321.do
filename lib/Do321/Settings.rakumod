@@ -51,6 +51,11 @@ constant MOST-SECONDS-FOR-A-COMMIT is export = 900;
 #| itself says it is not done, before the run ends blocked for a person.
 constant MOST-TIMES-SENT-BACK is export = 2;
 
+#| How far the commit a target's work starts from may measure from what
+#| the package expected of it, as a share of that, where the package
+#| does not say: further off, and the two are not measuring the same thing.
+constant BASELINE-TOLERANCE is export = 0.1;
+
 # --- orchestration: one agent handing work to others ------------------------------
 
 #| 321's own bounds, under whatever the agent's package asks for: a plan

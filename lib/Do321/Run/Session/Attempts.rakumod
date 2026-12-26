@@ -41,12 +41,14 @@ class Attempts is export {
     has $.telling;
     has $.history;
     has $.checks;               # the checks the package bound to its work
+    has $.improvement;          # the target the run works toward, where the package sets one
     has @!carry;                # what the next attempt is told of the one before it
     has Int $!sent-back = 0;    # how many times a failed check has sent the work back
 
     #| Make attempts until the run ends: what the last one answered.
     method make-them-until-the-run-ends(Cancel $clock --> Outcome) {
         my $last = self!where-it-starts-from;
+        @!carry.push($!improvement.what-the-agent-is-told) if $!improvement.defined;
         loop {
             last if self!ended-before-an-attempt;
             my $attempt = self!make-one($clock, $last);
@@ -223,6 +225,7 @@ class Attempts is export {
         return self!goes-on-in-the-session-if-it-can($outcome)
             if $!directives.has-instructions and $outcome.status ne STATUS-FAILED;
         return True if self!climbs-a-step($attempt);
+        return self!goes-on-toward-the-target($attempt) if $!improvement.defined;
         return True if self!goes-back-for-a-failed-check($attempt);
         $!receipt.status = $outcome.status;
         False;
@@ -270,6 +273,27 @@ class Attempts is export {
         $!telling.progress(phrase('runner.going-on-with-more', :$gap, :$climbed));
         @!carry.push(phrase('prompt.go-on-from-where-it-stopped', :$gap));
         self!goes-on-in-the-session-if-it-can($attempt.outcome);
+    }
+
+    #| The run works toward a target: what this attempt left is checked
+    #| and measured, and another attempt follows unless the target is met
+    #| or a bound the package set says stop.  A budget that is spent ends
+    #| the run before the next attempt, as it ends any run.
+    method !goes-on-toward-the-target(Attempt $attempt --> Bool) {
+        my $outcome = $attempt.outcome;
+        $!improvement.take-in($attempt.n, $outcome, spend-is-unknown => self!cannot-say-what-is-left($outcome));
+        $!receipt.status = $outcome.status;
+        return False if $!improvement.has-stopped;
+        @!carry.push($!improvement.what-the-agent-is-told);
+        self!goes-on-in-the-session-if-it-can($outcome);
+    }
+
+    #| True where the package caps what may be spent and the harness did
+    #| not say what this attempt cost: what is left cannot be known, and a
+    #| cap nobody can count against holds nothing.
+    method !cannot-say-what-is-left(Outcome $outcome --> Bool) {
+        return False unless ($!budget.limits<maxUsd> // 0) > 0;
+        is-in(($outcome.cost<basis> // '').Str, ['', COST-UNREPORTED]);
     }
 
     #| The agent says the work is done and a check 321 ran itself says it

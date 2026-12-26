@@ -79,8 +79,15 @@ sub cmd-key(Env $env, Global $g, @args --> Int) is export {
     }
 }
 
-#| `321 version`: which 321 this is, as words or, with --json, a document.
+#| `321 version`: which 321 this is, as words or, with --json, a
+#| document that also says what this runtime understands of a package
+#| beyond its first form.  An issuer reads that before it sends such a
+#| package: a runtime that does not know a part would leave it out.
 sub cmd-version(Env $env, Global $g --> Int) is export {
-    $env.stdout.say($g.json-out ?? encode-json(%( schema => '321.version.v1', version => VERSION )) !! "321 {VERSION}");
+    my %document =
+        schema      => '321.version.v1',
+        version     => VERSION,
+        understands => [ |PACKAGE-PARTS-UNDERSTOOD ];
+    $env.stdout.say($g.json-out ?? encode-json(%document) !! "321 {VERSION}");
     0;
 }

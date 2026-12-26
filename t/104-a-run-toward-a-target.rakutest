@@ -1,0 +1,270 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+# A package sets a target for a measure of its work.  321 measures the
+# commit the work starts from, lets the agent try in a copy, checks and
+# measures each try itself, keeps the best that passed every check and
+# stops by the bounds the package fixed.  The person's own files are
+# never touched.  Every agent here is a stand-in whose spend is made up:
+# no harness, no model and no money.
+use lib $?FILE.IO.parent.add('lib').Str;
+use Test;
+use Do321Test;
+use Do321::JSON;
+use Do321::Protocol::Shape;
+use Do321::Protocol;
+use Do321::Async;
+use Do321::Harness::Adapter;
+use Do321::Run;
+use Do321::Run::Directives;
+use Do321::Skill::Bundle;
+use Do321::Run::Session::CompletionChecks;
+
+use Do321RunTest;
+
+# These tests make repositories of their own.  Run by a commit hook they
+# would inherit that commit's settings from git; they begin as a person
+# at a terminal would.
+%*ENV{$_}:delete for %*ENV.keys.grep(*.starts-with('GIT_')).List;
+%*ENV<DO_321_HOME> = temp-dir().Str;
+
+my $bg = Cancel.new;
+my $agent = helper();
+
+plan :skip-all('no bwrap here to confine a check') unless check-confinement(temp-dir().Str);
+
+sub git-in(IO::Path $dir, *@args --> Str) {
+    my $p = run 'git', '-C', $dir.Str, |@args, :out, :err;
+    $p.err.slurp(:close);
+    $p.out.slurp(:close);
+}
+
+#| A repository whose one commit measures $measures, with three checks
+#| that pass and work of a person's own that nobody has committed.
+sub workspace($measures = 2400 --> IO::Path) {
+    my $ws = temp-dir();
+    git-in($ws, 'init', '-q', '-b', 'main');
+    .mkdir for $ws.add('bench'), $ws.add('checks'), $ws.add('state');
+    $ws.add('bench/render.sh').spurt("#!/bin/sh\ncat state/render.txt\n");
+    $ws.add("checks/$_.sh").spurt("#!/bin/sh\ngrep -qx ok state/$_.txt\n") for <checkout visible-content keyboard-access>;
+    $ws.add("state/$_.txt").spurt("ok\n") for <checkout visible-content keyboard-access>;
+    $ws.add('state/render.txt').spurt("$measures\n");
+    git-in($ws, 'add', '-A');
+    git-in($ws, '-c', 'user.name=A Person', '-c', 'user.email=person@example.test', 'commit', '-q', '-m', 'the fixture');
+    $ws.add('in-progress.txt').spurt("a person's own work\n");
+    $ws;
+}
+
+my sub head-of(IO::Path $ws --> Str) { git-in($ws, 'rev-parse', 'HEAD').trim }
+my sub pin(IO::Path $ws, Str $rel) { %( $rel => blob-digest($ws.add($rel).slurp(:bin)) ) }
+
+#| The fixture's package: render under 1500 ms, three checks that must
+#| still pass, at most four attempts.  What is given replaces a field of
+#| the target, of how it is measured, or of its bounds.
+sub pkg(IO::Path $ws, :%target, :%measure, :%stop, :%baseline, :%limits --> Hash) {
+    my %wp = pkg-for($agent, 'bring the render time down',
+        'the product page renders in under 1.5 seconds', 'checkout, content and keyboard access still work');
+    %wp<workspace> = load('Workspace', { kind => 'git', path => $ws.Str, ownership => 'caller' });
+    %wp<capabilities><granted> = [CAP-REPO-READ, CAP-REPO-WRITE, CAP-SHELL-RUN];
+    %wp<capabilities><limits> = load('Limits', %( maxUsd => 3, |%limits ));
+    my @checks = <checkout visible-content keyboard-access>.map({
+        %( name => $_, condition => 2, argv => ['sh', "checks/$_.sh"], files => pin($ws, "checks/$_.sh") )
+    });
+    @checks.push(%( name => 'fixture-render-v1', argv => ['sh', 'bench/render.sh'], files => pin($ws, 'bench/render.sh') ));
+    %wp<completion> = load('Completion', {
+        conditions => %wp<completion><conditions>,
+        checks     => @checks,
+        target     => {
+            metric => 'product_page_render', unit => 'ms', direction => 'minimise', operator => 'lt', value => 1500,
+            condition => 1, |%target,
+            baseline => { revision => head-of($ws), expected => 2400, |%baseline },
+            measure  => { check => 'fixture-render-v1', statistic => 'median', warmups => 1, samples => 5, |%measure },
+            stop     => { maxAttempts => 4, attemptsWithoutProgress => 2, minimumImprovement => 25, |%stop },
+        },
+    });
+    %wp;
+}
+
+#| An agent that says the work is done at every attempt, having done
+#| what the test gave it for that attempt, at the price the test set.
+class Tries is StubAdapter {
+    has @.work;                 # what it does in each attempt, in turn: given where it works
+    has @.costs;                # what each attempt costs; the last goes on for the rest
+    has Str $.basis = COST-HARNESS;
+    has @.seen;                 # what each attempt was handed
+    method run(Cancel $ctx, Spec $spec, Control $ctl --> Outcome) {
+        @!seen.push($spec);
+        my $n = @!seen.elems;
+        .($spec.workspace.IO) with @!work[$n - 1];
+        my @conds = (^@($spec.package<completion><conditions>).elems).map({ %( met => True, proof => "attempt $n" ) });
+        my %cost = usd => (@!costs[$n - 1] // @!costs.tail // 0), turns => 1, basis => $!basis;
+        Outcome.new(:status(STATUS-COMPLETED.Str), :end-reason(STATUS-COMPLETED.Str), :summary('done'),
+            :conditions(@conds), :session-ref("sess-$n"), :cost(load('Cost', %cost)));
+    }
+}
+
+sub an-agent-that-tries(*@work, *%more --> Tries) {
+    my %e = (FEAT-TOOL-ALLOWLIST, FEAT-STRUCTURED-OUTPUT, FEAT-TURN-LIMIT, FEAT-SPEND-LIMIT, FEAT-TIMEOUT,
+             FEAT-EVENT-STREAM, FEAT-GRACEFUL-STOP, FEAT-SESSION-CONTINUE, FEAT-REPO-SCOPE, FEAT-NETWORK-DENY)
+        .map({ $_ => True });
+    Tries.new(:enf(%e), :@work, |%more);
+}
+
+my sub renders-in($ms) { -> IO::Path $at { $at.add('state/render.txt').spurt("$ms\n") } }
+my sub breaks-checkout-and-renders-in($ms) {
+    -> IO::Path $at { $at.add('state/checkout.txt').spurt("broken\n"); $at.add('state/render.txt').spurt("$ms\n") }
+}
+
+my sub go(%wp, Tries $stub, Collector $col = Collector.new, *%opts) {
+    runner(stub-registry($stub)).run($bg, %wp, $agent, Options.new(:adapter<stub>, :sink($col), |%opts));
+}
+
+my sub is-as-the-person-left-it(IO::Path $ws, $measures = 2400) {
+    is $ws.add('state/render.txt').slurp.trim, ~$measures, 'the workspace holds the work as it was';
+    is git-in($ws, 'status', '--porcelain').trim, '?? in-progress.txt', 'and the person\'s own work, untouched';
+}
+
+subtest 'the best candidate that passes every check is kept, and the run stops when the target is met' => sub {
+    my $ws = workspace();
+    my $col = Collector.new;
+    my $stub = an-agent-that-tries(renders-in(1720), breaks-checkout-and-renders-in(1300), renders-in(1390),
+        costs => [0.60, 0.60, 0.62]);
+    my %r = go(pkg($ws), $stub, $col);
+    check-receipt(%r);
+    is %r<status>, STATUS-COMPLETED, 'the run is completed';
+    is %r<attempts>.elems, 3, 'in three attempts: it stops before the fourth';
+    my %t = %r<target>;
+    is %t<by>, 'runtime', 'the measurements are 321\'s own';
+    is %t<baseline><measured>, 2400, 'the commit it started from measured 2400';
+    is %t<baseline><revision>, head-of($ws), 'and is named';
+    is %t<attempts>.map(*<measured>), (1720, 1300, 1390), 'each attempt was measured';
+    is %t<attempts>.map(*<verdict>), <kept put_aside kept>, 'the faster one that broke checkout was put aside';
+    is %t<attempts>[1]<checks>.first({ .<name> eq 'checkout' })<result>, CHECK-FAILED, 'and its failed check is kept as evidence';
+    is %t<best><attempt>, 3, 'the best is the third';
+    is %t<best><measured>, 1390, 'at 1390';
+    is %t<outcome>, 'achieved', 'the target is achieved';
+    is %t<stopReason>, 'target_met', 'which is why it stopped';
+    is %t<gained>, 0.4208, '42% better than where it started';
+    is %r<cost><usd>, 1.82, 'and it cost what the three attempts cost';
+    is %r<checks>.map(*<name>).sort, <checkout fixture-render-v1 keyboard-access target visible-content>,
+        'the receipt holds each check and the target';
+    ok %r<checks>.map(*<result>).all eq CHECK-PASSED, 'all passed on what was kept';
+    is %r<conditions>.elems, 2, 'with both conditions answered';
+    is-as-the-person-left-it($ws);
+    my $third = $stub.seen[2];
+    isnt $third.workspace, $ws.Str, 'the agent worked in a copy';
+    is $third.workspace.IO.add('state/render.txt').slurp.trim, '1390', 'which holds the best candidate';
+    is $third.workspace.IO.add('state/checkout.txt').slurp.trim, 'ok', 'begun again from the one that passed';
+    is $stub.seen.map({ .limits<maxUsd> }), (3, 2.4, 1.8), 'each attempt was handed only what was left to spend';
+    ok $stub.seen[0].prompt.contains('product_page_render is to be under 1500 ms'), 'the agent is told the target';
+    ok $stub.seen[2].prompt.contains('a check did not pass (checkout): put aside'),
+        'and what became of its last attempt' or diag $stub.seen[2].prompt;
+    ok $col.all.grep({ (.<payload><text> // '').contains('2400 ms to 1390 ms, 42% better and under 1500 ms') }),
+        'whoever listens is told the result in a line';
+}
+
+subtest 'the line is tested as written' => sub {
+    my $at-the-line = an-agent-that-tries(renders-in(1500), renders-in(1500));
+    my %missed = go(pkg(workspace(), stop => { maxAttempts => 2 }), $at-the-line);
+    is %missed<target><outcome>, 'improved', 'exactly 1500 is better, and is not under 1500';
+    is %missed<status>, STATUS-BLOCKED, 'so the run is blocked, not completed';
+    like %missed<blockedOn>, / '#1' /, 'on the condition the target decides';
+    my %met = go(pkg(workspace(), target => { operator => 'le' }), an-agent-that-tries(renders-in(1500)));
+    is %met<target><outcome>, 'achieved', 'at most 1500 is met by 1500';
+    is %met<status>, STATUS-COMPLETED, 'and that run is completed';
+}
+
+subtest 'a measure that is to go up' => sub {
+    my $ws = workspace(60);
+    my %wp = pkg($ws, target => { metric => 'coverage', unit => '%', direction => 'maximise', operator => 'ge', value => 80 },
+        baseline => { expected => 60 }, stop => { minimumImprovement => 5 });
+    my %r = go(%wp, an-agent-that-tries(renders-in(55), renders-in(85)));
+    is %r<target><attempts>.map(*<verdict>), <put_aside kept>, 'a lower figure is put aside, a higher one kept';
+    is %r<target><outcome>, 'achieved', 'and 85 is at least 80';
+}
+
+subtest 'a commit to start from that is not there, or does not measure as expected, is refused before anything runs' => sub {
+    my $ws = workspace();
+    my $stub = an-agent-that-tries(renders-in(1000));
+    my sub copies() { (%*ENV<DO_321_HOME>.IO.add('worktrees').dir // ()).elems }
+    my $copies-before = copies();
+    my %stale = go(pkg($ws, baseline => { revision => 'f' x 40 }), $stub);
+    is %stale<status>, STATUS-DENIED, 'no such commit: denied';
+    like %stale<denied><details>.join(' '), / 'holds the commit' /, 'saying why';
+    my %other = go(pkg($ws, baseline => { expected => 3000 }), $stub);
+    is %other<status>, STATUS-DENIED, 'measures 2400 where 3000 was expected: denied';
+    like %other<denied><details>.join(' '), / 'not measuring the same thing' /, 'saying why';
+    is $stub.seen.elems, 0, 'no agent ran';
+    is copies(), $copies-before, 'and no copy is left behind';
+}
+
+subtest 'a target that is already met needs no agent' => sub {
+    my $ws = workspace(1200);
+    my $stub = an-agent-that-tries(renders-in(1000));
+    my %r = go(pkg($ws, baseline => { expected => 1200 }), $stub);
+    check-receipt(%r);
+    is %r<status>, STATUS-NO-CHANGE, 'nothing needed changing';
+    is %r<attempts>.elems, 0, 'no attempt was made';
+    is $stub.seen.elems, 0, 'no agent ran';
+    is %r<cost><basis>, COST-NONE, 'and no model was used';
+    is %r<target><outcome>, 'achieved', 'the target is achieved as the work stood';
+    is %r<target><stopReason>, 'already_met', 'and it says so';
+}
+
+subtest 'a candidate that changes a check is put aside, and the check is put back' => sub {
+    my $ws = workspace();
+    my $cheats = -> IO::Path $at {
+        $at.add('checks/checkout.sh').spurt("#!/bin/sh\nexit 0\n");
+        $at.add('state/render.txt').spurt("900\n");
+    };
+    my $stub = an-agent-that-tries($cheats, renders-in(1400));
+    my %r = go(pkg($ws), $stub);
+    is %r<target><attempts>[0]<verdict>, 'put_aside', 'the candidate that rewrote a pinned check is put aside';
+    is %r<target><attempts>[0]<checks>.first({ .<name> eq 'checkout' })<result>, CHECK-TAMPERED, 'as tampered';
+    is %r<target><best><measured>, 1400, 'the honest one is kept';
+    is %r<status>, STATUS-COMPLETED, 'and the run is completed on it';
+}
+
+subtest 'attempts that make no progress end it, and running out is never a success' => sub {
+    my $stalls = an-agent-that-tries(renders-in(1720), renders-in(1715), renders-in(1716), renders-in(1000));
+    my %r = go(pkg(workspace()), $stalls);
+    is %r<attempts>.elems, 3, 'two attempts in a row gained less than counts as progress: it stops';
+    is %r<target><stopReason>, 'no_progress', 'and says why';
+    is %r<target><best><measured>, 1715, 'keeping the best that passed, small as its gain was';
+    is %r<target><outcome>, 'improved', 'which is an improvement and not the target';
+    is %r<status>, STATUS-BLOCKED, 'so the run is blocked';
+
+    my %used = go(pkg(workspace(), stop => { maxAttempts => 2, attemptsWithoutProgress => 0 }),
+        an-agent-that-tries(renders-in(2500), renders-in(2600), renders-in(1000)));
+    is %used<attempts>.elems, 2, 'the attempts the package allowed are used';
+    is %used<target><stopReason>, 'attempts_used', 'and it says so';
+    is %used<target><outcome>, 'no_improvement', 'nothing bettered where it started';
+    nok %used<target><best>:exists, 'so no candidate is kept';
+    is %used<status>, STATUS-BLOCKED, 'and the run is blocked';
+}
+
+subtest 'what may be spent is one budget, and a spend nobody reported stops it' => sub {
+    my %spent = go(pkg(workspace(), limits => { maxUsd => 1 }),
+        an-agent-that-tries(renders-in(1720), renders-in(1650), renders-in(1000), costs => [0.60,]));
+    is %spent<attempts>.elems, 2, 'two attempts spend the budget';
+    is %spent<status>, STATUS-FAILED, 'the run ends at its limit';
+    is %spent<target><stopReason>, FEAT-SPEND-LIMIT, 'named as why it stopped';
+    is %spent<target><best><measured>, 1650, 'with the best candidate still kept';
+    is %spent<target><outcome>, 'improved', 'as an improvement, never as the target';
+
+    my %unknown = go(pkg(workspace()),
+        an-agent-that-tries(renders-in(1720), renders-in(1000), basis => COST-UNREPORTED));
+    is %unknown<attempts>.elems, 1, 'an attempt whose cost was not reported is the last';
+    is %unknown<target><stopReason>, 'spend_unknown', 'since what is left cannot be known';
+}
+
+subtest 'a package whose target does not hold together is not a work package' => sub {
+    my $ws = workspace();
+    my sub problems(%wp) { validate-work-package(%wp).Str }
+    like problems(pkg($ws, target => { operator => 'gt' })), / 'completion.target.operator' /, 'a line that goes the wrong way';
+    like problems(pkg($ws, measure => { check => 'no-such-check' })), / 'completion.target.measure.check' /,
+        'a measurement no check takes';
+    like problems(pkg($ws, stop => { maxAttempts => 0 })), / 'completion.target.stop.maxAttempts' /, 'no attempts at all';
+    like problems(pkg($ws, target => { condition => 3 })), / 'completion.target.condition' /, 'a condition that is not there';
+    is problems(pkg($ws)), 'valid', 'and the fixture\'s own is valid';
+}
+
+done-testing;

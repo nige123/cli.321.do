@@ -281,6 +281,11 @@ my %in-english =
     # The same, with the IZ4's digest.
     'runner.how-far-it-governed.at-a-digest' =>
         '{levels} at {digest}{promises}',
+
+    # Not run: a check was asked for by a name the package does not bind.
+    'runner.the-package-binds-no-such-check' =>
+        'the package binds no check named {name}',
+
 ;
 
 #| The English catalogue of the part 'runner': each key, and its words.

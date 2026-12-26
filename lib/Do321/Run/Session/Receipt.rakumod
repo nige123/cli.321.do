@@ -244,6 +244,14 @@ class Receipt is export {
 
     #| What each check the package bound to its work came to, as 321 saw it.
     method checks-are(@results) { %!doc<checks> = @results.Array }
+    #| What 321 measured of work toward a target.
+    method target-is(%measured) { %!doc<target> = %measured }
+    #| Why the run ended, in a word: the limit of the runtime's that ended it, else how it ended.
+    method why-it-ended(--> Str) {
+        my %stop = (%!doc<stop> // {}).Hash;
+        return %!doc<status> unless ((%stop<issuer> // {})<kind> // '') eq 'runtime';
+        (%stop<reason> // '') || %!doc<status>;
+    }
     #| Those results that decide something: a check marked observe is recorded and decides nothing.
     method checks-that-decide(--> List) { @(%!doc<checks> // []).grep({ !.<observe> }).List }
 

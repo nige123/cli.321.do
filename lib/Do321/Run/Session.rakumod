@@ -39,6 +39,7 @@ use Do321::Run::Session::Placement;
 use Do321::Run::Session::Governance;
 use Do321::Run::Session::Deliveries;
 use Do321::Run::Session::Attempts;
+use Do321::Run::Session::Improvement;
 use Do321::Words;
 
 #| Changed and untracked paths in a git workspace.  Read-only; a run
@@ -59,7 +60,8 @@ my sub git-changed-files(Str $workspace --> List) {
 }
 
 class Session is export {
-    has %.wp;                               # the package, as issued
+    has %.wp;                               # the package, as the run works with it
+    has %.issued;                           # the package, as issued: the receipt's digest is of this
     has $.agent;                            # the agent loaded for it
     has Options $.opts;                     # what the caller handed over beside it
     has &.now;                              # the run's clock
@@ -79,13 +81,20 @@ class Session is export {
     has Deliveries $.deliveries;            # what 321 put before the harness
     has DirectiveState $.directives;        # what it is told while under way
     has Attempts $.attempts;                # its attempts, made in turn until it ends
+    has Improvement $.improvement;          # the target it works toward, where the package sets one
     has Str $!final-words = '';             # what the agent said in its last attempt, beyond the summary
 
     # ------------------------------------------------------------- it begins
 
     #| A session for one package, on the harnesses $runner has.
+    #| A package with a target is worked on in a copy of its workspace:
+    #| every part of the run is made for the copy, and the receipt still
+    #| names the package exactly as it was issued.
     method make($runner, %wp, $agent, Options $opts --> Session) {
-        my $session = Session.new(:%wp, :$agent, :$opts, now => $opts.now // &now-stamp);
+        my $improvement = Improvement.toward(%wp);
+        my %placed = $improvement.defined ?? $improvement.package-where-it-works(%wp) !! %wp;
+        my $session = Session.new(wp => %placed, issued => %wp, :$agent, :$opts, :$improvement,
+            now => $opts.now // &now-stamp);
         $session!begin-its-record;
         $session!gather-what-it-works-with($runner.adapters);
         $session;
@@ -95,7 +104,7 @@ class Session is export {
     #| earlier run this one goes on from.
     method !begin-its-record() {
         $!earlier = EarlierRun.new(continued => $!opts.continue, followed => $!opts.follows);
-        $!receipt = Receipt.begin(%!wp, $!agent,
+        $!receipt = Receipt.begin(%!issued, $!agent,
             run-id      => $!opts.run-id,
             package-raw => $!opts.package-raw,
             told        => $!opts.told,
@@ -151,6 +160,7 @@ class Session is export {
             resources  => $!resources,
             deliveries => $!deliveries,
             checks     => $!checks,
+            improvement => $!improvement,
             :$grants, :$receipt, :$telling, :$history);
     }
 
@@ -167,6 +177,7 @@ class Session is export {
             workspace  => (%!wp<workspace><path> // '').Str,
             conditions => @(%!wp<completion><conditions> // []).elems,
             :$grants, :$telling);
+        $!improvement.works-with(checks => $!checks, :$telling) if $!improvement.defined;
         $!resources = GivenResources.new(
             asked    => @(%!wp<resources> // []).grep(Associative).List,
             here     => $!opts.resources,
@@ -224,7 +235,16 @@ class Session is export {
             // $!checks.refusal
             // $!resources.find
             // $!skills.pin
-            // $!placement.choose;
+            // $!placement.choose
+            // self!what-its-target-refuses;
+    }
+
+    #| A target is settled last, since settling it runs the package's
+    #| checks: the commit the work starts from is measured here, once,
+    #| before any agent is.
+    method !what-its-target-refuses(--> Refusal) {
+        return Refusal without $!improvement;
+        $!improvement.refusal;
     }
 
     #| What the run is granted, written on the receipt beside what was asked for.
@@ -244,6 +264,7 @@ class Session is export {
         $!telling.tell($refusal.event, $refusal.seen) if $refusal.event ne '';
         $!telling.tell(EVENT-DENIED, %( reason => $refusal.reason, details => [ |$refusal.details ] ));
         $!receipt.deny($refusal.reason, $refusal.details);
+        $!improvement.drop-its-copy if $!improvement.defined;
         self.finish;
     }
 
@@ -258,16 +279,45 @@ class Session is export {
         self!wait-for-the-stop-it-was-promised if $!opts.stop-first;
         $!governance.apply;
 
-        my $last = $!attempts.make-them-until-the-run-ends($clock);
+        my $last = self!make-its-attempts($clock);
         $!receipt.plan-is($!placement.plan);
         $!directives.finish-run;
         self!fill($last);
         $!governance.check-the-finished-work($!final-words);
-        $!receipt.checks-are($!checks.results) if $!checks.bound;
+        self!put-what-was-checked-on-the-receipt;
         self!hold-the-work-to-its-conditions;
         my $on-the-agents-word = $last.status eq STATUS-BLOCKED && !$!placement.is-a-procedure;
         $!receipt.say-how-the-blocker-was-seen(:$on-the-agents-word);
         self.finish;
+    }
+
+    #| The attempts, to the answer of the last.  Work toward a target that
+    #| is met as it stands needs none: no agent runs and no model is used.
+    #| Whatever the attempts left, the copy ends as the best candidate
+    #| that passed every check.
+    method !make-its-attempts(Cancel $clock --> Outcome) {
+        return $!attempts.make-them-until-the-run-ends($clock) without $!improvement;
+        if $!improvement.needs-no-work {
+            $!receipt.status = STATUS-NO-CHANGE;
+            return $!improvement.as-the-answer;
+        }
+        my $last = $!attempts.make-them-until-the-run-ends($clock);
+        $!improvement.leave-the-best-standing;
+        $!checks.forget;
+        $!telling.progress($!improvement.in-a-line);
+        $last;
+    }
+
+    #| What 321 checked itself goes on the receipt: each check's result,
+    #| and for work toward a target the measurements, with the target
+    #| as one more check that decides.
+    method !put-what-was-checked-on-the-receipt() {
+        unless $!improvement.defined {
+            $!receipt.checks-are($!checks.results) if $!checks.bound;
+            return;
+        }
+        $!receipt.checks-are([ |$!checks.results, $!improvement.as-a-check ]);
+        $!receipt.target-is($!improvement.on-the-receipt(otherwise => $!receipt.why-it-ended));
     }
 
     #| The caller already holds a stop for this run: wait for it, so the

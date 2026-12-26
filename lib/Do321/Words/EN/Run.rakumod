@@ -835,6 +835,11 @@ my %in-english =
     'run.resources.the-resource-is-not-known-here.url' =>
         'the resource \'{name}\' is not known on this machine; say where it is: 321 resources add {name}'
             ~ ' <path> --url {url}',
+
+    # Why no copy is made for work toward a target: git has no such commit there.
+    'run.copy.no-such-commit-to-start-from' =>
+        'the workspace {workspace} is not a git repository that holds the commit {commit}',
+
 ;
 
 #| The English catalogue of the part 'run': each key, and its words.

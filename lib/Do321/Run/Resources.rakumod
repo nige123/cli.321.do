@@ -212,13 +212,15 @@ sub resource-evidence(%r, %before --> Hash) is export {
     %e;
 }
 
-#| A worktree of a checkout at its last commit, for one run, under
-#| ~/.321/worktrees.  The checkout itself, and anything uncommitted in
-#| it, is left exactly as it was.  Returns (path, base commit, error).
-sub make-worktree(Str $ws, IO::Path $home --> List) is export {
+#| A worktree of a checkout at its last commit, or at the commit named,
+#| for one run, under ~/.321/worktrees.  The checkout itself, and
+#| anything uncommitted in it, is left exactly as it was.  Returns
+#| (path, base commit, error).
+sub make-worktree(Str $ws, IO::Path $home, Str :$at = 'HEAD' --> List) is export {
     my $root = private-dir($home.add('worktrees'));
     my $path = $root.add(new-ulid()).Str;
-    my $head = run 'git', '-C', $ws, 'rev-parse', 'HEAD', :out, :err, :env(environment-for-git());
+    my $head = run 'git', '-C', $ws, 'rev-parse', '--verify', '--quiet', $at ~ '^{commit}', :out, :err,
+        :env(environment-for-git());
     my $base = $head.out.slurp(:close).trim;
     $head.err.slurp(:close);
     return (Str, Str, phrase('run.resources.nothing-to-make-a-worktree-of', checkout => $ws))

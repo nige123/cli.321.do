@@ -310,6 +310,19 @@ my %in-english =
     # What stands for the grants where there are none to pass on.
     'prompt.what-they-may-be-given.nothing' =>
         'nothing',
+
+    # ---- a target the package set
+
+    # Said before each attempt of a run that works toward a target.
+    'prompt.the-work-is-measured-toward-a-target' =>
+        'This work has a target, and 321 takes the measurement itself with the check {check}: {metric} is'
+            ~ ' to be {line}. It stands at {standing}. Attempts left, this one included: {left}. Do not'
+            ~ ' change the check or any file a check pins.',
+
+    # Added to it after the first attempt.
+    'prompt.what-became-of-the-last-attempt' =>
+        'Your last attempt came to {came-to}. The work stands as the best so far that passed every check.',
+
 ;
 
 #| The English catalogue of the part 'prompt': each key, and its words.

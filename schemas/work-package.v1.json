@@ -46,6 +46,32 @@
         "conditions": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Ordered. The receipt's conditions align to these by index and the order is never changed." },
         "expectedEvidence": { "type": "array", "items": { "type": "string" } },
         "landing": { "enum": ["commit", "none"], "description": "What proves the work landed. Interpreted by the issuer's judge, not by the runtime." },
+        "target": {
+          "description": "A target for a measure of the work, which 321 takes itself. The work is tried in a copy of the workspace made at baseline.revision, so the caller's files are never touched. After each attempt 321 runs the checks and takes the measurement with measure.check (one of checks, whose command prints the figure as its last line that is a number alone), warmups times thrown away and then samples times. A candidate that fails a check that decides is put aside whatever its figure; the best that passed is kept, and the next attempt starts from it. Attempts stop when the best meets the line, when stop.maxAttempts are used, after stop.attemptsWithoutProgress in a row gained less than stop.minimumImprovement, or when a limit of the package ends the run. Running out is never a success. A runtime that understands this says so in '321 --json version' (understands: completion.target); one that does not would run the package without it, so ask first.",
+          "type": "object", "additionalProperties": false,
+          "required": ["metric", "direction", "operator", "value", "baseline", "measure", "stop"],
+          "properties": {
+            "metric": { "type": "string", "minLength": 1 },
+            "unit": { "type": "string" },
+            "direction": { "enum": ["minimise", "maximise"] },
+            "operator": { "enum": ["lt", "le", "gt", "ge"], "description": "The line, tested as written: lt or le for minimise, gt or ge for maximise." },
+            "value": { "type": "number" },
+            "condition": { "type": "integer", "minimum": 1, "description": "The done condition the target decides, from 1." },
+            "baseline": { "type": "object", "additionalProperties": false, "required": ["revision"], "properties": {
+              "revision": { "type": "string", "minLength": 1, "description": "The commit the work starts from and the baseline is measured at. A workspace that does not hold it is refused." },
+              "expected": { "type": "number", "description": "What the baseline is expected to measure. One that measures further off than tolerance is refused: the two are not measuring the same thing." },
+              "tolerance": { "type": "number", "minimum": 0, "description": "As a share of expected; 0.1 where it is left out." } } },
+            "measure": { "type": "object", "additionalProperties": false, "required": ["check"], "properties": {
+              "check": { "type": "string", "minLength": 1 },
+              "statistic": { "enum": ["median", "mean", "min", "max"] },
+              "warmups": { "type": "integer", "minimum": 0 },
+              "samples": { "type": "integer", "minimum": 1 } } },
+            "stop": { "type": "object", "additionalProperties": false, "required": ["maxAttempts"], "properties": {
+              "maxAttempts": { "type": "integer", "minimum": 1 },
+              "attemptsWithoutProgress": { "type": "integer", "minimum": 0 },
+              "minimumImprovement": { "type": "number", "minimum": 0, "description": "In the metric's unit." } } }
+          }
+        },
         "checks": {
           "description": "Checks the issuer binds to the work before it starts. 321 runs them after the agent has stopped, never the agent, and records each result on the receipt by runtime. files pins workspace paths to their digest (sha256:<hex>): one that changed or went makes the check tampered, and its command is not run. argv is a command that must exit 0; it runs only where the run was granted shell.run and only confined (no network, the home hidden, the workspace the one writable place); a package whose checks cannot be run is refused before anything starts. condition, from 1, names the done condition the check decides.",
           "type": "array",

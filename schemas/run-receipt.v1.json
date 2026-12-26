@@ -26,6 +26,24 @@
       "properties": { "adapter": { "type": "string" }, "version": { "type": "string" }, "procedure": { "type": "string" }, "sessionRefs": { "type": "array", "items": { "type": "string" } },
         "held": { "type": "object", "additionalProperties": false, "description": "What policy held the harness to for this run beyond the grants; only what was in force is named.", "properties": { "state": { "enum": ["none"] }, "reach": { "enum": ["workspace"] } } } }
     },
+    "target": {
+      "description": "What 321 measured of work toward a target the package set. by is always runtime: every figure is 321's observation, taken with the package's own check. baseline is the commit the work started from; attempts are the candidates in order, each named by the git tree it is kept as (revision), with what its checks came to and whether it was kept or put aside; best is the best candidate that passed every check, absent where none did. outcome is the strongest thing the measurements support: achieved, improved, no_improvement or inconclusive. stopReason says why no further attempt was made: target_met, already_met, attempts_used, no_progress, cannot_measure, spend_unknown, a limit of the runtime's (spend_limit, turn_limit, timeout), or how the run ended. A measurement that is absent was not taken: it is never zero.",
+      "type": "object", "additionalProperties": false,
+      "required": ["by", "metric", "direction", "operator", "value", "check", "statistic", "samples", "baseline", "attempts", "outcome", "stopReason"],
+      "properties": {
+        "by": { "enum": ["runtime"] },
+        "metric": { "type": "string" }, "unit": { "type": "string" },
+        "direction": { "enum": ["minimise", "maximise"] }, "operator": { "enum": ["lt", "le", "gt", "ge"] }, "value": { "type": "number" },
+        "check": { "type": "string" }, "statistic": { "enum": ["median", "mean", "min", "max"] },
+        "warmups": { "type": "integer" }, "samples": { "type": "integer" },
+        "baseline": { "$ref": "#/$defs/targetMeasurement" },
+        "attempts": { "type": "array", "items": { "$ref": "#/$defs/targetMeasurement" } },
+        "best": { "$ref": "#/$defs/targetMeasurement" },
+        "gained": { "type": "number", "description": "The best candidate's gain on the baseline, as a share of the baseline: 0.42 is 42% better." },
+        "outcome": { "enum": ["achieved", "improved", "no_improvement", "inconclusive"] },
+        "stopReason": { "type": "string" }
+      }
+    },
     "checks": {
       "description": "What came of each check the package bound to its work, in the package's order. by is always runtime: these are 321's observations, not the agent's answers, which stay in conditions as given. not_run is never a pass.",
       "type": "array",
@@ -178,6 +196,14 @@
     "signature": { "type": "object", "required": ["keyId", "algorithm", "value"], "properties": { "keyId": { "type": "string" }, "algorithm": { "const": "ed25519" }, "value": { "type": "string" } } }
   },
   "$defs": {
+    "targetMeasurement": { "type": "object", "additionalProperties": false, "required": ["revision"], "properties": {
+      "attempt": { "type": "integer" },
+      "revision": { "type": "string", "description": "For the baseline, the commit; for a candidate, the git tree it is kept as." },
+      "measured": { "type": "number" },
+      "samples": { "type": "array", "items": { "type": "number" } },
+      "checks": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name", "result"], "properties": { "name": { "type": "string" }, "result": { "enum": ["passed", "failed", "tampered", "not_run"] } } } },
+      "verdict": { "enum": ["kept", "put_aside", "not_measured"] },
+      "reason": { "type": "string" } } },
     "cost": { "type": "object", "additionalProperties": false, "required": ["usd", "turns", "tokens"], "properties": { "usd": { "type": ["number", "null"], "description": "null when basis is unreported: money nobody reported is unknown, not free." }, "turns": { "type": "integer" }, "tokens": { "type": "integer" }, "basis": { "enum": ["none", "harness", "unreported", "mixed"], "description": "Where the figures come from: none (no model was used), harness (reported by the harness), unreported (a harness ran and reported nothing), mixed. A zero without a basis is unknown, not free." } } }
   }
 }

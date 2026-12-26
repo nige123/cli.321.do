@@ -269,6 +269,11 @@ my %in-english =
     # A tool step gives a parameter that is not words.
     'protocol.tool-parameters-are-strings' =>
         'tool parameters are strings (a literal, or a {capture} from the objective)',
+
+    # A target names the check that takes its measurement, and the package binds none by that name with a command.
+    'protocol.must-name-a-check-with-a-command' =>
+        'must name one of completion.checks that has a command to run',
+
 ;
 
 #| The English catalogue of the part 'protocol': each key, and its words.

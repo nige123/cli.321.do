@@ -103,6 +103,19 @@ class CompletionChecks is export {
         @!bound.map({ self!run-one($_) }).eager.List;
     }
 
+    #| One bound check, run now, by the name the package gave it.
+    method run-named(Str $name --> Hash) {
+        my $check = @!bound.first({ (.<name> // '') eq $name });
+        return doc('CheckResult', :$name, by => 'runtime', result => CHECK-NOT-RUN,
+            reason => phrase('runner.the-package-binds-no-such-check', :$name)) without $check;
+        self!run-one($check);
+    }
+
+    #| Every bound check but the one named, run now, in the package's order.
+    method run-all-but(Str $name --> List) {
+        @!bound.grep({ (.<name> // '') ne $name }).map({ self!run-one($_) }).eager.List;
+    }
+
     #| What each check comes to: run now, or as it was last run where the
     #| work has not changed since.
     method results(--> List) {

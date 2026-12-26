@@ -553,6 +553,39 @@ that is `tampered` and one that is `not_run` send nothing back: those are
 for a person. `checks` on the receipt is what each check came to as the
 work was left.
 
+**A target for a measure of the work.** A package may also say, in
+`completion.target`, that the work is to move a number across a line:
+
+```json
+"target": {
+  "metric": "p95 render time", "unit": "ms", "direction": "minimise",
+  "operator": "lt", "value": 1500, "condition": 1,
+  "baseline": { "revision": "9f2c41e", "expected": 2400, "tolerance": 0.1 },
+  "measure":  { "check": "render-time", "statistic": "median", "warmups": 1, "samples": 5 },
+  "stop":     { "maxAttempts": 6, "attemptsWithoutProgress": 2, "minimumImprovement": 0.05 }
+}
+```
+
+`measure.check` names one of `completion.checks`; the last line it
+prints that is a number alone is the figure. 321 makes a copy of the
+workspace at `baseline.revision`, measures it, and refuses the run
+before anything starts if the commit is not there or the figure is not
+what the package expected. The agent then works in the copy. After each
+attempt 321 runs every other check and measures: a candidate that fails
+a check, or is no better than what stands, is put aside and taken back
+out of the copy; the best that passed is kept. The attempts stop when
+the line is crossed, when `stop` says, or when the budget does; a spend
+the harness did not report stops them where `maxUsd` is set
+(`spend_unknown`). Meeting the line ends the run `completed`; running
+out ends it `blocked` with the best that passed, and a baseline that
+already meets it ends `no_change` with nothing spent. `target` on the
+receipt is what 321 measured: the baseline, each attempt with its
+figure, its checks and why it was kept or put aside, the best, the
+share gained and why the attempts stopped. `321 --json version` lists
+`completion.target` under `understands`: an issuer checks that before
+it sends such a package, because a runtime that does not know a part of
+a package drops it. Decision 0023 has the rest.
+
 What a check does not do: it does not stop the agent changing a file
 while it works (a harness's own sandbox may, see `reach`), and it proves
 only what its command tests. A check that the agent could satisfy by

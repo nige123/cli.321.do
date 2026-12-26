@@ -87,7 +87,43 @@ define 'Context', (lines => 'strs?', attachments => 'list:Attachment?', provider
 # words to choose by.  What it may be given is checked when it is.
 define 'TeamMember', (agent => 'str', role => 'str?', needs => 'strs?');
 define 'Attachment', (name => 'str', sha256 => 'str?', uri => 'str?');
-define 'Completion', (conditions => 'strs', expectedEvidence => 'strs?', landing => 'str?', checks => 'list:CompletionCheck?');
+define 'Completion', (
+    conditions       => 'strs',
+    expectedEvidence => 'strs?',
+    landing          => 'str?',
+    checks           => 'list:CompletionCheck?',
+    target           => 'ptr:Target?',
+);
+# A target for a measure of the work, which 321 takes itself with one of
+# the package's own checks: the line to cross, the commit the work
+# starts from, how the figure is taken and the bounds on trying.
+define 'Target', (
+    metric    => 'str',
+    unit      => 'str?',
+    direction => 'str',
+    operator  => 'str',
+    value     => 'num',
+    condition => 'int?',
+    baseline  => 'obj:TargetBaseline',
+    measure   => 'obj:TargetMeasure',
+    stop      => 'obj:TargetStop',
+);
+define 'TargetBaseline', (
+    revision  => 'str',
+    expected  => 'num?',
+    tolerance => 'num?',
+);
+define 'TargetMeasure', (
+    check     => 'str',
+    statistic => 'str?',
+    warmups   => 'int?',
+    samples   => 'int?',
+);
+define 'TargetStop', (
+    maxAttempts             => 'int',
+    attemptsWithoutProgress => 'int?',
+    minimumImprovement      => 'num?',
+);
 # A check the issuer binds to the work before it starts, run by 321 once
 # the agent has stopped and never by the agent: files the work must leave
 # exactly as pinned (the tests that judge it, say), and a command that
@@ -125,7 +161,38 @@ define 'RunReceipt', (
     blockedOn => 'str?', blockedEvidence => 'str?', conditions => 'list:ConditionProof', evidence => 'obj:Evidence', cost => 'obj:Cost',
     stop => 'ptr:StopInfo?', denied => 'ptr:DenialInfo?', uncertain => 'strs?', plan => 'ptr:ExecutionPlan?',
     authority => 'ptr:RunAuthority?', skills => 'list:RunSkill?', checks => 'list:CheckResult?',
-    receiptDigest => 'str', signature => 'ptr:Signature?');
+    target => 'ptr:TargetEvidence?', receiptDigest => 'str', signature => 'ptr:Signature?');
+# What 321 measured of work toward a target: the commit it started from,
+# each attempt's candidate, the best that passed every check, and why
+# the attempts stopped.  All of it is the runtime's own observation.
+define 'TargetEvidence', (
+    by         => 'str',
+    metric     => 'str',
+    unit       => 'str?',
+    direction  => 'str',
+    operator   => 'str',
+    value      => 'num',
+    check      => 'str',
+    statistic  => 'str',
+    warmups    => 'int?',
+    samples    => 'int',
+    baseline   => 'obj:TargetMeasurement',
+    attempts   => 'list:TargetMeasurement',
+    best       => 'ptr:TargetMeasurement?',
+    gained     => 'num?',
+    outcome    => 'str',
+    stopReason => 'str',
+);
+define 'TargetMeasurement', (
+    attempt  => 'int?',
+    revision => 'str',
+    measured => 'num?',
+    samples  => 'anys?',
+    checks   => 'list:TargetCheck?',
+    verdict  => 'str?',
+    reason   => 'str?',
+);
+define 'TargetCheck', (name => 'str', result => 'str');
 # What the run was allowed and what held it to that.  Five things are
 # kept apart: what a harness can do is its report and is not here; what
 # this run was asked to be granted and was granted is; so is each thing

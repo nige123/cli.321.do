@@ -71,6 +71,35 @@ class WorkspaceCopy is export {
         (WorkspaceCopy, phrase('run.copy.cannot-be-made-to-stand-as-it-does', :$workspace));
     }
 
+    #| A copy of a workspace as it stood at a commit, whatever has been
+    #| done in the workspace since.  Returns (the copy, nothing) or
+    #| (nothing, why none could be made).
+    method made-at(Str $workspace, Str $commit, IO::Path $home --> List) {
+        my ($path, $base, $why) = make-worktree($workspace, $home, at => $commit);
+        return (WorkspaceCopy, phrase('run.copy.no-such-commit-to-start-from', :$workspace, :$commit)) with $why;
+        my ($found, $began-as) = git($path, 'rev-parse', 'HEAD^{tree}');
+        my $copy = WorkspaceCopy.new(of => $workspace, :$path, :$base, :$began-as);
+        return ($copy, Str) if $found;
+        $copy.drop;
+        (WorkspaceCopy, phrase('run.copy.cannot-say-how-it-stands', :$workspace));
+    }
+
+    #| The tree of the copy as it stands now; '' where git cannot say.
+    method stands-as(--> Str) { tree-as-it-stands($!path) }
+
+    #| Make the copy's files stand as a tree git keeps: every file of the
+    #| tree as the tree has it, and no other file but those git ignores.
+    #| Its index goes back to the commit, so git shows the tree as work
+    #| nobody has committed.
+    method stand-as(Str $tree --> Bool) {
+        my ($every-file-is-known, $) = git($!path, 'add', '-A');
+        return False unless $every-file-is-known;
+        my ($files-are-there, $) = git($!path, 'read-tree', '-u', '--reset', $tree);
+        return False unless $files-are-there;
+        my ($index-is-back, $) = git($!path, 'read-tree', 'HEAD');
+        $index-is-back;
+    }
+
     #| The copy a run's record names, or none where it names no copy.
     method named-in(%record --> WorkspaceCopy) {
         return WorkspaceCopy if (%record<beganAs> // '') eq '';

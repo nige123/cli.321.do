@@ -162,6 +162,11 @@ constant STATUS-FAILED    is export = 'failed';
 constant STATUS-STOPPED   is export = 'stopped';
 constant STATUS-DENIED    is export = 'denied';
 # What came of a check the package bound to its work.
+#| The parts of a work package this runtime understands beyond its first
+#| form.  A runtime reads past a part it does not know, so an issuer asks
+#| ('321 --json version') before it sends a package that depends on one.
+constant PACKAGE-PARTS-UNDERSTOOD is export = ('completion.target',);
+
 constant CHECK-PASSED   is export = 'passed';
 constant CHECK-FAILED   is export = 'failed';
 constant CHECK-TAMPERED is export = 'tampered';
@@ -717,6 +722,40 @@ my sub check-package-context-and-completion(Problems $c, %w) {
     }
     for @(%w<completion><conditions> // []).kv -> $i, $cond { $c.require("completion.conditions[$i]", $cond) }
     $c.one-of('completion.landing', %w<completion><landing>, 'commit', 'none') if %w<completion><landing> ne '';
+    check-package-target($c, %w<completion>) if %w<completion><target>;
+}
+
+#| A target for a measure of the work: which way it goes, the line it
+#| is to cross, the check that measures it and the bounds on trying.
+#| Everything that decides the outcome is fixed here, before anything runs.
+my sub check-package-target(Problems $c, %completion) {
+    my %t = %completion<target>;
+    my $at = 'completion.target';
+    $c.require("$at.metric", %t<metric>);
+    $c.one-of("$at.direction", ~%t<direction>, 'minimise', 'maximise');
+    my @lines = %t<direction> eq 'maximise' ?? <gt ge> !! <lt le>;
+    $c.one-of("$at.operator", ~%t<operator>, |@lines);
+    $c.add("$at.condition", phrase('protocol.must-be-a-condition-index-from-one'))
+        unless 0 <= %t<condition> <= @(%completion<conditions> // []).elems;
+    $c.require("$at.baseline.revision", %t<baseline><revision>);
+    $c.add("$at.baseline.tolerance", phrase('protocol.must-not-be-negative')) if %t<baseline><tolerance> < 0;
+    check-how-a-target-is-measured($c, %t<measure>, @(%completion<checks> // []));
+    $c.add("$at.stop.maxAttempts", phrase('protocol.must-be-at-least-one')) if %t<stop><maxAttempts> < 1;
+    for <attemptsWithoutProgress minimumImprovement> -> $bound {
+        $c.add("$at.stop.$bound", phrase('protocol.must-not-be-negative')) if %t<stop>{$bound} < 0;
+    }
+}
+
+#| The measurement: one of the package's own checks, run a fixed number
+#| of times, and one way of making its samples a single figure.
+my sub check-how-a-target-is-measured(Problems $c, %measure, @checks) {
+    my $at = 'completion.target.measure';
+    my $names-a-command = so @checks.first({ .<name> eq %measure<check> and @(.<argv> // []) });
+    $c.add("$at.check", phrase('protocol.must-name-a-check-with-a-command')) unless $names-a-command;
+    $c.one-of("$at.statistic", ~%measure<statistic>, <median mean min max>) if %measure<statistic> ne '';
+    for <warmups samples> -> $count {
+        $c.add("$at.$count", phrase('protocol.must-not-be-negative')) if %measure{$count} < 0;
+    }
 }
 
 #| What is granted, what may be passed on, and to whom.

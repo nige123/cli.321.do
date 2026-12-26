@@ -29,6 +29,7 @@ Keyed by what someone wants to change. Open the first file named.
 | what a work package may say | `lib/Do321/Protocol.rakumod`, `lib/Do321/Protocol/Shape.rakumod` | `t/01-protocol.rakutest`, `t/00-canonical.rakutest` | `schemas/work-package.v1.json` |
 | what a run may do: grants, approvals, what is enforced | `lib/Do321/Run/Session/Grants.rakumod`, `lib/Do321/Run/Session/Door.rakumod`, `lib/Do321/Run/Session/Placement.rakumod`, `lib/Do321/Harness/Enforcement.rakumod`, `lib/Do321/Controller.rakumod` | `t/13-controls.rakutest`, `t/14-controller.rakutest`, `t/16-enforce-cli.rakutest` | `docs/reference.md` |
 | a completion check | `lib/Do321/Run/Session/CompletionChecks.rakumod` (running one), `lib/Do321/Run/Session/DoneConditions.rakumod` (what the conditions decide), `lib/Do321/Run/Session/Attempts.rakumod` (a failed one sends the work back) | `t/73-completion-checks.rakutest`, `t/101-a-failed-check-sends-the-work-back.rakutest` | |
+| a target for a measure of the work | `lib/Do321/Run/Session/Target.rakumod` (the line and its arithmetic), `lib/Do321/Run/Session/Improvement.rakumod` (each attempt measured, the best kept, when it stops), `lib/Do321/Run/Session/Attempts.rakumod` (another attempt follows), `lib/Do321/Run/WorkspaceCopy.rakumod` (the copy the work is tried in), `lib/Do321/Protocol.rakumod` (what makes one valid) | `t/104-a-run-toward-a-target.rakutest` | `schemas/work-package.v1.json`, `schemas/run-receipt.v1.json`, `docs/reference.md`, `docs/decisions/0023-a-run-toward-a-target.md` |
 | how a harness is driven | `lib/Do321/Harness/Adapter.rakumod` (the contract every adapter keeps), `lib/Do321/Harness/ClaudeCode.rakumod`, `lib/Do321/Harness/ClaudeCode/Stream.rakumod`, `lib/Do321/Harness/Procedure.rakumod` (steps 321 runs itself), `lib/Do321/Harness/Registry.rakumod` (which adapter a run goes to), `lib/Do321/Harness/Codex.rakumod`, `lib/Do321/Harness/ACP.rakumod`, `lib/Do321/Harness/Pi.rakumod`, `lib/Do321/Harness/Command.rakumod` | `t/05-adapter.rakutest`, `t/08-claudecode.rakutest`, `t/28-codex.rakutest`, `t/49-acp.rakutest`, `t/55-pi.rakutest`, `t/43-command-harness.rakutest` | `docs/harnesses.md` (`tools/harness-matrix` writes its table) |
 | adding a harness | `tools/new-harness`, `docs/harness-authors.md` | `t/15-harness.rakutest` | `lib/Do321/Harness/Names.rakumod` |
 | which harness and model a run goes to | `lib/Do321/Run/Choose.rakumod`, `lib/Do321/Run/Curate.rakumod`, `lib/Do321/Run/Plan.rakumod`, `lib/Do321/Harness/Recommend.rakumod` | `t/41-choose.rakutest`, `t/40-plan.rakutest`, `t/54-recommend.rakutest` | |
@@ -305,6 +306,7 @@ One line each: the one idea it holds.
 | `lib/Do321/Run/Session/CompletionChecks.rakumod` | the checks a package binds to its work, which 321 runs itself, confined, once the agent has stopped |
 | `lib/Do321/Run/Session/Deliveries.rakumod` | what 321 put before the harness in an attempt: hashed, logged, and one salted digest on the receipt |
 | `lib/Do321/Run/Session/DoneConditions.rakumod` | the done conditions decide whether the work is done, not the agent's word |
+| `lib/Do321/Run/Session/Improvement.rakumod` | a run toward a target: each attempt checked and measured, the best that passed kept, and why the attempts stop |
 | `lib/Do321/Run/Session/Door.rakumod` | what stops a package at the door: the package itself, and the agent's own IZ4 |
 | `lib/Do321/Run/Session/EarlierRun.rakumod` | the run this one continues or follows: what carries on from it, and why it may not |
 | `lib/Do321/Run/Session/GivenResources.rakumod` | what a run is given besides its workspace: found here, or refused, and how each was left |
@@ -320,6 +322,7 @@ One line each: the one idea it holds.
 | `lib/Do321/Run/Session/Placement/Guarantees.rakumod` | what a receipt says of each thing a run had to be held to, and why its harness was chosen |
 | `lib/Do321/Run/Session/Receipt.rakumod` | the receipt of one run as it is written: each thing a run says on it, and its sealing |
 | `lib/Do321/Run/Session/Refusal.rakumod` | why a package is not run: the reason, its details, and an event to tell first |
+| `lib/Do321/Run/Session/Target.rakumod` | the target a package sets for a measure of its work: the line, which of two figures is better, and how samples become one |
 | `lib/Do321/Run/Session/Telling.rakumod` | the events of one run, told in order, and the tools 321 saw fail |
 | `lib/Do321/Run/Session/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Session.rakumod` |
 | `lib/Do321/Run/Tool.rakumod` | the bounded interface between a procedure and an outside tool |
