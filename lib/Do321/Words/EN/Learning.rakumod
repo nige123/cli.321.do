@@ -183,6 +183,18 @@ my %in-english =
     'learning.scoped-to-the-skill' =>
         'skill {skill}',
 
+    'learning.scoped-to-the-operation' =>
+        'operation {operation}',
+
+    'learning.scoped-to-the-harness' =>
+        'on {harness}',
+
+    'learning.scoped-to-the-files' =>
+        'work on {files}',
+
+    'learning.told-earlier-and-since-withdrawn' =>
+        'Told earlier as known, and since withdrawn by a person: no longer go by it: {lesson}',
+
     # ---- a lesson as a run is told it
 
     # Whose lesson it is: the repository's own.
@@ -224,6 +236,10 @@ my %in-english =
         'a judge is one of {judges}, not \'{kind}\'',
 
     # ---- an outcome that proposes no lesson
+
+    # The outcome was said by an agent for a work system, or by a check.
+    'learning.only-a-persons-words-teach' =>
+        'none made: a lesson is a person\'s words, and this was said by an agent or a check',
 
     # The outcome was the agent's own word on its own run.
     'learning.its-own-word-teaches-nothing' =>

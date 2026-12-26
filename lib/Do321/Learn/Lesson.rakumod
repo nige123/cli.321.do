@@ -6,6 +6,7 @@ use Do321::Words;
 use Do321::Learn::Terms;
 use Do321::Learn::Files;
 use Do321::Learn::Place;
+use Do321::Learn::WorkAsked;
 
 #| One lesson: what work in a place taught, kept in that place for life.
 #| It reaches an agent as what is already known.  It is advice, never an
@@ -17,6 +18,7 @@ class Lesson is export {
     has %.as-read;
 
     method id(--> Str) { %!as-read<id>.Str }
+    method text(--> Str) { (%!as-read<text> // '').Str }
 
     #| The knowledge store it was read from, '' for a repository's own.
     method store(--> Str) { (%!as-read<owner> // '').Str }
@@ -44,38 +46,55 @@ class Lesson is export {
     #| When it was learnt, '' where nothing says.
     method learnt-at(--> Str) { ((%!as-read<provenance> // {})<at> // '').Str }
 
-    #| The scope it states: an agent, a skill, both or neither.
+    #| The scope it states: any of an agent, a skill, an operation and
+    #| the files it is about.  Anything else written there is not asked.
     method scope(--> Hash) { %!as-read<scope> ~~ Associative ?? %!as-read<scope>.Hash !! {} }
 
-    #| Does it apply to this piece of work in its place?  Every scope it
-    #| states must match; a scope it does not state is not asked.  A
-    #| reverted lesson applies to nothing, and nor does an expired one.
-    method applies-to(Str :$agent = '', :@skills --> Bool) {
-        return False if self.is-reverted;
-        return False if self.has-expired;
-        return False unless self!is-for-the-agent($agent);
-        self!is-for-one-of(@skills);
+    #| One word of its scope, '' where it does not state it.
+    method !asks-for(Str $what --> Str) { (self.scope{$what} // '').Str }
+
+    #| The files it is about, none where it does not say.
+    method paths(--> List) { @(self.scope<paths> // []).map(*.Str).List }
+
+    #| Does it apply to this piece of work in its place?
+    method applies-to(Str :$agent = '', :@skills, Str :$operation = '', :@paths --> Bool) {
+        my $work = WorkAsked.new(:$agent, :@skills, :$operation, :@paths);
+        self.why-it-is-left-out-of($work) eq '';
     }
 
-    #| An agent is named in full (publisher/name) or by its name alone.
-    method !is-for-the-agent(Str $agent --> Bool) {
-        my $wanted = self.scope<agent> // '';
-        return True if $wanted eq '';
-        return True if $wanted eq $agent;
-        $agent.ends-with('/' ~ $wanted);
+    #| Why this work is not told it, '' when it is for this work.  Every
+    #| scope it states must match; a scope it does not state is not
+    #| asked.  A reverted lesson is for no work, and nor is an expired
+    #| one.  The answer is one of LEFT-OUT-BECAUSE, for a person to read.
+    method why-it-is-left-out-of(WorkAsked $work --> Str) {
+        return 'reverted' if self.is-reverted;
+        return 'expired' if self.has-expired;
+        return 'another-agent' unless self!is-not-asked-or('agent', { $work.is-done-by($_) });
+        return 'another-skill' unless self!is-not-asked-or('skill', { $work.has-the-skill($_) });
+        return 'another-operation' unless self!is-not-asked-or('operation', { $_ eq $work.operation });
+        return 'other-files' unless self!is-about-its-files($work);
+        '';
     }
 
-    method !is-for-one-of(@skills --> Bool) {
-        my $wanted = self.scope<skill> // '';
+    #| A scope it does not state always holds; one it states is tested.
+    method !is-not-asked-or(Str $what, &holds --> Bool) {
+        my $wanted = self!asks-for($what);
         return True if $wanted eq '';
-        @skills.first({ $_ eq $wanted }).defined;
+        so holds($wanted);
+    }
+
+    method !is-about-its-files(WorkAsked $work --> Bool) {
+        return True unless self.paths;
+        $work.names-a-file-among(self.paths);
     }
 
     method scope-in-words(--> Str) {
-        my %scope = self.scope;
+        my ($agent, $skill, $operation) = <agent skill operation>.map({ self!asks-for($_) });
         my @said;
-        @said.push(phrase('learning.scoped-to-the-agent', agent => %scope<agent>)) if (%scope<agent> // '') ne '';
-        @said.push(phrase('learning.scoped-to-the-skill', skill => %scope<skill>)) if (%scope<skill> // '') ne '';
+        @said.push(phrase('learning.scoped-to-the-agent', :$agent)) if $agent ne '';
+        @said.push(phrase('learning.scoped-to-the-skill', :$skill)) if $skill ne '';
+        @said.push(phrase('learning.scoped-to-the-operation', :$operation)) if $operation ne '';
+        @said.push(phrase('learning.scoped-to-the-files', files => self.paths.join(', '))) if self.paths;
         @said ?? @said.join(', ') !! phrase('learning.every-agent');
     }
 
@@ -119,6 +138,30 @@ class Lesson is export {
         self!read-as(%written);
     }
 
+    #| Its scope as a person now says it: what it was is kept beside what
+    #| it became, with who said so and when.  Its state does not move.
+    method scoped-to(%scope, Str :$by = '' --> Hash) {
+        my %written = self.as-written;
+        my @scoped = @(%written<scoped> // []);
+        @scoped.push(%(
+            was => self.scope,
+            now => %scope,
+            at  => now-to-the-second(),
+            |($by ne '' ?? (by => $by) !! ()),
+        ));
+        %written<scope> = %scope;
+        %written<scoped> = @scoped;
+        write-doc(%!as-read<file>.IO, %written);
+        self!read-as(%written);
+    }
+
+    #| What it was before it was last reverted: on trial, where nothing says.
+    method state-before-it-was-reverted(--> Str) {
+        my @states = @(%!as-read<history> // []).map({ ($_<state> // '').Str });
+        my $before = @states.reverse.first({ $_ ne 'reverted' });
+        $before // 'trial';
+    }
+
     #| It went into a skill, and says which: it is still told as before.
     method went-into(Str $skill) {
         my %written = self.as-written;
@@ -140,6 +183,16 @@ sub lesson-expired(%l, Str :$today = Date.today.Str --> Bool) is export {
 
 sub lesson-applies(%l, Str :$agent = '', :@skills) is export {
     Lesson.new(as-read => %l).applies-to(:$agent, :@skills);
+}
+
+sub rescope-lesson(%l, %scope, Str :$by = '' --> Hash) is export {
+    Lesson.new(as-read => %l).scoped-to(%scope, :$by);
+}
+
+#| A reverted lesson put back as it was before, by a person.
+sub restore-lesson(%l, Str $why = '', Str :$by = '' --> Hash) is export {
+    my $lesson = Lesson.new(as-read => %l);
+    $lesson.move-to($lesson.state-before-it-was-reverted, $why, :$by);
 }
 
 sub scope-text(%l --> Str) is export { Lesson.new(as-read => %l).scope-in-words }

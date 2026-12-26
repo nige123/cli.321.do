@@ -25,6 +25,13 @@ constant LESSON-STATES   is export = <trial kept reverted>;
 constant MIN-SAMPLE      is export = 3;
 #| The most lessons one run is told.
 constant LESSONS-CAP     is export = 12;
+#| Why a lesson in reach is not told to a piece of work.
+constant LEFT-OUT-BECAUSE is export = <
+    reverted expired another-agent another-skill another-operation other-files over-the-cap
+>;
+#| The most files a lesson made of a correction names, one by one: past
+#| that it names the directories they are in.
+constant MOST-FILES-A-LESSON-NAMES is export = 12;
 #| The kind of issuer a package built on this machine carries.  Any other
 #| kind is a work system, which keeps its own places' lessons.
 constant ISSUER-LOCAL    is export = 'local';

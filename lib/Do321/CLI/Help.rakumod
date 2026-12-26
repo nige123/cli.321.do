@@ -139,8 +139,10 @@ sub topics(--> List) is export {
       'Typed here, an outcome is a person\'s; a work system says --judge (person, agent, deterministic, self). It is kept beside the receipt. --cause says what went wrong; a request, harness, model or authority teaches the agent nothing. A correction and each --steer become lessons on trial where the run worked.',
       '321 outcome 3by accepted', :shown('outcome <run> WORD')),
     t('lessons', LEARN, 'what agents have learnt in this repository',
-      ['321 lessons [show ID]', '321 lessons add [--agent A] [--to STORE] <words...>', '321 lessons keep|revert|remove ID', '321 lessons review'],
-      'Advice learnt doing work here, kept under .321/lessons and told only to runs here. --to keeps it in a knowledge store policy names, for the places its owner listed. Confidential to its owner; grants nothing. show says who may be told and if it helps. add also takes --skill, --expires, --from.',
+      ['321 lessons [show ID | review]', '321 lessons add [--agent A] [--path FILES] [--to STORE] <words...>',
+       '321 lessons why [--agent A] [the request]', '321 lessons scope ID --path FILES | --everywhere',
+       '321 lessons keep|revert|restore|remove ID'],
+      'Advice learnt doing work here, kept in .321/lessons and told only to the runs here it is for. A correction is for the files or operation its run worked on until scope says more; why says who is told. Grants nothing.',
       '321 lessons add --agent helper run the tests with prove -j4'),
 
     t('operations', LEARN, 'agent work in this repository, step by step',

@@ -14,7 +14,7 @@ my %in-english =
 
     # The word after `321 lessons` is none of the things it can be asked.
     'lessons.not-a-lessons-word' =>
-        'it is add, show, keep, revert, remove or review, not \'{word}\'',
+        'it is add, show, why, scope, keep, revert, restore, remove or review, not \'{word}\'',
 
     # ---- where there is no repository
 
@@ -101,6 +101,73 @@ my %in-english =
     'lessons.see-them-all' =>
         'see them all',
 
+    # ---- which work a lesson reaches: why, scope and restore
+
+    'lessons.reach-does-not-take' =>
+        'it takes --agent, --skill, --operation, --harness and --path, each with a value, not \'{option}\'',
+
+    # The summary beside the title of `lessons why`.
+    'lessons.told-of-in-reach' =>
+        '{told} told of {in-reach} in reach',
+
+    'lessons.the-work-asked-of' =>
+        'the work:',
+
+    'lessons.work-that-names-nothing' =>
+        'any agent, and no file or operation in particular',
+
+    'lessons.none-in-reach' =>
+        'No lesson is kept here, or in a store this repository may draw on.',
+
+    'lessons.is-told' =>
+        'told',
+
+    'lessons.is-left-out' =>
+        'left out, {why}',
+
+    # Why a lesson in reach is not told to a piece of work (LEFT-OUT-BECAUSE).
+    'lessons.left-out.reverted' =>
+        'a person or the runs reverted it',
+
+    'lessons.left-out.expired' =>
+        'its time ran out',
+
+    'lessons.left-out.another-agent' =>
+        'it is for another agent',
+
+    'lessons.left-out.another-skill' =>
+        'it is for a skill this work does not have',
+
+    'lessons.left-out.another-operation' =>
+        'it is for another operation',
+
+    'lessons.left-out.other-files' =>
+        'it is for files this work does not name',
+
+    'lessons.left-out.over-the-cap' =>
+        'it is for this work, and more are than one run is told',
+
+    'lessons.learnt-on-another-harness' =>
+        ' (learnt on {harness}: worth checking again here)',
+
+    'lessons.say-what-a-lesson-is-for' =>
+        'say what a lesson is for',
+
+    'lessons.say-what-it-is-for' =>
+        'say what it is for: --path, --operation, --agent or --skill, or --everywhere',
+
+    'lessons.for-example' =>
+        'for example',
+
+    'lessons.see-which-work-is-told-it' =>
+        'see which work is told it',
+
+    'lessons.is-not-reverted' =>
+        '{id} is {state}, not reverted: there is nothing to restore',
+
+    'lessons.now-restored' =>
+        '{state}, as it was before it was reverted, and told again to the work it is for',
+
     # ---- adding one
 
     # An option of `lessons add` was the last word, with nothing after it.
@@ -109,7 +176,8 @@ my %in-english =
 
     # A word beginning -- that `lessons add` does not take.
     'lessons.add-does-not-take' =>
-        'add takes --agent, --skill, --to, --expires, --from, --when and --because, not \'{option}\'',
+        'add takes --agent, --skill, --path, --operation, --to, --expires, --from, --when and --because, '
+        ~ 'not \'{option}\'',
 
     # `lessons add` was asked with no words to keep.
     'lessons.say-what-was-learnt' =>
@@ -278,6 +346,11 @@ my %in-english =
     # Who decided, where the decision does not say.
     'lessons.a-decision-in-words.a-person' =>
         'a person',
+
+    # The 'counted:' row: the runs a lesson was for, was told to, and what was said of them.
+    'lessons.its-runs-counted-apart' =>
+        'for {eligible} run(s), told to {told}, {judged} of those judged and {accepted} accepted; '
+        ~ 'told is not followed, and only a paired comparison shows a benefit (321 bench compare)',
 
     # The 'mind:' row under the evidence: what the comparison cannot show.
     'lessons.not-a-controlled-trial' =>

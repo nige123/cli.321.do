@@ -13,6 +13,8 @@ use Do321::Trust;
 use Do321::Skill::Format;
 use Do321::Run::Prompt::Words;
 use Do321::Words;
+use Do321::Learn::Place;
+use Do321::Learn::Told;
 
 #| The agent's result schema, with room for what it needs and was not
 #| given (`needs`): 321's own field, the same under every harness.
@@ -183,7 +185,10 @@ my sub what-the-task-allows(%a --> Str) {
 #| What is already known: in the package, and told beside it by this place.
 my sub what-is-known(%wp, %told --> Str) {
     my $b = '';
-    my @lines = @(%wp<context><lines> // []);
+    # a lesson a person reverted since the package was built is not said
+    # again as known: every attempt, on whatever harness, comes through here
+    my $place = place-of(((%wp<workspace> // {})<path> // '').Str);
+    my @lines = lines-as-they-stand(@(%wp<context><lines> // []), $place);
     if @lines {
         $b ~= phrase('prompt.what-is-already-known');
         $b ~= "- " ~ .trim.subst("\n", ' ', :g) ~ "\n" for @lines;

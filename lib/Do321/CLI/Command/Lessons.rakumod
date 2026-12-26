@@ -16,6 +16,7 @@ use Do321::Skill::Promote;
 use Do321::CLI::Env;
 use Do321::CLI::Learnt;
 use Do321::CLI::Command::Lessons::Words;
+use Do321::CLI::Command::Lessons::Reach;
 use Do321::Words;
 
 #| `321 lessons`, asked once: the place it is asked in, the policy that
@@ -39,8 +40,14 @@ my class LessonsCommand {
             when 'list'   { self.list-them }
             when 'review' { self.let-the-runs-move-them }
             when 'add'    { self.add-one }
-            when 'show' | 'keep' | 'revert' | 'remove' { self.with-the-one-named($sub) }
+            when 'why'    { self.its-reach(@!a).say-why-each-is-told-or-not }
+            default       { self.with-the-one-named($sub) }
         }
+    }
+
+    #| What is asked of which work a lesson reaches (why, scope, restore).
+    method its-reach(@words --> LessonReach) {
+        LessonReach.new(:$!env, :$!g, :$!place, :%!policy, a => [ |@words ], :$!json);
     }
 
     method answer-where-there-is-no-repository(Str $sub --> Int) {
@@ -210,8 +217,8 @@ my class LessonsCommand {
             my $v = (@!a.shift // '').Str;
             return usage-error($!env, 'lessons', phrase('lessons.the-option-needs-a-value', option => $f)) if $v eq '';
             given $f {
-                when '--agent'   { %scope<agent> = $v }
-                when '--skill'   { %scope<skill> = $v }
+                when '--agent' | '--skill' | '--operation' { %scope{$f.substr(2)} = $v }
+                when '--path'    { %scope<paths> = [ |@(%scope<paths> // []), $v ] }
                 when '--from'    { $from = $v }
                 when '--when'    { $when = $v }
                 when '--because' { $because = $v }
@@ -312,13 +319,15 @@ my class LessonsCommand {
             when 'show'            { self.show-one(%l) }
             when 'keep' | 'revert' { self.keep-or-revert-one($sub, %l) }
             when 'remove'          { self.remove-one(%l) }
+            when 'scope'           { self.its-reach(@!a[1 .. *]).scope-one(%l) }
+            when 'restore'         { self.its-reach(@!a[1 .. *]).restore-one(%l) }
         }
     }
 
     method show-one(%l --> Int) {
         my @work = read-work($!home, :days(365));
         my %c = compare-lesson(%l, @work);
-        return self.show-as-a-document(%l, %c) if $!json;
+        return self.show-as-a-document(%l, %c, lesson-counts(%l, $!home, @work)) if $!json;
         if $!g.brief {
             my $enough = %c<enough> ?? 'comparable' !! 'too few';
             $!w.say(brief-line(%l<id>, %l<state>, %c<with><runs>, %c<without><runs>, $enough));
@@ -328,15 +337,28 @@ my class LessonsCommand {
             |self.rows-on-what-it-is(%l),
             |row-lines('evidence:', self.verdict(%c)),
             |row-lines(phrase('lessons.the-runs-say'), judge-lesson(%l, @work)<why>),
+            |row-lines('counted:', self.its-runs-counted-apart(%l, @work)),
             |self.rows-on-what-was-decided(%l),
             |row-lines('mind:', phrase('lessons.not-a-controlled-trial')), '',
             next-text(phrase('lessons.yours-to-say'), phrase('lessons.keep-it-or-revert-it', id => %l<id>))]);
         return 0;
     }
 
-    method show-as-a-document(%l, %c --> Int) {
+    #| The 'counted:' row: the runs a lesson was for, was told to, and what was said of them.
+    method its-runs-counted-apart(%l, @work --> Str) {
+        my %counts = lesson-counts(%l, $!home, @work);
+        phrase('lessons.its-runs-counted-apart',
+            eligible => %counts<eligible>,
+            told     => %counts<told>,
+            judged   => %counts<judged>,
+            accepted => %counts<accepted>,
+        );
+    }
+
+    method show-as-a-document(%l, %c, %counts --> Int) {
         $!w.say(encode-json(%(
             |%l,
+            counts     => %counts,
             comparison => %(
                 enough        => %c<enough>,
                 minimumSample => MIN-SAMPLE,
@@ -450,7 +472,7 @@ sub cmd-lessons(Env $env, Global $g, @args --> Int) is export {
     my $place = place-here($g);
     my %policy = (try trust-of($env).policy) // %();
     my $sub = @a ?? @a.shift !! 'list';
-    unless $sub eq 'list' | 'add' | 'show' | 'keep' | 'revert' | 'remove' | 'review' {
+    unless $sub eq any(<list add show keep revert restore remove review why scope>) {
         return usage-error($env, 'lessons', phrase('lessons.not-a-lessons-word', word => $sub));
     }
     LessonsCommand.new(:$env, :$g, home => home-of($env), :$place, :%policy, :@a, :$json).answer($sub);

@@ -22,5 +22,12 @@ sub operation-address(Str $name --> Str) is export { "local/operation/$name" }
 sub step-address(Str $name, Int $n --> Str) is export { "local/operation/$name/$n" }
 sub report-address(Str $name, Int $n, Int $m --> Str) is export { "local/operation/$name/$n/$m" }
 
+#| The operation an address is under, '' where it names none in full.
+sub operation-of-a-step(Str $address --> Str) is export {
+    my @words = short-address($address).split('/');
+    return '' if @words.elems < 2;
+    @words[0];
+}
+
 #| An address as a person says it: without the local/operation/ every one begins with.
 sub short-address(Str $address --> Str) is export { $address.subst(/^ 'local/operation/' /, '') }

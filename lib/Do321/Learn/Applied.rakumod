@@ -11,9 +11,11 @@ use Do321::Learn::Files;
 sub applied-file(IO::Path $home --> IO::Path) is export { $home.add('learn').add('applied.ndjson') }
 
 #| A run built on this machine: the place it works in, and the lessons
-#| and skills it was started with.
+#| and skills it was started with.  The lessons that were for its work
+#| are kept apart from those it was told: one past the cap was eligible
+#| and not supplied, and only what was supplied can have helped.
 sub record-applied(IO::Path $home, Str $run-id, Str :$agent = '', Str :$place = '', Str :$harness = '',
-                   :@lessons, :@skills) is export {
+                   :@lessons, :@skills, :@eligible) is export {
     my $nothing-to-say = $place eq '' && @lessons.elems == 0 && @skills.elems == 0;
     return if $nothing-to-say;
     private-dir($home);
@@ -24,6 +26,7 @@ sub record-applied(IO::Path $home, Str $run-id, Str :$agent = '', Str :$place = 
         place   => $place,
         harness => $harness,
         lessons => [ |@lessons ],
+        |(@eligible ?? (eligible => [ |@eligible ]) !! ()),
         skills  => [ |@skills ],
         at      => now-to-the-second(),
     ));

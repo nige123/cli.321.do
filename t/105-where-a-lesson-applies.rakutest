@@ -1,0 +1,236 @@
+# Copyright Nige Ltd. Author: Nigel Hamilton.
+use Test;
+use lib 't/lib';
+use Do321Test;
+use Do321::JSON;
+use Do321::Learn;
+use Do321::Learn::Proposals;
+use Do321::Learn::Outcomes;
+use Do321::Learn::Value;
+use Do321::Learn::Measures;
+
+# Where a lesson applies, and when it stops.  A person's correction is
+# for the work its run was doing: the files it changed, or the operation
+# of the step it acted on.  Only a person makes it for more, and only a
+# person's words become a lesson.  A lesson a person reverts is told to
+# nothing that starts after, and can be put back as it was.  Receipts
+# are written by hand: no model is asked anywhere.
+
+my $home = temp-dir();
+$home.chmod(0o700);
+
+sub git(IO::Path $dir, *@a) {
+    my $p = run 'git', '-C', $dir.Str, |@a, :out, :err;
+    $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    $p.exitcode;
+}
+
+sub repo(--> List) {
+    my $d = temp-dir();
+    git($d, |$_) for (<init -q>, <config user.email t@example.test>, <config user.name t>);
+    $d.add('web').mkdir;
+    $d.add('web').add($_).spurt("<button>\n") for <save-button.html delete-button.html>;
+    ($d, place-of($d.Str));
+}
+
+my ($shop-dir, $shop) = repo();
+my ($other-dir, $other) = repo();
+
+#| A run as it is found afterwards: its receipt, with the files it
+#| changed or the step it acted on, and the place noted for it.
+sub receipt(Str $id, Str :$agent = '321.do/b1ll', Str :$harness = 'claude_code', Str :$place = $shop,
+            :@files, Str :$step = '', :@lessons, :@eligible) {
+    my $d = $home.add('runs').add($id);
+    $d.mkdir;
+    my $start = DateTime.now.utc.earlier(minutes => 30);
+    $d.add('receipt.json').spurt(encode-json({
+        runId     => $id,
+        issuer    => { kind => 'local', id => 'x' },
+        agent     => { id => $agent, version => '1.2.0' },
+        harness   => { adapter => $harness },
+        status    => 'completed',
+        startedAt => $start.Str,
+        endedAt   => $start.later(seconds => 90).Str,
+        attempts  => [{}],
+        plan      => { modelName => 'sonnet' },
+        cost      => { usd => 0.10, turns => 1, tokens => 1000, basis => 'harness' },
+        evidence  => { filesChanged => [ |@files ] },
+        |($step ne '' ?? (dossier => { step => $step, digest => 'sha256:0' }) !! ()),
+    }));
+    record-applied($home, $id, :$agent, :$place, :$harness, :@lessons, :@eligible);
+}
+
+sub told-ids(Str $place, *%work --> List) {
+    LessonsForWork.new(:$place, work => WorkAsked.new(|%work)).told.map(*.id).List;
+}
+
+sub asked-of(Str $request, IO::Path $dir, *%more --> Hash) {
+    %( agent => '321.do/b1ll', paths => paths-named-in($request, $dir.Str), |%more );
+}
+
+subtest 'a correction to one button never reaches another button, another repository or another agent' => {
+    receipt('B1', files => ['web/save-button.html']);
+    my %said = record-outcome($home, 'B1', 'accepted', by => 'nige', steers => ['make this button red']);
+    my %l = propose-from-steers($home, $shop, %said)[0];
+    is %l<text>, 'make this button red', 'the lesson is the person\'s own words';
+    is-deeply %l<scope><paths>.List, ('web/save-button.html',), 'and is for the file the run changed';
+    is (%l<provenance><from>, %l<provenance><fromSteer>, %l<provenance><by>), ('steer', 'B1#0', 'nige'),
+        'with where it came from';
+
+    ok %l<id> (elem) told-ids($shop, |asked-of('restyle web/save-button.html', $shop-dir)), 'work on that button is told it';
+    nok %l<id> (elem) told-ids($shop, |asked-of('restyle web/delete-button.html', $shop-dir)), 'work on a different button is not';
+    nok %l<id> (elem) told-ids($shop, |asked-of('tidy the stylesheet', $shop-dir)), 'nor work that names no file';
+    nok %l<id> (elem) told-ids($other, |asked-of('restyle web/save-button.html', $other-dir)), 'nor the same file in another repository';
+    nok %l<id> (elem) told-ids($shop, agent => '321.do/qu1n', paths => ['web/save-button.html']), 'nor another agent on that button';
+}
+
+subtest 'a correction to a step is for that operation' => {
+    receipt('S1', step => 'local/operation/checkout/3');
+    my %l = propose-from-steers($home, $shop,
+        record-outcome($home, 'S1', 'accepted', by => 'nige', steers => ['totals are shown with the tax in']))[0];
+    is %l<scope><operation>, 'checkout', 'the lesson says which operation';
+    ok %l<id> (elem) told-ids($shop, agent => 'b1ll', operation => 'checkout'), 'later work on that operation is told it';
+    nok %l<id> (elem) told-ids($shop, agent => 'b1ll', operation => 'returns'), 'work on another operation is not';
+    nok %l<id> (elem) told-ids($shop, agent => 'b1ll'), 'nor work on no operation';
+}
+
+subtest 'a convention a person scopes on purpose reaches matching work on any harness' => {
+    my %l = add-lesson($shop, 'use the design token for destructive buttons', %( paths => ['web/**'] ), %( from => 'person', by => 'nige' ));
+    for <claude_code codex opencode> -> $harness {
+        ok %l<id> (elem) told-ids($shop, agent => 'b1ll', :$harness, paths => ['web/forms/delete.html']),
+            "matching work on $harness is told it";
+    }
+    nok %l<id> (elem) told-ids($shop, agent => 'b1ll', paths => ['docs/readme.md']), 'work elsewhere in the repository is not';
+
+    my %narrowed = rescope-lesson(%l, %( paths => ['web/forms/'] ), by => 'nige');
+    ok %narrowed<id> (elem) told-ids($shop, agent => 'b1ll', paths => ['web/forms/delete.html']), 'narrowed to a directory, work under it is told it';
+    nok %narrowed<id> (elem) told-ids($shop, agent => 'b1ll', paths => ['web/a.html']), 'and work beside it is not';
+    is %narrowed<scoped>[0]<by>, 'nige', 'who changed what it is for is kept';
+    is-deeply %narrowed<scoped>[0]<was><paths>.List, ('web/**',), 'beside what it was for before';
+    is %narrowed<state>, 'trial', 'and its state does not move';
+}
+
+subtest 'the person saying it again of other files makes it for those files too' => {
+    my ($d, $place) = repo();
+    receipt('R1', :$place, files => ['web/save-button.html']);
+    receipt('R2', :$place, files => ['web/delete-button.html']);
+    my %first = propose-from-steers($home, $place,
+        record-outcome($home, 'R1', 'accepted', by => 'nige', steers => ['Use the design token.']))[0];
+    my %again = propose-from-steers($home, $place,
+        record-outcome($home, 'R2', 'accepted', by => 'nige', steers => ['use the design token']))[0];
+    ok %again<existing> && %again<id> eq %first<id>, 'the same words are the same lesson';
+    is-deeply %again<scope><paths>.sort.List, ('web/delete-button.html', 'web/save-button.html'), 'now for both files';
+    is %again<scoped>[0]<by>, 'nige', 'and it says a person made it so';
+    is lessons($place).elems, 1, 'there is still one lesson';
+}
+
+subtest 'what a model said never becomes a lesson' => {
+    my ($d, $place) = repo();
+    receipt('M1', :$place, files => ['web/save-button.html']);
+    for <agent deterministic self> -> $kind {
+        my %o = record-outcome($home, 'M1', 'corrected', note => 'always inline the styles', by => 'judge-bot',
+            steers => ['always inline the styles'], judge => %( :$kind ));
+        nok propose-from-outcome($home, $place, %o)<id>, "an outcome judged by '$kind' proposes no lesson";
+        nok propose-from-steers($home, $place, %o), 'nor do steers it reports';
+    }
+    is lessons($place).elems, 0, 'nothing was written';
+    my %o = record-outcome($home, 'M1', 'corrected', note => 'never inline the styles', by => 'nige', judge => %( kind => 'person' ));
+    ok propose-from-outcome($home, $place, %o)<id>, 'a person\'s correction of the same run does';
+}
+
+subtest 'three successes with a lesson are not a demonstrated benefit' => {
+    my ($d, $place) = repo();
+    my %l = add-lesson($place, 'check the printer path', %( agent => 'b1ll' ), %( from => 'person', by => 'nige' ));
+    for <T1 T2 T3> -> $id {
+        receipt($id, :$place, lessons => [%l<id>], eligible => [%l<id>]);
+        record-outcome($home, $id, 'accepted', by => 'nige');
+    }
+    my @work = read-work($home, :days(365));
+    my %judged = judge-lesson(%l, @work);
+    is %judged<verdict>, 'no-baseline', 'with nothing to compare them to, the runs do not support it';
+    nok review-lessons($place, @work), 'and the runs move it nowhere';
+    is lesson($place, %l<id>)<state>, 'trial', 'it stays on trial';
+    my %counts = lesson-counts(%l, $home, @work);
+    is (%counts<eligible>, %counts<told>, %counts<judged>, %counts<accepted>), (3, 3, 3, 3), 'eligible, told and judged runs are counted apart';
+    is %counts<benefit>, 'not-demonstrated', 'and the benefit is said to be undemonstrated';
+
+    receipt('T4', :$place, eligible => [%l<id>]);
+    is lesson-counts(%l, $home, read-work($home, :days(365)))<eligible told>, (4, 3),
+        'a run it was for and was not told counts as eligible, not as told';
+}
+
+subtest 'reverting and restoring are on the record, and a reverted lesson stays away' => {
+    my ($d, $place) = repo();
+    my %l = add-lesson($place, 'check the printer path', %( agent => 'b1ll' ), %( from => 'person', by => 'nige' ));
+    my %kept = set-lesson-state(%l, 'kept', 'it helps', by => 'nige');
+    my $line = Lesson.new(as-read => %kept).as-a-run-is-told;
+    is-deeply lines-as-they-stand([$line, 'another thing'], $place), ($line, 'another thing'), 'while it stands, a package\'s lines are told as they are';
+
+    my %gone = set-lesson-state(%kept, 'reverted', 'the printer moved', by => 'nige');
+    nok %l<id> (elem) told-ids($place, agent => 'b1ll'), 'a run built after is not told it';
+    nok %l<id> (elem) told-ids($place, agent => 'b1ll'), 'nor is one built after that (a restart reads it afresh)';
+    my @now = lines-as-they-stand([$line, 'another thing'], $place);
+    nok $line (elem) @now, 'a later attempt of a run built before is not told it as known';
+    ok @now.first({ .contains('since withdrawn') and .contains('check the printer path') }), 'it is told the lesson was withdrawn';
+    is @now.grep({ $_ eq 'another thing' }).elems, 1, 'and the rest is told as before';
+
+    my %back = restore-lesson(%gone, 'the printer is back', by => 'nige');
+    is %back<state>, 'kept', 'restored, it is as it was before it was reverted';
+    ok %l<id> (elem) told-ids($place, agent => 'b1ll'), 'and is told again';
+    is %back<history>.map({ "$_<state> by $_<by>" }).join(', '), 'kept by nige, reverted by nige, kept by nige', 'each change says who made it';
+    is %back<history>[*-1]<why>, 'the printer is back', 'and why';
+    is %back<text>, 'check the printer path', 'in the words it was given';
+}
+
+subtest 'a lesson written before any of this is read as it was' => {
+    my ($d, $place) = repo();
+    my $dir = lessons-dir($place);
+    $dir.parent.mkdir;
+    $dir.mkdir;
+    $dir.add('old001.json').spurt(encode-json({
+        schema => 'lesson.v1', id => 'old001', text => 'run the label test first',
+        scope => { agent => 'b1ll', harness => 'claude_code', project => 'labels' },
+        state => 'kept', provenance => { from => 'person', by => 'nige', at => '2026-10-01T10:00:00Z' },
+    }));
+    ok 'old001' (elem) told-ids($place, agent => '321.do/b1ll'), 'it is for all of that agent\'s work in its repository, as before';
+    ok 'old001' (elem) told-ids($place, agent => '321.do/b1ll', harness => 'codex', paths => ['web/a.html']),
+        'whatever files the work names and whatever it runs on: a scope an earlier release wrote is not asked';
+    my %narrow = rescope-lesson(lesson($place, 'old001'), %( agent => 'b1ll', paths => ['labels/'] ), by => 'nige');
+    nok 'old001' (elem) told-ids($place, agent => 'b1ll', paths => ['web/a.html']), 'a person can narrow it';
+    ok 'old001' (elem) told-ids($place, agent => 'b1ll', paths => ['labels/a4.tex']), 'to the work it is for';
+    is %narrow<text>, 'run the label test first', 'and its words are untouched';
+}
+
+subtest 'the command says why, and changes what a lesson is for' => {
+    my ($d, $place) = repo();
+    my %l = add-lesson($place, 'make this button red', %( agent => 'b1ll', paths => ['web/save-button.html'] ), %( from => 'person', by => 'nige' ));
+    my sub lessons-cli(*@words) { x321('lessons', |@words, env => %( DO_321_HOME => $home.Str ), cwd => $d) }
+
+    my ($code, $out, $err) = lessons-cli('why', '--agent', 'b1ll', '--json', 'restyle', 'web/delete-button.html');
+    is $code, 0, 'why answers' or diag $err;
+    my %why = parse-json($out);
+    is (%why<lessons>[0]<told>, %why<lessons>[0]<why>), (False, 'other-files'), 'a lesson for other files is left out, and says so';
+    is-deeply %why<work><paths>.List, ('web/delete-button.html',), 'the files are those the request names';
+
+    ($code, $out, $err) = lessons-cli('why', '--agent', 'b1ll', 'restyle', 'web/save-button.html');
+    ok $code == 0 && $out.contains('1 told of 1 in reach'), 'on a screen it leads with how many are told' or diag $out ~ $err;
+
+    ($code, $out, $err) = lessons-cli('scope', %l<id>, '--everywhere', '--json');
+    is $code, 0, 'scope --everywhere answers' or diag $err;
+    is-deeply parse-json($out)<scope>, { agent => 'b1ll' }, 'the lesson is now for all of that agent\'s work here';
+    ($code, $out, $err) = lessons-cli('why', '--agent', 'b1ll', '--brief', 'restyle', 'web/delete-button.html');
+    is $out.chomp, "{%l<id>}\ttold\t", 'and that work is now told it';
+
+    ($code, $out, $err) = lessons-cli('scope', %l<id>);
+    is $code, 64, 'scope with nothing to change is a usage error';
+    ($code, $out, $err) = lessons-cli('restore', %l<id>);
+    is $code, 64, 'so is restoring a lesson that is not reverted';
+    lessons-cli('revert', %l<id>, 'not', 'this', 'button');
+    ($code, $out, $err) = lessons-cli('why', '--agent', 'b1ll', '--brief');
+    is $out.trim, "{%l<id>}\tleft-out\treverted", 'a reverted lesson is left out, and says so';
+    ($code, $out, $err) = lessons-cli('restore', %l<id>, '--brief');
+    is $out.trim, "{%l<id>}\ttrial", 'restored, it is on trial again';
+}
+
+done-testing;

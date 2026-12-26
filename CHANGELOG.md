@@ -17,6 +17,11 @@ calling program will notice. Why a choice was made is in
   budget or when nothing more is gained. The receipt's `target` says
   what was measured and why it stopped. `321 --json version` lists
   `completion.target` under `understands`.
+- `321 lessons why` says which work is told each lesson and why not;
+  `321 lessons scope ID` says what a lesson is for (`--path`,
+  `--operation`, `--everywhere`); `321 lessons restore ID` puts a
+  reverted lesson back as it was. `lessons add` takes `--path` and
+  `--operation`.
 - The finished work of each unit of an orchestration is a commit of its
   own: the files that unit changed, on the branch that is checked out,
   in your own name. Your work in progress is never committed, the
@@ -58,6 +63,14 @@ calling program will notice. Why a choice was made is in
 
 ### Changed
 
+- A lesson made of a person's correction is for where its run worked:
+  the operation of the step it acted on, or else the files it changed.
+  It was for all of that agent's work in the repository. Lessons
+  already kept read as they did; `321 lessons scope` narrows one.
+- Only a person's words become a lesson: an outcome judged by an agent
+  or a check proposes none.
+- A lesson reverted while a run is under way is not told to the run's
+  later attempts as known; they are told it was withdrawn.
 - The promise `never-commits-or-lands` is now `never-pushes`. The agent
   in a run still never commits. 321 may land the finished work of its
   runs in your workspace and commit it there, and only that work. It

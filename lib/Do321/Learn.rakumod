@@ -2,6 +2,7 @@
 use Do321::Learn::Terms;
 use Do321::Learn::Place;
 use Do321::Learn::Lesson;
+use Do321::Learn::WorkAsked;
 use Do321::Learn::Lessons;
 use Do321::Learn::KnowledgeStore;
 use Do321::Learn::Told;
@@ -18,6 +19,8 @@ sub EXPORT {
         'SCHEMA-VALUE' => SCHEMA-VALUE,   'OUTCOMES-A-PERSON-SAYS' => OUTCOMES-A-PERSON-SAYS,
         'CAUSES' => CAUSES,               'NOT-THE-AGENT' => NOT-THE-AGENT,
         'JUDGES' => JUDGES,               'LESSON-STATES' => LESSON-STATES,
+        'LEFT-OUT-BECAUSE' => LEFT-OUT-BECAUSE,
+        'MOST-FILES-A-LESSON-NAMES' => MOST-FILES-A-LESSON-NAMES,
         'MIN-SAMPLE' => MIN-SAMPLE,       'LESSONS-CAP' => LESSONS-CAP,
         'ISSUER-LOCAL' => ISSUER-LOCAL,   'LABEL-CONFIDENTIAL' => LABEL-CONFIDENTIAL,
         # Place
@@ -27,7 +30,10 @@ sub EXPORT {
         '&lesson-owner' => &lesson-owner,         '&lesson-expired' => &lesson-expired,
         '&lesson-applies' => &lesson-applies,     '&scope-text' => &scope-text,
         '&set-lesson-state' => &set-lesson-state, '&remove-lesson' => &remove-lesson,
-        '&mark-in-skill' => &mark-in-skill,
+        '&mark-in-skill' => &mark-in-skill,       '&rescope-lesson' => &rescope-lesson,
+        '&restore-lesson' => &restore-lesson,
+        # WorkAsked
+        'WorkAsked' => WorkAsked, '&paths-named-in' => &paths-named-in,
         # Lessons
         'LessonFolder' => LessonFolder, '&lessons-dir' => &lessons-dir,
         '&lessons' => &lessons,         '&lesson' => &lesson,
@@ -39,6 +45,7 @@ sub EXPORT {
         '&lesson-access' => &lesson-access,
         # Told, Guard and Applied
         '&known-lines' => &known-lines,       '&private-in' => &private-in,
+        'LessonsForWork' => LessonsForWork,   '&lines-as-they-stand' => &lines-as-they-stand,
         '&secret-in' => &secret-in,           '&applied-file' => &applied-file,
         '&record-applied' => &record-applied,
         # Work

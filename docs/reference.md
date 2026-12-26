@@ -1280,11 +1280,22 @@ keep a lesson: the list says so, and the other commands are refused
 with the one next step and write nothing. 321 commits nothing: the team
 gets a lesson when a person commits and merges its file.
 
-The scope may name an agent and a skill; each it names must match the
-run, and a lesson that names neither is for every agent that works in
-that repository. Scopes an earlier release wrote (`context`, `harness`,
-`project`) are not asked: such a file is a lesson of its repository like
-any other. A lesson is `trial` when added, then `kept` or `reverted`; a
+The scope may name an agent, a skill, an operation and paths (files,
+directories, or patterns with `*` and `**`); each it names must match
+the work, and a lesson that names none is for every agent that works in
+that repository. Work is on an operation when it acts on one of its
+steps (`--step`), and its files are those its request names. A lesson
+made of a person's correction is for where its run worked: the
+operation of its step, or else the files it changed. `321 lessons scope
+ID --path FILES | --operation NAME | --everywhere` is how a person says
+it is for more, or less; what it was for is kept beside it. `321
+lessons why [--agent A] [--path FILES] [the request]` says, for each
+lesson in reach, whether that work is told it and why not (`reverted`,
+`expired`, `another-agent`, `another-skill`, `another-operation`,
+`other-files`, `over-the-cap`), and marks one learnt on another harness
+than `--harness` as worth checking again. Scopes an earlier release
+wrote (`context`, `harness`, `project`) are not asked: such a file is a
+lesson of its repository like any other. A lesson is `trial` when added, then `kept` or `reverted`; a
 reverted lesson is given to no run and stays on record. Words that carry
 something shaped like a secret (a known key prefix, or 32 or more
 characters of key alphabet in a row) are refused when a lesson is
@@ -1364,7 +1375,12 @@ of the repository's lessons that no person has kept or reverted:
 
 A change the evidence made says `by evidence` with the figures it rests
 on (`321 lessons show ID`). A reverted lesson stays on record and is
-given to no run; only a person restores one. A person's keep or revert
+given to no run, and a run built before it was reverted is told on its
+next attempt that it was withdrawn; only a person restores one (`321
+lessons restore ID` puts it back as it was). `show` counts apart the
+runs a lesson was for, those told it and those judged: a run told a
+lesson is not a run that went by it, so the benefit is said to be
+undemonstrated until a paired comparison shows one. A person's keep or revert
 is never moved by the runs. A change the evidence made is a change to
 the lesson's file, for a person to review and commit like any other.
 The runs weighed are those this machine recorded, so two people may see

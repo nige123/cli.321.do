@@ -51,6 +51,7 @@ Keyed by what someone wants to change. Open the first file named.
 | units that write at once, and bringing their work together | `lib/Do321/Run/WorkspaceCopy.rakumod`, `lib/Do321/Orchestrate.rakumod`, `lib/Do321/Run/Host/RunBeingLaunched.rakumod` | `t/102-units-write-at-once.rakutest` | `docs/decisions/0021-units-that-write-work-at-once.md`, `docs/reference.md` |
 | how work issued elsewhere joins an operation | `lib/Do321/Operations/WorkLinks.rakumod`, `lib/Do321/Trust/Issuers/Trusting.rakumod` (a person's word on an issuer), `lib/Do321/Trust/Issuers/KeyDocument.rakumod` (what the issuer says of its keys), `lib/Do321/Trust/Issuers/Signed.rakumod` (whether a signature holds) | `t/91-work-links.rakutest`, `t/94-issuers.rakutest`, `t/95-package-signature-vectors.rakutest` | `docs/decisions/0008-issuers-join-terrain.md` |
 | what is learnt from a run, and who is told it | `lib/Do321/Learn/Lesson.rakumod` (one lesson and its rules), `lib/Do321/Learn/Lessons.rakumod` (where a place keeps them), `lib/Do321/Learn/KnowledgeStore.rakumod` (a scope wider than a repository), `lib/Do321/Learn/Told.rakumod` (what a run is told), `lib/Do321/Learn/Proposals.rakumod` (proposed, on trial, judged), `lib/Do321/Learn/Outcomes.rakumod` | `t/35-learn.rakutest`, `t/58-scoped-learning.rakutest`, `t/50-confidential.rakutest` | `docs/compounding-value.md`, `docs/confidential-learning.md` |
+| which work a lesson is for, and why a run was told it or not | `lib/Do321/Learn/Lesson.rakumod` (the scope it states), `lib/Do321/Learn/WorkAsked.rakumod` (the work asked of), `lib/Do321/Learn/Told.rakumod` (the one place it is decided), `lib/Do321/Learn/Proposals.rakumod` (where a correction's lesson is for), `lib/Do321/CLI/Command/Lessons/Reach.rakumod` (`why`, `scope`, `restore`) | `t/105-where-a-lesson-applies.rakutest` | `docs/reference.md`, `docs/decisions/0024-where-a-lesson-applies.md`, `lib/Do321/CLI/Help.rakumod` |
 | making a skill of kept lessons | `lib/Do321/Skill/Promote.rakumod` | `t/46-skills-from-lessons.rakutest` | |
 | how a skill folder is read, checked and carried | `lib/Do321/Skill/Bundle.rakumod`, `lib/Do321/Skill/Format.rakumod` | `t/62-skill-bundles.rakutest`, `t/47-skill-format.rakutest` | `docs/skill-bundles.md` |
 | a skill kept on this machine: installed, put back, removed, given to a run | `lib/Do321/Skill/Installed.rakumod` (one skill), `lib/Do321/Skill/Shelf.rakumod` (all of them), `lib/Do321/Skill/FromRegistry.rakumod` (fetched and installed), `lib/Do321/Skill/Needs.rakumod` (what it says it needs) | `t/37-registry.rakutest`, `t/62-skill-bundles.rakutest`, `t/59-skill-driven-harnesses.rakutest` | `docs/skill-bundles.md` |
@@ -91,6 +92,7 @@ One line each: the one idea it holds.
 | `lib/Do321/CLI/Command/Issuers/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Issuers.rakumod` |
 | `lib/Do321/CLI/Command/Key.rakumod` | 321 key and 321 version |
 | `lib/Do321/CLI/Command/Lessons.rakumod` | 321 lessons |
+| `lib/Do321/CLI/Command/Lessons/Reach.rakumod` | `321 lessons why`, `scope` and `restore`: which work a lesson reaches, said and changed by a person |
 | `lib/Do321/CLI/Command/Lessons/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Lessons.rakumod` |
 | `lib/Do321/CLI/Command/Log.rakumod` | 321 log |
 | `lib/Do321/CLI/Command/Mission.rakumod` | when the full screen is wanted, and opening Mission Control |
@@ -242,6 +244,7 @@ One line each: the one idea it holds.
 | `lib/Do321/Learn/Record.rakumod` | an agent's record, and the outcome reports a person may share |
 | `lib/Do321/Learn/Terms.rakumod` | the fixed terms of what is learnt: schemas, a lesson's states and label, what may be said of a run |
 | `lib/Do321/Learn/Told.rakumod` | what a run is told of what is known: which lessons, in what order, and where they may go |
+| `lib/Do321/Learn/WorkAsked.rakumod` | a piece of work as a lesson asks of it: who does it, its operation, its harness and the files it names |
 | `lib/Do321/Learn/Value.rakumod` | 321 value: periods compared, the baseline a person states, and savings said with their basis |
 | `lib/Do321/Learn/Words.rakumod` | the sentences beside it that take choosing (one of several, a count, a mark the terminal decides); their words are in `lib/Do321/Words/EN/Learning.rakumod` |
 | `lib/Do321/Learn/Work.rakumod` | one run as the sums need it |

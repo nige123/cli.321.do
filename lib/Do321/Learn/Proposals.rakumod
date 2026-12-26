@@ -9,6 +9,7 @@ use Do321::Learn::Files;
 use Do321::Learn::Measures;
 use Do321::Learn::Outcomes;
 use Do321::Learn::Words;
+use Do321::Operations::Address;
 use Do321::Settings;
 use Do321::Words;
 
@@ -39,6 +40,29 @@ sub compare-lesson(%l, @work --> Hash) is export {
     );
 }
 
+#| A lesson's runs, counted apart: those it was for, those told it, and
+#| those of the told that someone judged and accepted.  A run it was for
+#| and past the cap was not told it; a run told it is not a run that
+#| went by it, which nothing here can show.  So the runs alone never
+#| demonstrate that it helps: a paired comparison does (`321 bench
+#| compare`), and until one has, the benefit is said to be undemonstrated.
+sub lesson-counts(%l, IO::Path $home, @work --> Hash) is export {
+    my $id = (%l<id> // '').Str;
+    my @told = @work.grep({ $id (elem) .lessons });
+    my %was-told = @told.map({ .id => True });
+    my @for-it-and-not-told = runs-applied($home).values.grep({
+        $id (elem) @(.<eligible> // []) and not %was-told{(.<runId> // '').Str}
+    });
+    my %sum = sums(@told);
+    %(
+        eligible => @told.elems + @for-it-and-not-told.elems,
+        told     => @told.elems,
+        judged   => %sum<accepted> + %sum<rejected> + %sum<corrected>,
+        accepted => %sum<accepted>,
+        benefit  => 'not-demonstrated',
+    );
+}
+
 #| Who decided a lesson's state when the runs did, not a person.
 constant EVIDENCE is export = 'evidence';
 
@@ -56,6 +80,7 @@ constant EVIDENCE is export = 'evidence';
 sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
     return %() if $place eq '';
     return %( skipped => phrase('learning.its-own-word-teaches-nothing') ) if self-judged(%o);
+    return %( skipped => phrase('learning.only-a-persons-words-teach') ) unless said-by-a-person(%o);
     return %() unless (%o<outcome> // '') eq 'corrected' | 'rejected';
     my $text = (%o<note> // '').Str.trim.subst(/\s+/, ' ', :g);
     return %() if $text eq '';
@@ -74,16 +99,44 @@ sub propose-from-outcome(IO::Path $home, Str $place, %o --> Hash) is export {
     $! ?? %( refused => $!.message, text => $text ) !! %l;
 }
 
-#| Whose run it was and what it ran on, for a lesson learnt from what was
-#| said of it: the scope (the agent) and the provenance.  Nil when the run
-#| names no agent.
+#| Was this said by a person?  What an agent or a check said of a run is
+#| its own observation: it is kept as said, and it is never written down
+#| as a lesson, which is a person's words.
+my sub said-by-a-person(%o --> Bool) {
+    return True unless %o<judge> ~~ Associative;
+    my $kind = (%o<judge><kind> // '').Str;
+    $kind eq '' or $kind eq 'person';
+}
+
+#| Where a run worked, as its receipt says: the operation of the step it
+#| acted on, or else the files it changed (the directories they are in,
+#| past MOST-FILES-A-LESSON-NAMES).  A lesson made of what a person said
+#| of the run is for work there: "make this button red" is about this
+#| button.  Only a person makes it for more (`321 lessons scope`).
+#| Where the receipt says neither, nothing narrower is known.
+my sub where-the-run-worked($doc --> Hash) {
+    return %() without $doc;
+    my $operation = operation-of-a-step((($doc<dossier> // {})<step> // '').Str);
+    return %( :$operation ) if $operation ne '';
+    my @files = @(($doc<evidence> // {})<filesChanged> // []).map(*.Str).unique.sort;
+    return %() unless @files;
+    return %( paths => [ |@files ] ) if @files.elems <= MOST-FILES-A-LESSON-NAMES;
+    my @directories = @files.map({ .contains('/') ?? .IO.dirname !! $_ }).unique.sort;
+    %( paths => [ |@directories.head(MOST-FILES-A-LESSON-NAMES) ] );
+}
+
+#| Whose run it was, where it worked and what it ran on, for a lesson
+#| learnt from what was said of it: the scope (the agent, and where the
+#| run worked) and the provenance.  Nil when the run names no agent.
 my sub outcome-basis(IO::Path $home, %o) {
     my $run = (%o<runId> // '').Str;
     my $doc = read-doc($home.add('runs').add($run).add('receipt.json'));
     my %ap = (runs-applied($home){$run} // {}).Hash;
     my $agent = ($doc ?? (($doc<agent> // {})<id> // '') !! (%ap<agent> // '')).Str;
     return Nil if $agent eq '';
-    my %scope = agent => ($agent.contains('/') ?? $agent.split('/').tail !! $agent);
+    my %scope =
+        agent => ($agent.contains('/') ?? $agent.split('/').tail !! $agent),
+        |where-the-run-worked($doc);
     my %plan = $doc && $doc<plan> ~~ Associative ?? $doc<plan>.Hash !! {};
     my %prov =
         runId        => $run,
@@ -110,6 +163,7 @@ sub propose-from-steers(IO::Path $home, Str $place, %o --> List) is export {
     return () if $place eq '';
     # steers are a person's words; an outcome the agent gave itself carries none
     return () if self-judged(%o);
+    return () unless said-by-a-person(%o);
     my @steers = @(%o<steers> // []).map(*.Str.trim.subst(/\s+/, ' ', :g)).grep(* ne '');
     return () unless @steers;
     my $run = (%o<runId> // '').Str;
@@ -133,10 +187,22 @@ my sub lesson-from-steer(Str $place, Str $text, Str $steer, $scope, $prov --> Ha
     my @mine = lessons($place).grep({ ((.<scope> // {})<agent> // '') eq ($scope<agent> // "") });
     my $had = @mine.first({ ((.<provenance> // {})<fromSteer> // '') eq $steer })
         // @mine.first({ says-the-same($_, $words) });
-    return %( |$had, existing => True ) with $had;
+    return %( |reaching-here-too($had, $scope, $prov), existing => True ) with $had;
     my %provenance = |$prov.Hash, from => 'steer', fromSteer => $steer;
     my %l = (try add-lesson($place, $words, $scope.Hash, %provenance)) // %();
     $! ?? %( refused => $!.message, text => $words ) !! %l;
+}
+
+#| A lesson a person gave before, now that they have given it again of
+#| work on other files: it is for those files too, and says who made it
+#| so.  Their saying it twice is theirs; nothing else widens a lesson.
+my sub reaching-here-too(%had, $scope, $prov --> Hash) {
+    my @known = @((%had<scope> // {})<paths> // []);
+    my %is-known = @known.map({ $_ => True });
+    my @more = @($scope<paths> // []).grep({ not %is-known{$_} });
+    return %had unless @known and @more;
+    my %wider = |%had<scope>, paths => [ |@known, |@more ];
+    rescope-lesson(%had, %wider, by => ($prov<by> // '').Str);
 }
 
 #| Is this a lesson on trial or kept that says these words, case and

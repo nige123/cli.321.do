@@ -81,7 +81,7 @@ subtest 'outside a repository there is nowhere to keep a lesson' => {
     ok $rc == 0 && $out.contains('check the phone layout first'), 'a repository can be named from anywhere' or diag "$out$err";
     for <share generalise teach> -> $gone {
         ($rc, $out, $err) = cli('lessons', $gone, 'abcdef');
-        ok $rc != 0 && $err.contains('add, show, keep, revert, remove or review'), "there is no 'lessons $gone'" or diag $err;
+        ok $rc != 0 && $err.contains('add, show, why, scope, keep, revert, restore, remove or review'), "there is no 'lessons $gone'" or diag $err;
     }
     ($rc, $out, $err) = cli('lessons', 'add', '--context', 'shop', 'words');
     ok $rc != 0 && $err.contains('add takes --agent, --skill'), 'and a lesson has no work context to be scoped to' or diag $err;

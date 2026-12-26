@@ -11,6 +11,8 @@ use Do321::Trust;
 use Do321::Screen::Look;
 use Do321::Learn;
 use Do321::Operations::Dossier;
+use Do321::Operations::Address;
+use Do321::Operations::Resolve;
 use Do321::Registry;
 use Do321::Run::Resources;
 use Do321::Skill::Promote;
@@ -43,6 +45,7 @@ my class PackageInTheMaking {
     has Bool $!narrowed = False;
     has Str $!place = '';
     has @!lesson-ids;
+    has @!eligible-ids;         #= the lessons that were for this work, told or past the cap
     has %!dossier;
     has Str $!step-place = '';
 
@@ -274,14 +277,37 @@ my class PackageInTheMaking {
     method tell-what-is-known {
         $!place = place-of($!workspace);
         return unless $!learn;
-        my ($lines, $ids, $only) = known-lines($!place,
-            agent  => $!agent.id,
+        my $lessons = LessonsForWork.new(
+            place  => $!place,
+            work   => self!the-work-as-a-lesson-asks-of-it,
             policy => ($!cfg.policy // {}),
-            skills => self!the-skills-by-name,
         );
-        %!wp<context><lines> = [ |@$lines ] if @$lines;
-        @!lesson-ids = @$ids;
+        my @told = $lessons.told;
+        %!wp<context><lines> = [ |@told.map(*.as-a-run-is-told) ] if @told;
+        @!lesson-ids = @told.map(*.id);
+        @!eligible-ids = $lessons.for-this-work.map(*.id);
+        my $only = $lessons.providers-they-may-go-to;
         self!narrow-the-carried-to(@$only) with $only;
+    }
+
+    #| This work as a lesson asks of it: who does it and with what, the
+    #| operation its step belongs to, the harness asked for, and the files
+    #| the request names.
+    method !the-work-as-a-lesson-asks-of-it(--> WorkAsked) {
+        WorkAsked.new(
+            agent     => $!agent.id,
+            skills    => self!the-skills-by-name,
+            operation => self!the-operation-of-its-step,
+            harness   => $!harness,
+            paths     => paths-named-in($!request, $!workspace),
+        );
+    }
+
+    #| The operation the step it acts on belongs to, '' where it acts on none.
+    method !the-operation-of-its-step(--> Str) {
+        return '' if $!g.step eq '';
+        my %named = (try resolve($!place, $!g.step)) // %();
+        operation-of-a-step((%named<address> // $!g.step).Str);
     }
 
     #| Every skill this run has, by the names a lesson may give it: the
@@ -354,8 +380,9 @@ my class PackageInTheMaking {
                 agent   => $!agent.id,
                 :place($!place),
                 :harness($!harness),
-                lessons => @!lesson-ids,
-                skills  => @!skills,
+                lessons  => @!lesson-ids,
+                skills   => @!skills,
+                eligible => @!eligible-ids,
             )
         }
         else {
